@@ -9,18 +9,21 @@ import type { CopyKey } from '../copy/useCopy';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { judgeDryRun, type CreateVerdict } from '../post/postReview';
-import { tokenAcceptsApproval } from '../offers/reads';
-import { payoutRoute, type PayoutRoute } from '../protection/payout';
+import { readVault, tokenAcceptsApproval } from '../offers/reads';
+import { limitAtOnce, ownWithdrawRoute, withdrawPayee } from '../protection/ownWithdrawal';
+import type { PayoutRoute } from '../protection/payout';
 import { routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
-import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { allowanceSteps } from '../tx/approval';
+import { arrivesShort, queuedShort } from '../vault/arrives';
 import { addSplit } from '../vault/spendable';
 import { askThrough } from '../tx/simulate';
 import { chainValidUntil } from '../tx/deadline';
 import { assumedProof, assumeSignedOverride } from '../post/vaultCommit';
 import { renewalRows } from './autoLendReview';
-import { manageBlocks, manageCall, readManageFacts, type ManageBlock, type ManageDraft, type ManageFacts } from './manage';
+import { assetPauseReason } from '../governance/assetPause';
+import { manageBlocks, manageCall, readManageFacts, takeBackLeast, type ManageBlock, type ManageDraft, type ManageFacts } from './manage';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -36,12 +39,15 @@ export interface ManageReview {
   approvalSteps: number;
   /** Where money taken back goes; null when nothing is taken back. */
   route: PayoutRoute | null;
+  /** What would arrive of a take-back when that is less than the draft
+   *  asks; null when nothing says so. */
+  short: bigint | null;
   verdict: CreateVerdict;
 }
 
 export async function readManageReview(own: OwnStateClient, diamond: Hex, draft: ManageDraft, identity: string): Promise<ManageReview> {
   const account = own.account;
-  const facts = (await own.read((c) => readManageFacts(c, diamond, account, draft.lending, draft.pair))).value;
+  const facts = (await own.read((c) => readManageFacts(c, diamond, account, draft.lending, draft.pair, draft.kind === 'add' ? 0n : draft.amount))).value;
   // Only the wallet's part of an addition is pulled from the wallet, so only
   // it is approved; the vault's spendable money pays first (#3811).
   const walletPart = draft.kind === 'add' ? addSplit(draft.amount, facts.vaultSpendable).fromWallet : 0n;
@@ -56,11 +62,11 @@ export async function readManageReview(own: OwnStateClient, diamond: Hex, draft:
           )
         ).length;
   const blocks = manageBlocks(draft, facts);
-  // Money taken back leaves through the owner's own withdrawal door
-  // (`withdrawLendingBalance` pays through the outflow policy's owner door):
-  // the wallet for an ordinary account, queued or kept in the vault for a
-  // protected one, as any withdrawal of the owner's own funds.
-  const route: PayoutRoute | null = draft.kind !== 'add' && draft.amount > 0n ? payoutRoute(facts.protection, account, account) : null;
+  // Money taken back goes through the protocol's one Withdraw, so it goes
+  // where any withdrawal of the owner's own funds goes; a locked account's is
+  // left free in its vault.
+  const route: PayoutRoute | null = facts.exit === null ? null : ownWithdrawRoute(facts.protection, account, facts.exit);
+  let short: bigint | null = null;
   let verdict: CreateVerdict;
   if (approvalSteps > 0) {
     // Adding pulls from the wallet, which the protocol refuses until the
@@ -73,13 +79,21 @@ export async function readManageReview(own: OwnStateClient, diamond: Hex, draft:
     // wallet's address answers the vault's signature check in this one
     // simulation), so every other check runs as it will.
     const dry = await askThrough(own, async (c) => {
-      if (draft.kind !== 'add') return c.simulateContract({ address: diamond, ...manageCall(draft, account), account });
+      if (draft.kind !== 'add') return c.simulateContract({ address: diamond, ...manageCall(draft, account, null, withdrawPayee(facts.exit, account)), account });
       const validUntil = await chainValidUntil(c, 'autoLendSetup');
       return c.simulateContract({ address: diamond, ...manageCall(draft, account, assumedProof(validUntil)), account, stateOverride: assumeSignedOverride(account) });
     });
     verdict = judgeDryRun(dry, true);
+    if (draft.kind !== 'add' && draft.amount > 0n) {
+      const least = takeBackLeast(draft);
+      if (dry.kind === 'reverted') short = arrivesShort(dry.error, draft.lending, least);
+      else if (route === 'queued' || route === 'limited') {
+        const vault = await own.read((c) => readVault(c, diamond, account)).then((x) => x.value, () => null);
+        if (vault !== null) short = await queuedShort(own, { asset: draft.lending, vault, payee: account, amount: draft.amount, least });
+      }
+    }
   }
-  return { draft, identity, readAt: Date.now(), facts, blocks, approvalSteps, route, verdict };
+  return { draft, identity, readAt: Date.now(), facts, blocks, approvalSteps, route, short, verdict };
 }
 
 /** What moved between a review and a re-read of it, as a key: a change in
@@ -92,6 +106,7 @@ export function manageKey(r: ManageReview): string {
     r.verdict.kind === 'refused' ? r.verdict.code : '',
     r.approvalSteps,
     r.route ?? '',
+    r.short ?? '',
     r.blocks.map((b) => b.kind).join(','),
     f.unlent,
     f.lent ?? '',
@@ -103,11 +118,11 @@ export function manageKey(r: ManageReview): string {
   ].join('|');
 }
 
-/** Whether the payout's route moved between two reads (the route, or a
- *  queued payout's delay, signer or wallet). */
+/** Whether the payout's route moved between two reads (the route, how
+ *  long a queued payout waits, its signer or its wallet). */
 export function manageRouteChanged(a: ManageReview, b: ManageReview): boolean {
   if (a.route === null || b.route === null) return a.route !== b.route;
-  return routeChanged({ route: a.route, protection: a.facts.protection }, { route: b.route, protection: b.facts.protection });
+  return routeChanged({ route: a.route, protection: a.facts.protection, exit: a.facts.exit }, { route: b.route, protection: b.facts.protection, exit: b.facts.exit });
 }
 
 const BLOCK_KEY: Record<Exclude<ManageBlock['kind'], 'balance' | 'aboveUnlent'>, CopyKey> = {
@@ -123,13 +138,16 @@ const BLOCK_KEY: Record<Exclude<ManageBlock['kind'], 'balance' | 'aboveUnlent'>,
  *  on them; empty when the review's verdict allows it. */
 export function manageBlockers(r: ManageReview, meta: TokenMetaMap | null, copy: Copy): string[] {
   const { text, format } = copy;
+  const exact = (v: bigint) => exactTokenAmount(v, r.draft.lending, meta, format);
   const amt = (v: bigint) => tokenAmount(v, r.draft.lending, meta, format);
   const out = r.blocks.map((b) => {
     if (b.kind === 'balance') return format('autoLend.blockBalance', { have: amt(b.balance), need: amt(r.draft.amount) });
     if (b.kind === 'aboveUnlent') return format('autoLend.mBlockAboveUnlent', { unlent: amt(b.unlent) });
     if (b.kind === 'protocolPaused' && r.draft.kind === 'stop') return text('autoLend.mBlockPausedStop');
+    if (b.kind === 'assetPaused') return [text(BLOCK_KEY.assetPaused), ...b.pauses.map((p) => assetPauseReason(p, copy))].join(' ');
     return text(BLOCK_KEY[b.kind]);
   });
+  if (out.length === 0 && r.short !== null) out.push(format('arrives.short', { arrives: exact(r.short), amount: exact(r.draft.amount) }));
   if (out.length === 0 && r.verdict.kind === 'refused') out.push(format('autoLend.blockRefused', { reason: r.verdict.reason }));
   if (out.length === 0 && r.verdict.kind === 'unreadable') out.push(format('flow.unreadable', { reason: r.verdict.reason }));
   return out;
@@ -173,15 +191,16 @@ export function manageReceipt(r: ManageReview, meta: TokenMetaMap | null, copy: 
     if (d.amount > 0n) {
       // The plain wallet route is named here; the shared copy names only
       // what the mode changes.
-      const where = r.route === null ? null : r.route === 'wallet' ? text('autoLend.mToWallet') : routedDestination(r.route, f.protection, copy);
+      const where = r.route === null ? null : r.route === 'wallet' ? text('autoLend.mToWallet') : routedDestination(r.route, f.protection, copy, { exit: f.exit });
       rows.push({ label: text('autoLend.mRowTakeBack'), value: amount(d.amount), binding: true });
+      if (d.least !== undefined && r.route !== 'recovery') rows.push({ label: text('arrives.row'), value: amount(d.least), binding: true });
       rows.push({
         label: text('autoLend.mRowTo'),
         value: where === null ? { kind: 'unknown', why: text('receipt.unknown') } : { kind: 'text', text: where },
         binding: true,
       });
       rows.push({ label: text('autoLend.mRowUnlentAfter'), value: amount(f.unlent - (d.amount > f.unlent ? f.unlent : d.amount)), binding: false });
-      if (r.route !== null) consequences.push(...routeNotes(r.route, f.protection, copy));
+      if (r.route !== null) consequences.push(...routeNotes(r.route, f.protection, copy, { exit: f.exit, atOnce: limitAtOnce(f.exit, (v) => tokenAmount(v, d.lending, meta, format)) }));
     } else if (d.kind === 'stop' && f.unlent > 0n) {
       consequences.push(format('autoLend.mLoseStopKeeps', { amount: tokenAmount(f.unlent, d.lending, meta, format) }));
     }

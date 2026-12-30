@@ -1,8 +1,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSettingsVersion} from "./helpers/LibTestSettingsVersion.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
+import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
+import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
+import {LibVaultWaiting} from "../src/vault/LibVaultWaiting.sol";
+import {LibVaultProtectionStorage} from "../src/vault/LibVaultProtectionStorage.sol";
+import {VaultProtectionReads} from "../src/vault/VaultProtectionReads.sol";
+import {VaultReplacement} from "../src/vault/VaultReplacement.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
+import {VaultOwnLimits} from "../src/vault/VaultOwnLimits.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
@@ -65,8 +74,7 @@ contract RecoveryClaimTest is SetupTest {
         vm.warp(vm.getBlockTimestamp() + 2 * 2 days);
         P.enable(address(diamond), acct, DELAY);
         P.addSigner(address(diamond), acct, acct, signerA, DELAY);
-        vm.prank(acct);
-        VaultDepositoryFacet(address(diamond)).depositToVault(K20, address(tok), 0, 100 ether);
+        LibTestSettingsVersion.deposit(address(diamond), acct, K20, address(tok), 0, 100 ether);
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────
@@ -112,10 +120,24 @@ contract RecoveryClaimTest is SetupTest {
         return abi.encodeCall(VaultRecovery.setRecoveryClaim, (allowed, wait, P.direct(key)));
     }
 
-    /// @dev The owner switches the claim on with `wait`, then the delay passes.
+    /// @dev The owner switches the claim on with `wait`, the delay passes,
+    ///      and the owner applies it.
     function _allow(uint32 wait) internal {
         _protect(acct, _setData(acct, true, wait));
         vm.warp(vm.getBlockTimestamp() + DELAY);
+        _applyClaim();
+    }
+
+    function _applyClaim() internal {
+        P.applyChange(address(diamond), acct, LibVaultProtectionStorage.CHANGE_CLAIM, address(0));
+    }
+
+    function _expectNoClaimChange() internal {
+        _expectRevert(
+            acct,
+            P.applyData(LibVaultProtectionStorage.CHANGE_CLAIM, address(0), acct),
+            abi.encodeWithSelector(LibVaultWaiting.NothingWaiting.selector, uint64(0))
+        );
     }
 
     function _askData(address key) internal pure returns (bytes memory) {
@@ -139,7 +161,7 @@ contract RecoveryClaimTest is SetupTest {
         view
         returns (bool allowed, uint32 wait, uint64 requestedAt, uint64 runnableAt, uint64 lapsesAt, uint64 pauseUntil)
     {
-        (allowed, wait,,,, requestedAt, runnableAt, lapsesAt, pauseUntil) = vault.protectionRecoveryClaim();
+        (allowed, wait,,,, requestedAt, runnableAt, lapsesAt, pauseUntil) = VaultProtectionReads(address(vault)).protectionRecoveryClaim();
     }
 
     function _open() internal view returns (uint64 requestedAt) {
@@ -172,12 +194,51 @@ contract RecoveryClaimTest is SetupTest {
         vm.warp(vm.getBlockTimestamp() + DELAY);
         (bool allowed,,,,,) = _claim();
         assertFalse(allowed, "cancelled");
+        _expectNoClaimChange();
         // A lock drops it.
         _protect(acct, _setData(acct, true, WAIT));
         P.lock(address(diamond), acct, signerA);
         vm.warp(vm.getBlockTimestamp() + DELAY);
         (allowed,,,,,) = _claim();
         assertFalse(allowed, "dropped by the lock");
+        _expectRevert(
+            acct,
+            P.applyData(LibVaultProtectionStorage.CHANGE_CLAIM, address(0), acct),
+            _err(VaultProtectionBase.Locked.selector)
+        );
+    }
+
+    /// Switching it on is the owner's step, and it lapses one delay after its
+    /// wait.
+    /// @custom:spec VLT-640 extra
+    function test_02_onlyTheOwnerSwitchesItOn_andItLapses() public {
+        _protect(acct, _setData(acct, true, WAIT));
+        uint64 at = uint64(vm.getBlockTimestamp()) + DELAY;
+        _expectRevert(
+            acct,
+            P.applyData(LibVaultProtectionStorage.CHANGE_CLAIM, address(0), acct),
+            abi.encodeWithSelector(LibVaultWaiting.StillWaiting.selector, at)
+        );
+        vm.warp(at);
+        (bool allowed,,,,,) = _claim();
+        assertFalse(allowed, "it never comes on by itself");
+        address[3] memory others = [signerA, rec, stranger];
+        for (uint256 i; i < 3; ++i) {
+            _expectRevert(
+                others[i],
+                P.applyData(LibVaultProtectionStorage.CHANGE_CLAIM, address(0), others[i]),
+                abi.encodeWithSelector(VaultProtectionBase.NotOwner.selector, others[i])
+            );
+        }
+        vm.warp(uint256(at) + DELAY + 1);
+        _expectRevert(
+            acct,
+            P.applyData(LibVaultProtectionStorage.CHANGE_CLAIM, address(0), acct),
+            abi.encodeWithSelector(LibVaultWaiting.NothingWaiting.selector, at + DELAY)
+        );
+        _allow(WAIT);
+        (allowed,,,,,) = _claim();
+        assertTrue(allowed, "asked again and applied");
     }
 
     function test_02_offAndLengthenAreImmediate_shortenWaits() public {
@@ -205,6 +266,9 @@ contract RecoveryClaimTest is SetupTest {
         (, uint32 wait,,,,) = _claim();
         assertEq(wait, WAIT, "the old wait applies");
         vm.warp(vm.getBlockTimestamp() + DELAY);
+        (, wait,,,,) = _claim();
+        assertEq(wait, WAIT, "until the owner applies the shorter one");
+        _applyClaim();
         (, wait,,,,) = _claim();
         assertEq(wait, 30 days);
     }
@@ -250,7 +314,8 @@ contract RecoveryClaimTest is SetupTest {
         P.enable(address(diamond), other, 2 days);
         vm.prank(other);
         v.protect(abi.encodeCall(VaultRecovery.setRecoveryClaim, (true, WAIT, P.direct(other))));
-        vm.warp(vm.getBlockTimestamp() + 2 days); // the claim on; the address still pending
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        P.applyChange(address(diamond), other, LibVaultProtectionStorage.CHANGE_CLAIM, address(0)); // the address still pending
         address rec2 = vm.addr(REC2_KEY);
         vm.prank(rec2);
         vm.expectRevert(VaultProtectionBase.RecoveryChangePending.selector);
@@ -328,14 +393,14 @@ contract RecoveryClaimTest is SetupTest {
                 code.REPLACEMENT_TYPEHASH(), uint8(1), nominee, uint32(0), vault.protectionNonce(acct, purpose), uint64(vm.getBlockTimestamp() + 400 days)
             )
         );
-        _protect(stranger, abi.encodeCall(VaultProtection.replacement, (uint8(1), nominee, _sign(OWNER_KEY, h))));
+        _protect(stranger, abi.encodeCall(VaultReplacement.replacement, (uint8(1), nominee, _sign(OWNER_KEY, h))));
         _ask();
         uint64 at = _open();
         assertTrue(at != 0, "a signed write dropped nothing");
         vm.warp(vm.getBlockTimestamp() + DELAY);
         vm.expectEmit(address(vault));
         emit RecoveryClaimEnded(acct, at, address(0), 4, uint64(vm.getBlockTimestamp() + 30 days));
-        P.finalizeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), acct);
         assertEq(_open(), 0);
     }
 
@@ -345,7 +410,7 @@ contract RecoveryClaimTest is SetupTest {
         uint64 at = _open();
         vm.expectEmit(address(vault));
         emit RecoveryClaimEnded(acct, at, signerA, 5, uint64(vm.getBlockTimestamp() + 30 days));
-        _protect(signerA, abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(signerA))));
+        _protect(signerA, abi.encodeCall(VaultRecovery.clawback, (rec, _assets(), P.direct(signerA))));
         assertEq(_open(), 0);
     }
 
@@ -355,7 +420,7 @@ contract RecoveryClaimTest is SetupTest {
         _allow(WAIT);
         bytes[4] memory calls = [
             abi.encodeCall(VaultProtection.setDelay, (uint32(4 days), P.direct(acct))),
-            abi.encodeCall(VaultProtection.addAllowlisted, (makeAddr("dest"), P.direct(acct))),
+            abi.encodeCall(VaultOwnLimits.addAllowlisted, (makeAddr("dest"), P.direct(acct))),
             abi.encodeCall(VaultProtection.signerChange, (uint8(1), makeAddr("s2"), P.direct(acct))),
             abi.encodeCall(VaultProtection.lock, (P.direct(acct)))
         ];
@@ -405,12 +470,12 @@ contract RecoveryClaimTest is SetupTest {
         );
         // Signed before the claim, submitted after: takes effect, drops nothing.
         _ask();
-        _protect(stranger, abi.encodeCall(VaultProtection.addAllowlisted, (dest, a)));
+        _protect(stranger, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, a)));
         assertTrue(_open() != 0, "a signed write drops nothing");
         // A spent signature is refused and drops nothing.
         _expectRevert(
             stranger,
-            abi.encodeCall(VaultProtection.addAllowlisted, (dest, a)),
+            abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, a)),
             abi.encodeWithSelector(VaultProtectionBase.BadSignature.selector, acct)
         );
         assertTrue(_open() != 0);
@@ -426,6 +491,32 @@ contract RecoveryClaimTest is SetupTest {
         );
         _protect(stranger, abi.encodeCall(VaultRecovery.setRecoveryClaim, (false, uint32(0), off)));
         assertEq(_open(), 0, "the signed switch-off ended it");
+    }
+
+    /// A write the owner's wallet sends itself ends the claim, whatever proof
+    /// it carries: its own signature here, a signer's in the second case.
+    /// @custom:spec VLT-642 extra
+    function test_07_aSignedWriteTheOwnerSubmitsItselfDrops() public {
+        _allow(WAIT);
+        _ask();
+        address dest = makeAddr("dest");
+        uint64 expiry = uint64(vm.getBlockTimestamp() + 400 days);
+        VaultProtectionBase.Auth memory own = _sign(
+            OWNER_KEY,
+            keccak256(
+                abi.encode(
+                    code.ALLOWLIST_ADD_TYPEHASH(),
+                    dest,
+                    vault.protectionNonce(acct, code.PURPOSE_ALLOWLIST_ADD()),
+                    expiry
+                )
+            )
+        );
+        uint64 at = _open();
+        vm.expectEmit(address(vault));
+        emit RecoveryClaimEnded(acct, at, acct, 1, uint64(vm.getBlockTimestamp() + 30 days));
+        _protect(acct, abi.encodeCall(VaultOwnLimits.addAllowlisted, (dest, own)));
+        assertEq(_open(), 0, "the owner's own call ended it");
     }
 
     function test_07_aCancelSignedForAnotherClaimIsRefused() public {
@@ -544,6 +635,25 @@ contract RecoveryClaimTest is SetupTest {
         assertEq(_open(), 0);
     }
 
+    /// @notice The run waits for a screen that can be read; the owner's own
+    ///         clawback does not.
+    /// @custom:spec VLT-644 extra
+    function test_11_aRunIsRefusedWhileTheScreenCannotBeRead() public {
+        _matured();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setRevertOnRead(true);
+        _expectRevert(rec, _runData(rec), _err(IVaipakamErrors.SanctionsOracleUnavailable.selector));
+        assertEq(tok.balanceOf(address(vault)), 100 ether, "nothing moved");
+        uint256 snap = vm.snapshotState();
+        _protect(acct, abi.encodeCall(VaultRecovery.clawback, (rec, _assets(), P.direct(acct))));
+        assertEq(tok.balanceOf(rec), 100 ether, "the owner's own clawback runs");
+        vm.revertToState(snap);
+        m.setRevertOnRead(false);
+        _protect(rec, _runData(rec));
+        assertEq(tok.balanceOf(rec), 100 ether, "the claim runs once the screen reads");
+    }
+
     function test_11_aSignedRunNamesTheClaimAndTheAssets() public {
         _matured();
         uint8 purpose = recCode.PURPOSE_RECOVERY_CLAIM();
@@ -580,7 +690,7 @@ contract RecoveryClaimTest is SetupTest {
         _allow(WAIT);
         _ask();
         vm.prank(acct);
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(acct, K20, address(tok), 0, 10 ether, acct);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(acct, K20, address(tok), 0, 10 ether, acct, 10 ether);
         assertTrue(_open() != 0, "a withdrawal drops nothing");
     }
 
@@ -591,7 +701,7 @@ contract RecoveryClaimTest is SetupTest {
         _ask();
         P.requestDisable(address(diamond), acct, acct); // a direct call: drops the claim
         vm.warp(vm.getBlockTimestamp() + DELAY);
-        P.finalizeSettings(address(diamond), acct);
+        P.applySettings(address(diamond), acct);
         (bool allowed, uint32 wait,,,,) = _claim();
         assertFalse(allowed);
         assertEq(wait, 0);
@@ -604,7 +714,7 @@ contract RecoveryClaimTest is SetupTest {
 
     function test_15_aRecoveredAccountNeitherChangesNorAsks() public {
         _allow(WAIT);
-        _protect(signerA, abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(signerA))));
+        _protect(signerA, abi.encodeCall(VaultRecovery.clawback, (rec, _assets(), P.direct(signerA))));
         _expectRevert(acct, _setData(acct, false, 0), _err(VaultProtectionBase.RecoveredAccount.selector));
         _expectRevert(rec, _askData(rec), _err(VaultProtectionBase.RecoveredAccount.selector));
     }
@@ -681,15 +791,32 @@ contract RecoveryClaimTest is SetupTest {
         assertEq(_open(), 0, "the owner's cancel");
     }
 
+    /// @custom:spec VLT-641 extra
+    function test_17_whilePaused_theRecoveryAddressCannotAsk() public {
+        _allow(WAIT);
+        AdminFacet(address(diamond)).pause();
+        _expectRevert(rec, _askData(rec), _err(VaultProtectionBase.LooseningPaused.selector));
+        AdminFacet(address(diamond)).unpause();
+        // A pause that cannot be read counts as one.
+        vm.mockCallRevert(address(diamond), abi.encodeWithSelector(AdminFacet.paused.selector), "");
+        _expectRevert(rec, _askData(rec), _err(VaultProtectionBase.LooseningPaused.selector));
+        vm.clearMockedCalls();
+        assertEq(_open(), 0);
+        _ask();
+        assertGt(_open(), 0, "asked once the pause has ended");
+    }
+
     function test_17_whilePaused_aSignersCancelAndAnOwnersCallEndIt() public {
         _allow(WAIT);
         _ask();
         AdminFacet(address(diamond)).pause();
         _protect(signerA, _cancelData(signerA));
         assertEq(_open(), 0, "the signer's cancel");
+        AdminFacet(address(diamond)).unpause();
         vm.warp(vm.getBlockTimestamp() + 30 days);
         _ask();
-        _protect(acct, abi.encodeCall(VaultProtection.addAllowlisted, (makeAddr("dest"), P.direct(acct))));
+        AdminFacet(address(diamond)).pause();
+        _protect(acct, abi.encodeCall(VaultProtection.setDelay, (DELAY + 1 days, P.direct(acct))));
         assertEq(_open(), 0, "the owner's direct call");
     }
 
@@ -730,7 +857,7 @@ contract RecoveryClaimTest is SetupTest {
     function test_18_theOwnersOwnClawbackIgnoresTheOutage() public {
         address guard = LibTestPriceGuard.guardOf(address(diamond));
         vm.mockCallRevert(guard, abi.encodeWithSelector(IPriceGuard.sequencerOutageWindow.selector), "");
-        _protect(acct, abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(acct))));
+        _protect(acct, abi.encodeCall(VaultRecovery.clawback, (rec, _assets(), P.direct(acct))));
         assertEq(tok.balanceOf(rec), 100 ether);
     }
 
@@ -753,8 +880,23 @@ contract RecoveryClaimTest is SetupTest {
         _protect(s2, abi.encodeCall(VaultProtection.signerChange, (uint8(2), s2, P.direct(s2))));
         _ask();
         vm.warp(vm.getBlockTimestamp() + DELAY);
-        // ...and a stranger finalizes it and settles the address.
-        _protect(stranger, abi.encodeCall(VaultProtection.finalizeSigner, (s2)));
+        // ...applies it by a signature a stranger submits, and a stranger
+        // settles the address.
+        purpose = code.PURPOSE_APPLY();
+        a = _sign(
+            OWNER_KEY,
+            keccak256(
+                abi.encode(
+                    code.APPLY_CHANGE_TYPEHASH(),
+                    code.CHANGE_SIGNER_ADD(),
+                    s2,
+                    VaultProtectionReads(address(vault)).changeAskedAt(code.CHANGE_SIGNER_ADD(), s2),
+                    vault.protectionNonce(acct, purpose),
+                    uint64(vm.getBlockTimestamp() + 400 days)
+                )
+            )
+        );
+        _protect(stranger, abi.encodeCall(VaultProtection.applyChange, (LibVaultProtectionStorage.CHANGE_SIGNER_ADD, s2, a)));
         _protect(stranger, abi.encodeCall(VaultRecovery.settleRecoveryAddress, ()));
         assertTrue(_open() != 0, "nothing dropped");
     }
@@ -766,7 +908,7 @@ contract RecoveryClaimTest is SetupTest {
         address nominee = makeAddr("nominee");
         P.propose(address(diamond), acct, acct, nominee);
         vm.warp(vm.getBlockTimestamp() + DELAY);
-        P.finalizeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), acct);
         (bool allowed,,,,,) = _claim();
         assertTrue(allowed, "the setting survives a replacement");
         _ask();

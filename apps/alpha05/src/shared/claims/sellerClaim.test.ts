@@ -19,11 +19,12 @@ const words = { amount: (_a: Hex, v: bigint) => `${v}` };
 function row(over: Partial<SellerRow> = {}, loan: Partial<LoanDetails> = {}): SellerRow {
   return {
     loanId: 7n,
-    loan: { status: 0, principalAsset: WETH, treasuryFeeBpsAtInit: 200, ...loan } as LoanDetails,
+    loan: { status: 0, principalAsset: WETH, treasuryFeeBps: 200, ...loan } as LoanDetails,
     claims: [{ seller: ME, grossOwed: 1000n }],
     claimAsset: null,
-    held: [{ asset: WETH, amount: 0n }],
+    held: [{ asset: WETH, amount: 0n, waiting: 0n }],
     share: null,
+    slices: [],
     ...over,
   };
 }
@@ -55,18 +56,18 @@ describe('seller claim rules', () => {
   });
 
   it('pays what waits in the vault, and nothing more, while the loan runs', () => {
-    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n }] }), ME, false, copy, 1))).toBe('open');
+    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n, waiting: 0n }] }), ME, false, copy, 1))).toBe('open');
     expect(code(sellerVerdict(row(), ME, false, copy, 1))).toBe('NothingToClaimAsSeller');
     expect(sellerVerdict(row(), ME, false, copy, 1).refusals[0]!.reason).toBe('sellerClaim.laterInterest');
     expect(sellerVerdict(row({}, { status: 4 }), ME, false, copy, 1).refusals[0]!.reason).toBe('sellerClaim.fallbackWaits');
   });
 
   it('stops under the pause and says so when a read failed', () => {
-    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n }] }), ME, false, copy, 1, 'flagged'))).toBe('SanctionedAddress');
-    expect(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n }] }), ME, false, copy, 1, 'outage').refusals[0]!.reason).toBe('frozen.claimOutage');
-    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n }] }), ME, true, copy, 1, 'flagged'))).toBe('EnforcedPause');
-    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n }] }), ME, false, copy, 1, 'unknown'))).toBe('open');
-    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n }] }), ME, true, copy, 1))).toBe('EnforcedPause');
+    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n, waiting: 0n }] }), ME, false, copy, 1, 'flagged'))).toBe('SanctionedAddress');
+    expect(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n, waiting: 0n }] }), ME, false, copy, 1, 'outage').refusals[0]!.reason).toBe('frozen.claimOutage');
+    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n, waiting: 0n }] }), ME, true, copy, 1, 'flagged'))).toBe('EnforcedPause');
+    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n, waiting: 0n }] }), ME, false, copy, 1, 'unknown'))).toBe('open');
+    expect(code(sellerVerdict(row({ held: [{ asset: WETH, amount: 50n, waiting: 0n }] }), ME, true, copy, 1))).toBe('EnforcedPause');
     expect(code(sellerVerdict(row(), ME, null, copy, 1))).toBe('unknown');
     expect(code(sellerVerdict(row({ held: null }), ME, false, copy, 1))).toBe('unknown');
   });
@@ -92,16 +93,33 @@ describe('seller claim rules', () => {
   });
 
   it('leaves an in-kind split to the moment it runs, and an unread share unknown', () => {
-    expect(splitPart(row({ claimAsset: TLIQ, share: 10n }, { status: 2 }), ME)).toEqual({ kind: 'inKind', asset: TLIQ });
+    expect(splitPart(row({ claimAsset: TLIQ, share: 10n }, { status: 2 }), ME)).toEqual({ kind: 'inKind' });
     expect(code(sellerVerdict(row({ claimAsset: TLIQ, share: 10n }, { status: 2 }), ME, false, copy, 1))).toBe('open');
     expect(splitPart(row({ claimAsset: WETH, share: null }, { status: 1 }), ME)).toEqual({ kind: 'unknown' });
     expect(splitPart(row(), ME)).toBeNull();
   });
 
+  it('splits a basket’s collateral in kind, and nothing when no share is left to split', () => {
+    expect(splitPart(row({ claimAsset: WETH, share: 0n, slices: [0n, 4n] }, { status: 2 }), ME)).toEqual({ kind: 'inKind' });
+    expect(splitPart(row({ claimAsset: WETH, share: 1n, slices: null }, { status: 2 }), ME)).toEqual({ kind: 'unknown' });
+    const spent = row({ claimAsset: TLIQ, share: 0n }, { status: 2 });
+    expect(splitPart(spent, ME)).toEqual({ kind: 'exact', amount: 0n, unpaid: 980n });
+    expect(code(sellerVerdict(spent, ME, false, copy, 1))).toBe('NothingToClaimAsSeller');
+  });
+
+  it('states a part that waits in another vault, and never offers it as ready', () => {
+    const waits = row({ claims: [], held: [{ asset: WETH, amount: 0n, waiting: 9n }] });
+    expect(sellerRowShown(waits, ME)).toBe(true);
+    expect(sellerVerdict(waits, ME, false, copy, 1).refusals[0]!.reason).toBe('sellerClaim.waits');
+    const both = review(row({ held: [{ asset: WETH, amount: 40n, waiting: 9n }] }));
+    expect(sellerPays(both)).toEqual([{ asset: WETH, amount: 40n }]);
+    expect(sellerClaimReceipt(both, ME, words, copy).rows.map((x) => x.label)).toContain('sellerClaim.rowWaiting');
+  });
+
   it('lists a loan while a claim is open, money waits or a read failed', () => {
     expect(sellerRowShown(row(), ME)).toBe(true);
     expect(sellerRowShown(row({ claims: [] }), ME)).toBe(false);
-    expect(sellerRowShown(row({ claims: [], held: [{ asset: WETH, amount: 1n }] }), ME)).toBe(true);
+    expect(sellerRowShown(row({ claims: [], held: [{ asset: WETH, amount: 1n, waiting: 0n }] }), ME)).toBe(true);
     expect(sellerRowShown(row({ loan: null }), ME)).toBe(true);
     expect(
       mineGross(
@@ -176,21 +194,22 @@ describe('seller withdrawal record', () => {
     const other = log(SELLER, DIAMOND, 'SellerInterestWithdrawn', { loanId: 8n, seller: ME, asset: WETH, amount: 1n });
     expect(sellerLogs([withdrawn(40n), other, closedEv(520n, false)], DIAMOND, 7n, ME)).toEqual({
       closed: [{ netOwed: 980n, asset: WETH, paid: 520n, credited: 520n, fullyPaid: false }],
+      paidOpen: [],
       withdrawn: [{ asset: WETH, amount: 40n }],
     });
   });
 
   it('measures a running loan’s withdrawal against what waited in the vault', () => {
-    const r = review(row({ held: [{ asset: WETH, amount: 40n }] }));
+    const r = review(row({ held: [{ asset: WETH, amount: 40n, waiting: 0n }] }));
     expect(sellerPays(r)).toEqual([{ asset: WETH, amount: 40n }]);
     const legs = measureSellerClaim(r, [withdrawn(40n), released(40n)], DIAMOND, ME, words, copy);
     expect(legs.map((l) => l.status)).toEqual(['done']);
     expect(legs[0]!.label).toBe('payout.legCredit{"what":"40"}');
-    expect(measureSellerClaim(r, [], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
+    expect(measureSellerClaim(r, [], DIAMOND, ME, words, copy)[0]!.status).toBe('unknown');
     // A wallet transfer, another class or another loan is not the release.
-    expect(measureSellerClaim(r, [withdrawn(40n), transfer(40n)], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
-    expect(measureSellerClaim(r, [withdrawn(40n), released(40n, 2)], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
-    expect(measureSellerClaim(r, [withdrawn(40n), released(40n, 19, 8n)], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
+    expect(measureSellerClaim(r, [withdrawn(40n), transfer(40n)], DIAMOND, ME, words, copy)[0]!.status).toBe('unknown');
+    expect(measureSellerClaim(r, [withdrawn(40n), released(40n, 2)], DIAMOND, ME, words, copy)[0]!.status).toBe('unknown');
+    expect(measureSellerClaim(r, [withdrawn(40n), released(40n, 19, 8n)], DIAMOND, ME, words, copy)[0]!.status).toBe('unknown');
   });
 
   it('measures an ended loan’s split and states a short claim', () => {
@@ -214,6 +233,14 @@ describe('seller withdrawal record', () => {
     // A split that paid another figure is said beside the review's.
     const off = measureSellerClaim(r, [closedEv(400n, false), withdrawn(400n), released(400n)], DIAMOND, ME, words, copy);
     expect(off[0]!.status).toBe('unknown');
+  });
+
+  it('says a claim the split paid and left open', () => {
+    const r = review(row({ claimAsset: WETH, share: 500n }, { status: 1 }));
+    const paid = log(SELLER, DIAMOND, 'SellerInterestPaid', { loanId: 7n, seller: ME, asset: WETH, gross: 510n, net: 500n, credited: 500n });
+    const legs = measureSellerClaim(r, [paid, withdrawn(500n), released(500n)], DIAMOND, ME, words, copy);
+    expect(legs.map((l) => l.status)).toEqual(['done', 'done']);
+    expect(legs[0]!.label).toContain('legPaidOpen');
   });
 
   it('states the owed figure net, the split and what stays unpaid in the receipt', () => {

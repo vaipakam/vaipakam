@@ -233,10 +233,10 @@ contract SaleWalkDifferentialTest is Test {
         assertGt(left1, left0, "the walk stopped once every size was decided");
     }
 
-    /// @notice Raw-unit sizes at any price, on thin pools: a whole stretch's
-    ///         intake rounds down, so a run of stretches can pay a small
-    ///         rest from intake that rounds to nothing. The early-fail rule
-    ///         must leave such a size open (Codex #4596 r1).
+    /// @notice Raw-unit sizes at any price, on thin pools, where a rounding is
+    ///         the largest share of a stretch it can be: the early-fail rule
+    ///         still decides a size only as the whole walk does (Codex #4596
+    ///         r1).
     function testFuzz_sameVerdicts_rawUnitSizesAnyPrice(uint256 seed) public {
         SaleWalkHarness.Case memory c = _case(seed);
         // forge-lint: disable-next-line(unsafe-typecast)
@@ -252,9 +252,9 @@ contract SaleWalkDifferentialTest is Test {
     }
 
     /// @notice Codex #4596 r1: two raw units at tick 250,000 on a pool whose
-    ///         liquidity starts just below the average. Each thin stretch's
-    ///         intake rounds to nothing while it pays, and together they
-    ///         absorb the rest at the range end. Both walks pass it.
+    ///         liquidity starts 220 ticks below the average, which is past the
+    ///         200 basis points allowed. No rounding in the thin stretches
+    ///         gives the size away: both walks fail it.
     function test_thinStretchesPayARawUnitRest() public {
         SaleWalkHarness.Case memory c;
         c.spacing = 1;
@@ -276,11 +276,83 @@ contract SaleWalkDifferentialTest is Test {
         c.pool = address(pool);
         (uint8[8] memory v0, uint256[8] memory i0,) = h.earlier(c);
         (uint8[8] memory v1, uint256[8] memory i1,) = h.walked(c);
-        assertEq(v0[0], 1, "the earlier walk passes it");
+        assertEq(v0[0], 2, "the earlier walk fails it");
+        assertGt(i0[0], c.limit, "past the bound");
+        assertGt(i1[0], c.limit, "in both walks");
         assertEq(v1[0], v0[0], "same verdict, capped figure");
-        assertEq(i1[0], i0[0], "same impact, capped figure");
         assertEq(v1[4], v0[4], "same verdict, live figure");
-        assertEq(i1[4], i0[4], "same impact, live figure");
+    }
+
+    /// @dev The size at the bound: 0.05% fee, 200 bps allowed, one level all
+    ///      the way, and one unit of liquidity more over [-10, 10] when `added`.
+    function _atTheBound(bool added) private returns (SaleWalkHarness.Case memory c) {
+        c.spacing = 10;
+        c.fee = 500;
+        c.down = true;
+        c.limit = 200;
+        c.range = LibPoolRange.saleRangeTicks(c.limit);
+        c.level = 2_511_564_102_566 + (added ? 1 : 0);
+        c.cap = type(uint128).max;
+        c.bound = LibPoolRange.READ_CEILING;
+        c.amounts = [uint256(50_000_000_000), 0, 0, 0];
+        SyntheticTickPool pool = new SyntheticTickPool();
+        if (added) pool.setTick(-10, 10, int128(1));
+        c.pool = address(pool);
+    }
+
+    /// @notice One unit of liquidity added beside the mean does not turn a
+    ///         size that passes at the bound into one that fails.
+    /// @custom:spec PRC-544 functional
+    function test_addedLiquidityAtTheBoundKeepsTheSizePassing() public {
+        for (uint256 i; i < 2; ++i) {
+            SaleWalkHarness.Case memory c = _atTheBound(i == 1);
+            (uint8[8] memory v0,,) = h.earlier(c);
+            (uint8[8] memory v1,,) = h.walked(c);
+            assertEq(v0[0], 1, "the earlier walk passes it");
+            assertEq(v1[0], 1, "the capped figure passes it");
+            assertEq(v1[4], 1, "the live figure passes it");
+        }
+    }
+
+    /// @notice Liquidity added over any stretch of a sale's path never turns
+    ///         a passing size into a failing one, at sizes near the bound,
+    ///         where a rounding shows.
+    /// @custom:spec PRC-544 functional
+    function testFuzz_addedLiquidityNeverLowersAReading(uint256 seed) public {
+        SaleWalkHarness.Case memory c;
+        c.spacing = 10;
+        c.fee = 500;
+        c.down = seed & 1 == 1;
+        c.limit = 200;
+        c.range = LibPoolRange.saleRangeTicks(c.limit);
+        c.level = 1e9 + (seed >> 8) % 1e15;
+        c.cap = type(uint128).max;
+        c.bound = LibPoolRange.READ_CEILING;
+        SyntheticTickPool bare = new SyntheticTickPool();
+        c.pool = address(bare);
+        // The largest size that passes on the bare level, found by halving.
+        (uint256 lo, uint256 hi) = (0, c.level);
+        while (hi - lo > 1) {
+            uint256 mid = (lo + hi) / 2;
+            c.amounts = [mid, 0, 0, 0];
+            (uint8[8] memory v,,) = h.walked(c);
+            if (v[4] == 1) lo = mid;
+            else hi = mid;
+        }
+        if (lo == 0) return;
+        c.amounts = [lo, 0, 0, 0];
+        // One more position over a stretch of the path.
+        int24 near = int24(int256((seed >> 72) % 15)) * 10;
+        int24 far = near + 10 + int24(int256((seed >> 104) % 10)) * 10;
+        int128 more = int128(int256(1 + (seed >> 136) % 1000));
+        SyntheticTickPool pool = new SyntheticTickPool();
+        if (near == 0) c.level += uint128(more);
+        else pool.setTick(c.down ? -near : near, 10, c.down ? -more : more);
+        pool.setTick(c.down ? -far : far, 10, c.down ? more : -more);
+        c.pool = address(pool);
+        (uint8[8] memory w,,) = h.walked(c);
+        assertEq(w[0], 1, "still passes, capped figure");
+        assertEq(w[4], 1, "still passes, live figure");
     }
 
     /// @notice A read bound of zero: both walks stop at once, and every size

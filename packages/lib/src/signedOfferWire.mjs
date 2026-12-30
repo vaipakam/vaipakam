@@ -1,7 +1,7 @@
 /**
  * A signed offer as the platform stores it (#1131, #1481).
  *
- * The maker signs a 55-field `SignedOffer` struct (EIP-712, struct order
+ * The maker signs a 61-field `SignedOffer` struct (EIP-712, struct order
  * exactly as `LibSignedOffer.SignedOffer` declares it). The indexer keeps
  * that order as `order_json` — the payload a taker replays on chain — beside
  * the market columns the book filters and sorts on, which are copies of
@@ -29,7 +29,7 @@ import { wholeSeconds } from './clock.mjs';
 import { cadenceMinTermDays } from './cadenceTerm.mjs';
 import { isStoredSignatureShape } from './accountSignatureShape.mjs';
 
-/** The 55 fields, in struct order, with their EIP-712 types. Field order is
+/** The 61 fields, in struct order, with their EIP-712 types. Field order is
  *  load-bearing: it fixes the typehash and so every signature and order hash.
  *  The indexer's typehash test pins this list to the type string it reads
  *  from `LibSignedOffer.sol`. */
@@ -114,6 +114,19 @@ export const SIGNED_OFFER_FIELDS = Object.freeze([
   { name: 'takerRoot', type: 'bytes32' },
   { name: 'listOpenAt', type: 'uint64' },
   { name: 'openToAllAt', type: 'uint64' },
+  // The maker's price-move limit: the most either price may have moved from
+  // the reference prices signed here for a fill to go through. All three or
+  // none (zero).
+  { name: 'maxPriceMoveBps', type: 'uint16' },
+  { name: 'refCollateralPrice1e18', type: 'uint256' },
+  { name: 'refPrincipalPrice1e18', type: 'uint256' },
+  // The version of the maker's vault settings read when it signed. A fill is
+  // refused once a loosening change to the maker's vault has applied since.
+  { name: 'settingsVersion', type: 'uint64' },
+  // Whether the maker agrees to a lent asset, and to a collateral, that is
+  // not liquid. A fill is refused unless each asset stands as signed here.
+  { name: 'lendingAssetIlliquid', type: 'bool' },
+  { name: 'collateralAssetIlliquid', type: 'bool' },
 ].map((f) => Object.freeze(f)));
 
 const ZERO_BYTES32 = `0x${'0'.repeat(64)}`;
@@ -169,7 +182,16 @@ export const NO_TAKER_LIST = Object.freeze({
   openToAllAt: '0',
 });
 
-/** The 55 field names in struct order. */
+/** The price-move fields of an order that sets no such limit. The settings
+ *  version and the two "not liquid" answers have no neutral value on
+ *  purpose: a builder reads them for the vault and the assets it signs for. */
+export const NO_PRICE_LIMIT = Object.freeze({
+  maxPriceMoveBps: '0',
+  refCollateralPrice1e18: '0',
+  refPrincipalPrice1e18: '0',
+});
+
+/** The 61 field names in struct order. */
 export const SIGNED_OFFER_FIELD_NAMES = Object.freeze(SIGNED_OFFER_FIELDS.map((f) => f.name));
 
 /** The stored wire form of each EIP-712 type: an address lowercased, a bool
@@ -200,7 +222,7 @@ function wireValueProblem(type, value) {
   return `a known type (${type})`;
 }
 
-/** The canonical `order_json`: the 55 fields in struct order. Stable key
+/** The canonical `order_json`: the 61 fields in struct order. Stable key
  *  order makes the same order serialize to the same bytes, so two copies are
  *  comparable as strings. The order must already be in wire form. */
 export function canonicalOrderJson(order) {
@@ -252,24 +274,25 @@ function parseOrderOfShape(json, fields) {
 
 /**
  * Read a stored `order_json`. Returns `{ order }` only when the text is the
- * canonical serialization of an object carrying exactly the 55 fields, each
+ * canonical serialization of an object carrying exactly the 61 fields, each
  * in its wire form; otherwise `{ error }`, naming the first problem.
  */
 export function parseStoredOrderJson(json) {
   return parseOrderOfShape(json, SIGNED_OFFER_FIELDS);
 }
 
-/** The fields this release added to the signed order (#4475, #4734, #4810).
- *  The release before it signed the other 49, in the same order. A later
- *  change to the struct replaces this list with its own additions, together
- *  with the migration that clears the shape before it (0164 here). */
+/** The fields this release added to the signed order. The release before it
+ *  signed the other 55, in the same order. A later change to the struct
+ *  replaces this list with its own additions, together with the migration
+ *  that clears the shape before it (0176 here). The book's read rule
+ *  (`signedOfferCurrentSql`) tells a current order by the last of them. */
 export const SIGNED_OFFER_ADDED_FIELDS = Object.freeze([
-  'minLiquidationLtvBps',
-  'maxLiqDiscountBps',
-  'dueBy',
-  'takerRoot',
-  'listOpenAt',
-  'openToAllAt',
+  'maxPriceMoveBps',
+  'refCollateralPrice1e18',
+  'refPrincipalPrice1e18',
+  'settingsVersion',
+  'lendingAssetIlliquid',
+  'collateralAssetIlliquid',
 ]);
 const PREVIOUS_SIGNED_OFFER_FIELDS = Object.freeze(
   SIGNED_OFFER_FIELDS.filter((f) => !SIGNED_OFFER_ADDED_FIELDS.includes(f.name)),
@@ -362,7 +385,11 @@ function signatureProblem(row, order) {
  * judged here (see the header).
  */
 export function signedOfferRowProblem(row) {
-  const parsed = parseStoredOrderJson(row.order_json);
+  return offerRowProblem(row, SIGNED_OFFER_FIELDS);
+}
+
+function offerRowProblem(row, fields) {
+  const parsed = parseOrderOfShape(row.order_json, fields);
   if ('error' in parsed) return parsed.error;
   return (
     columnProblem(row, signedOfferColumns(parsed.order)) ??
@@ -376,9 +403,9 @@ export function signedOfferRowProblem(row) {
 
 /**
  * Whether a stored row is an order exactly as the release before this one
- * wrote it: the older 49-field order in its canonical form, every column that
- * release promoted equal to its field, and nothing in the figures only the
- * current route writes. Returns null when it is, else the first problem.
+ * wrote it: the older 55-field order in its canonical form, with every column
+ * and signature that release stored beside it. Returns null when it is, else
+ * the first problem.
  *
  * Such a row is real, and nobody can take it: the maker signed the older
  * struct, which the contract no longer accepts. The release being replaced can
@@ -388,19 +415,16 @@ export function signedOfferRowProblem(row) {
  * nor a current row stays refused.
  */
 export function previousSignedOfferRowProblem(row) {
-  if (row.min_term_days !== null) return 'min_term_days is set, which only the current route writes';
-  if (row.publication_signature !== null) return 'publication_signature is set, which only the current route writes';
-  const parsed = parseOrderOfShape(row.order_json, PREVIOUS_SIGNED_OFFER_FIELDS);
-  if ('error' in parsed) return parsed.error;
-  // `public_from` is left to its default by that release, and set by 0161 on
-  // the rows it found, so it says nothing about the order.
-  const { public_from: _publicFrom, min_term_days: _minTermDays, ...promoted } = signedOfferColumns({
-    ...parsed.order,
-    ...NO_DUE_BY,
-    ...NO_TAKER_LIST,
-  });
-  if (!isStoredSignatureShape(row.signature)) return 'signature is not one the route stores';
-  return columnProblem(row, promoted) ?? offerSetProblem(row.offer_set);
+  // That release promoted the same columns and stored the same signatures;
+  // only the order's shape differs.
+  return offerRowProblem(row, PREVIOUS_SIGNED_OFFER_FIELDS);
+}
+
+/** Which release signed a stored `order_json`: `current`, `previous` (the
+ *  55-field order), or null when it is in neither release's form. */
+export function storedOrderRelease(json) {
+  if ('order' in parseStoredOrderJson(json)) return 'current';
+  return 'order' in parseOrderOfShape(json, PREVIOUS_SIGNED_OFFER_FIELDS) ? 'previous' : null;
 }
 
 /** The first promoted column that is not the order field it copies, or null. */

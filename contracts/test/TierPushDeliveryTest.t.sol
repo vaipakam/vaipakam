@@ -17,6 +17,7 @@ import {CcipMessenger} from "../src/crosschain/CcipMessenger.sol";
 import {VaipakamRewardMessenger} from "../src/crosschain/VaipakamRewardMessenger.sol";
 import {MockCcipRouter} from "./mocks/MockCcipRouter.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /// @dev A messenger stand-in whose quote burns every unit of gas it is
 ///      given: a lane that fails on its own, however much gas it gets.
@@ -197,7 +198,6 @@ contract TierPushDeliveryTest is SetupTest {
         );
         VPFITokenFacet(address(diamond)).setCanonicalVPFIChain(true);
         VPFITokenFacet(address(diamond)).setVPFIToken(address(vpfiToken));
-        VPFIDiscountFacet(address(diamond)).setVPFIDiscountRate(1e15);
 
         router = new MockCcipRouter();
         router.setFixedFee(FEE);
@@ -282,7 +282,7 @@ contract TierPushDeliveryTest is SetupTest {
 
     function _unstakeAll() internal {
         vm.prank(user);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(STAKE + 1);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(STAKE + 1, user, STAKE + 1);
     }
 
     // ─── One lane down ──────────────────────────────────────────────────
@@ -563,7 +563,7 @@ contract TierPushDeliveryTest is SetupTest {
     function test_NewTableVersion_LowerBps_IsNotBudgetPaid() public {
         _reachTierOne();
         uint16 bpsBefore = _lane(MIRROR_A).delivered.bps;
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(bpsBefore - 1, 0, 0, 0);
+        LibTestFees.setTierDiscounts(address(diamond), bpsBefore - 1, 0, 0, 0);
         uint256 budgetBefore = pb.getProtocolBroadcastBudget();
         vm.prank(user);
         VPFIDiscountFacet(address(diamond)).pokeMyTier();
@@ -588,7 +588,7 @@ contract TierPushDeliveryTest is SetupTest {
             user, MIRROR_A, 2, ProtocolBroadcastFacet.TierPushDeferral.Quote
         );
         vm.prank(user);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault{gas: 30_000_000}(STAKE + 1);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault{gas: 30_000_000}(STAKE + 1, user, STAKE + 1);
         assertEq(IERC20(address(vpfiToken)).balanceOf(user), STAKE + 1, "unstake landed");
     }
 
@@ -608,7 +608,7 @@ contract TierPushDeliveryTest is SetupTest {
             user, MIRROR_A, 2, ProtocolBroadcastFacet.TierPushDeferral.Quote
         );
         vm.prank(user);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault{gas: 3_000_000}(STAKE + 1);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault{gas: 3_000_000}(STAKE + 1, user, STAKE + 1);
         assertEq(IERC20(address(vpfiToken)).balanceOf(user), STAKE + 1, "unstake landed");
         assertEq(stand.sentToB(), 1, "lane B sent");
         assertEq(_lane(MIRROR_B).delivered.nonce, 2, "lane B delivered");
@@ -624,7 +624,7 @@ contract TierPushDeliveryTest is SetupTest {
     ///      the low limits, not a raw out-of-gas somewhere else.
     function test_GasSweep_DowngradeIsNeverSkipped() public {
         _reachTierOne();
-        bytes memory data = abi.encodeCall(VPFIDiscountFacet.withdrawVPFIFromVault, (STAKE + 1));
+        bytes memory data = abi.encodeCall(VPFIDiscountFacet.withdrawVPFIFromVault, (STAKE + 1, user, STAKE + 1));
         uint256 landed;
         uint256 guarded;
         for (uint256 g = 150_000; g <= 3_000_000; g += 15_000) {
@@ -649,7 +649,7 @@ contract TierPushDeliveryTest is SetupTest {
 
     /// @dev Governance changes the discount table: Base's version goes up.
     function _bumpTable() internal {
-        ConfigFacet(address(diamond)).setVpfiTierDiscountBps(99, 0, 0, 0);
+        LibTestFees.setTierDiscounts(address(diamond), 99, 0, 0, 0);
     }
 
     /// @dev Anyone may send Base's version to one mirror; the caller's value

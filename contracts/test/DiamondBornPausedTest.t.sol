@@ -7,6 +7,7 @@ import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -89,6 +90,45 @@ contract DiamondBornPausedTest is Test {
             AdminFacet(address(diamond)).paused(),
             "post-unpause paused() must be false"
         );
+    }
+
+    /// @notice Off the named test networks no unpause opens a platform that
+    ///         was never open: the first opening is `launch`.
+    function test_firstOpeningIsTheLaunch_offTestNetworks() public {
+        _addAccessControlAndAdmin();
+        AccessControlFacet(address(diamond)).initializeAccessControl();
+        AdminFacet admin = AdminFacet(address(diamond));
+        (bool paused_, uint64 epoch) = admin.pauseState();
+        assertTrue(paused_);
+
+        vm.chainId(8453);
+        vm.expectRevert(IVaipakamErrors.NotLaunched.selector);
+        admin.unpause();
+        vm.expectRevert(IVaipakamErrors.NotLaunched.selector);
+        admin.unpauseIfPauseEpoch(epoch);
+        assertTrue(admin.paused());
+
+        // Once opened, every later pause is lifted by the ordinary unpauses.
+        vm.chainId(84532);
+        admin.unpauseIfPauseEpoch(epoch);
+        vm.chainId(8453);
+        admin.pause();
+        (, epoch) = admin.pauseState();
+        admin.unpauseIfPauseEpoch(epoch);
+        admin.pause();
+        admin.unpause();
+        assertFalse(admin.paused());
+    }
+
+    /// @notice A Diamond with no owner, or whose cut facet has no code, could
+    ///         never gain a facet, so neither can be built.
+    function test_constructorRefusesNoOwnerAndNoCutFacetCode() public {
+        address cutFacet = ArtifactDeploy.deploy(type(DiamondCutFacet).name);
+        vm.expectRevert(VaipakamDiamond.ZeroOwner.selector);
+        new VaipakamDiamond(address(0), cutFacet);
+        address empty = makeAddr("no code");
+        vm.expectRevert(abi.encodeWithSelector(VaipakamDiamond.CutFacetHasNoCode.selector, empty));
+        new VaipakamDiamond(address(this), empty);
     }
 
     /// @notice While in the born-paused state, any facet selector

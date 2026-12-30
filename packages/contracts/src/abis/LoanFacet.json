@@ -260,7 +260,7 @@
             "internalType": "uint16"
           },
           {
-            "name": "treasuryFeeBpsAtInit",
+            "name": "treasuryFeeBps",
             "type": "uint16",
             "internalType": "uint16"
           },
@@ -295,14 +295,34 @@
             "internalType": "bool"
           },
           {
-            "name": "liquidationHandlingFeeBpsAtInit",
+            "name": "liquidationHandlingFeeBps",
             "type": "uint16",
             "internalType": "uint16"
           },
           {
-            "name": "maxLiquidatorIncentiveBpsAtInit",
+            "name": "rewardMostBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "rewardBaseBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardAssetCapBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "matchFeeBpsPlusOne",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "graceSchedule",
+            "type": "uint32",
+            "internalType": "uint32"
           }
         ]
       }
@@ -654,6 +674,16 @@
             "name": "boundMaxLiqDiscountBps",
             "type": "uint16",
             "internalType": "uint16"
+          },
+          {
+            "name": "lenderLendingLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "lenderCollateralLiquidity",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
           }
         ]
       }

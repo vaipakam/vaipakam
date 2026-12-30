@@ -17,7 +17,7 @@ import { useCopy } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import { keeperName } from '../keepers/keeperReceipt';
 import { networkKeeper, PROFILE_ABI } from '../keepers/keepers';
-import { VAULT } from '../protection/payout';
+import { VAULT, VAULT_READS } from '../protection/payout';
 import { PROTECTED } from '../protection/safety';
 import { isContractAnswer } from '../reads/answer';
 import { useOwnRead } from '../reads/useOwnRead';
@@ -78,7 +78,7 @@ export async function readUsedAddresses(c: PublicClient, diamond: Hex, account: 
     if (/^0x0{40}$/i.test(vault)) return none;
     const [state, pend] = await Promise.all([
       answer(() => c.readContract({ address: vault, abi: VAULT, functionName: 'protectionState', blockNumber }) as Promise<readonly unknown[]>, null),
-      answer(() => c.readContract({ address: vault, abi: VAULT, functionName: 'pendingAdditions', blockNumber }) as Promise<readonly [readonly Hex[], readonly Hex[]]>, null),
+      answer(() => c.readContract({ address: vault, abi: VAULT_READS, functionName: 'pendingAdditions', blockNumber }) as Promise<readonly [readonly Hex[], readonly Hex[]]>, null),
     ]);
     return {
       destinations: state === null ? null : norm(state[6] as readonly Hex[]),

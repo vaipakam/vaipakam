@@ -6,7 +6,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, getAbiItem, type Abi } from 'viem';
-import { VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_EVENTS_ABI } from '@vaipakam/lib/protectedAccountView';
 import {
   VAULT_EVENTS,
   VAULT_EVENT_REFUSED_KIND,
@@ -33,8 +33,8 @@ const ALL_MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .sort()
   .map((f) => readFileSync(new URL(f, MIGRATIONS_DIR), 'utf8'));
 
-const ROLE = getAbiItem({ abi: VaultProtectionABI as Abi, name: 'ProtectionRoleChanged' })!;
-const LOCKED = getAbiItem({ abi: VaultProtectionABI as Abi, name: 'VaultLocked' })!;
+const ROLE = getAbiItem({ abi: VAULT_PROTECT_EVENTS_ABI, name: 'ProtectionRoleChanged' })!;
+const LOCKED = getAbiItem({ abi: VAULT_PROTECT_EVENTS_ABI, name: 'VaultLocked' })!;
 const ALICE = '0x00000000000000000000000000000000000a11ce';
 const BOB = '0x0000000000000000000000000000000000000b0b';
 const ALICE_VAULT = '0x00000000000000000000000000000000000aa001';
@@ -66,7 +66,7 @@ function client(logs: unknown[] | Error) {
 
 describe('scanVaultEventLogs', () => {
   it('reads every vault event by topic, with no address, and decodes each with its emitter and account', async () => {
-    expect(VAULT_EVENTS.length).toBe(41);
+    expect(VAULT_EVENTS.length).toBe(47);
     const c = client([
       roleLog(ALICE_VAULT, ALICE, 1, ZERO, NEW, 0),
       lockedLog(FAKE, BOB, BOB, 1),

@@ -26,7 +26,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Abi, AbiFunction, Hex } from 'viem';
 import { encodeFunctionResult, getAbiItem, serializeErc6492Signature, toFunctionSelector } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from '../src/diamondAbi';
+import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI, DIAMOND_VAULT_ABI } from '../src/diamondAbi';
 import {
   handleSignedOfferPost,
   handleSignedOffersGet,
@@ -34,7 +34,7 @@ import {
   validateOrder,
 } from '../src/signedOfferRoutes';
 import { createSqliteD1 } from './helpers/sqliteD1';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST, signedOfferColumns, signedOfferRowProblem } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_PRICE_LIMIT, NO_TAKER_LIST, SIGNED_OFFER_ADDED_FIELDS, signedOfferColumns, signedOfferRowProblem } from '@vaipakam/lib/signedOfferWire';
 import { SIGNED_OFFER_SET_TYPES, placementsOf } from '@vaipakam/lib/signedOfferSet';
 import {
   SIGNED_OFFER_TYPES,
@@ -108,6 +108,10 @@ function makeOrder(overrides: Partial<SignedOrderWire> = {}): SignedOrderWire {
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
     ...NO_TAKER_LIST,
+    ...NO_PRICE_LIMIT,
+    settingsVersion: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     ...overrides,
   };
 }
@@ -763,7 +767,7 @@ function seedBook(rows: SeedRow[]): Env {
       CHAIN_ID,
       r.orderHash,
       r.signer ?? SIGNER.address.toLowerCase(),
-      r.orderJson ?? '{"creatorFull":false}',
+      r.orderJson ?? '{"creatorFull":false,"collateralAssetIlliquid":false}',
       r.offerType,
       LEND,
       COLL,
@@ -1089,6 +1093,10 @@ const SEL_FILLED = toFunctionSelector(
   }) as AbiFunction,
 );
 
+const SEL_ENDED = toFunctionSelector(
+  getAbiItem({ abi: DIAMOND_SIGNED_OFFER_ABI as Abi, name: 'isSignedOfferEnded' }) as AbiFunction,
+);
+
 const SEL_MIN_OFFER = toFunctionSelector(
   getAbiItem({
     abi: DIAMOND_OFFER_BOOK_ABI as Abi,
@@ -1096,6 +1104,9 @@ const SEL_MIN_OFFER = toFunctionSelector(
   }) as AbiFunction,
 );
 
+const SEL_SETTINGS_VERSION = toFunctionSelector(
+  getAbiItem({ abi: DIAMOND_VAULT_ABI as Abi, name: 'settingsVersion' }) as AbiFunction,
+);
 const SEL_CANCEL_FLOOR = toFunctionSelector(
   getAbiItem({
     abi: DIAMOND_SIGNED_OFFER_ABI as Abi,
@@ -1115,8 +1126,10 @@ interface RpcReq {
 function stubRpc(state: {
   nonceUsed: boolean;
   filled: bigint;
+  ended?: boolean;
   floor?: readonly [boolean, bigint];
   cancelFloor?: bigint;
+  settingsVersion?: bigint;
 }): void {
   vi.stubGlobal(
     'fetch',
@@ -1165,11 +1178,23 @@ function stubRpc(state: {
             functionName: 'signedOfferFilledAmount',
             result: state.filled,
           });
+        } else if (data.startsWith(SEL_ENDED)) {
+          result = encodeFunctionResult({
+            abi: DIAMOND_SIGNED_OFFER_ABI as Abi,
+            functionName: 'isSignedOfferEnded',
+            result: state.ended ?? false,
+          });
         } else if (data.startsWith(SEL_CANCEL_FLOOR) && state.cancelFloor !== undefined) {
           result = encodeFunctionResult({
             abi: DIAMOND_SIGNED_OFFER_ABI as Abi,
             functionName: 'signedOfferCancelFloor',
             result: state.cancelFloor,
+          });
+        } else if (data.startsWith(SEL_SETTINGS_VERSION) && state.settingsVersion !== undefined) {
+          result = encodeFunctionResult({
+            abi: DIAMOND_VAULT_ABI as Abi,
+            functionName: 'settingsVersion',
+            result: state.settingsVersion,
           });
         } else if (data.startsWith(SEL_MIN_OFFER) && state.floor) {
           result = encodeFunctionResult({
@@ -1379,7 +1404,18 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     });
   });
 
-  it('a ledger AT the ceiling stays 409 order-consumed (filled or cancel-poisoned)', async () => {
+  it('an ended order is 409 whatever its fill record says: cancelled unfilled or part filled, or taken for less than it asked', async () => {
+    for (const filled of [0n, 300n]) {
+      stubRpc({ nonceUsed: false, filled, ended: true });
+      const { env, db } = makeChainEnv();
+      const res = await post(env, rangedPartialOrder());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'order-consumed' });
+      expect(db.prepare('SELECT COUNT(*) AS n FROM signed_offers').get()).toEqual({ n: 0 });
+    }
+  });
+
+  it('a ledger AT the ceiling stays 409 order-consumed', async () => {
     stubRpc({ nonceUsed: false, filled: 1000n });
     const { env } = makeChainEnv();
     const res = await post(env, rangedPartialOrder());
@@ -1450,6 +1486,37 @@ describe('POST /signed-offers — chain-state ingest gate (Codex #1145 r7)', () 
     const res = await post(env, rangedPartialOrder()); // nonce 7
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'below-cancel-floor' });
+  });
+
+  it('an order naming an earlier version of its maker\'s vault settings is refused, naming the present one', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n, settingsVersion: 2n });
+    const { env } = makeChainEnv();
+    const res = await post(env, { ...rangedPartialOrder(), settingsVersion: '1' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'settings-changed', settingsVersion: '2' });
+  });
+
+  it('an order naming the present version, or one this node has not seen yet, is admitted', async () => {
+    stubRpc({ nonceUsed: false, filled: 0n, settingsVersion: 2n });
+    for (const settingsVersion of ['2', '3']) {
+      const { env } = makeChainEnv();
+      expect((await post(env, { ...rangedPartialOrder(), settingsVersion })).status).toBe(201);
+    }
+  });
+
+  it('a price-move limit is all three fields in range, or none', () => {
+    const at = (o: Partial<SignedOrderWire>) => {
+      const r = validateOrder({ ...rangedPartialOrder(), ...o } as unknown as Record<string, unknown>, Math.floor(Date.now() / 1000));
+      return 'error' in r ? r.error : 'ok';
+    };
+    const both = { refCollateralPrice1e18: '5', refPrincipalPrice1e18: '7' };
+    expect(at({})).toBe('ok');
+    expect(at({ maxPriceMoveBps: '50', ...both })).toBe('ok');
+    expect(at({ maxPriceMoveBps: '5000', ...both })).toBe('ok');
+    expect(at({ maxPriceMoveBps: '49', ...both })).toBe('invalid-price-limit');
+    expect(at({ maxPriceMoveBps: '5001', ...both })).toBe('invalid-price-limit');
+    expect(at({ maxPriceMoveBps: '0', ...both })).toBe('invalid-price-limit');
+    expect(at({ maxPriceMoveBps: '50', ...both, refPrincipalPrice1e18: '0' })).toBe('invalid-price-limit');
   });
 
   it('#3327 — an order at the cancel floor is admitted', async () => {
@@ -1998,7 +2065,7 @@ describe('the maker\'s publication of a reserved order (#4810, "Scheduled public
       ['partly filled', { filled_amount: '1' }, openAt, { publication: 'listed', since: openAt }],
       ['not open yet', {}, openAt - 1, { publication: 'scheduled', from: openAt }],
       // Written by the release before between the migrations and the publish.
-      ['an earlier format', { min_term_days: null, public_from: 0 }, openAt, { publication: 'not-listed', reason: 'earlier-format' }],
+      ['an earlier format', { order_json: JSON.stringify(Object.fromEntries(Object.entries(order).filter(([k]) => !SIGNED_OFFER_ADDED_FIELDS.includes(k)))) }, openAt, { publication: 'not-listed', reason: 'earlier-format' }],
       ['a term at the shortest its schedule allows', { min_term_days: 10 }, openAt, { publication: 'listed', since: openAt }],
       ['a term one day under it', { min_term_days: 11 }, openAt, { publication: 'not-listed', reason: 'term-too-short' }],
       ['a term too short before it opens', { min_term_days: 11 }, openAt - 1, { publication: 'not-listed', reason: 'term-too-short' }],

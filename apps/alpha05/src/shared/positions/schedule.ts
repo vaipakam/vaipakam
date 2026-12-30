@@ -11,12 +11,14 @@
  *
  * The preview and the chain time are read at the same block, so the
  * preview's "callable now" is the last word on whether a period can be
- * settled. A period past its grace that the preview does not call settleable
- * belongs to a loan that is not running (in fallback, or ended at that
+ * settled. A short period whose grace would end on or after the loan's due
+ * date has no sale of its own: it is paid with the loan. Any other period
+ * past its grace that the preview does not call settleable belongs to a loan that is not running (in fallback, or ended at that
  * block): the protocol settles none of its periods, and that is what is
  * stated, never a sale.
  */
 import type { PeriodSchedule } from './loanView';
+import { paidWithLoan } from './model';
 
 export type SettlementState =
   /** Settlement is switched off here: no period can be settled and no
@@ -32,6 +34,9 @@ export type SettlementState =
   | { kind: 'period-unread' }
   /** The period is still running, or has ended and is in its grace. */
   | { kind: 'running'; ended: boolean; graceEndsAt: bigint; shortfall: bigint }
+  /** The period is short and is paid with the loan at its due date: nothing
+   *  is sold for it on its own. */
+  | { kind: 'with-loan'; shortfall: bigint; dueAt: bigint }
   /** The period is past its grace but the protocol does not settle it: the
    *  loan is not running. */
   | { kind: 'held' }
@@ -40,7 +45,7 @@ export type SettlementState =
 
 /** The switch and the pause are read on their own, so they are stated even
  *  when the period (`s`) could not be read. */
-export function settlementState(s: PeriodSchedule | null, periodicOn: boolean | null, paused: boolean | null, chainNow: bigint | null): SettlementState {
+export function settlementState(s: PeriodSchedule | null, periodicOn: boolean | null, paused: boolean | null, chainNow: bigint | null, dueAt: bigint | null): SettlementState {
   if (periodicOn === false) return { kind: 'off' };
   if (periodicOn === null) return { kind: 'switch-unread' };
   if (paused === true) return { kind: 'paused' };
@@ -49,7 +54,8 @@ export function settlementState(s: PeriodSchedule | null, periodicOn: boolean | 
   // The protocol's own verdict is the last word on "now"; the block time,
   // read at the same block, only places a period that is not settleable.
   if (s.canSettleNow) return { kind: 'due', shortfall: s.shortfall };
-  if (chainNow === null) return { kind: 'time-unread' };
+  if (chainNow === null || dueAt === null) return { kind: 'time-unread' };
+  if (chainNow < dueAt && s.shortfall > 0n && paidWithLoan(s.graceEndsAt, dueAt)) return { kind: 'with-loan', shortfall: s.shortfall, dueAt };
   if (chainNow >= s.graceEndsAt) return { kind: 'held' };
   return { kind: 'running', ended: chainNow >= s.periodEndAt, graceEndsAt: s.graceEndsAt, shortfall: s.shortfall };
 }

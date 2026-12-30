@@ -29,8 +29,10 @@ import {
   orderFields,
   postedEvent,
   type GraceSaleDeps,
+  type HandoffOutcome,
   type OrderHandoff,
 } from '../src/graceSale';
+import type { GraceHandoff } from '@vaipakam/lib/graceRelay';
 import { AgentRequestFailed, type AgentPost } from '../src/agentClient';
 import type { KeeperContext } from '../src/keeper';
 
@@ -298,28 +300,40 @@ describe('postedEvent', () => {
   });
 });
 
+/** The agent's answer for one order. */
+const answer = (orderHash: Hex, status: GraceHandoff['status'], lastError: string | null = null, willRetry = false): GraceHandoff => ({ orderHash, status, lastError, willRetry });
+
 describe('agentHandoff', () => {
   const order = { loanId: 3n, orderHash: hashOf(9n), lot: 1n, startPrice: 2n, endTime: 3n, route: 0, sizing: 0, txHash: TX };
 
-  it('sends the order hash on the keeper route and reports a take as null', async () => {
+  it("sends the order hash on the keeper route and returns the agent's answer", async () => {
     const calls: unknown[][] = [];
     const post: AgentPost = async (...a) => {
       calls.push(a);
-      return { accepted: true };
+      return answer(order.orderHash, 'acknowledged');
     };
-    expect(await agentHandoff(post)(CHAIN, DIAMOND, order)).toBeNull();
+    expect(await agentHandoff(post)(CHAIN, DIAMOND, order)).toEqual(answer(order.orderHash, 'acknowledged'));
     expect(calls).toEqual([[HANDOFF_PATH, CHAIN, DIAMOND, { kind: HANDOFF_KIND, loanId: '3', orderHash: order.orderHash, txHash: TX }]]);
   });
 
-  it('turns a refusal or a failure into a reason, never a throw', async () => {
+  it.each([
+    ['an older agent', { accepted: true }],
+    ['another order', answer(hashOf(8n), 'acknowledged')],
+    ['a status it does not know', { ...answer(order.orderHash, 'sent'), status: 'done' }],
+  ])("reads %s's answer as unknown, never as sent", async (_what, body) => {
+    const post: AgentPost = async () => body;
+    expect(await agentHandoff(post)(CHAIN, DIAMOND, order)).toEqual({ status: 'unknown', reason: 'the agent answered in another form' });
+  });
+
+  it('turns a refusal or a failure into unknown with its reason, never a throw', async () => {
     const refused: AgentPost = async () => {
       throw new AgentRequestFailed(HANDOFF_PATH, 404, 'not-found');
     };
-    expect(await agentHandoff(refused)(CHAIN, DIAMOND, order)).toContain('answered 404');
+    expect(await agentHandoff(refused)(CHAIN, DIAMOND, order)).toEqual({ status: 'unknown', reason: `agent ${HANDOFF_PATH} answered 404` });
     const broken: AgentPost = async () => {
       throw new Error('boom');
     };
-    expect(await agentHandoff(broken)(CHAIN, DIAMOND, order)).toEqual(expect.any(String));
+    expect(await agentHandoff(broken)(CHAIN, DIAMOND, order)).toEqual({ status: 'unknown', reason: expect.any(String) });
   });
 });
 
@@ -337,7 +351,7 @@ describe('a run', () => {
 
   const recordingHandoff: OrderHandoff = async (chainId, _diamond, o) => {
     handed.push({ chainId, orderHash: o.orderHash });
-    return null;
+    return answer(o.orderHash, 'acknowledged');
   };
 
   const run = (opts: { visit?: number; handoff?: GraceSaleDeps['handoff'] } = {}) =>
@@ -360,7 +374,7 @@ describe('a run', () => {
     expect(r.posted[0]).toMatchObject({ loanId: 1n, lot: 500n, startPrice: 900n, endTime: NOW + 3599n, txHash: TX });
     expect(handed).toEqual([{ chainId: CHAIN, orderHash: hashOf(1n + 0xabcn) }]);
     expect(describeReport(r)).toContain('posted=1(order=');
-    expect(r.handoffMissed).toEqual([]);
+    expect(r.handoffs.map((h) => h.outcome.status)).toEqual(['acknowledged']);
   });
 
   it('leaves loans outside grace, with a live order, or opted out alone, without a simulation', async () => {
@@ -425,12 +439,22 @@ describe('a run', () => {
     expect(nonces.size, 'one nonce per order').toBe(MAX_ATTEMPTS_PER_RUN);
   });
 
-  it('reports a missed hand-off without undoing the post', async () => {
+  it.each<[string, (h: Hex) => HandoffOutcome, string]>([
+    ['acknowledged', (h) => answer(h, 'acknowledged'), 'book-acknowledged=HASH'],
+    ['pending, tried again', (h) => answer(h, 'sent', 'relay_unreachable', true), 'book-pending=HASH(relay_unreachable; the agent sends it again)'],
+    ['pending, not tried again', (h) => answer(h, 'sent'), 'book-pending=HASH(no answer from the book yet; nothing sends it again by itself)'],
+    ['failed, tried again', (h) => answer(h, 'failed', 'relay_refused_429', true), 'book-failed=HASH(relay_refused_429; the agent sends it again)'],
+    ['failed for the setup', (h) => answer(h, 'failed', 'relay_key_missing'), 'book-failed=HASH(relay_key_missing, needs an operator; nothing sends it again by itself)'],
+    ['failed for text not a code', (h) => answer(h, 'failed', 'https://x/?key=1'), 'book-failed=HASH(a reason of another form; nothing sends it again by itself)'],
+    ['ended', (h) => answer(h, 'ended'), 'order-ended=HASH'],
+    ['unknown', () => ({ status: 'unknown', reason: 'agent answered 404' }), 'book-unknown=HASH(agent answered 404)'],
+  ])('says what became of a posted order: %s', async (_what, outcome, words) => {
     d.loans.set(1n, inGraceLoan());
-    const r = await run({ handoff: async () => 'agent /keeper/intent/posted answered 404: not-found' });
+    const r = await run({ handoff: async (_c, _d, o) => outcome(o.orderHash) });
     expect(r.posted).toHaveLength(1);
-    expect(r.handoffMissed[0]).toContain('answered 404');
-    expect(describeReport(r)).toContain('handoff-missed=');
+    const said = describeReport(r);
+    expect(said).toContain(words.replace('HASH', r.posted[0].orderHash));
+    expect(said.match(/(book|order)-(acknowledged|pending|failed|ended|unknown)=/g)).toHaveLength(1);
   });
 
   it('says why no hand-off was tried when the agent is not configured', async () => {

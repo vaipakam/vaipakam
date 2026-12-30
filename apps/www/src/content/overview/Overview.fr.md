@@ -128,7 +128,7 @@ suit le **Facteur de Santé** (un seul nombre qui compare la valeur
 de la garantie à la dette) de chaque prêt. S'il descend sous 1,0,
 n'importe qui — oui, n'importe qui, y compris un bot de passage —
 peut appeler **Liquider**. Le protocole route la garantie à travers
-jusqu'à quatre agrégateurs DEX (0x, 1inch, Uniswap, Balancer),
+jusqu'à trois agrégateurs DEX (0x, 1inch, Uniswap),
 prend la meilleure exécution, vous rembourse ce qui vous est dû,
 verse une petite prime au liquidateur, et renvoie tout reliquat à
 l'emprunteur.
@@ -228,7 +228,8 @@ Deux frais, tous les deux modestes :
 - **Frais d'Initiation du Prêt** — une part du montant prêté qui
   se compte par jour de durée du prêt, payée par l'emprunteur à l'origination :
   `{liveValue:loanInitiationFeeBps}` % sur les `{liveValue:lifFirstPeriodDays}` premiers jours, au jour,
-  puis `{liveValue:lifYearlyBps}` % par an, au jour, pour chaque jour suivant. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
+  puis `{liveValue:lifYearlyBps}` % par an, au jour, pour chaque jour suivant,
+  et jamais plus de `{liveValue:lifYearlyLimitBps}` % pour chaque année de la durée, au jour. Sur le prêt de 1 000 USDC à 30 jours ci-dessus, c'est
   `{liveValue:exampleInitiationFee}` USDC.
 
 Les deux frais peuvent bénéficier d'une **remise allant jusqu'à

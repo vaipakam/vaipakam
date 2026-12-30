@@ -11,7 +11,6 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
-import {OracleFacet} from "./OracleFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 import {BasketSaleFacet} from "./BasketSaleFacet.sol";
@@ -93,7 +92,7 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
      *         period once. The caller earns the single-asset periodic reward,
      *         counted once on the whole sale.
      * @dev Same preconditions as `RepayPeriodicFacet.settlePeriodicInterest`
-     *      (`LibPeriodicInterest.requireSettleDue`); a sanctions-flagged
+     *      (`LibPeriodicInterest.openSettlement`); a sanctions-flagged
      *      caller is refused. Both sides are consolidated to their current
      *      holders before the sale.
      * @param loanId The basket loan.
@@ -109,17 +108,13 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
     {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
-        (uint256 boundary, uint256 shortfall) = LibPeriodicInterest.requireSettleDue(loan, loanId);
-        // The caller may earn a reward on the sale: a flagged wallet may not.
+        (uint256 boundary, uint256 shortfall) = LibPeriodicInterest.openSettlement(loan, loanId);
+        // The caller may earn a reward on a sale: a flagged wallet may not.
         LibVaipakam.assertRecipientNotBarred(msg.sender);
         if (shortfall == 0) {
             LibPeriodicInterest.closeCoveredPeriods(loan, loanId, false);
             return;
         }
-        // A good sequencer read also records the end of an unreadable
-        // episode; the sale's own price reads still refuse while prices are
-        // not vouched for (as on the single-asset sale).
-        OracleFacet(address(this)).sequencerHealthyRecording();
         LibFacet.crossFacetCall(abi.encodeCall(ConsolidationFacet.eagerConsolidateBothSides, (loanId)), bytes4(0));
         BasketSaleFacet.BasketSaleOutcome memory out = abi.decode(
             LibFacet.crossFacetCallReturn(
@@ -146,8 +141,11 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
      * @notice What {settleBasketPeriodicInterest} would do now: whether a sale
      *         is due, its plan (the range each leg's quote must lie in), the
      *         basket health before and after (each leg raising only its
-     *         floor), and the per-leg health refusal, if the sale would meet
-     *         one.
+     *         floor), and `refusal`: what the entry refuses with now (the
+     *         pause, or {LibPeriodicInterest.settleRefusal}), else the per-leg
+     *         health refusal if the sale would meet one, else empty. `due`
+     *         false with an empty `refusal` is a period that is fully paid:
+     *         the entry only closes it.
      * @dev Reverts {NotABasketLoan} for a loan that is not a basket. A leg the
      *      price reader cannot value reverts with the reader's own error (the
      *      valuation fails closed), which names it.
@@ -155,6 +153,7 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
     function previewBasketPeriodic(uint256 loanId) external view returns (PeriodicPreview memory v) {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         if (!LibLoanCollateral.isBasket(loan)) revert NotABasketLoan(loanId);
+        v.refusal = LibPeriodicInterest.entryRefusal(loan, loanId);
         uint256 debt = LibForcedSalePlan.debtFor(loan, ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement);
         if (debt == 0) return v;
         v.due = true;
@@ -171,7 +170,8 @@ contract BasketOpenStepFacet is DiamondReentrancyGuard, DiamondPausable, IVaipak
             raised += lp.floor;
             uint256 hf = LibBasketSale.periodicHealthAfter(loan, amounts, debt, raised, v.plan.bonusCapBps);
             if (hf < hfPrev) {
-                v.refusal = abi.encodeWithSelector(
+                // The pause, when it stands, is what the entry meets first.
+                if (v.refusal.length == 0) v.refusal = abi.encodeWithSelector(
                     BasketOpenSaleFacet.BasketLegLowersHealth.selector, loanId, lp.asset, hfPrev, hf
                 );
                 v.hfAfter = hf;

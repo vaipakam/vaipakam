@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLenderYieldFeeHost} from "./LibLenderYieldFeeHost.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {SettlementLegFacet} from "../facets/SettlementLegFacet.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
-import {LibVPFIDiscount} from "./LibVPFIDiscount.sol";
 import {LibFeeFloor} from "./LibFeeFloor.sol";
 
 /// @notice The one host of {LibInterestPayment.book}, reached by self-call:
@@ -26,16 +26,16 @@ interface IInterestPaymentHost {
  *         reserve). Both book it here, once, so they cannot drift:
  *
  *         1. The treasury share is the loan's stamped rate on the gross
- *            interest, less the current lender-position holder's yield-fee
- *            discount (resolved by `VPFIDiscountFacet`, as a partial
- *            repayment resolves it).
+ *            interest.
  *         2. Lender first on a short recovery (design decision 2026-11-16):
  *            the lender side receives up to its net interest before the
- *            treasury receives anything.
+ *            treasury receives anything. The current lender-position
+ *            holder's yield-fee discount (resolved by `VPFIDiscountFacet`)
+ *            is then taken on the treasury's part of what was recovered.
  *         3. The lender side's part is held for the lender position, open
  *            seller claims first (`SettlementLegFacet.holdLenderResidentOrPark`).
  *         4. The treasury's part goes through the one fee host
- *            (`LibFacet.transferToTreasury`), which splits it as for any
+ *            (`LibFacet.treasuryShareOrPark`), which splits it as for any
  *            interest.
  *         5. What arrived — the lender side's delivered part plus the
  *            treasury's part — counts as interest settled on the loan, so it
@@ -108,16 +108,21 @@ library LibInterestPayment {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address asset = loan.principalAsset;
 
+        // The lender side and the treasury first, on what was recovered; then
+        // the holder's discount on the treasury's part alone, so a fee this
+        // payment does not reach is never discounted.
         (uint256 cut, uint256 net) = LibEntitlement.splitTreasury(loan, gross);
-        (uint256 lenderExtra, uint256 newCut) =
-            _resolveYieldFee(loan, LibPositionNFT.ownerOf(loan.lenderTokenId), gross, cut);
-        if (lenderExtra > 0) {
-            net += lenderExtra;
-            cut = newCut;
-        }
-
         uint256 lenderAmount = recovered < net ? recovered : net;
         uint256 treasuryAmount = recovered - lenderAmount;
+        if (treasuryAmount != 0) {
+            // The interest this part of the fee is charged on: all of `gross`
+            // when the fee is paid in full. A seller's fee is counted first.
+            uint256 lenderExtra;
+            (lenderExtra, treasuryAmount) = LibLenderYieldFeeHost.resolve(
+                loanId, LibPositionNFT.ownerOf(loan.lenderTokenId), (gross * treasuryAmount) / cut, treasuryAmount
+            );
+            lenderAmount += lenderExtra;
+        }
 
         // Sellers' claims are paid out of the interest first; what the lender
         // side receives is all interest, so the gross of it is what was
@@ -150,7 +155,7 @@ library LibInterestPayment {
         // #3396 — a refused share waits in `parkIn`'s vault, as the lender
         // leg above does (Diamond source 2).
         LibFacet.treasuryShareOrPark(
-            2, parkIn, asset, treasuryAmount, LibFeeFloor.interest(recovered, LibVaipakam.effectiveTreasuryFeeBps(loan))
+            2, parkIn, loanId, asset, treasuryAmount, LibFeeFloor.interest(recovered, loan.treasuryFeeBps)
         );
 
         settled = lenderPaid + treasuryAmount;
@@ -158,31 +163,5 @@ library LibInterestPayment {
         emit InterestPaymentBooked(
             loanId, source, asset, gross, recovered, lenderPaid, treasuryAmount, settled
         );
-    }
-
-    /// @dev The lender's yield-fee discount through its one host, short-
-    ///      circuited for the ineligible case so a Diamond without the
-    ///      discount facet books as before. Same routing as
-    ///      `RepayFacet._hostResolveLenderYieldFee`.
-    function _resolveYieldFee(
-        LibVaipakam.Loan storage loan,
-        address settlingLender,
-        uint256 interest,
-        uint256 treasuryShare
-    ) private returns (uint256 lenderExtra, uint256 newTreasury) {
-        if (treasuryShare == 0 || !LibVPFIDiscount.lenderYieldFeeEligible(loan, settlingLender)) {
-            return (0, treasuryShare);
-        }
-        bytes memory ret = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSignature(
-                "resolveLenderYieldFeeFor(uint256,address,uint256,uint256)",
-                loan.id,
-                settlingLender,
-                interest,
-                treasuryShare
-            ),
-            bytes4(0)
-        );
-        (lenderExtra, newTreasury, ) = abi.decode(ret, (uint256, uint256, uint256));
     }
 }

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
+import {LibLoanOnTime} from "../src/libraries/LibLoanOnTime.sol";
 import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
@@ -105,6 +107,11 @@ contract PartialWithdrawalFacetTest is Test {
 
     function mockLiquidity(address asset, LibVaipakam.LiquidityStatus status) internal {
         vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset), abi.encode(status));
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
     function mockPrice(address asset, uint256 price, uint8 dec) internal {
         vm.mockCall(LibTestPriceGuard.guardOf(address(diamond)), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, asset), abi.encode(price, dec));
@@ -286,9 +293,9 @@ contract PartialWithdrawalFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
 
         mockLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
@@ -415,6 +422,88 @@ contract PartialWithdrawalFacetTest is Test {
 
     // ─── partialWithdrawCollateral success ───────────────────────────────────
 
+    /// @dev A held account (its position tokens locked, or its vault locked
+    ///      before the platform side is applied) releases no collateral and
+    ///      the read says zero; once free, both work again.
+    function testPartialWithdraw_heldHolder_refusedAndReadsZero() public {
+        PartialWithdrawalFacet f = PartialWithdrawalFacet(address(diamond));
+        uint256 most = f.calculateMaxWithdrawable(activeLoanId);
+        assertGt(most, 0, "something may leave");
+        for (uint256 i; i < 2; ++i) {
+            uint256 snap = vm.snapshotState();
+            LibTestProtection.hold(address(diamond), borrower, i == 1);
+            assertEq(f.calculateMaxWithdrawable(activeLoanId), 0, "nothing while held");
+            vm.prank(borrower);
+            // The refusal names the lock that holds: the vault's, or the tokens'.
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    i == 1
+                        ? LibProtectedAccount.ProtectedVaultLocked.selector
+                        : LibProtectedAccount.PositionNftsLocked.selector,
+                    borrower
+                )
+            );
+            f.partialWithdrawCollateral(activeLoanId, 1 ether);
+            assertEq(LoanFacet(address(diamond)).getLoanDetails(activeLoanId).collateralAmount, COLLATERAL);
+            vm.revertToState(snap);
+            if (i == 1) LibTestProtection.unmock(address(diamond), borrower);
+        }
+        assertEq(f.calculateMaxWithdrawable(activeLoanId), most, "free again");
+        vm.prank(borrower);
+        f.partialWithdrawCollateral(activeLoanId, 1 ether);
+    }
+
+    /// @dev An account whose owner wallet was replaced: refused while it is
+    ///      locked, and once it is unlocked the new wallet takes spare
+    ///      collateral back into the account's own vault.
+    /// @custom:spec VLT-422 extra
+    /// @custom:spec VLT-455 extra
+    function testPartialWithdraw_replacedAccount_newWalletOnceUnlocked() public {
+        _cutDepository();
+        _cutPayoutGate();
+        PartialWithdrawalFacet f = PartialWithdrawalFacet(address(diamond));
+        address coll = LoanFacet(address(diamond)).getLoanDetails(activeLoanId).collateralAsset;
+        address nominee = makeAddr("replacementWallet");
+        LibTestProtection.replaceOwner(address(diamond), borrower, nominee, 2 days);
+        LibTestProtection.lock(address(diamond), borrower, nominee);
+        assertEq(f.calculateMaxWithdrawable(activeLoanId), 0, "nothing while locked");
+        vm.prank(nominee);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrower));
+        f.partialWithdrawCollateral(activeLoanId, 1 ether);
+
+        LibTestProtection.unlock(address(diamond), borrower, 2 days);
+        assertGt(f.calculateMaxWithdrawable(activeLoanId), 1 ether, "open again");
+        uint256 own = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, coll, 0);
+        vm.prank(nominee);
+        f.partialWithdrawCollateral(activeLoanId, 1 ether);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, coll, 0) - own,
+            1 ether,
+            "in the account's vault"
+        );
+    }
+
+    /// @dev The locked holder's own claim after a repaid loan is not a release
+    ///      of collateral in part: it still pays into its vault.
+    function testClaim_heldHolderAfterRepay_stillPaysItsVault() public {
+        _cutDepository();
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        ERC20Mock(loan.principalAsset).mint(borrower, loan.principal * 2);
+        vm.startPrank(borrower);
+        ERC20(loan.principalAsset).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(activeLoanId);
+        vm.stopPrank();
+        LibTestProtection.hold(address(diamond), borrower, false);
+        uint256 own = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, loan.collateralAsset, 0);
+        vm.prank(borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(activeLoanId);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, loan.collateralAsset, 0) - own,
+            COLLATERAL,
+            "the whole collateral, in the holder's vault"
+        );
+    }
+
     function testPartialWithdrawSuccess() public {
         // Withdraw small amount so HF stays above 1.5
         // After withdrawal: collateral = 1800 - 100 = 1700; HF = 1700 * 0.85 / 1000 = 1.445... < 1.5
@@ -438,19 +527,84 @@ contract PartialWithdrawalFacetTest is Test {
         assertEq(loan.collateralAmount, COLLATERAL - 30 ether);
     }
 
+    // ─── A late loan keeps its collateral ────────────────────────────────────
+
+    /// @dev The withdrawal and its sizing read answer alike: `expected` empty
+    ///      means open.
+    function _assertTakeBack(bytes memory expected) internal {
+        PartialWithdrawalFacet facet = PartialWithdrawalFacet(address(diamond));
+        uint256 most = facet.calculateMaxWithdrawable(activeLoanId);
+        uint256 snap = vm.snapshotState();
+        MockVaultWithdraw.deliversAll(address(diamond));
+        if (expected.length == 0) {
+            assertGt(most, 0);
+        } else {
+            assertEq(most, 0);
+            vm.expectRevert(expected);
+        }
+        vm.prank(borrower);
+        facet.partialWithdrawCollateral(activeLoanId, 1 ether);
+        vm.revertToState(snap);
+    }
+
+    function testPartialWithdraw_pastTheDueDate_refused() public {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 due = loan.startTime + loan.durationDays * 1 days;
+        bytes memory late = abi.encodeWithSelector(LibLoanOnTime.LoanPastDue.selector, due);
+        vm.warp(due);
+        _assertTakeBack("");
+        vm.warp(due + 1);
+        _assertTakeBack(late);
+        vm.warp(due + 60 days);
+        _assertTakeBack(late);
+    }
+
+    /// @dev A pause moves the due date, so the step stays open until the
+    ///      moved date and names it afterwards.
+    function testPartialWithdraw_dueDateMovedByAPause_isTheOneRead() public {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        uint256 due = loan.startTime + loan.durationDays * 1 days;
+        uint256 pausedAt = vm.getBlockTimestamp();
+        AdminFacet(address(diamond)).pause();
+        vm.warp(pausedAt + 2 days);
+        AdminFacet(address(diamond)).unpause();
+        vm.warp(due + 2 days);
+        _assertTakeBack("");
+        vm.warp(due + 2 days + 1);
+        _assertTakeBack(abi.encodeWithSelector(LibLoanOnTime.LoanPastDue.selector, due + 2 days));
+    }
+
+    function testPartialWithdraw_whileAnInterestPaymentIsShort_refused() public {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        loan.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
+        loan.lastPeriodicInterestSettledAt = uint64(loan.startTime);
+        loan.durationDays = 90;
+        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, loan);
+        uint256 boundary = loan.startTime + 30 days;
+        vm.warp(boundary - 1);
+        _assertTakeBack("");
+        vm.warp(boundary);
+        uint256 short = (loan.principal * loan.interestRateBps * 30 days) / (10_000 * 365 days);
+        _assertTakeBack(abi.encodeWithSelector(LibLoanOnTime.LoanInterestDue.selector, boundary, short));
+        // Paid: nothing is short, whether or not the period has been closed.
+        loan.interestSettled = short + 1;
+        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, loan);
+        _assertTakeBack("");
+    }
+
     // ─── #3887 — refused while either of the loan's assets is paused ─────────
 
     /// @dev A paused collateral asset refuses the withdrawal by name and the
     ///      sizing view reads 0; the same withdrawal runs after the unpause.
     function testPartialWithdraw_refusedWhileCollateralAssetPaused() public {
         MockVaultWithdraw.deliversAll(address(diamond));
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         assertEq(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(activeLoanId), 0, "nothing withdrawable");
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
         PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(activeLoanId, 30 ether);
 
-        AdminFacet(address(diamond)).unpauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).unpauseAsset(mockCollateralERC20, keccak256("lift notice"));
         assertGt(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(activeLoanId), 0, "straddle: sized again");
         vm.prank(borrower);
         PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(activeLoanId, 30 ether);
@@ -460,7 +614,7 @@ contract PartialWithdrawalFacetTest is Test {
     /// @dev The debt side opens the same gap (a principal read low overstates
     ///      the health factor), so a paused principal asset refuses it too.
     function testPartialWithdraw_refusedWhilePrincipalAssetPaused() public {
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         assertEq(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(activeLoanId), 0, "nothing withdrawable");
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20));
@@ -499,7 +653,7 @@ contract PartialWithdrawalFacetTest is Test {
         // With principal=1000, collateral_after=1770:
         //   LTV ≈ 56.5% > loanInitMaxLtvBps=10% → LTVExceeded still triggers.
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 1000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 1000);
 
         // Set principal = 1000 ether; collateral = 1800 ether via mutator.
         // After withdrawal of 30: LTV = 1000/1770 * 10000 ≈ 5650 → LTVExceeded.
@@ -524,7 +678,7 @@ contract PartialWithdrawalFacetTest is Test {
 
         // Restore risk params
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
     }
 
@@ -765,6 +919,17 @@ contract PartialWithdrawalFacetTest is Test {
         IDiamondCut(address(diamond)).diamondCut(c, address(0), "");
     }
 
+    /// @dev A payment out of a protected account's vault asks the payout gate.
+    function _cutPayoutGate() internal {
+        IDiamondCut.FacetCut[] memory c = new IDiamondCut.FacetCut[](1);
+        c[0] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(VaultPayoutFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getVaultPayoutFacetSelectors()
+        });
+        IDiamondCut(address(diamond)).diamondCut(c, address(0), "");
+    }
+
     /// @dev #3710 (owner decision 2026-11-19) — the released collateral lands
     ///      in the borrower token holder's vault as free balance; nothing
     ///      reaches a wallet. The holder owns the paying vault, so nothing
@@ -792,13 +957,7 @@ contract PartialWithdrawalFacetTest is Test {
     ///      nothing is queued and nothing reaches the wallet; leaving the
     ///      vault later is its own withdrawal, under its delay.
     function testVaultRelease_ProtectedHolderIsNotQueued() public {
-        IDiamondCut.FacetCut[] memory pay = new IDiamondCut.FacetCut[](1);
-        pay[0] = IDiamondCut.FacetCut({
-            facetAddress: ArtifactDeploy.deploy(type(VaultPayoutFacet).name),
-            action: IDiamondCut.FacetCutAction.Add,
-            functionSelectors: helperTest.getVaultPayoutFacetSelectors()
-        });
-        IDiamondCut(address(diamond)).diamondCut(pay, address(0), "");
+        _cutPayoutGate();
         LibTestProtection.enable(address(diamond), borrower, 2 days);
         uint256 before = ERC20Mock(mockCollateralERC20).balanceOf(borrower);
         vm.prank(borrower);
@@ -820,6 +979,8 @@ contract PartialWithdrawalFacetTest is Test {
 
     function testVaultRelease_AnotherHolderIsPaidIntoItsVault() public {
         _cutDepository();
+        // A payment never makes the payee's vault (#4302): the holder has one.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newHolder);
         uint256 tokenId = LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrowerTokenId;
         ERC20Mock(mockCollateralERC20).mint(borrower, 30 ether);
         vm.prank(borrower);

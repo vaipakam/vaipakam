@@ -165,6 +165,14 @@ library LibSafeRead {
         r.answeredInRound = uint80(inRound);
     }
 
+    /// @notice Whether a round is one the platform may use at all: a positive
+    ///         answer, dated, not in the future, answered in its own round.
+    ///         The feed registry admits a feed and the price guard reads it
+    ///         by this one rule.
+    function usable(Round memory r) internal view returns (bool) {
+        return r.answer > 0 && r.updatedAt != 0 && r.updatedAt <= block.timestamp && r.roundId == r.answeredInRound;
+    }
+
     /// @notice One word read with `cap` gas that fits `bits` unsigned bits:
     ///         a `decimals()`, an `epoch()`, a rate.
     function uintWord(address target, bytes memory data, uint256 cap, uint256 bits)

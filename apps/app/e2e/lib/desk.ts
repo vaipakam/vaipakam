@@ -585,6 +585,13 @@ export async function acceptOfferDirect(
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
     dueBy: 0n, // #4734 — the desk posts a term, never a due date
+    // The acceptor's own account settings as they stand at this signature.
+    settingsVersion: (await pub.readContract({
+      address: DIAMOND,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: 'settingsVersion',
+      args: [account.address],
+    })) as bigint,
   };
   // #3379 B3 part 2c-2 — proven to the acceptor's own vault, as the app
   // signs it (`@vaipakam/lib/acceptCommitment`).

@@ -276,6 +276,40 @@
   },
   {
     "type": "function",
+    "name": "accrued",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "index",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "held",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "holding",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "holdingSince",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "averaged",
     "inputs": [
       {
@@ -532,6 +566,30 @@
   },
   {
     "type": "function",
+    "name": "lapsesAt",
+    "inputs": [
+      {
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "enum IRateReference.Kind"
+      },
+      {
+        "name": "subject",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "mute",
     "inputs": [
       {
@@ -567,7 +625,7 @@
   },
   {
     "type": "function",
-    "name": "muted",
+    "name": "mutedAt",
     "inputs": [
       {
         "name": "",
@@ -578,8 +636,8 @@
     "outputs": [
       {
         "name": "",
-        "type": "bool",
-        "internalType": "bool"
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -612,6 +670,19 @@
         "name": "",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "ownerEpoch",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -663,7 +734,7 @@
     "name": "pendingSeries",
     "inputs": [
       {
-        "name": "",
+        "name": "asset",
         "type": "address",
         "internalType": "address"
       }
@@ -921,6 +992,11 @@
             "name": "lastDay",
             "type": "uint64",
             "internalType": "uint64"
+          },
+          {
+            "name": "notedAt",
+            "type": "uint64",
+            "internalType": "uint64"
           }
         ]
       }
@@ -1090,6 +1166,19 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "waitingChanges",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "event",
@@ -1274,6 +1363,31 @@
   },
   {
     "type": "event",
+    "name": "OwnerTermEnded",
+    "inputs": [
+      {
+        "name": "epoch",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "voided",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "OwnershipTransferStarted",
     "inputs": [
       {
@@ -1426,12 +1540,6 @@
         ]
       },
       {
-        "name": "referenceRate",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      },
-      {
         "name": "executableAt",
         "type": "uint64",
         "indexed": false,
@@ -1575,6 +1683,33 @@
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "ChangeFromEarlierOwner",
+    "inputs": [
+      {
+        "name": "askedIn",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "current",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChangeLapsed",
+    "inputs": [
+      {
+        "name": "lapsedAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -1786,6 +1921,22 @@
         "name": "seriesId",
         "type": "uint32",
         "internalType": "uint32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "SourceNotConfirmed",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "position",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },

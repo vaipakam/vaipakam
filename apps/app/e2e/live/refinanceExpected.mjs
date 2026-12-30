@@ -190,7 +190,7 @@ export function defaultGraceSeconds(durationDays) {
   return 30n * DAY;
 }
 
-/** `readGraceSecondsLive`: the first matching `getGraceBuckets()` entry (a
+/** `readLoanGraceSecondsLive`: the first matching row of a grace schedule (a
  *  `maxDurationDays` of 0 is the catch-all; no match falls back to the last
  *  entry, as the contract does), or `defaultGraceSeconds` when the Diamond
  *  publishes no buckets at all. */
@@ -614,6 +614,7 @@ export function expectedAcceptTerms({
     minLiquidationLtvBps: 0, // #4475 — the lender accepts; the borrower's request carries the bound
     maxLiqDiscountBps: 10_000,
     dueBy: 0n, // #4734 — a refinance request names a term
+    settingsVersion: 0n, // the test wallets never loosened a vault setting
   };
 }
 

@@ -11,7 +11,7 @@
  */
 import { zeroAddress } from 'viem';
 import { DIAMOND, MOCKS, TREASURY, borrower, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, STATUS, acceptStoredOffer, approveDiamond, claimAndExpect, delta, expectPosition, mint, positionOf, read, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
+import { ABIS, STATUS, acceptStoredOffer, approveDiamond, claimAndExpect, delta, expectPosition, mint, positionOf, read, sendNftToVault, snapshot, vaultAddressFor, bothNfts, NFT_STATUS } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
@@ -19,7 +19,6 @@ import { cannotContinue, check, expectEq, expectLedger, expectRefusal, requireEn
 
 const NFT = [
   { type: 'function', name: 'mint', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [], stateMutability: 'nonpayable' },
-  { type: 'function', name: 'approve', inputs: [{ type: 'address' }, { type: 'uint256' }], outputs: [], stateMutability: 'nonpayable' },
   { type: 'function', name: 'ownerOf', inputs: [{ type: 'uint256' }], outputs: [{ type: 'address' }], stateMutability: 'view' },
   { type: 'function', name: 'userOf', inputs: [{ type: 'uint256' }], outputs: [{ type: 'address' }], stateMutability: 'view' },
 ];
@@ -39,7 +38,9 @@ export async function run() {
   // A fresh token id per run, so a re-run never collides with a prior mint.
   const tokenId = BigInt(Date.now() % 1_000_000_000) + 7_000_000n;
   await tx(lender, { address: nft, abi: NFT, functionName: 'mint', args: [lender.address, tokenId] }, 'mint nft');
-  await tx(lender, { address: nft, abi: NFT, functionName: 'approve', args: [DIAMOND, tokenId] }, 'approve nft');
+  // The lender sends the NFT to their own vault first: listing takes it from
+  // there, never from a wallet.
+  await sendNftToVault(lender, nft, tokenId);
   const lenderVault = await vaultAddressFor(lender);
   const borrowerVault = await vaultAddressFor(borrower);
 
@@ -71,7 +72,7 @@ export async function run() {
     `offerId=${created.offerId} tokenId=${tokenId} fee=${f18(DAILY_FEE)}/day term=${DAYS}d`);
 
   const custodyAfterList = await pub.readContract({ address: nft, abi: NFT, functionName: 'ownerOf', args: [tokenId] });
-  check('A10.2', 'listing moves the NFT into the LENDER\'S vault — out of the wallet, not to the Diamond',
+  check('A10.2', 'the listed NFT stands in the LENDER\'S own vault — where they sent it, not in the Diamond',
     custodyAfterList.toLowerCase() === lenderVault.toLowerCase(),
     `ownerOf=${custodyAfterList} lenderVault=${lenderVault}`);
 
@@ -154,7 +155,7 @@ export async function run() {
   // cannot also move the expectation it is checked against.
   const daysUsed = (closeAt - BigInt(loanBeforeClose.startTime) + 86_399n) / 86_400n;
   const usedRent = DAILY_FEE * daysUsed;
-  const toTreasury = (usedRent * BigInt(loanBeforeClose.treasuryFeeBpsAtInit)) / 10_000n;
+  const toTreasury = (usedRent * BigInt(loanBeforeClose.treasuryFeeBps)) / 10_000n;
   const lenderShare = usedRent - toTreasury;
   const renterBack = rent + buffer - usedRent;
   expectLedger('A10.6b', 'the early close pays the lender the used days\' rent net of the treasury fee, into their vault, and leaves the rest of the prepay with the renter',

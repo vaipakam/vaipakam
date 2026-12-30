@@ -3,9 +3,9 @@
  * on the fixture chain. A wallet with no vault deposits WETH: the review
  * says the deposit creates the vault, approves exactly the amount, and the
  * finish card states what the protocol credited and what left the wallet;
- * the holdings then show it as counted and free. One NFT is deposited with an
- * approval for that token alone, and a quantity of a multi-token with the
- * collection approval granted for the deposit and taken back after it. A
+ * the holdings then show it as counted and free. One NFT, and a quantity of a
+ * multi-token, is sent to the vault by its owner with nothing approved, after
+ * the vault is created. A
  * deposit is never asked for the Terms (PLT-071, #4242): with Terms in force
  * a wallet that has not accepted them deposits all the same, and a paused
  * protocol closes the deposit and says what stays open. With protected mode
@@ -31,7 +31,6 @@ const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)', 'functio
 const MULTI_ABI = parseAbi([
   'function mint(address to, uint256 id, uint256 amount)',
   'function balanceOf(address owner, uint256 id) view returns (uint256)',
-  'function isApprovedForAll(address owner, address operator) view returns (bool)',
 ]);
 
 async function fitsWidth(page: Page): Promise<void> {
@@ -115,7 +114,7 @@ test('a wallet with no vault deposits WETH: the vault is created, exactly the am
   await fitsWidth(page);
 });
 
-test('one NFT is deposited with an approval for that token alone', async ({ launchWallet }, testInfo) => {
+test('one NFT is deposited by its owner’s own send, after the vault is created', async ({ launchWallet }, testInfo) => {
   test.setTimeout(180_000);
   const sc = scenario({ lender: 'freshLender' });
   const nft = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).rentalNft;
@@ -134,7 +133,7 @@ test('one NFT is deposited with an approval for that token alone', async ({ laun
   const flow = page.getByTestId('vault-deposit-panel');
   const receipt = flow.locator('.receipt');
   await expect(receipt).toContainText(`NFT #${id}`, { timeout: 60_000 });
-  await expect(receipt).toContainText('Lets the protocol move this one token, never the rest of the collection.');
+  await expect(receipt).toContainText('You send it to your vault yourself. Nothing is approved.');
   await expect(receipt).toContainText('Wallet prompts: 2');
   await fitsWidth(page);
 
@@ -148,7 +147,7 @@ test('one NFT is deposited with an approval for that token alone', async ({ laun
   expect(((await sc.pub.readContract({ address: nft, abi: NFT_ABI, functionName: 'ownerOf', args: [id] })) as string).toLowerCase()).toBe(vault.toLowerCase());
 });
 
-test('a quantity of a multi-token is deposited; the collection approval is granted for it and taken back after', async ({ launchWallet }, testInfo) => {
+test('a quantity of a multi-token is deposited by its owner’s own send', async ({ launchWallet }, testInfo) => {
   test.setTimeout(180_000);
   const sc = scenario({ lender: 'freshLender' });
   const multi = (sc.fixture.artifact.testnetMocks as Record<string, Hex>).multiToken;
@@ -167,20 +166,17 @@ test('a quantity of a multi-token is deposited; the collection approval is grant
   const flow = page.getByTestId('vault-deposit-panel');
   const receipt = flow.locator('.receipt');
   await expect(receipt).toContainText(`3 of token #${id}`, { timeout: 60_000 });
-  await expect(receipt).toContainText('for this deposit only');
-  await expect(receipt).toContainText('taken back in one more wallet step afterwards');
-  await expect(receipt).toContainText('Wallet prompts: 3');
+  await expect(receipt).toContainText('You send it to your vault yourself. Nothing is approved.');
+  await expect(receipt).toContainText('Wallet prompts: 2');
   await fitsWidth(page);
 
   const sent = flags.sentTransactions;
   await flow.getByRole('button', { name: 'Confirm in wallet' }).click();
   const finish = flow.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 120_000 });
-  await expect(finish).toContainText('Approval over your');
-  expect(flags.sentTransactions).toBe(sent + 3);
+  expect(flags.sentTransactions).toBe(sent + 2);
   const vault = (await sc.read<Hex>('getUserVaultAddress', [me])) as Hex;
   expect(await sc.pub.readContract({ address: multi, abi: MULTI_ABI, functionName: 'balanceOf', args: [vault, id] })).toBe(3n);
-  expect(await sc.pub.readContract({ address: multi, abi: MULTI_ABI, functionName: 'isApprovedForAll', args: [me, sc.diamond] })).toBe(false);
 });
 
 test('with Terms in force a wallet that has not accepted them deposits without being asked; a paused protocol closes the deposit and says what stays open', async ({ launchWallet }) => {

@@ -12,7 +12,7 @@
  * today: a direct accept paid from the wallet, or a fill from the lender's
  * own Auto-lend slot paid from the lending balance (`matchIntent`).
  */
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
 import type { NotTakeable } from '../offers/model';
 import type { AcceptPreview } from '../offers/reads';
 import type { IntentSummary } from '../offers/intents';
@@ -53,7 +53,7 @@ export type LtvCapRead = { kind: 'bps'; bps: bigint } | { kind: 'unread' };
 
 /** One waiting borrow request, read from the chain at one block. */
 export interface WaitingRequest {
-  offer: StoredOffer;
+  offer: SingleOffer;
   /** When the request was posted (`Offer.createdAt`, unix seconds). */
   createdAt: bigint;
   /** What a lender funds: the request's lower amount at its highest rate. */

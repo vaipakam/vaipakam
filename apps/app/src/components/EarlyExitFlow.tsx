@@ -40,6 +40,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { encodeFunctionData } from 'viem';
 import { copy } from '../content/copy';
+import { SharedTopUpCoverNote } from './SharedTopUpCard';
 import { captureTxError } from '../lib/errors';
 import { useActiveChain } from '../chain/useActiveChain';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
@@ -409,6 +410,7 @@ export function EarlyExitFlow({
     <section className="card">
       <h3>{copy.earlyExit.title}</h3>
       <p className="muted">{copy.earlyExit.blurb}</p>
+      <SharedTopUpCoverNote loanId={row.loanId} />
 
       {candidates === undefined ? (
         // Loading and genuinely-empty must never look the same.
@@ -504,7 +506,11 @@ export function EarlyExitFlow({
                       sym,
                     )} ${copy.sellerClaims.saleNote(
                       `${formatTokenAmountExact(selectedEcon.claim, dec)} ${sym}`,
-                    )}`,
+                    )}${
+                      live.heldInterestOnSale
+                        ? ` ${copy.sellerClaims.heldInterestNote(`${formatTokenAmountExact(live.heldInterestOnSale, dec)} ${sym}`)}`
+                        : ''
+                    }`,
                     youLock: copy.earlyExit.receiptLockNothing,
                     youMayOwe: copy.earlyExit.receiptOweNothing,
                     youCanLose:

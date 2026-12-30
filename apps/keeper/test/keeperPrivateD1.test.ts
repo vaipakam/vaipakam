@@ -66,6 +66,8 @@ const EXPECTED_PRIVATE = [
   'keeper_remit_ack',
   'keeper_remit_ack_frontier',
   'keeper_runner_lease',
+  // How long a failing forced sale has been held (#4960).
+  'keeper_sale_hold',
   'keeper_sanctions_freshness',
   'keeper_sanctions_screen',
   'keeper_sanctions_watch',

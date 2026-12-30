@@ -63,12 +63,48 @@
   },
   {
     "type": "function",
+    "name": "cancelPayoutFor",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "signer",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "cosignPayout",
     "inputs": [
       {
         "name": "id",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "cosignPayoutFor",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "signer",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -118,6 +154,24 @@
   },
   {
     "type": "function",
+    "name": "escapePause",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "opensAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "number",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "escapeWithdraw",
     "inputs": [
       {
@@ -139,6 +193,11 @@
         "name": "amount",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "recipient",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "outputs": [],
@@ -295,6 +354,26 @@
             "name": "limitValue",
             "type": "uint128",
             "internalType": "uint128"
+          },
+          {
+            "name": "askedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "lastWait",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "ownPart",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "leastArrives",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }

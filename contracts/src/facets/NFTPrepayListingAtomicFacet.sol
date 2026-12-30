@@ -6,7 +6,10 @@ import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibListingFill} from "../libraries/LibListingFill.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibNftSale} from "../libraries/LibNftSale.sol";
+import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibPrepayOrder} from "../libraries/LibPrepayOrder.sol";
 import {LibPrepayListingWiring} from "../libraries/LibPrepayListingWiring.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -125,7 +128,6 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
     error UnsupportedCollateralForV1(LibVaipakam.AssetType collateralType);
     error UnsupportedPrincipalForV1(LibVaipakam.AssetType principalType);
     error PrepayGraceWindowClosed(uint256 loanId, uint256 nowTime, uint256 gracePeriodEnd);
-    error NotPositionHolder(uint256 loanId, address caller, address expected);
     error SanctionedAddress(address who);
     error ExecutorNotSet();
     error ConduitNotApproved(address conduit);
@@ -308,6 +310,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         }
 
         // ── §17.11 STEP 0: auto-clear pre-existing v1 listing ────────
+        bool forced = _openForSale(s, loan, loanId, effectiveAsk);
         _autoClearPreExistingListing(s, loan, loanId);
 
         // #656c (#594) — consolidate the borrower side to the current holder
@@ -315,7 +318,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         // is no longer `_isExcludedLive`-skipped) and before the counter-order
         // is built + the vault cached, so the listing binds the holder's vault.
         // Tier-2 skip-not-block; no-op when not transferred or terminal.
-        _consolidateBorrowerToHolder(loanId);
+        _consolidateBorrowerToHolder(loanId, forced);
 
         // #656c — refresh the one `loan.borrower`-derived field of the
         // `pctx` read above (before the hook): the consolidation may have
@@ -350,7 +353,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         if (!rec.approvedConduits(conduit)) revert ConduitNotApproved(conduit);
 
         vaipakamOrderHash = _buildAndRecord(
-            s, loan, loanId, pctx, effectiveAsk, salt, conduitKey, conduit, executor
+            s, loan, loanId, pctx, effectiveAsk, salt, conduitKey, conduit, executor, forced
         );
 
         // ── Emit canonical event (CEI: effect before the interaction) ─
@@ -385,6 +388,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         // depth so any leakage past the shape check lands at a code-
         // controlled address, not the borrower's EOA).
         _settle(
+            loanId,
             seaportAddr,
             bidder,
             pctx,
@@ -429,12 +433,43 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
             revert PrepayGraceWindowClosed(loanId, block.timestamp, graceEnd);
         }
         address holder = LibPositionNFT.ownerOf(loan.borrowerTokenId);
-        // #3526 — a replaced (retired) holder may not open a listing; its
-        // replacement recovers the position first and lists as the holder.
-        if (holder != msg.sender || LibProtectedAccount.manager(holder) != msg.sender) {
-            revert NotPositionHolder(loanId, msg.sender, holder);
+        if (!_isHolderStep(holder)) {
+            // #3334 — once the grace-period sale runs, anyone may take a bid
+            // for it that pays at least the price ({_openForSale}).
+            LibNftSale.requireRuns(s, loanId, loan);
+            LibVaipakam.assertRecipientNotBarred(msg.sender);
+            return;
         }
         LibVaipakam._assertNotSanctioned(msg.sender);
+        // A match lists and sells in one step, so it opens what a posting
+        // opens: refused for a locked account, as {assertListingAuthorized}
+        // refuses the posting. Its own order carries no fee legs.
+        LibProtectedAccount.requireCanOpen(holder);
+    }
+
+    /// @dev Whether the caller takes this bid as the borrower position's
+    ///      holder. #3526 — a replaced (retired) holder doesn't: its
+    ///      replacement recovers the position first and lists as the holder.
+    function _isHolderStep(address holder) private view returns (bool) {
+        return holder == msg.sender && LibProtectedAccount.manager(holder) == msg.sender;
+    }
+
+    /// @dev #3334 — what taking a bid needs when it isn't the holder who takes
+    ///      it: the bid nets at least the price of this second, and the
+    ///      listing on the loan's offer, which has the position's one route,
+    ///      ends as the loan's own does.
+    /// @return forced Whether the counter-order is the sale's own.
+    function _openForSale(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Loan storage loan,
+        uint256 loanId,
+        uint256 effectiveAsk
+    ) private returns (bool forced) {
+        if (_isHolderStep(LibPositionNFT.ownerOf(loan.borrowerTokenId))) return false;
+        uint256 price = LibNftSale.requireRuns(s, loanId, loan);
+        if (effectiveAsk < price) revert LibNftSale.NftSaleBelowPrice(loanId, effectiveAsk, price);
+        LibPrepayCleanup.clearOfferListing(uint96(loan.offerId));
+        return true;
     }
 
     // ─── Calldata-cap helper (Raja P3 #344) ────────────────────────────
@@ -653,10 +688,14 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
     ///      borrower's vault. Cross-facet to the internal-only
     ///      `ConsolidationFacet` (Tier-2 skip-not-block); no-op when the
     ///      position hasn't been transferred or the loan is terminal.
-    function _consolidateBorrowerToHolder(uint256 loanId) private {
+    /// @dev A bid the holder takes sells from the holder's own vault or not at
+    ///      all; the grace-period sale goes on from where the lot is.
+    function _consolidateBorrowerToHolder(uint256 loanId, bool forced) private {
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
-                ConsolidationFacet.eagerConsolidateToHolder.selector,
+                forced
+                    ? ConsolidationFacet.consolidateSideOrStay.selector
+                    : ConsolidationFacet.eagerConsolidateToHolder.selector,
                 loanId,
                 /* isLenderSide */ false
             ),
@@ -675,7 +714,8 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         uint256 salt,
         bytes32 conduitKey,
         address conduit,
-        address executor
+        address executor,
+        bool forced
     ) private returns (bytes32 vaipakamOrderHash) {
         // Build the Vaipakam-side canonical order shape +
         // re-derive the hash. Reuses the v1 fixed-price builder
@@ -703,6 +743,12 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         // actual orderHash).
         s.prepayListingOrderHash[loanId] = vaipakamOrderHash;
         s.prepayListingExecutor[loanId] = executor;
+        if (forced) {
+            // The sale's own order: the borrower side's flag or lock doesn't
+            // stop it, and the settlement holds it to the price.
+            s.nftSales[loanId].orderHash = vaipakamOrderHash;
+            s.nftSales[loanId].endPrice = LibNftSale.endPriceNow(s, loanId);
+        }
         IListingExecutorRecorder(executor).recordOrder(
             vaipakamOrderHash,
             loanId,
@@ -718,7 +764,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
         );
 
         // STEP 5 — Wire the vault.
-        LibPrepayListingWiring.wire(s, loan, conduit, /* holderAuthenticated */ true);
+        LibPrepayListingWiring.wire(s, loan, conduit, /* holderAuthenticated */ !forced);
     }
 
     // (No internal helper needed — external calls to
@@ -746,6 +792,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
     }
 
     function _settle(
+        uint256 loanId,
         address seaportAddr,
         BidderOrder calldata bidder,
         IVaipakamPrepayContext.PrepayContext memory pctx,
@@ -772,12 +819,16 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
 
         Fulfillment[] memory fulfillments = _buildFulfillments(bidder.components.consideration.length);
 
+        // The settlement callbacks of this one fill run under the guard this
+        // match holds ({LibListingFill}).
+        LibListingFill.begin(loanId);
         ISeaportMatch(seaportAddr).matchAdvancedOrders(
             orders,
             resolvers,
             fulfillments,
             executor // §17.9.bis defense-in-depth
         );
+        LibListingFill.end();
     }
 
     /// @dev Wrap the bidder's signed bytes into an AdvancedOrder.
@@ -978,7 +1029,7 @@ contract NFTPrepayListingAtomicFacet is DiamondReentrancyGuard, DiamondPausable 
     // ─── Misc helpers ───────────────────────────────────────────────────
 
     /// @dev Same shape as v1 `NFTPrepayListingFacet._gracePeriodEnd:969`
-    ///      — startTime + durationDays*1day + LibVaipakam.gracePeriod().
+    ///      — its grace end ({LibLoanClock.graceEnd}).
     function _gracePeriodEnd(LibVaipakam.Loan storage loan)
         private
         view

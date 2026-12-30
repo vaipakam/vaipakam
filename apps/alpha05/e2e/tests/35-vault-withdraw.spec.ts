@@ -14,7 +14,7 @@ import { erc20Abi, parseAbi, parseEther } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
-import { scenario } from '../lib/chain';
+import { scenario, sendNftToVault } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
 import { enableProtection } from '../lib/protection';
 
@@ -22,7 +22,6 @@ type Hex = `0x${string}`;
 
 const NFT_ABI = parseAbi([
   'function mint(address to, uint256 tokenId)',
-  'function approve(address to, uint256 tokenId)',
   'function ownerOf(uint256 tokenId) view returns (address)',
 ]);
 const DELAY = 2 * 24 * 60 * 60;
@@ -136,8 +135,7 @@ test('an NFT the deposit record names only by its collection is withdrawn by its
   const me = sc.address('lender');
   const id = freshId(testInfo.project.name, 1);
   await sc.write('lender', nft, NFT_ABI, 'mint', [me, id]);
-  await sc.write('lender', nft, NFT_ABI, 'approve', [sc.diamond, id]);
-  await sc.diamondWrite('lender', 'depositToVault', [1, nft, id, 1n]);
+  await sendNftToVault(sc, 'lender', nft, id);
 
   const { page, flags } = await launchWallet('freshLender');
   await page.goto('/vault');

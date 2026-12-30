@@ -28,28 +28,9 @@ contract MockProtocolRegistry is IProtocolRegistryReader {
     }
 
     mapping(bytes32 => address) private _pointer;
-    mapping(bytes32 => address[]) private _members;
-    mapping(bytes32 => mapping(address => bool)) private _isMember;
 
     function setPointer(bytes32 key, address value) external {
         _pointer[key] = value;
-    }
-
-    function setMember(bytes32 setKey, address who, bool on) external {
-        if (on == _isMember[setKey][who]) return;
-        _isMember[setKey][who] = on;
-        address[] storage list = _members[setKey];
-        if (on) {
-            list.push(who);
-            return;
-        }
-        for (uint256 i; i < list.length; ++i) {
-            if (list[i] == who) {
-                list[i] = list[list.length - 1];
-                list.pop();
-                return;
-            }
-        }
     }
 
     function pointer(bytes32 key) public view returns (address a) {
@@ -61,17 +42,5 @@ contract MockProtocolRegistry is IProtocolRegistryReader {
         address a = pointer(key);
         if (a == address(0)) revert PointerUnset(key);
         return a;
-    }
-
-    function isMember(bytes32 setKey, address who) external view returns (bool) {
-        return _isMember[setKey][who];
-    }
-
-    function members(bytes32 setKey) external view returns (address[] memory) {
-        return _members[setKey];
-    }
-
-    function memberCount(bytes32 setKey) external view returns (uint256) {
-        return _members[setKey].length;
     }
 }

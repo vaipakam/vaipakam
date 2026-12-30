@@ -8,7 +8,11 @@ import {LibEncumbrance} from "./LibEncumbrance.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {LibSanctionedLock} from "./LibSanctionedLock.sol";
 import {LibFacet} from "./LibFacet.sol";
+import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibVaultLedger} from "./LibVaultLedger.sol";
 import {LibAdvance} from "./LibAdvance.sol";
+import {LibInKindRate} from "./LibInKindRate.sol";
+import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ILenderSideHost} from "../interfaces/ILenderSideHost.sol";
 
@@ -79,7 +83,7 @@ library LibLenderSide {
     {
         if (amount == 0) return 0;
         kept = amount;
-        if (s.advances[loanId].open) {
+        if (LibAdvance.owed(s, loanId)) {
             kept = amount - _call(abi.encodeCall(ILenderSideHost.bookArrival, (loanId, asset, amount)));
         }
         if (kept != 0) {
@@ -100,6 +104,41 @@ library LibLenderSide {
         s.heldForLender[loanId] += amount;
     }
 
+    /**
+     * @notice The step every sale of a lender position takes with what was
+     *         already held for it: `held` (the held store before the sale
+     *         added anything of its own) and its reservation move together
+     *         from the stored lender's vault to `newLender`'s, before
+     *         `LibLoan.migrateLenderPosition` rewrites the stored lender.
+     *         When the buyer is the stored lender, the money is already where
+     *         the position's holder can claim it, so nothing moves and
+     *         nothing is released.
+     *         Funds: stored lender's vault to the Diamond, to the new
+     *         lender's vault, in this call. Each hop is refused unless all of
+     *         it arrived (#2440), so the held store keeps naming exactly what
+     *         the new lender's vault holds. The outflow and the arrival each
+     *         have their own event.
+     * @dev    The stored lender loses the money here and may have been
+     *         flagged since it gave the position away, which must not stop
+     *         the clean seller: the vault's exemption is opened for that one
+     *         withdrawal. A flagged buyer that a completed listing lets
+     *         through receives it locked in its own vault
+     *         ({LibSanctionedLock.depositLockedInFull}).
+     */
+    function moveHeldAtSale(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Loan storage loan,
+        address newLender,
+        uint256 held
+    ) internal {
+        address storedLender = loan.lender;
+        if (held == 0 || newLender == storedLender) return;
+        LibEncumbrance.migrateActiveHeld(loan.id, newLender);
+        address asset = loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset;
+        LibSanctionedLock.pullToDiamondExact(s, storedLender, asset, held, loan.id, OutflowReason.SALE);
+        LibSanctionedLock.depositLockedInFull(s, newLender, loan.id, asset, held);
+    }
+
     /// @notice Bring the held reservation, in `lender`'s vault, up to
     ///         everything held for `loanId`'s lender position. The held store
     ///         is in the loan's payment asset. No-op when it already is.
@@ -114,6 +153,32 @@ library LibLenderSide {
             loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset,
             held - reserved
         );
+    }
+
+    /**
+     * @notice #3379 B3 part 2c-3b — `principal` of `loan`'s principal arrived
+     *         for its lender side in this step. Every step that books an
+     *         arrival carrying principal while the loan is open states it here,
+     *         beside {addHeld}, at the moment it arrived: a payment parked
+     *         with its payer states it on release, not when the debt fell. The
+     *         vault whose lending balance funded the loan reads its principal
+     *         back from this and never from the debt, so a step that did not
+     *         state it leaves that money counted as interest, which only the
+     *         owner's own consent renews. An open advance's part is included:
+     *         the vault nets the advance itself (`VaultLedger.lienAdvance`).
+     *         `positionTokenId` is the lender position the payment was made
+     *         to: the loan's current one, or for a parked payment the one it
+     *         was parked under. The vault counts it only for the position it
+     *         funded. No-op for a loan no slot funded.
+     */
+    function notePrincipalArrived(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Loan storage loan,
+        uint256 positionTokenId,
+        uint256 principal
+    ) internal {
+        if (principal == 0 || s.intentOrigin[loan.id].owner == address(0)) return;
+        LibVaultLedger.lienPrincipalBack(loan.lender, loan.principalAsset, loan.id, positionTokenId, principal);
     }
 
     /**
@@ -139,10 +204,20 @@ library LibLenderSide {
         // The advance is paid first: what is set aside for it moves to the
         // slot owner here, inside the holder's own step (§6.4).
         if (LibAdvance.hasSetAside(s, loanId)) _call(abi.encodeCall(ILenderSideHost.settleAtTake, (loanId, false)));
+        if (s.heldForLender[loanId] == 0) return (0, address(0));
+        LibSanctionedLock.requireClaimantClean(s, loanId, true);
+        return consumeHeld(s, loanId, loan);
+    }
+
+    /// @notice {takeHeld}'s records alone: the caller has paid an advance's
+    ///         part and checked the recorded claimant. Also the final claim's
+    ///         held part (`ClaimPartsFacet`).
+    function consumeHeld(LibVaipakam.Storage storage s, uint256 loanId, LibVaipakam.Loan storage loan)
+        internal
+        returns (uint256 amount, address asset)
+    {
         amount = s.heldForLender[loanId];
-        if (amount == 0) return (0, address(0));
         asset = loan.assetType == LibVaipakam.AssetType.ERC20 ? loan.principalAsset : loan.prepayAsset;
-        _requireClaimantClean(s, loanId);
         LibEncumbrance.releaseActiveHeld(loanId, loan.lender);
         LibVaipakam.InterestLedger storage l = s.interestLedger[loanId];
         if (l.parkedInterestGross != 0 || l.parkedInterestNet != 0) {
@@ -175,7 +250,7 @@ library LibLenderSide {
     /**
      * @notice Write `loanId`'s final lender claim. `row.amount` is the whole
      *         of what the lender side receives at the loan's end; while an
-     *         advance is open the host books its part and the row keeps the
+     *         advance is owed the host books its part and the row keeps the
      *         holder's.
      *         What the row names is then reserved in the stored lender's
      *         vault ({applyFinalReservation}), whatever the ERC-20.
@@ -219,6 +294,26 @@ library LibLenderSide {
         return _rewriteFinal(s, loanId, amount, true);
     }
 
+    /// @notice Why the lender side may not change hands or be lent against
+    ///         while a payment to it still waits in a payer's vault: the
+    ///         refusal as the error {requireNothingWaiting} raises, or empty.
+    /// @dev    The one read of "something is on its way to the lender side".
+    ///         Anyone may release a waiting payment
+    ///         (`SettlementLegFacet.releaseParkedHeldLeg`); the holder then
+    ///         claims it, and the step is open again.
+    function waitingRefusal(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bytes memory) {
+        uint256 count = s.parkedHeldCount[loanId];
+        if (count == 0) return "";
+        return abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, loanId, count);
+    }
+
+    /// @notice Reverts while a payment to the lender side still waits in a
+    ///         payer's vault. The revert form of {waitingRefusal}.
+    function requireNothingWaiting(LibVaipakam.Storage storage s, uint256 loanId) internal view {
+        uint256 count = s.parkedHeldCount[loanId];
+        if (count != 0) revert IVaipakamErrors.HeldLenderLegsParked(loanId, count);
+    }
+
     /// @notice The final claim is consumed (paid, rolled, or bought out):
     ///         everything the lender side will receive has arrived. An advance
     ///         still open closes, any part unpaid stated as its shortfall, and
@@ -232,12 +327,27 @@ library LibLenderSide {
     ///         skip either, and the claim's reservation is released here:
     ///         the caller moves the money next, in the same step.
     function markFinalClaimed(LibVaipakam.Storage storage s, uint256 loanId) internal {
-        _requireClaimantClean(s, loanId);
-        uint256 heldOpen = s.parkedHeldCount[loanId];
-        if (heldOpen != 0) revert IVaipakamErrors.HeldLenderLegsParked(loanId, heldOpen);
+        requireNothingWaiting(s, loanId);
+        prepareFinalClaim(s, loanId);
+        consumeFinal(s, loanId);
+    }
+
+    /// @notice What every final claim runs before anything of it is paid: the
+    ///         recorded claimant reads clean, and an advance still open closes
+    ///         and is paid first. Changes nothing when run again.
+    /// @dev    A payment still waiting in its payer's vault does not hold the
+    ///         claim: what the advance is short by is stated, and the payment
+    ///         pays that first when it arrives (`LenderSideFacet`).
+    function prepareFinalClaim(LibVaipakam.Storage storage s, uint256 loanId) internal {
+        LibSanctionedLock.requireClaimantClean(s, loanId, true);
         if (s.advances[loanId].open || LibAdvance.hasSetAside(s, loanId)) {
             _call(abi.encodeCall(ILenderSideHost.settleAtTake, (loanId, true)));
         }
+    }
+
+    /// @notice The final claim's row alone is consumed: marked claimed, its
+    ///         reservation released. The caller moves the money next.
+    function consumeFinal(LibVaipakam.Storage storage s, uint256 loanId) internal {
         s.lenderClaims[loanId].claimed = true;
         LibEncumbrance.releaseLenderProceeds(loanId, s.loans[loanId].lender);
     }
@@ -253,6 +363,7 @@ library LibLenderSide {
     ///         (a fallback's in-kind row waits for the claim).
     function clearFinal(LibVaipakam.Storage storage s, uint256 loanId) internal {
         delete s.lenderClaims[loanId];
+        LibInKindRate.clear(s, loanId, LibLoanCollateral.asset(s.loans[loanId]));
     }
 
     /// @notice The final claim's reservation, applied by its one host
@@ -277,18 +388,6 @@ library LibLenderSide {
 
     // ─── Internals ───────────────────────────────────────────────────────
 
-    /// @dev The wallet recorded as the lender side's claimant, if any, must
-    ///      read clean now (refused while the screen cannot answer); its
-    ///      record and its confirmed flag are then cleared. The one rule for
-    ///      both takers, the held money's and the final claim's.
-    function _requireClaimantClean(LibVaipakam.Storage storage s, uint256 loanId) private {
-        address frozen = LibSanctionedLock.frozenClaimant(s, loanId, true);
-        if (frozen == address(0)) return;
-        LibVaipakam.assertNotSanctionedFailClosed(frozen);
-        LibSanctionedLock.clearConfirmedFlag(s, frozen);
-        LibSanctionedLock.clearFrozenClaimant(s, loanId, true);
-    }
-
     /// @dev Rewrite the final row's amount, through the host while an advance
     ///      can still take a part, and its reservation with it.
     function _rewriteFinal(LibVaipakam.Storage storage s, uint256 loanId, uint256 amount, bool inKind)
@@ -309,11 +408,10 @@ library LibLenderSide {
         _call(abi.encodeCall(IFinalClaimReservationHost.reserveFinalClaim, (loanId, kept, settled)));
     }
 
-    /// @dev The host is reached while an advance is open, or while a final
-    ///      row it booked can still change.
+    /// @dev The host is reached while an advance can still be paid from what
+    ///      arrives, or while a final row it booked can still change.
     function _hosted(LibVaipakam.Storage storage s, uint256 loanId) private view returns (bool) {
-        LibVaipakam.Advance storage a = s.advances[loanId];
-        return a.open || a.finalBooked != 0;
+        return LibAdvance.owed(s, loanId) || s.advances[loanId].finalBooked != 0;
     }
 
     /// @dev The one self-call to the host, shared by every entry above;

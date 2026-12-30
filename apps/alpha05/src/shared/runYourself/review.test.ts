@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { DefaultedFacetABI, ForcedSaleFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
-import { bonusFromLogs, EndingUnreadAtSource, readRunGate, measureRun, runBlockers, runChanged, runReceipt, type RunGate, type RunReview } from './review';
+import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, encodeFunctionResult, toFunctionSelector, type Abi, type AbiFunction, type Log, type PublicClient } from 'viem';
+import { DefaultedFacetABI, ForcedSaleFacetABI, ForcedSalePreviewFacetABI, NumeraireValueFacetABI, RepayPeriodicFacetABI, RiskMatchLiquidationFacetABI } from '@vaipakam/contracts/abis';
+import { bonusFromLogs, EndingUnreadAtSource, readRunGate, readRunQuote, measureRun, runBlockers, runChanged, runReceipt, type RunGate, type RunReview, type Unsized } from './review';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -44,6 +44,42 @@ describe('run it yourself: the caller bonus', () => {
   });
 });
 
+describe('run it yourself: the default’s sale plan', () => {
+  const loan = { id: 7n, principalAsset: OTHER, collateralAsset: ME, assetType: 0, collateralAssetType: 0 };
+  /** One source whose close-out preview gives `raw`, or fails with `error`. */
+  const ownWith = (raw: unknown, error?: Error) => {
+    const client = {
+      simulateContract: async () => {
+        if (error) throw error;
+        return { result: [raw] };
+      },
+    } as unknown as PublicClient;
+    return { chainId: 1, account: ME, sources: [{ client }], read: async (fn: (c: PublicClient) => Promise<unknown>) => ({ value: await fn(client) }) } as never;
+  };
+  const selector = (abi: unknown, name: string) => toFunctionSelector((abi as Abi).find((e) => e.type === 'function' && e.name === name) as AbiFunction);
+  const SALE = selector(ForcedSalePreviewFacetABI, 'previewForcedSale');
+
+  it('a refusal is the answer, with the asset it names', async () => {
+    const reason = encodeErrorResult({ abi: NumeraireValueFacetABI as Abi, errorName: 'TokenDecimalsUnreadable', args: [ME] });
+    const q = await readRunQuote(ownWith({ ok: false, view_: SALE, data: reason }), DIAMOND, loan, 'default');
+    expect(q.route).toBe('refused');
+    expect(q.unsized?.refusal.code).toBe('TokenDecimalsUnreadable');
+    expect(q.unsized?.waitsFor?.what).toBe('decimals');
+    expect(q.unsized?.waitsFor?.asset.toLowerCase()).toBe(ME);
+  });
+  it('a source that could not answer is a failed read, never a refusal', async () => {
+    await expect(readRunQuote(ownWith(null, new Error('timeout')), DIAMOND, loan, 'default')).rejects.toThrow('timeout');
+  });
+  it('a plan with no sale due quotes nothing', async () => {
+    const data = encodeFunctionResult({
+      abi: ForcedSalePreviewFacetABI as Abi,
+      functionName: 'previewForcedSale',
+      result: { debt: 5n, need: 0n, sell: 0n, floor: 0n, covered: false, maxSell: 0n, floorBps: 0n, bonus: 0n, handlingFee: 0n, proceedsFloor: 0n },
+    } as never);
+    expect((await readRunQuote(ownWith({ ok: true, view_: SALE, data }), DIAMOND, loan, 'default')).route).toBe('none');
+  });
+});
+
 describe('run it yourself: what stops the send', () => {
   it('a clean default dry run that ends in a sale is ready', () => {
     expect(runBlockers(review(), copy)).toEqual([]);
@@ -60,6 +96,7 @@ describe('run it yourself: what stops the send', () => {
   });
   it('a default that would enter the fallback, or whose ending is unknown, is not sent', () => {
     expect(runBlockers(review({}, { ending: 'fallback' }), copy)).toEqual(['runYourself.wouldFallback']);
+    expect(runBlockers(review({}, { ending: 'deferred', defaulted: false }), copy)).toEqual(['runYourself.wouldDefer']);
     expect(runBlockers(review({}, { ending: 'unknown' }), copy)).toEqual(['runYourself.endingUnknown']);
     expect(runBlockers(review({}, { defaulted: false }), copy)).toEqual(['runYourself.endingUnknown']);
   });
@@ -76,6 +113,18 @@ describe('run it yourself: what stops the send', () => {
   it('a period stamp is ready when its dry run passes', () => {
     const stamp = review({ step: 'settle', quote: { step: 'settle', loanId: 7n, sell: 0n, calls: [], route: 'none', periodEnd: 500n } }, { ending: 'stamp', saleDue: false, defaulted: false, bonus: 0n, periodEnd: 500n });
     expect(runBlockers(stamp, copy)).toEqual([]);
+  });
+  it('a default that waits for a price names the asset, and any other refusal to size it gives its reason', () => {
+    const asset = '0x0000000000000000000000000000000000000002' as Hex;
+    const refusal = { code: 'CloseOutPriceMissing', reason: 'r', reopensAt: null, remedy: null };
+    const at = (waitsFor: Unsized['waitsFor']) =>
+      runBlockers(review({ quote: { step: 'default', loanId: 7n, sell: 0n, calls: [], route: 'refused', unsized: { refusal, waitsFor }, periodEnd: null } }, { dryRun: 'unread', saleDue: 'unread' }), copy, () => 'WETH');
+    expect(at({ what: 'price', asset })).toEqual(['runYourself.waitsForPrice{"asset":"WETH"}']);
+    expect(at({ what: 'decimals', asset })).toEqual(['runYourself.waitsForDecimals{"asset":"WETH"}']);
+    expect(at(null)).toEqual(['runYourself.unsized{"reason":"r"}']);
+  });
+  it('a default on several collateral assets is not sent from here', () => {
+    expect(runBlockers(review({ quote: { step: 'default', loanId: 7n, sell: 0n, calls: [], route: 'basket', periodEnd: null } }), copy)).toEqual(['runYourself.notOfferedBasket']);
   });
   it('an NFT rental default is not sent from here', () => {
     expect(runBlockers(review({ quote: { step: 'default', loanId: 7n, sell: 0n, calls: [], route: 'not-offered', periodEnd: null } }), copy)).toEqual(['runYourself.notOfferedRental']);

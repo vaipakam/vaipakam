@@ -18,6 +18,8 @@ const ALL_MIGRATIONS = readdirSync(MIGRATIONS_DIR)
 
 const ME = '0x00000000000000000000000000000000000000aa';
 const OTHER = '0x00000000000000000000000000000000000000bb';
+/** What the owner column holds once a side's position token is retired. */
+const RETIRED = '0x0000000000000000000000000000000000000000';
 
 function makeHarness() {
   const h: SqliteD1 = createSqliteD1(ALL_MIGRATIONS);
@@ -88,22 +90,34 @@ describe('GET /claimables/:address', () => {
     expect(body.asBorrower).toEqual([]);
   });
 
-  it('drops a side whose claim already fired (activity belt-and-suspenders)', async () => {
+  // #4537 — a claim event is not the end of a side: a basket claim emits it
+  // while a share its token refused is still held. The position token is the
+  // one record, and it is retired only when nothing is left.
+  it.each([
+    ['LenderFundsClaimed', 'asLender'],
+    ['BorrowerFundsClaimed', 'asBorrower'],
+  ] as const)('keeps a side listed after %s while its position token is held', async (kind, side) => {
     const h = makeHarness();
-    h.seed(1, 'internal_matched', ME, ME);
+    h.seed(1, 'defaulted', ME, ME);
     h.db
       .prepare(
         `INSERT INTO activity_events (chain_id, block_number, log_index,
            tx_hash, kind, loan_id, actor, args_json, block_at)
-         VALUES (84532, 1, 0, '0xabc', 'LenderFundsClaimed', 1, ?, '{}', 0)`,
+         VALUES (84532, 1, 0, '0xabc', ?, 1, ?, '{}', 0)`,
       )
-      .run(ME);
-    const body = await h.call();
-    expect(body.asLender).toEqual([]); // claimed side dropped
-    expect(body.asBorrower.map((l) => l.loanId)).toEqual([1]); // other side stays
+      .run(kind, ME);
+    expect((await h.call())[side].map((l) => l.loanId)).toEqual([1]);
   });
 
-  it('keeps a lender whose claim left a basket slice until the last slice has moved, and only the lender side', async () => {
+  it('drops a side whose position token was retired, and keeps the other', async () => {
+    const h = makeHarness();
+    h.seed(1, 'internal_matched', RETIRED, ME);
+    const body = await h.call();
+    expect(body.asLender).toEqual([]);
+    expect(body.asBorrower.map((l) => l.loanId)).toEqual([1]);
+  });
+
+  it('keeps a lender whose claim left a basket slice', async () => {
     const h = makeHarness();
     h.seed(1, 'defaulted', ME, ME);
     let n = 0;
@@ -123,13 +137,14 @@ describe('GET /claimables/:address', () => {
     event('BorrowerFundsClaimed');
     const body = await h.call();
     expect(body.asLender.map((l) => l.loanId)).toEqual([1]);
-    expect(body.asBorrower).toEqual([]);
     // A later try moves one and is refused the other again.
     event('BasketSliceHandedOver', { asset: '0xB' });
     event('BasketSliceKept', { asset: '0xC' });
     expect(await lender()).toEqual([1]);
+    // The list follows the lender token alone: it stays with its holder until
+    // the last slice has moved, and its burn takes the loan off the list.
     event('BasketSliceHandedOver', { asset: '0xC' });
-    expect(await lender()).toEqual([]);
+    expect(await lender()).toEqual([1]);
   });
 
   // #1247 PAG-007 — the candidate scan is capped at the 200
@@ -210,28 +225,18 @@ describe('GET /claimables/:address', () => {
     expect(body.asLender.map((l) => l.loanId)).toEqual([2, 1]);
   });
 
-  it('a stale-projection CLAIMED row cannot consume a window slot (Codex r4)', async () => {
-    // 201 lender-side terminal loans; the NEWEST one's claim already
-    // fired but the owner projection is stale (owner still ME). The
-    // SQL-side exclusion must evict it BEFORE the cap so the OLDEST
-    // unclaimed loan stays reachable — the r3 shape clipped first and
-    // filtered after, silently dropping loan 1.
+  it('a finished side takes no slot in the window', async () => {
+    // 201 terminal loans; the newest one's lender token is retired, so the
+    // oldest still held stays inside the 200-row window.
     const h = makeHarness();
     h.db.exec('BEGIN');
-    for (let i = 1; i <= 201; i++) h.seed(i, 'repaid', ME, OTHER);
+    for (let i = 1; i <= 200; i++) h.seed(i, 'repaid', ME, OTHER);
+    h.seed(201, 'repaid', RETIRED, OTHER);
     h.db.exec('COMMIT');
-    h.db
-      .prepare(
-        `INSERT INTO activity_events (chain_id, block_number, log_index,
-           tx_hash, kind, loan_id, actor, args_json, block_at)
-         VALUES (84532, 1, 0, '0xabc', 'LenderFundsClaimed', 201, ?, '{}', 0)`,
-      )
-      .run(ME);
     const body = await h.call();
-    expect(body.truncated).toBe(false); // 200 unclaimed exactly fill the window
+    expect(body.truncated).toBe(false);
     expect(body.asLender).toHaveLength(200);
     expect(body.asLender.map((l) => l.loanId)).toContain(1);
-    expect(body.asLender.map((l) => l.loanId)).not.toContain(201);
   });
 
   it('a wallet holding BOTH sides of one loan is deduped across the per-side scans', async () => {

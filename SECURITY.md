@@ -50,7 +50,7 @@ Vaipakam treats **Chainlink as the primary price source** and validates every re
 `OracleFacet.getAssetPrice(asset)` runs `_primaryPrice` first, then enforces the secondary quorum. `_primaryPrice` resolves in this order and stops at the first successful branch:
 
 1. **WETH short-circuit** — returns the ETH/USD feed answer directly. No registry lookup.
-2. **asset/USD via Chainlink Feed Registry** — preferred. The registry, USD denominator, and ETH/USD feed are configured per chain by `ORACLE_ADMIN_ROLE` via [`OracleAdminFacet.setChainlinkRegistry`](contracts/src/facets/OracleAdminFacet.sol), `setUsdChainlinkDenominator`, and `setEthUsdFeed`. Chains that don't expose a Chainlink Feed Registry skip this branch.
+2. **asset/USD via Chainlink Feed Registry** — preferred. The registry, USD denominator, and ETH/USD feed are set on the standalone [`PriceGuard`](contracts/src/oracle/PriceGuard.sol), changed only by its owner (the Timelock) through its own delayed changes. Chains that don't expose a Chainlink Feed Registry skip this branch.
 3. **asset/ETH × ETH/USD fallback** — multiplied in 1e18-scaled math, with the same staleness rule applied to both legs.
 
 If every branch reverts or no branch is registered, the call reverts `NoPriceFeed`. There is no default, no "last known good", and no centralised backstop. A loan that depends on an un-priceable asset cannot be initiated or liquidated.
@@ -105,7 +105,7 @@ Outcome:
 - if **at least one** secondary Agrees → Chainlink + agreeing-secondary quorum is accepted
 - if one or more secondaries Disagree and **none** Agree → revert `OraclePriceDivergence`
 
-`secondaryOracleMaxDeviationBps` and `secondaryOracleMaxStaleness` are configured by `ORACLE_ADMIN_ROLE` via the corresponding setters. The defaults assume a tight band; any relaxation is a deliberate governance act.
+`secondaryOracleMaxDeviationBps` and `secondaryOracleMaxStaleness` are set on the `PriceGuard`, changed only by its owner through its own delayed changes. The defaults assume a tight band; any relaxation is a deliberate governance act.
 
 This rule deliberately fails open on coverage gaps but fails closed on contradiction. `SecondaryQuorumTest.t.sol` enforces the semantics.
 
@@ -186,16 +186,15 @@ An asset that was liquid yesterday can become illiquid today if every eligible L
 
 ## Liquidation execution — swap failover and slippage cap (Phase 7a)
 
-When a liquid-collateral loan crosses its risk threshold, liquidation runs through a **four-DEX failover pipeline** rather than a single venue. The caller (keeper or frontend) supplies a **ranked** `AdapterCall[]` try-list; `LibSwap.swapWithFailover` iterates it.
+When a liquid-collateral loan crosses its risk threshold, liquidation runs through a **swap failover pipeline** rather than a single venue. The caller (keeper or frontend) supplies a **ranked** `AdapterCall[]` try-list; `LibSwap.swapWithFailover` iterates it.
 
 ### Adapter set
 
 | Adapter | Source | Notes |
 |---|---|---|
-| `ZeroExAggregatorAdapter` | 0x Settler v2 | calldata signed server-side via the operator's quote proxy |
+| `ZeroExAggregatorAdapter` | 0x AllowanceHolder (API v2) | calldata signed server-side via the operator's quote proxy |
 | `OneInchAggregatorAdapter` | 1inch v6 | same proxy pattern |
 | `UniV3Adapter` | Uniswap V3 | direct on-chain swap, `amountOutMinimum` enforced natively |
-| `BalancerV2Adapter` | Balancer V2 | subgraph-discovered pool, vault swap, `limit` enforced natively |
 
 Mainnet deployments must register at least one adapter via `AdminFacet.addSwapAdapter` before any value flows. Zero-adapter deployments revert every swap-based liquidation, automatically reaching the documented in-kind fallback path.
 
@@ -290,7 +289,7 @@ Each recorded disagreement is counted per chain on the indexer's `GET /health/in
 
 ## Admin surface and timelock
 
-All facet-level admin setters (`OracleAdminFacet.*`, `AdminFacet.*`, `VaultFactoryFacet` upgrade controls, `RiskFacet.updateRiskParams`, role grants) are gated by named roles on [`LibAccessControl`](contracts/src/libraries/LibAccessControl.sol). Post-handover the Diamond's ERC-173 ownership, the role root (`DEFAULT_ADMIN_ROLE`) and the slow-admin roles (`ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `ORACLE_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`) are held by a [`VaipakamTimelock`](contracts/src/governance/VaipakamTimelock.sol) with a **48h minimum delay** that can never be lowered below its deploy-time value, and an independent canceller (the Pauser Safe). Every grant, every rotation of the role root and every upgrade therefore waits out the delay in public (owner decision D1, #934).
+All facet-level admin setters (`OracleAdminFacet.*`, `AdminFacet.*`, `VaultFactoryFacet` upgrade controls, `RiskFacet.updateRiskParams`, role grants) are gated by the ERC-173 owner or by named roles on [`LibAccessControl`](contracts/src/libraries/LibAccessControl.sol). Post-handover the Diamond's ERC-173 ownership, the role root (`DEFAULT_ADMIN_ROLE`) and the slow-admin roles (`ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`, `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`) are held by a [`VaipakamTimelock`](contracts/src/governance/VaipakamTimelock.sol) with a **48h minimum delay** that can never be lowered below its deploy-time value, and an independent canceller (the Pauser Safe). Every grant, every rotation of the role root and every upgrade therefore waits out the delay in public (owner decision D1, #934).
 
 The intentional zero-delay exceptions:
 

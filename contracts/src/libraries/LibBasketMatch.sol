@@ -7,6 +7,7 @@ import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibOfferMatch} from "./LibOfferMatch.sol";
 import {LibOfferMatchExecute} from "./LibOfferMatchExecute.sol";
 import {LibBasketStage} from "./LibBasketStage.sol";
+import {LibBasketCadence} from "./LibBasketCadence.sol";
 import {LibCarried} from "./LibCarried.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibTiming} from "./LibTiming.sol";
@@ -51,6 +52,23 @@ library LibBasketMatch {
     ///         matched by `matchOffers`; a basket offer only here.
     error BasketMatchNeedsBaskets(uint256 lenderOfferId, uint256 borrowerOfferId);
 
+    /// @notice {preview} for a caller that only reports: it also asks the
+    ///         cadence rule for each leg, as the opening does, and answers
+    ///         `CadenceNotAdmitted`. The fill itself does not use it: there
+    ///         the opening refuses with the rule's own error.
+    function previewFill(
+        LibVaipakam.Offer memory L,
+        LibVaipakam.BasketLeg[] memory lenderLegs,
+        LibVaipakam.Offer memory B
+    ) internal view returns (LibOfferMatch.MatchResult memory r) {
+        LibVaipakam.BasketLeg[] memory staged;
+        (r, staged) = preview(L, lenderLegs, B);
+        if (
+            r.errorCode == LibOfferMatch.MatchError.Ok
+                && LibBasketCadence.refusal(LibBasketCadence.termsOf(B, r.matchAmount), staged).length != 0
+        ) r.errorCode = LibOfferMatch.MatchError.CadenceNotAdmitted;
+    }
+
     /**
      * @notice Whether lender side `L` (whose named assets and caps are
      *         `lenderLegs`) matches borrower basket offer `B`, and on what
@@ -84,6 +102,12 @@ library LibBasketMatch {
             r.errorCode = LibOfferMatch.MatchError.OfferAccepted;
             return (r, staged);
         }
+        // A listing of an open basket loan's position sells that loan; only
+        // its own acceptance completes it, never a match.
+        if (LibVaipakam.storageSlot().saleOfferToLoanId[B.id] != 0) {
+            r.errorCode = LibOfferMatch.MatchError.SaleVehicleTagged;
+            return (r, staged);
+        }
         // A refinance request carries a single collateral over; neither side
         // of a basket match may be one.
         if (L.refinanceTargetLoanId != 0 || B.refinanceTargetLoanId != 0) {
@@ -99,11 +123,7 @@ library LibBasketMatch {
         // fill carries that term into the accept and the loan. Past the
         // expiry check a whole day is always left (as in the single match).
         LibDueBy.tryResolve(B);
-        if (
-            L.creator == B.creator
-                || LibOfferMatch._sideOwner(L.positionTokenId, L.creator)
-                    == LibOfferMatch._sideOwner(B.positionTokenId, B.creator)
-        ) {
+        if (LibOfferRefund.sharedPartyOf(L, B) != address(0)) {
             r.errorCode = LibOfferMatch.MatchError.SelfTrade;
             return (r, staged);
         }
@@ -177,7 +197,10 @@ library LibBasketMatch {
         }
 
         r.lenderRemainingPostMatch = lenderRemaining - amount;
-        if (!LibTiming.termsAged(L.termsSetAt) || !LibTiming.termsAged(B.termsSetAt)) {
+        if (
+            !LibTiming.offerAged(L.termsSetAt, L.refinanceTargetLoanId)
+                || !LibTiming.offerAged(B.termsSetAt, B.refinanceTargetLoanId)
+        ) {
             r.errorCode = LibOfferMatch.MatchError.TermsTooFresh;
             return (r, staged);
         }
@@ -213,10 +236,11 @@ library LibBasketMatch {
         returns (uint256 loanId)
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (lenderOfferId == 0 || borrowerOfferId == 0) revert LibOfferMatchExecute.InvalidOfferType();
+        if (lenderOfferId == 0 || borrowerOfferId == 0) revert LibOfferMatchExecute.MatchOfferNotFound(0);
         LibVaipakam.Offer memory L = s.offers[lenderOfferId];
         LibVaipakam.Offer memory B = s.offers[borrowerOfferId];
-        if (L.id != lenderOfferId || B.id != borrowerOfferId) revert LibOfferMatchExecute.InvalidOfferType();
+        if (L.id != lenderOfferId) revert LibOfferMatchExecute.MatchOfferNotFound(lenderOfferId);
+        if (B.id != borrowerOfferId) revert LibOfferMatchExecute.MatchOfferNotFound(borrowerOfferId);
         if (!LibLoanCollateral.isBasketMem(L) || !LibLoanCollateral.isBasketMem(B)) {
             revert BasketMatchNeedsBaskets(lenderOfferId, borrowerOfferId);
         }
@@ -256,7 +280,7 @@ library LibBasketMatch {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibCarried.requireStored(borrowerOfferId);
         LibVaipakam.Offer memory B = s.offers[borrowerOfferId];
-        if (B.id != borrowerOfferId) revert LibOfferMatchExecute.InvalidOfferType();
+        if (B.id != borrowerOfferId) revert LibOfferMatchExecute.MatchOfferNotFound(borrowerOfferId);
         if (!LibLoanCollateral.isBasketMem(B)) revert BasketMatchNeedsBaskets(0, borrowerOfferId);
         OfferAcceptTermsFacet(address(this)).requireStoredMatchable(0, borrowerOfferId);
         loanId = _fill(L, lenderLegs, B, matcher, LibVaipakam.LoanSource.Slot, bytes32(uint256(slot)));
@@ -325,10 +349,12 @@ library LibBasketMatch {
                         // #4475 — the borrower's bound is per leg, read from
                         // its offer's record at the opening.
                         boundMinLiquidationLtvBps: 0,
-                        boundMaxLiqDiscountBps: 0
+                        boundMaxLiqDiscountBps: 0,
+                        lenderLendingLiquidity: L.principalLiquidity,
+                        lenderCollateralLiquidity: L.collateralLiquidity
                     }))
                 ),
-                LibOfferMatchExecute.VaultWithdrawFailed.selector
+                LibOfferMatchExecute.MatchAcceptFailed.selector
             ),
             (uint256)
         );

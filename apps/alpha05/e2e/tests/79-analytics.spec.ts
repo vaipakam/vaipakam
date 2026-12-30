@@ -41,10 +41,7 @@ test('with no loan yet the page reads the chain at one block and says there is n
 
   await expect(page.getByTestId('analytics-loans-opened')).toHaveText('0');
   await expect(page.getByTestId('analytics-average-rate')).toHaveText('None yet: no loan has opened');
-  // No default rate is shown: the protocol's counter also counts ordinary
-  // settlement, and the page says so instead.
-  await expect(page.getByTestId('analytics-default-rate')).toHaveCount(0);
-  await expect(page.getByTestId('analytics-no-default-rate')).toContainText('cannot tell a default from a normal close');
+  await expect(page.getByTestId('analytics-default-rate')).toHaveText('None yet: no loan has opened');
   await expect(page.getByTestId('analytics-utilization')).toHaveText('None: no priced collateral on open loans');
   await expect(page.getByTestId('analytics-no-assets')).toBeVisible();
 
@@ -78,7 +75,7 @@ test('an opened loan moves the counters, and each figure matches the protocol at
   await expect(page.getByTestId('analytics-loans-opened')).toHaveText('1');
   await expect(page.getByTestId('analytics-open-loans')).toHaveText('1');
   await expect(page.getByTestId('analytics-average-rate')).toHaveText('5%');
-  await expect(page.getByTestId('analytics-default-rate')).toHaveCount(0);
+  await expect(page.getByTestId('analytics-default-rate')).toHaveText('0%');
 
   // The page's lifetime figure is the protocol's own (nothing has moved
   // since the loan opened, so the head the spec reads is the page's block).

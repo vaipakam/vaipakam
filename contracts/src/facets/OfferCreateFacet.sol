@@ -3,10 +3,12 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOfferCreate} from "../libraries/LibOfferCreate.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
+import {LibRateAuction} from "../libraries/LibRateAuction.sol";
 import {LibOfferCommitment} from "../libraries/LibOfferCommitment.sol";
 import {LibVaultCommitmentTypes} from "../vault/LibVaultCommitmentTypes.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -245,6 +247,9 @@ contract OfferCreateFacet is
 
     // Facet-specific errors (shared errors inherited from IVaipakamErrors)
     error InvalidOfferType();
+    /// @notice A side built in the call asks for something only a posted
+    ///         offer may carry (a refinance, either-way terms, an NFT loan).
+    error OfferFeatureNotSupported();
     error InvalidAssetType();
     // #569 D-2 error `VpfiNotAllowedAsRentalPrepay` moved to
     // `IVaipakamErrors` (shared) so `OfferAcceptFacet` can also enforce
@@ -346,7 +351,7 @@ contract OfferCreateFacet is
      * @dev Deposits/locks the creator-side asset into the creator's per-user
      *      vault via {VaultFactoryFacet}:
      *        - Lender/ERC-20: `amount` of `lendingAsset`.
-     *        - Lender/ERC-721 or ERC-1155: the NFT itself (custody-based rental).
+     *        - Lender/ERC-721 or ERC-1155: the NFT itself, which the creator sent to the vault before this call.
      *        - Borrower/ERC-20 loan: collateral in its declared asset type.
      *        - Borrower/NFT rental: prepay + 5% buffer in `prepayAsset`.
      *      Re-checks liquidity on both legs via OracleFacet and latches
@@ -376,8 +381,10 @@ contract OfferCreateFacet is
      *        the wallet with itself as the spender and the commitment as the
      *        witness (an ERC-20 stake only: the lending asset of a lender
      *        offer, the collateral of a borrower offer, or a rental's prepay).
-     *        Any other proof takes the stake through the
-     *        vault deposit.
+     *        Any other proof takes an ERC-20 stake through the vault
+     *        deposit. An NFT stake is in the vault already: its creator sent
+     *        it, and that send may itself be the proof by naming the
+     *        commitment.
      * @return offerId The ID of the created offer.
      */
     function createOffer(
@@ -410,9 +417,12 @@ contract OfferCreateFacet is
      *         ({IVaipakamErrors.TakeoverOfferNotFillable}). #3379 B3 part 2c:
      *         the creator's vault checks the creator's `TakeoverPost`
      *         commitment, which names the loan, exactly as {createOffer}
-     *         checks an `OfferPost` (a Permit2 proof moves the stake). The loan's own terms (assets, term,
-     *         collateral floor, principal range) are checked when the handover
-     *         consumes the offer, against the loan as it stands then.
+     *         checks an `OfferPost` (a Permit2 proof moves the stake). The
+     *         offer's collateral must cover the loan's pledge
+     *         ({LibLoanCollateral.requireTakeoverCovers}). That and the loan's
+     *         other terms (lending asset, term, principal range) are checked
+     *         when the handover consumes the offer, against the loan as it
+     *         stands then.
      * @param loanId     The Active loan whose obligation the creator offers to
      *                   take over.
      * @param params     A Borrower offer; not refinance-tagged and not a
@@ -444,6 +454,7 @@ contract OfferCreateFacet is
         ) revert InvalidTakeoverOffer(loanId);
         if (proof.proof == LibVaultCommitmentTypes.PROOF_PERMIT) _requireErc20Stake(params);
         (offerId, ) = LibOfferCreate.setup(msg.sender, params);
+        LibLoanCollateral.requireTakeoverCovers(loan, s.offers[offerId]);
         s.takeoverOfferLoan[offerId] = loanId;
         if (_diamondTakesStake(proof.proof)) _pullCreatorAssetsClassic(offerId, msg.sender, params);
         LibOfferCommitment.open(msg.sender, offerId, loanId, params, proof);
@@ -523,16 +534,21 @@ contract OfferCreateFacet is
      */
     function buildOfferValue(address creator, LibVaipakam.CreateOfferParams calldata params)
         external
+        view
         returns (LibVaipakam.Offer memory offer)
     {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert InvalidOfferType();
+        if (params.refinanceTargetLoanId != 0 || params.lifecycleFlex != 0) revert OfferFeatureNotSupported();
         offer = LibOfferCreate.build(creator, params);
         LibProtectedAccount.requireCanOpen(creator);
         LibTerms.requireMayOpen(creator);
-        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert InvalidOfferType();
+        if (offer.assetType != LibVaipakam.AssetType.ERC20) revert OfferFeatureNotSupported();
         LibPriceGuard.requireNotRatePricedLending(offer.lendingAsset);
-        LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
+        // A rate auction's loans were sized against the floor at its open; a
+        // price that moved since must not leave one of them unopenable.
+        if (!LibRateAuction.settling()) {
+            LibOfferAdmission.enforceValue(offer.lendingAsset, offer.assetType, offer.amount);
+        }
         RateLinkFacet(address(this)).requireLinkAdmissible(offer.lendingAsset, offer.linkKind, offer.linkMarginBps);
         uint256 checkedRate = offer.offerType == LibVaipakam.OfferType.Lender || offer.interestRateBpsMax == 0
             ? offer.interestRateBps
@@ -571,8 +587,8 @@ contract OfferCreateFacet is
         return proof != LibVaultCommitmentTypes.PROOF_PERMIT;
     }
 
-    /// @dev A Permit2 post moves only an ERC-20 stake; an NFT goes through
-    ///      the vault deposit (#3379 B3 part 2).
+    /// @dev A Permit2 post moves only an ERC-20 stake; an NFT is sent to the
+    ///      vault by its owner (VLT-081).
     function _requireErc20Stake(LibVaipakam.CreateOfferParams calldata params) private pure {
         bool erc20Loan = params.assetType == LibVaipakam.AssetType.ERC20;
         if (params.offerType == LibVaipakam.OfferType.Lender) {
@@ -587,11 +603,11 @@ contract OfferCreateFacet is
     ///      asset type. A Permit2 post skips it: the creator's vault pulls
     ///      the stake itself (`LibOfferCommitment.open`).
     ///
-    ///      Every deposit routes through the vault's own deposit entries
-    ///      (`VaultFactoryFacet.vaultDepositERC20` for ERC-20s, and
-    ///      `vaultDepositERC721` / `vaultDepositERC1155` via
-    ///      {LibFacet.depositNftToVault} for NFTs, #3539), which measure the
-    ///      arrival before the tracked ledger records it, so an offer never
+    ///      An ERC-20 deposit routes through the vault's own deposit entry
+    ///      (`VaultFactoryFacet.vaultDepositERC20`), which measures the
+    ///      arrival before the tracked ledger records it. An NFT is never
+    ///      taken from a wallet (VLT-081): it is set aside from what its owner
+    ///      sent to the vault ({LibFacet.setAsideNft}). So an offer never
     ///      stands on an asset its vault does not hold.
     function _pullCreatorAssetsClassic(
         uint256 offerId,
@@ -621,7 +637,7 @@ contract OfferCreateFacet is
                 params.assetType == LibVaipakam.AssetType.ERC721
                     || params.assetType == LibVaipakam.AssetType.ERC1155
             ) {
-                LibFacet.depositNftToVault(
+                LibFacet.setAsideNft(
                     params.assetType, params.lendingAsset, creator, params.tokenId, params.quantity
                 );
             } else {
@@ -676,7 +692,7 @@ contract OfferCreateFacet is
                     params.collateralAssetType == LibVaipakam.AssetType.ERC721
                         || params.collateralAssetType == LibVaipakam.AssetType.ERC1155
                 ) {
-                    LibFacet.depositNftToVault(
+                    LibFacet.setAsideNft(
                         params.collateralAssetType,
                         params.collateralAsset,
                         creator,
@@ -709,19 +725,5 @@ contract OfferCreateFacet is
                 revert InvalidAssetType();
             }
         }
-    }
-
-    /**
-     * @notice Resolve (creating lazily) a user's per-user vault proxy.
-     * @dev Public Diamond entrypoint, retained on this facet post-split
-     *      (Issue #67). The cross-facet wrapper body now lives in
-     *      {LibFacet.getOrCreateVault}, which every facet shares without
-     *      re-hosting the selector. A refusal carries the vault factory's
-     *      own error.
-     * @param user The user whose vault to resolve (created lazily).
-     * @return proxy The user's vault proxy address.
-     */
-    function getUserVault(address user) public returns (address proxy) {
-        return LibFacet.getOrCreateVault(user);
     }
 }

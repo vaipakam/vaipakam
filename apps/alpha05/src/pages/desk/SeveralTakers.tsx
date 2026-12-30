@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { CONTACTS_PLACE } from '../../shared/contacts/ContactPicker';
-import { useContacts } from '../../shared/contacts/contacts';
+import { useContactsRecord } from '../../shared/contacts/contacts';
+import { Notice } from '../../shared/ui/Notice';
 import { withNickname } from '../../shared/contacts/contactText';
 import { useKeptLists } from '../../shared/contacts/sharedList';
 import type { CopyAccess, CopyKey } from '../../shared/copy/useCopy';
@@ -27,15 +28,24 @@ const DELAY_LABEL: Readonly<Record<StageDelay, CopyKey>> = {
  */
 export function SeveralTakers({ input, set, viewer, copy }: { input: TicketInput; set: (patch: Partial<TicketInput>) => void; viewer: Hex | null; copy: CopyAccess }) {
   const { text, format } = copy;
-  const contacts = useContacts();
+  const { value: contacts, state } = useContactsRecord();
   const lists = useKeptLists();
   const ticked = input.listed ?? [];
   const isTicked = (w: string) => ticked.some((t) => t.toLowerCase() === w.toLowerCase());
   const choices = severalChoices(contacts.map((c) => c.address), ticked, viewer);
   const first = firstTurn(input);
 
+  const unread = state === 'unreadable' && (
+    <div data-testid="desk-ticket-several-unread">
+      <Notice tone="warn" tier="A">
+        {text('deviceList.pickUnread')} <Link to={CONTACTS_PLACE}>{text('contacts.pickManage')}</Link>
+      </Notice>
+    </div>
+  );
   if (choices.length === 0) {
-    return (
+    return unread !== false ? (
+      unread
+    ) : (
       <p className="tier-b" data-testid="desk-ticket-several-empty">
         {text('contacts.pickEmpty')} <Link to={CONTACTS_PLACE}>{text('contacts.pickManage')}</Link>
       </p>
@@ -43,6 +53,7 @@ export function SeveralTakers({ input, set, viewer, copy }: { input: TicketInput
   }
   return (
     <>
+      {unread}
       <fieldset className="choice-group" data-testid="desk-ticket-several">
         <legend>{text(input.side === 'lender' ? 'ticket.severalLend' : 'ticket.severalBorrow')}</legend>
         {choices.map((w) => (

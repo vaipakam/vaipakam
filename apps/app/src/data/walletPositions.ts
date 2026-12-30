@@ -74,7 +74,8 @@ export type NetworkCheck =
       unverified: number;
       /** More candidates than one check covers; the list is the first ones. */
       truncated: boolean;
-      /** The holder's own lock on moving position NFTs; null = unread. */
+      /** Whether the holder's position NFTs are held in place, by the holder's
+       *  own lock or by their vault; null = unread. */
       holderLocked: boolean | null;
     }
   | {
@@ -152,6 +153,18 @@ interface Summary {
   nftStatus: number;
 }
 
+/** `PositionNFT.holdOf(holder)`: whether the holder's tokens are held in place
+ *  now, and by what. The token contract also holds them while the holder's
+ *  vault does not answer it. */
+export type HoldAnswer = readonly [held: boolean, ownLock: boolean, vaultHolds: boolean, vaultUnread: boolean];
+
+/** Held, not held, or null when only an unanswered vault holds them: whether
+ *  that vault would hold them is then not known. */
+export function holderHeld([held, ownLock, vaultHolds]: HoldAnswer): boolean | null {
+  if (!held) return false;
+  return ownLock || vaultHolds ? true : null;
+}
+
 /**
  * Sort one multicall's answers into confirmed positions. Pure, so the rules
  * are tested without a chain:
@@ -196,7 +209,7 @@ export function sortCheckAnswers(
   return {
     positions,
     unverified,
-    holderLocked: lock?.status === 'success' ? Boolean(lock.result) : null,
+    holderLocked: lock?.status === 'success' ? holderHeld(lock.result as HoldAnswer) : null,
   };
 }
 
@@ -238,7 +251,7 @@ export async function checkWalletOnNetwork(
           positionRouteCall(chain.positionNft, id),
         ];
       }),
-      { address: chain.positionNft.nft, abi: POSITION_NFT_ABI, functionName: 'isLocked', args: [holder] },
+      { address: chain.positionNft.nft, abi: POSITION_NFT_ABI, functionName: 'holdOf', args: [holder] },
     ];
     const blockNumber = await client.getBlockNumber();
     // ONE Multicall3 aggregate, one eth_call, at one block. A provider

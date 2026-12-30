@@ -98,6 +98,7 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
      *         restores a suspended one.
      * @param integrator The id a borrower names.
      * @param payout     The account whose platform vault receives the share.
+     *                   It must have one already.
      * @param rateBps    Its rate, in basis points of the initiation fee
      *                   charged; 0 = the integrator slice. At most the slice
      *                   in force (#4226), and paid at no more than the slice
@@ -122,6 +123,9 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         if (rateBps > LibIntegrator.sliceBps()) revert IntegratorRateInvalid(rateBps);
         bytes32 nameKey = _nameKey(name);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // The share is paid inside somebody else's loan, which makes no vault
+        // for the payee (VLT-034), so the payout account has one already.
+        if (s.userVaipakamVaults[payout] == address(0)) revert IVaipakamErrors.PayeeHasNoVault(payout);
         LibVaipakam.IntegratorEntry storage e = s.integrators[integrator];
 
         address nameHolder = s.integratorByName[nameKey];
@@ -130,6 +134,7 @@ contract IntegratorFacet is DiamondAccessControl, IVaipakamErrors {
         string memory oldName = e.name;
         if (e.status == LibVaipakam.IntegratorStatus.None) {
             e.status = LibVaipakam.IntegratorStatus.Active;
+            e.registration = ++s.integratorRegistrations;
             s.integratorIds.push(integrator);
         } else {
             delete s.integratorByName[_nameKey(oldName)];

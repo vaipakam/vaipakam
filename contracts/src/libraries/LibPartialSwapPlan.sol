@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLiveOrder} from "./LibLiveOrder.sol";
+import {LibRevert} from "./LibRevert.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
+import {LibRepayHealth} from "./LibRepayHealth.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibFallback} from "./LibFallback.sol";
 import {LibRefinanceRequest} from "./LibRefinanceRequest.sol";
@@ -62,6 +65,7 @@ library LibPartialSwapPlan {
     ///        The loan's term and due date do not change.
     /// @param principalAtMin     The principal a sale delivering exactly
     ///        `minProceeds` would retire, or zero when that sale is refused.
+    ///        Stated also where the sale at `expectedProceeds` is refused.
     /// @param discountMayApply   True when the treasury share is not zero and
     ///        the lender position's holder qualifies for a yield-fee discount,
     ///        which moves part of it to the lender side at the sale.
@@ -102,82 +106,145 @@ library LibPartialSwapPlan {
         // #921 — a "partial" that retires the whole principal goes through the
         // full close-out instead.
         if (p.principal >= loan.principal) return (Refusal.RetiresFullPrincipal, segmentGross, p);
-        uint256 minPartial = (loan.principal *
-            LibVaipakam.storageSlot().assetRiskParams[loan.principalAsset].minPartialBps) /
-            LibVaipakam.BASIS_POINTS;
-        if (p.principal < minPartial) return (Refusal.BelowMinimum, segmentGross, p);
+        if (p.principal < minPrincipal(loan)) return (Refusal.BelowMinimum, segmentGross, p);
+    }
+
+    /// @notice The least principal a partial sale on `loan` may retire: the
+    ///         asset's minimum share of the principal, rounded down, at least
+    ///         one unit. The one figure {plan} and the direct partial
+    ///         repayment refuse under and a step that sizes itself starts
+    ///         from.
+    function minPrincipal(LibVaipakam.Loan storage loan) internal view returns (uint256 least) {
+        least = (loan.principal * LibVaipakam.storageSlot().assetRiskParams[loan.principalAsset].minPartialBps)
+            / LibVaipakam.BASIS_POINTS;
+        if (least == 0) least = 1;
+    }
+
+    /// @notice The error the entry raises for `r`, ABI-encoded; empty for
+    ///         `None`. The previews report it and {revertFor} raises it.
+    function encoded(Refusal r) internal pure returns (bytes memory) {
+        if (r == Refusal.None) return "";
+        if (r == Refusal.Short) return abi.encodeWithSelector(IVaipakamErrors.InsufficientProceeds.selector);
+        if (r == Refusal.RetiresFullPrincipal) {
+            return abi.encodeWithSelector(SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal.selector);
+        }
+        return abi.encodeWithSelector(SwapToRepayPartialFacet.InsufficientPartialAmount.selector);
     }
 
     /// @notice Revert with the error the entry raises for `r`; return when
     ///         `r` is `None`.
     function revertFor(Refusal r) internal pure {
-        if (r == Refusal.None) return;
-        if (r == Refusal.Short) revert IVaipakamErrors.InsufficientProceeds();
-        if (r == Refusal.RetiresFullPrincipal) revert SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal();
-        revert SwapToRepayPartialFacet.InsufficientPartialAmount();
+        LibRevert.bubble(encoded(r));
     }
 
     /// @notice What a partial swap-to-repay of `collateralAmount` on `loanId`
     ///         would book now, at the expected proceeds and at the slippage
     ///         floor. Loan-level only: who may run it (the borrower position's
-    ///         manager, not the lender side, not a Held account) and the
-    ///         post-sale checks (health factor no worse, loan-to-value back
-    ///         inside the loan's opening limit) are not covered.
+    ///         manager, not the lender side, not a Held account) is not
+    ///         covered. The post-sale health check is, at the expected
+    ///         proceeds.
     function preview(uint256 loanId, uint256 collateralAmount) internal view returns (Preview memory p) {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        p.refusal = _gateRefusal(loanId, loan, collateralAmount);
+        p.refusal = singleRefusal(loanId, loan, collateralAmount);
         if (p.refusal.length != 0) return p;
         p.expectedProceeds = LibFallback.expectedSwapOutput(
             address(this), LibLoanCollateral.asset(loan), loan.principalAsset, collateralAmount
         );
         p.minProceeds = (p.expectedProceeds * (LibVaipakam.BASIS_POINTS - LibVaipakam.cfgMaxSwapToRepaySlippageBps()))
             / LibVaipakam.BASIS_POINTS;
-        Refusal why;
+        // Judged by itself, before the refusal below: a sale refused at the
+        // expected proceeds may still be admitted at the floor.
+        (Refusal why, , Plan memory atMin) = plan(loan, p.minProceeds);
+        if (why == Refusal.None) p.principalAtMin = atMin.principal;
         (why, , p.plan) = plan(loan, p.expectedProceeds);
-        if (why != Refusal.None) {
-            p.refusal = why == Refusal.Short
-                ? abi.encodeWithSelector(IVaipakamErrors.InsufficientProceeds.selector)
-                : why == Refusal.RetiresFullPrincipal
-                    ? abi.encodeWithSelector(SwapToRepayPartialFacet.PartialWouldRetireFullPrincipal.selector)
-                    : abi.encodeWithSelector(SwapToRepayPartialFacet.InsufficientPartialAmount.selector);
-            return p;
-        }
+        p.refusal = encoded(why);
+        if (why != Refusal.None) return p;
         p.borrowerRemainder = p.expectedProceeds - p.plan.interest - p.plan.principal;
         p.remainingPrincipal = loan.principal - p.plan.principal;
-        (Refusal whyMin, , Plan memory atMin) = plan(loan, p.minProceeds);
-        if (whyMin == Refusal.None) p.principalAtMin = atMin.principal;
+        p.refusal = healthRefusal(
+            LibRepayHealth.current(loan),
+            LibRepayHealth.singleAt(loan, LibLoanCollateral.amount(loan) - collateralAmount, p.remainingPrincipal, 0)
+        );
         p.discountMayApply =
             p.plan.treasuryShare != 0 &&
             LibVPFIDiscount.lenderYieldFeeEligible(loan, LibPositionNFT.ownerOf(loan.lenderTokenId));
     }
 
-    /// @dev The entry's loan-level pre-flight refusals, encoded, in its order.
-    function _gateRefusal(uint256 loanId, LibVaipakam.Loan storage loan, uint256 amount)
+    /// @notice The refusal, encoded, of a partial repayment from collateral that
+    ///         takes {LibRepayHealth}'s figure from `before` to `afterwards`,
+    ///         or empty where it is no lower.
+    function healthRefusal(uint256 before, uint256 afterwards) internal pure returns (bytes memory) {
+        if (afterwards >= before) return "";
+        return abi.encodeWithSelector(
+            SwapToRepayPartialFacet.PartialSwapWorsensHealthFactor.selector, before, afterwards
+        );
+    }
+
+    /// @notice Refuse as {healthRefusal} answers.
+    function requireHealthKept(uint256 before, uint256 afterwards) internal pure {
+        if (healthRefusal(before, afterwards).length == 0) return;
+        revert SwapToRepayPartialFacet.PartialSwapWorsensHealthFactor(before, afterwards);
+    }
+
+    /// @notice Why selling `amount` of a one-asset loan's collateral to repay
+    ///         part of it is refused now whoever asks, ABI-encoded, or empty.
+    ///         The step raises it ({LibRevert.bubble}) and {preview} reports
+    ///         it. Who may ask (the borrower position's holder, not Held, not
+    ///         the lender side) is the step's own check.
+    function singleRefusal(uint256 loanId, LibVaipakam.Loan storage loan, uint256 amount)
+        internal
+        view
+        returns (bytes memory why)
+    {
+        if (
+            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 ||
+            loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid
+        ) return abi.encodeWithSelector(SwapToRepayPartialFacet.UnsupportedLoanShape.selector);
+        why = _loanRefusal(loanId, loan, true);
+        if (why.length == 0 && (amount == 0 || amount > LibLoanCollateral.amount(loan))) {
+            why = abi.encodeWithSelector(IVaipakamErrors.InvalidAmount.selector);
+        }
+    }
+
+    /// @notice {singleRefusal} for a basket loan's holder steps: the whole
+    ///         debt, or with `inPart` a part of it. The legs were admitted
+    ///         guard-priced at the opening and each sale reads its own price,
+    ///         so nothing is asked of them here.
+    function basketRefusal(uint256 loanId, LibVaipakam.Loan storage loan, bool inPart)
+        internal
+        view
+        returns (bytes memory)
+    {
+        return _loanRefusal(loanId, loan, inPart);
+    }
+
+    /// @dev What every repayment from collateral asks of the loan: no live
+    ///      order holding the collateral, Active, a liquid ERC-20 lending
+    ///      asset and inside grace; and of a repayment in part, no live
+    ///      refinance request and the lender's consent to part payments.
+    function _loanRefusal(uint256 loanId, LibVaipakam.Loan storage loan, bool inPart)
         private
         view
         returns (bytes memory)
     {
-        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
+        if (LibLiveOrder.stops(loanId, LibLiveOrder.OrderEnd.RepaidFromCollateral, address(0))) {
             return abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId);
         }
-        uint256 requestId = LibRefinanceRequest.live(loanId);
-        if (requestId != 0) {
-            return abi.encodeWithSelector(IVaipakamErrors.RefinanceRequestOpen.selector, loanId, requestId);
+        if (inPart) {
+            uint256 requestId = LibRefinanceRequest.live(loanId);
+            if (requestId != 0) {
+                return abi.encodeWithSelector(IVaipakamErrors.RefinanceRequestOpen.selector, loanId, requestId);
+            }
         }
         if (loan.status != LibVaipakam.LoanStatus.Active) {
             return abi.encodeWithSelector(IVaipakamErrors.InvalidLoanStatus.selector);
         }
         if (
             loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20 ||
-            loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) return abi.encodeWithSelector(SwapToRepayPartialFacet.UnsupportedLoanShape.selector);
-        if (!loan.allowsPartialRepay) {
+        if (inPart && !loan.allowsPartialRepay) {
             return abi.encodeWithSelector(SwapToRepayPartialFacet.PartialRepayNotAllowed.selector);
-        }
-        if (amount == 0 || amount > LibLoanCollateral.amount(loan)) {
-            return abi.encodeWithSelector(IVaipakamErrors.InvalidAmount.selector);
         }
         if (block.timestamp > LibLoanClock.graceEnd(loan)) {
             return abi.encodeWithSelector(SwapToRepayPartialFacet.RepaymentPastGracePeriod.selector);

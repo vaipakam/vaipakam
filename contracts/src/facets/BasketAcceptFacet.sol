@@ -41,7 +41,10 @@ contract BasketAcceptFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakam
      *                  0 = any). Accepting a borrower's offer, the caller
      *                  lends: the offer's legs restated in order, each with
      *                  the caller's cap (0 = the tier's cap alone, at most
-     *                  10000) and line bound 0.
+     *                  10000) and line bound 0. Buying a listed loan, the
+     *                  caller restates the loan's legs in order, each with
+     *                  the least amount it accepts and the highest opening
+     *                  cap it accepts (0 admits none, so it is refused).
      * @param signature ECDSA / ERC-1271 signature over `basket`, by the caller.
      * @return loanId   The loan opened.
      */

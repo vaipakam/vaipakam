@@ -4,19 +4,18 @@ pragma solidity ^0.8.29;
 import {Test, console} from "forge-std/Test.sol";
 import {LibPoolRange} from "../../src/libraries/LibPoolRange.sol";
 import {LibPriceGuard} from "../../src/libraries/LibPriceGuard.sol";
+import {LibConfidenceTier} from "../../src/libraries/LibConfidenceTier.sol";
 
 interface IV3FactoryG {
     function getPool(address, address, uint24) external view returns (address);
 }
 
-interface IV3PoolG {
-    function slot0() external view returns (uint160, int24, uint16, uint16, uint16, uint8, bool);
-    function liquidity() external view returns (uint128);
-    function observe(uint32[] calldata) external view returns (int56[] memory, uint160[] memory);
-}
-
 /// @dev Runs what one reading spends on one pool, on a real pool: the state
-///      reads, then the pool's walks with the read bound at the ceiling.
+///      reads, then the pool's walks with the read bound at the ceiling. The
+///      state is the reading's own read ({LibPriceGuard.readPoolState}) over
+///      the reading's own window ({LibConfidenceTier.readingWindowSec}, at its
+///      default here), so a pool the reading passes over is walked here no
+///      more than there: what its reads cost is counted, and nothing else.
 contract ConfidenceReadingGasHarness {
     /// @dev A size larger than any pool's whole path absorbs.
     uint256 internal constant TRAVERSE_ALL = type(uint128).max;
@@ -28,10 +27,12 @@ contract ConfidenceReadingGasHarness {
         uint256 walkGas;
         /// @dev The deciding walk past the average tick, part of `walkGas`.
         uint256 traverseGas;
-        /// @dev Whether the deciding walk ran to its read bound.
+        /// @dev Whether the deciding walk ran to its read bound. Never set
+        ///      for a pool whose state the reading refuses.
         bool ranToBound;
         uint256 readsUsed;
         int24 spacing;
+        /// @dev Whether the reading admits the pool's state.
         bool stateOk;
         bool slot0Ok;
         bool live;
@@ -64,23 +65,18 @@ contract ConfidenceReadingGasHarness {
         view
         returns (PoolCost memory c)
     {
+        uint32 window = uint32(LibConfidenceTier.readingWindowSec());
         uint256 g = gasleft();
-        (bool slot0Ok, uint160 sp, int24 tick) = LibPriceGuard.readSlot0(pool);
-        c.slot0Ok = slot0Ok;
+        (bool stateOk,, uint128 liq, int24 tick, int24 meanTick, uint256 meanLiq) =
+            LibPriceGuard.readPoolState(pool, window);
+        c.stateGas = g - gasleft();
+        c.stateOk = stateOk;
+        (c.slot0Ok,,) = LibPriceGuard.readSlot0(pool);
         (uint160 rawSp,) = _slot0(pool);
         c.live = rawSp != 0;
-        uint128 liq = IV3PoolG(pool).liquidity();
-        uint32[] memory ago = new uint32[](2);
-        ago[0] = 1800;
-        int24 meanTick = tick;
-        uint256 meanLiq = liq;
-        try IV3PoolG(pool).observe(ago) returns (int56[] memory tc, uint160[] memory spl) {
-            meanTick = int24((tc[1] - tc[0]) / 1800);
-            if (spl[1] > spl[0]) meanLiq = (uint256(1800) << 128) / uint256(spl[1] - spl[0]);
-            c.stateOk = true;
-        } catch {}
-        c.stateGas = g - gasleft();
-        if (sp == 0) return c;
+        // The reading stops here for such a pool.
+        if (!stateOk || meanLiq == 0) return c;
+        if (meanLiq > type(uint128).max) meanLiq = type(uint128).max;
         g = gasleft();
         c.spacing = LibPoolRange.spacingOf(pool);
         uint256 n = forceCeiling ? LibPoolRange.READ_CEILING : LibPoolRange.readBound(c.spacing, band, range);
@@ -167,7 +163,10 @@ contract ConfidenceReadingGasHarness {
 ///         what its walk cost above the slope times its reads.
 ///         Every pool found must also read its `slot0` through the price
 ///         guard's word-position reader, whatever its venue's layout.
-contract ConfidenceReadingGasFork is Test {
+///         A pool whose average record does not answer for the reading's
+///         window is not walked by the reading, so its reads are counted and
+///         it stands for no slope and no walk at the bound.
+abstract contract ConfidenceReadingGasRig is Test {
     struct Net {
         string name;
         string urlVar;
@@ -327,7 +326,7 @@ contract ConfidenceReadingGasFork is Test {
                 "  pool f", vm.toString(i / 4), " fee#", vm.toString(i % 4), " spacing ", vm.toString(int256(c.spacing))
             )
         );
-        console.log("    state gas", c.stateGas, "observe ok", c.stateOk ? 1 : 0);
+        console.log("    state gas", c.stateGas, "admitted by the reading", c.stateOk ? 1 : 0);
         console.log("    walk@ceiling gas", c.walkGas, "reads", c.readsUsed);
         console.log("    of which the deciding walk past the average", c.traverseGas, "ran to bound", c.ranToBound ? 1 : 0);
         console.log("    walk@bound gas", b.walkGas, "reads", b.readsUsed);
@@ -352,6 +351,10 @@ contract ConfidenceReadingGasFork is Test {
         r[1] = b;
     }
 
+}
+
+/// @notice {ConfidenceReadingGasRig} on each network's real pools.
+contract ConfidenceReadingGasFork is ConfidenceReadingGasRig {
     function test_ethereum() public {
         address weth = 0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2;
         address usdc = 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48;

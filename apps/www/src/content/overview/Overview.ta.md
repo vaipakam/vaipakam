@@ -113,8 +113,8 @@ settlement-க்கு நகர்கிறது. அதிலிருந்
 **Loan நடுவில் collateral price crash ஆகிறது.** Vaipakam ஒவ்வொரு loan-க்கும்
 **Health Factor**-ஐ track செய்கிறது. இது collateral value-ஐ debt-உடன் ஒப்பிடும்
 ஒரு single number. அது 1.0-க்கு கீழே சென்றால், யாரும் - ஆம், யாரும், ஒரு passing
-bot கூட - **Liquidate** call செய்யலாம். Protocol collateral-ஐ அதிகபட்சம் நான்கு
-DEX aggregators (0x, 1inch, Uniswap, Balancer) வழியாக route செய்து, சிறந்த fill-ஐ
+bot கூட - **Liquidate** call செய்யலாம். Protocol collateral-ஐ அதிகபட்சம் மூன்று
+DEX aggregators (0x, 1inch, Uniswap) வழியாக route செய்து, சிறந்த fill-ஐ
 எடுத்து, உங்களுக்கு வரவேண்டிய தொகையை செலுத்தி, liquidator-க்கு சிறிய bonus கொடுத்து,
 மீதமுள்ளதை borrower-க்கு திருப்புகிறது.
 
@@ -199,7 +199,8 @@ path-ஐ விளக்குகிறது. Consent box tick செய்ய�
 - **Loan Initiation Fee** — loan காலத்தின் ஒவ்வொரு நாளுக்கும் கணக்கிடப்படும் lending amount-ன் ஒரு பங்கு,
   origination நேரத்தில் borrower செலுத்துவார்: முதல் `{liveValue:lifFirstPeriodDays}` நாட்களுக்கு
   `{liveValue:loanInitiationFeeBps}`%, நாள் கணக்கில், பின்னர் அதற்குப் பிந்தைய ஒவ்வொரு நாளுக்கும்
-  ஆண்டுக்கு `{liveValue:lifYearlyBps}`%, நாள் கணக்கில். மேலே உள்ள 30-நாள் 1,000 USDC
+  ஆண்டுக்கு `{liveValue:lifYearlyBps}`%, நாள் கணக்கில்; காலத்தின் ஒவ்வொரு ஆண்டுக்கும்
+  `{liveValue:lifYearlyLimitBps}`%-ஐ ஒருபோதும் தாண்டாது, நாள் கணக்கில். மேலே உள்ள 30-நாள் 1,000 USDC
   loan-க்கு இது `{liveValue:exampleInitiationFee}` USDC.
 
 இரண்டு fees-மும் vault-ல் VPFI hold செய்வதன் மூலம் **`{liveValue:tier4DiscountBps}`%

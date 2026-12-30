@@ -173,6 +173,9 @@ contract PrepayListingFacetTest is SetupTest {
         // Scaffold an Active loan with the minimal fields the
         // finalization callback touches.
         _scaffoldLoan(TEST_LOAN_ID, LibVaipakam.LoanStatus.Active);
+        // A real loan's two sides opened it from their vaults.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(_scLender);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(_scBorrower);
 
         // #2876 — the buyer's proceeds leg paid the Diamond: the floor (what
         // a repayment now owes the lender and the treasury) plus 3 ether.
@@ -228,6 +231,9 @@ contract PrepayListingFacetTest is SetupTest {
         // hand-built loan needs that vault before its holding is written.
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(_scBorrower);
         TestMutatorFacet(address(diamond)).setTrackedHoldingRaw(_scBorrower, nftAsset, 5, 6);
+        TestMutatorFacet(address(diamond)).setLoanCollateralLienRaw(
+            TEST_LOAN_ID, _scBorrower, nftAsset, 5, 4, LibVaipakam.AssetType.ERC1155
+        );
 
         IVaipakamPrepayContext.PrepayContext memory pctx =
             IVaipakamPrepayContext(address(diamond)).getPrepayContext(TEST_LOAN_ID, block.timestamp);

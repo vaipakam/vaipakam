@@ -108,8 +108,10 @@ abstract contract PositiveFlowsStaged is PositiveFlowsBase {
     ///      scenario registers is recorded as `swapAdapter_<index>` (the
     ///      timed module's `settlementAdapter` entry is retired). 4: the timed module's cancel scenarios and the
     ///      swap-to-repay scenarios have a third step, and the range match
-    ///      records both borrower offers in its first.
-    uint256 private constant RECORD_VERSION = 4;
+    ///      records both borrower offers in its first. 5: the vault module's
+    ///      withdrawals have a release step, and the fee scenario records all
+    ///      four settings and what its first loan paid.
+    uint256 private constant RECORD_VERSION = 5;
 
     /// @notice `run()` under `--broadcast` reached a wait between two steps.
     ///         A broadcast cannot wait between its own transactions; use the

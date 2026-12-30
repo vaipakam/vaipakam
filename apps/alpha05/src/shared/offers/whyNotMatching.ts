@@ -18,7 +18,8 @@ import { MatchPreviewFacetABI } from '@vaipakam/contracts/abis';
 import { matchCodeOf, readMatchSettings } from '../desk/matchBand';
 import { answerOrNull } from '../reads/answer';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
-import type { StoredOffer } from './acceptTerms';
+import type { SingleOffer, StoredOffer } from './acceptTerms';
+import { requireSingle } from './offerCollateral';
 import { readOffer, readOfferState, type OfferState } from './reads';
 import { OFFER_TYPE_LENDER } from '../positions/model';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
@@ -85,7 +86,7 @@ export interface WhyRead {
   block: bigint;
   /** The reader's own offer, read at the same block as the verdicts, so a
    *  gap is always explained from the terms the preview judged. */
-  mine: StoredOffer;
+  mine: SingleOffer;
   /** The matching switch; null when unread. */
   switchOn: boolean | null;
   /** The counterparties read, in the index's order. */
@@ -99,7 +100,7 @@ export interface WhyRead {
 export async function readWhy(c: PublicClient, diamond: Hex, mineId: bigint, ids: readonly bigint[], sender: Hex): Promise<WhyRead> {
   const block = await c.getBlockNumber();
   const at = { blockNumber: block };
-  const [mine, settings] = await Promise.all([readOffer(c, diamond, mineId, at), readMatchSettings(c, diamond, block)]);
+  const [mine, settings] = await Promise.all([readOffer(c, diamond, mineId, at).then(requireSingle), readMatchSettings(c, diamond, block)]);
   const lend = mine.offerType === OFFER_TYPE_LENDER;
   let unread = 0;
   const read = await Promise.all(

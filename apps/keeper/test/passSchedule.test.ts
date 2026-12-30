@@ -124,11 +124,13 @@ describe('the stagger reduces real dispatched work', () => {
         'liquidityConfidence', // demotes with no window
         'matcher', // user-visible latency
         'sanctionsFreshness', // paced hourly per chain inside; no staggered minute is free (#4319)
+        'priceChangeDue', // paced hourly per chain inside, as sanctionsFreshness is
         'protectedAccount', // due the second a delay ends; no staggered minute is free
         'sequencerRecord', // its closing record ends a loan's outage protection, and a lag extends it by that much; no staggered minute is free (#4003)
         'remitAck', // first-receipt discovery is unbounded by the re-send backoff
         'standingInstructions', // a top-up answers a falling health factor; no staggered minute is free (#3681)
         'termsAnnouncementAlert', // no staggered minute is free; paces itself hourly per chain (#3734)
+        'pauseRecord', // no staggered minute is free; paces itself hourly per chain (#4230)
         'watcher', // protocol safety
       ].sort(),
     );
@@ -167,8 +169,9 @@ describe('the stagger reduces real dispatched work', () => {
       worst,
       `busiest tick was ${worstAt} with ${worst} passes (${alwaysOn} always-on)`,
     ).toBeLessThanOrEqual(alwaysOn + 4);
-    // Taking four passes off the every-minute set moved the peak down, not up.
-    expect(worst).toBeLessThanOrEqual(18);
+    // 18 since four passes left the every-minute set, plus the two that wake
+    // every minute only to pace themselves hourly (priceChangeDue, pauseRecord).
+    expect(worst).toBeLessThanOrEqual(20);
   });
 
   it('no two passes slower than five minutes share a minute', () => {

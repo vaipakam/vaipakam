@@ -25,7 +25,7 @@
  */
 import { useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { formatUnits, type Address } from 'viem';
+import { formatUnits, zeroAddress, type Address } from 'viem';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQueryClient } from '@tanstack/react-query';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -157,6 +157,7 @@ export function BasketAccept() {
       asset: l.asset,
       lenderCapBps: lenderCapFor(l.asset, legs, acceptorLends, capsBps),
     })),
+    o?.lendingAsset ?? zeroAddress,
   );
   const figuresOf = (asset: Address) => {
     const i = legs.findIndex((l) => sameAddress(l.asset, asset));

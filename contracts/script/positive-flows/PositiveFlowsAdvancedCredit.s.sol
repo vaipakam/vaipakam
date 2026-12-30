@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
 import {Signers} from "../lib/Signers.sol";
@@ -132,7 +133,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig1 = LibAcceptTestSigner.sign(diamond, _t1, borrowerKey);
         vm.startBroadcast(borrowerKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 loanId = OfferAcceptFacet(diamond).acceptOffer(offerId, _t1, _sig1);
+        uint256 loanId = abi.decode(
+            NamedSettings.send(
+                diamond, _t1.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, _t1, _sig1))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("Loan initiated:", loanId);
 
@@ -451,6 +457,15 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
             "PF-053: amountFilled should be 4500 (2500 + 2000) at dust close"
         );
         console.log("Lender amountFilled (dust-closed):", lenderState2.amountFilled);
+
+        // Close both loans, so their collateral no longer counts towards this
+        // collateral's concentration, which lowers the cap of the loans the
+        // later scenarios open.
+        uint256 loanFromMatch1 = _kept(LOAN);
+        _repayInFull(borrowerKey, loanFromMatch1);
+        _claimBoth(lenderKey, borrowerKey, loanFromMatch1);
+        _repayInFull(newBorrowerKey, loanFromMatch2);
+        _claimBoth(lenderKey, newBorrowerKey, loanFromMatch2);
     }
 
     /// @dev PF-053's first step: Phases A and B's posts.
@@ -545,6 +560,7 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
             OfferMatchFacet(diamond).matchOffers(lenderOfferId, borrowerOffer1);
         vm.stopBroadcast();
         console.log("Match 1 -> loanId:", loanFromMatch1);
+        _keep(LOAN, loanFromMatch1);
 
         // The fill locks the collateral the match sized for it (the preview's
         // `reqCollateral`), not everything the borrower offer posted.
@@ -777,7 +793,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig6 = LibAcceptTestSigner.sign(diamond, _t6, aliceKey);
         vm.startBroadcast(aliceKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 loanL1 = OfferAcceptFacet(diamond).acceptOffer(lenderOfferId, _t6, _sig6);
+        uint256 loanL1 = abi.decode(
+            NamedSettings.send(
+                diamond, _t6.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (lenderOfferId, _t6, _sig6))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("L1 (Liam -> Alice) initiated:", loanL1);
 
@@ -817,6 +838,10 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         require(l1After.borrower == ben, "PF-211: borrower should be Ben");
         require(l1After.lender == liam, "PF-211: lender should still be Liam");
         console.log("L1 borrower (Alice -> Ben):", l1After.borrower);
+
+        // Close it, as PF-053 closes its loans: ben repays, both sides claim.
+        _repayInFull(borrowerKey, loanL1);
+        _claimBoth(newLenderKey, borrowerKey, loanL1);
     }
 
     function _borrowerOfferTakeoverFor(address /* who */)
@@ -897,7 +922,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig7 = LibAcceptTestSigner.sign(diamond, _t7, aliceKey);
         vm.startBroadcast(aliceKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 loanL1 = OfferAcceptFacet(diamond).acceptOffer(lenderOfferId, _t7, _sig7);
+        uint256 loanL1 = abi.decode(
+            NamedSettings.send(
+                diamond, _t7.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (lenderOfferId, _t7, _sig7))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("L1 (Liam -> Alice) initiated:", loanL1);
 
@@ -941,7 +971,12 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         bytes memory _sig8 = LibAcceptTestSigner.sign(diamond, _t8, charlieKey);
         vm.startBroadcast(charlieKey);
         weth.approve(diamond, COLLATERAL_AMOUNT);
-        uint256 newLoanId = OfferAcceptFacet(diamond).acceptOffer(offsetOfferId, _t8, _sig8);
+        uint256 newLoanId = abi.decode(
+            NamedSettings.send(
+                diamond, _t8.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offsetOfferId, _t8, _sig8))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
         console.log("Charlie accepted -> new loanId:", newLoanId);
 
@@ -1023,11 +1058,11 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
     ///      no-worse terms for borrower) (step 1). The sale itself waits for
     ///      the buy offer's terms to age.
     function _openLoanThenPostBuyOffer(uint256 step) internal {
-        if (step == 0) return _keep(OFFER, _createLenderOffer(newLenderKey));
-        uint256 loanId = _acceptAs(newBorrowerKey, _kept(OFFER), address(weth), COLLATERAL_AMOUNT);
+        if (step == 0) return _keep(OFFER, _createSaleLenderOffer(newLenderKey));
+        uint256 loanId = _acceptAs(newBorrowerKey, _kept(OFFER), address(weth), SALE_COLLATERAL);
         console.log("l1 (newLender -> newBorrower) initiated:", loanId);
         _keep(LOAN, loanId);
-        _keep(OTHER_OFFER, _createLenderOffer(lenderKey));
+        _keep(OTHER_OFFER, _createSaleLenderOffer(lenderKey));
     }
 
     /// @dev PF-230-floor (#1503 PR-E, design item 11) — the sale solvency admission
@@ -1048,7 +1083,8 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
     ///      both in that last step.
     function _saleSolvencyFloor(uint256 step) internal {
         // A fresh loan: newLender lends to newBorrower, 1000 USDC against
-        // 1 WETH at $2000 → ~1.7 HF, comfortably admissible.
+        // 1.2 WETH at $2000: a health factor of 1.8 with no liquidity tier,
+        // comfortably admissible, and 1.35 at $1500.
         if (step < 2) return _openLoanThenPostBuyOffer(step);
         uint256 loanId = _kept(LOAN);
         uint256 buyOfferId = _kept(OTHER_OFFER);
@@ -1152,9 +1188,9 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
     ///      listing's terms have stood the minimum age, the price drop, the
     ///      refused accept, the restore and the accept that settles.
     function _saleAdmissionOnAcceptBranch(uint256 step) internal {
-        if (step == 0) return _keep(OFFER, _createLenderOffer(newLenderKey));
+        if (step == 0) return _keep(OFFER, _createSaleLenderOffer(newLenderKey));
         if (step == 2) return _acceptListingAcrossTheFloor(_kept(LOAN), _kept(OTHER_OFFER));
-        uint256 loanId = _acceptAs(newBorrowerKey, _kept(OFFER), address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(newBorrowerKey, _kept(OFFER), address(weth), SALE_COLLATERAL);
         console.log("loan initiated:", loanId);
 
         // The lender lists the position while it is healthy — the listing-rests
@@ -1236,7 +1272,9 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         vm.stopBroadcast();
 
         vm.startBroadcast(lenderKey);
-        OfferAcceptFacet(diamond).acceptOffer(saleOfferId, _ts26, _ssig26);
+        NamedSettings.send(
+                diamond, _ts26.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (saleOfferId, _ts26, _ssig26))
+            );
         vm.stopBroadcast();
         require(
             LoanFacet(diamond).getLoanDetails(loanId).lender == vm.addr(lenderKey),
@@ -1244,6 +1282,25 @@ contract PositiveFlowsAdvancedCredit is PositiveFlowsStaged {
         );
         console.log("Same listing accept settles once the position is back over its floor");
 
+    }
+
+    /// @dev What the sale scenarios' loans pledge. A sale needs the loan at
+    ///      the admission floor (1.5) or above at the time of the sale. The
+    ///      standard 1 WETH opens a loan exactly on it while WETH has no
+    ///      liquidity tier (liquidation line 75%), and the first second of
+    ///      interest then puts it below.
+    uint256 private constant SALE_COLLATERAL = (COLLATERAL_AMOUNT * 12) / 10;
+
+    /// @dev `key` posts the standard lender offer asking {SALE_COLLATERAL}.
+    function _createSaleLenderOffer(uint256 key) internal returns (uint256 offerId) {
+        LibVaipakam.CreateOfferParams memory p = _lenderOfferStandard();
+        p.collateralAmount = SALE_COLLATERAL;
+        p.collateralAmountMax = SALE_COLLATERAL;
+        vm.startBroadcast(key);
+        usdc.approve(diamond, LOAN_AMOUNT);
+        offerId = OfferPostCommit.post(key, diamond, p, type(uint64).max);
+        vm.stopBroadcast();
+        console.log("Lender offer created:", offerId);
     }
 
     function _lenderOfferAllowsPartial() internal view returns (LibVaipakam.CreateOfferParams memory) {

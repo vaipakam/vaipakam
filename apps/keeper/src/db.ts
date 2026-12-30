@@ -638,8 +638,15 @@ export async function discoverConflictedDayParts(
  *  (`scanCursors.ts`), keyed by the pass and its own item name. The
  *  return-transport pass (#2984) records each re-sendable message it sent
  *  under `return_send` (`item` names the message, `block` is 0), so it is not
- *  sent again before the indexer has recorded it. */
-export type WorkKind = 'delivery_conflict' | 'late_ack' | 'day_broadcast' | 'day_zeroed' | 'day_close' | 'day_owed' | 'day_clock' | 'day_dispatch' | 'day_open' | 'scan_cursor' | 'return_send' | 'beacon_pin' | 'rate_binding';
+ *  sent again before the indexer has recorded it. `change_notice` (#5092) is a
+ *  waiting protection change its owner was told can be applied, keyed by the
+ *  change, with what they were told as its payload (`readyChanges.ts`).
+ *  `payout_next` is a payout paid in part, with when its next part may go out
+ *  as its payload (`payoutParts.ts`).
+ *  `parked_payment` (#3396) is a payment a token refused and left waiting in a
+ *  vault, keyed by its record, with how often it was tried and when it may be
+ *  tried again as its payload (`parkedRelease.ts`). */
+export type WorkKind = 'delivery_conflict' | 'late_ack' | 'day_broadcast' | 'day_zeroed' | 'day_close' | 'day_owed' | 'day_clock' | 'day_dispatch' | 'day_open' | 'scan_cursor' | 'return_send' | 'beacon_pin' | 'price_change' | 'change_notice' | 'payout_short' | 'payout_next' | 'parked_payment' | 'rate_binding';
 
 /** The last block the shared indexer has completely recorded on `chainId`
  *  (its `diamond` cursor, advanced only after a whole window is written), or
@@ -1247,6 +1254,11 @@ export async function clearOpsAlert(db: KeeperD1, key: string): Promise<void> {
 export async function clearOpsAlerts(db: KeeperD1, keys: readonly string[]): Promise<void> {
   if (keys.length === 0) return;
   await db.prepare(`DELETE FROM keeper_ops_alert WHERE alert_key IN (SELECT value FROM json_each(?1))`).bind(JSON.stringify(keys)).run();
+}
+
+/** Forget every ops alert whose key starts with `prefix`. */
+export async function clearOpsAlertsByPrefix(db: KeeperD1, prefix: string): Promise<void> {
+  await db.prepare(`DELETE FROM keeper_ops_alert WHERE substr(alert_key, 1, length(?1)) = ?1`).bind(prefix).run();
 }
 
 // ─── #2489 r2 — the sanctions-hold screen cursor (keeper-private, 0004) ──────

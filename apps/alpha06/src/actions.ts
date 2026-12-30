@@ -22,6 +22,7 @@ const reasons: Record<number, string> = {
   13: 'insufficient coverage',
   14: 'collateral top-up needed',
   15: 'new holder waiting period',
+  16: 'only one price source is available and the holder chose to wait for a calm market',
 }
 export function paymentState(plan: Plan, id: bigint) {
   const skip = plan[1].find((x) => x.loanId === id)

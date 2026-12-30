@@ -102,7 +102,7 @@ contract PositiveFlowsGapFillers is Test {
     uint256 constant DURATION = 30;
     uint256 constant RATE_BPS = 500;
     uint256 constant BASIS_POINTS = 10_000;
-    uint256 constant LOAN_INITIATION_FEE_BPS = 20; // 0.2% (rev-8 freeze #1352)
+    uint256 constant OPENING_FEE_YEARLY_LIMIT_BPS = 120; // what a 30-day loan pays, by the day
 
     HelperTest internal helperTest;
 
@@ -135,8 +135,8 @@ contract PositiveFlowsGapFillers is Test {
         AdminFacet(address(diamond)).setallowanceTarget(makeAddr("zeroExAllowance"));
 
         ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000, 300);
-        RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
+        RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000);
 
         _mockOracle();
         _onboardActor(lender);
@@ -182,11 +182,11 @@ contract PositiveFlowsGapFillers is Test {
     }
 
     // ─────────────────────────────────────────────────────────────────────
-    // (B) Loan initiation fee — exact 0.2% deduction from principal
+    // (B) Loan initiation fee — exact deduction from principal
     // ─────────────────────────────────────────────────────────────────────
 
-    /// @notice Confirms the initiation fee (`LOAN_INITIATION_FEE_BPS = 20`,
-    ///         == 0.2% for a 30-day loan) actually lands on the treasury and the borrower
+    /// @notice Confirms the initiation fee (for 30 days, the yearly
+    ///         limit of 1.2% by the day) actually lands on the treasury and the borrower
     ///         receives `principal - fee`. Guards against silently-changed
     ///         constants or a drift in the fee transfer path.
     function test_Positive_LoanInitiationFee_ExactDeduction() public {
@@ -196,7 +196,7 @@ contract PositiveFlowsGapFillers is Test {
         uint256 offerId = _createLenderOffer();
         uint256 loanId = LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, offerId);
 
-        uint256 expectedFee = (PRINCIPAL * LOAN_INITIATION_FEE_BPS) / BASIS_POINTS;
+        uint256 expectedFee = (PRINCIPAL * OPENING_FEE_YEARLY_LIMIT_BPS * 30) / (365 * BASIS_POINTS);
         // #4226 — the signed-offer fill path makes the acceptor (the
         // borrower) the one who made the fill, and a party to the loan is
         // paid no matcher slice. No hold-tier consent and no inviter in this
@@ -611,6 +611,11 @@ contract PositiveFlowsGapFillers is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
         vm.mockCall(
             address(diamond),

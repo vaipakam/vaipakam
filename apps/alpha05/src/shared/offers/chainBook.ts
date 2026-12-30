@@ -19,6 +19,7 @@ import { MetricsFacetABI, OfferCancelFacetABI, OfferCreateFacetABI } from '@vaip
 import { OFFER_TYPE_LENDER } from '../positions/model';
 import { mapLimit } from '../reads/mapLimit';
 import type { BookRow } from './book';
+import type { ListedCollateral } from './offerCollateral';
 import { readOffer } from './reads';
 import type { StoredOffer } from './acceptTerms';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
@@ -53,24 +54,52 @@ export interface ChainBook {
   oldestRead: bigint | null;
 }
 
+/** The collateral as a list row states it. */
+export function listedCollateral(o: StoredOffer): ListedCollateral {
+  switch (o.collateralKind) {
+    case 'single':
+      return {
+        collateralKind: 'single',
+        collateralAssetType: o.collateralAssetType,
+        collateralAsset: o.collateralAsset,
+        collateralAmount: o.collateralAmount,
+        collateralAmountMax: o.offerType === OFFER_TYPE_LENDER ? o.collateralAmount : o.collateralAmountMax,
+        collateralTokenId: o.collateralTokenId,
+        collateralQuantity: o.collateralQuantity,
+      };
+    case 'basket':
+      return { collateralKind: 'basket', legs: o.legs };
+    case 'collection':
+      return {
+        collateralKind: 'collection',
+        collateralAsset: o.collateralAsset,
+        collateralAssetType: o.collateralAssetType,
+        collateralQuantity: o.collateralQuantity,
+        set: o.set,
+        perLoan: o.perLoan,
+        loans: o.loans,
+        filled: o.filled,
+      };
+    case 'unread':
+      return { collateralKind: 'unread' };
+  }
+}
+
 /** A stored offer as a book row. The two figures only the index keeps are
  *  stated as unknown. */
 export function chainBookRow(o: StoredOffer): BookRow {
   return {
+    ...listedCollateral(o),
     id: o.id,
     creator: o.creator,
     offerType: o.offerType,
     assetType: o.assetType,
-    collateralAssetType: o.collateralAssetType,
     lendingAsset: o.lendingAsset,
-    collateralAsset: o.collateralAsset,
     amount: o.amount,
     amountMax: o.amountMax,
     amountFilled: o.amountFilled,
     interestRateBps: o.interestRateBps,
     interestRateBpsMax: o.interestRateBpsMax,
-    collateralAmount: o.collateralAmount,
-    collateralAmountMax: o.offerType === OFFER_TYPE_LENDER ? o.collateralAmount : o.collateralAmountMax,
     // #4734 — the term a fill now binds, and the date it is read from.
     durationDays: BigInt(offerTermNow(o)),
     dueBy: o.dueBy,
@@ -78,8 +107,6 @@ export function chainBookRow(o: StoredOffer): BookRow {
     fillMode: o.fillMode,
     tokenId: o.tokenId,
     quantity: o.quantity,
-    collateralTokenId: o.collateralTokenId,
-    collateralQuantity: o.collateralQuantity,
     prepayAsset: o.prepayAsset,
     expiresAt: o.expiresAt,
     kind: o.offerType !== OFFER_TYPE_LENDER && o.refinanceTargetLoanId > 0n ? 'refinance' : 'plain',

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { decodeFunctionData, getAddress, type Abi } from 'viem';
-import { VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { decodeFunctionData, getAddress } from 'viem';
+import { VAULT_PROTECT_STEPS_ABI } from '@vaipakam/lib/protectedAccountView';
 import {
+  aliveRequests,
   destinationBlockers,
   destinationCall,
   destinationClock,
@@ -19,6 +20,10 @@ const VAULT = '0x00000000000000000000000000000000000000f1' as Hex;
 const DAY = 86_400;
 const NOW = 1_800_000_000;
 
+/** What the vault reports for a request that was not applied in time. */
+const LAPSED = { destination: DEST, maturesAt: 0, lapsesAt: 0 };
+const asked = (destination: Hex, maturesAt: number) => ({ destination, maturesAt, lapsesAt: maturesAt + 2 * DAY });
+
 const copy = {
   text: (k: string) => k,
   format: (k: string, v: Record<string, string>) => `${k}:${JSON.stringify(v)}`,
@@ -35,12 +40,17 @@ function review(action: DestinationReview['action'], over: Partial<DestinationFa
 }
 
 describe('pendingState', () => {
-  const p = { destination: DEST, maturesAt: NOW };
+  const p = { destination: DEST, maturesAt: NOW, lapsesAt: NOW + DAY };
   it('waits before maturity, is ready for one further delay, then lapses', () => {
-    expect(pendingState(p, DAY, NOW - 1)).toBe('waiting');
-    expect(pendingState(p, DAY, NOW)).toBe('ready');
-    expect(pendingState(p, DAY, NOW + DAY)).toBe('ready');
-    expect(pendingState(p, DAY, NOW + DAY + 1)).toBe('expired');
+    expect(pendingState(p, NOW - 1)).toBe('waiting');
+    expect(pendingState(p, NOW)).toBe('ready');
+    expect(pendingState(p, NOW + DAY)).toBe('ready');
+    expect(pendingState(p, NOW + DAY + 1)).toBe('expired');
+  });
+  it('reads a request the vault gives no date for as lapsed', () => {
+    expect(pendingState(LAPSED, NOW)).toBe('expired');
+    expect(aliveRequests([LAPSED, p], NOW)).toEqual([p]);
+    expect(aliveRequests([LAPSED, p], null)).toEqual([p]);
   });
 });
 
@@ -57,12 +67,12 @@ describe('destinationCall', () => {
   const inner = (action: Parameters<typeof destinationCall>[0]) => {
     const call = destinationCall(action, ME, DEST, VAULT)!;
     expect(call).toMatchObject({ address: VAULT, functionName: 'protect' });
-    return decodeFunctionData({ abi: VaultProtectionABI as Abi, data: call.args[0] });
+    return decodeFunctionData({ abi: VAULT_PROTECT_STEPS_ABI, data: call.args[0] });
   };
   it('names the vault write for each action, authorized by the account itself', () => {
     expect(inner('add')).toMatchObject({ functionName: 'addAllowlisted', args: [getAddress(DEST), { key: getAddress(ME) }] });
     expect(inner('cancel')).toMatchObject({ functionName: 'cancelAllowlisted', args: [getAddress(DEST), { key: getAddress(ME) }] });
-    expect(inner('apply')).toMatchObject({ functionName: 'finalizeAllowlisted', args: [getAddress(DEST)] });
+    expect(inner('apply')).toMatchObject({ functionName: 'applyChange', args: [6, getAddress(DEST), { key: getAddress(ME) }] });
     expect(inner('remove')).toMatchObject({ functionName: 'removeAllowlisted', args: [getAddress(DEST), { key: getAddress(ME) }] });
   });
   it('has no call without a vault', () => {
@@ -84,29 +94,33 @@ describe('destinationBlockers', () => {
     expect(destinationBlockers(review('add', { destinations: [DEST] }), copy)).toEqual(['dest.alreadyListed']);
     expect(destinationBlockers(review('add', { mode: { ...ON, locked: true } }), copy)).toEqual(['dest.locked']);
     expect(destinationBlockers(review('add', { mode: { ...ON, cooldownUntil: NOW + DAY } }), copy)[0]).toMatch(/^safety.cooldown/);
-    expect(destinationBlockers(review('add', { pending: [{ destination: DEST, maturesAt: NOW + DAY }] }), copy)[0]).toMatch(/^dest.alreadyWaiting/);
+    expect(destinationBlockers(review('add', { pending: [asked(DEST, NOW + DAY)] }), copy)[0]).toMatch(/^dest.alreadyWaiting/);
     const five = Array.from({ length: 5 }, (_, i) => `0x${String(i + 1).padStart(40, '0')}` as Hex);
     expect(destinationBlockers(review('add', { destinations: five }), copy)[0]).toMatch(/^dest.full/);
-    expect(destinationBlockers(review('add', { pending: five.map((d) => ({ destination: d, maturesAt: NOW + DAY })) }), copy)[0]).toMatch(/^dest.pendingFull/);
+    expect(destinationBlockers(review('add', { pending: five.map((d) => (asked(d, NOW + DAY))) }), copy)[0]).toMatch(/^dest.pendingFull/);
     expect(destinationBlockers(review('add', {}, { screen: 'flagged' }), copy)).toEqual(['dest.flagged']);
   });
 
-  it('lets a lapsed request be asked for again', () => {
-    expect(destinationBlockers(review('add', { pending: [{ destination: DEST, maturesAt: NOW - 3 * DAY }] }), copy)).toEqual([]);
+  it('lets a lapsed request be asked for again, counts it in no place, and has nothing to cancel in it', () => {
+    expect(destinationBlockers(review('add', { pending: [LAPSED] }), copy)).toEqual([]);
+    const five = Array.from({ length: 5 }, (_, i) => ({ ...LAPSED, destination: `0x${String(i + 1).padStart(40, '0')}` as Hex }));
+    expect(destinationBlockers(review('add', { pending: five }), copy)).toEqual([]);
+    expect(destinationBlockers(review('cancel', { pending: [LAPSED] }), copy)).toEqual(['dest.expired']);
   });
 
   it('applies only a matured, unlapsed request, and never while paused or locked', () => {
-    const ready = { pending: [{ destination: DEST, maturesAt: NOW - DAY }] };
+    const ready = { pending: [asked(DEST, NOW - DAY)] };
     expect(destinationBlockers(review('apply', ready), copy)).toEqual([]);
     expect(destinationBlockers(review('apply', { ...ready, paused: true }), copy)).toEqual(['dest.paused']);
     expect(destinationBlockers(review('apply', { ...ready, mode: { ...ON, locked: true } }), copy)).toEqual(['dest.locked']);
-    expect(destinationBlockers(review('apply', { pending: [{ destination: DEST, maturesAt: NOW + DAY }] }), copy)[0]).toMatch(/^dest.notYet/);
-    expect(destinationBlockers(review('apply', { pending: [{ destination: DEST, maturesAt: NOW - 3 * DAY }] }), copy)[0]).toMatch(/^dest.expired/);
-    expect(destinationBlockers(review('apply', { pending: [{ destination: OTHER, maturesAt: NOW - DAY }] }), copy)).toEqual(['dest.notWaiting']);
+    expect(destinationBlockers(review('apply', { ...ready, mode: { ...ON, cooldownUntil: NOW + DAY } }), copy)[0]).toMatch(/^safety.cooldown/);
+    expect(destinationBlockers(review('apply', { pending: [asked(DEST, NOW + DAY)] }), copy)[0]).toMatch(/^dest.notYet/);
+    expect(destinationBlockers(review('apply', { pending: [LAPSED] }), copy)[0]).toMatch(/^dest.expired/);
+    expect(destinationBlockers(review('apply', { pending: [asked(OTHER, NOW - DAY)] }), copy)).toEqual(['dest.notWaiting']);
   });
 
   it('keeps cancelling and removing open during a pause', () => {
-    expect(destinationBlockers(review('cancel', { paused: true, pending: [{ destination: DEST, maturesAt: NOW + DAY }] }), copy)).toEqual([]);
+    expect(destinationBlockers(review('cancel', { paused: true, pending: [asked(DEST, NOW + DAY)] }), copy)).toEqual([]);
     expect(destinationBlockers(review('remove', { paused: true, destinations: [DEST] }), copy)).toEqual([]);
     expect(destinationBlockers(review('remove', { destinations: [OTHER] }), copy)).toEqual(['dest.notListed']);
   });

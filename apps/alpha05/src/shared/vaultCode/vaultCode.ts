@@ -341,7 +341,7 @@ export function pinRefusals(action: PinAction, f: VaultCodeFacts, now: number): 
   const out: PinRefusal[] = [];
   if (f.pendingPin !== null) out.push({ key: 'vaultCode.pendingWaits' });
   if (f.posture === null) out.push({ key: 'vaultCode.unread' });
-  else if (f.posture.enabled && f.posture.locked) out.push({ key: 'vaultCode.locked' });
+  else if (f.posture.locked) out.push({ key: 'vaultCode.locked' });
   else if (f.posture.enabled && now < f.posture.cooldownUntil) out.push({ key: 'vaultCode.cooldown', at: f.posture.cooldownUntil });
   if (!pinChoices({ ...f, pendingPin: null }, now).includes(action)) out.push({ key: 'vaultCode.nothingToChange' });
   return out;
@@ -403,7 +403,7 @@ export function pinCall(action: PinAction, f: { account: Hex; vault: Hex; beacon
     case 'pin':
     case 'update':
       if (target === null || signature === null || expiry === null) throw new Error('a pin needs its version, expiry and signature');
-      return { address: diamond, abi: DEPOSITORY, functionName: 'pinVaultVersion', args: [BigInt(target), expiry, signature] };
+      return { address: diamond, abi: DEPOSITORY, functionName: 'pinVaultVersion', args: [f.account, BigInt(target), expiry, signature] };
     case 'unpin':
       if (signature === null || expiry === null) throw new Error('an unpin needs its expiry and signature');
       return { address: diamond, abi: DEPOSITORY, functionName: 'unpinVaultVersion', args: [f.account, expiry, signature] };

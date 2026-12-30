@@ -84,7 +84,8 @@ library LibAcceptTerms {
         bool rateFarFromAverageAcknowledged; // #3713 §6.4 — the acceptor confirmed taking a rate outside the warning band around the term average. Needed only when the loan's actual rate is outside it; a rate inside when signed and outside when the transaction lands is refused.
         uint16 minLiquidationLtvBps; // #4475 — a BORROWER acceptor's bound on the loan's opening stamp: the lowest liquidation line accepted. Read only when the acceptor is the borrower (a lender's offer); a lender acceptor's value is ignored (the borrower's offer carries it).
         uint16 maxLiqDiscountBps; // #4475 — with the above: the largest liquidation discount accepted (none = 10000).
-        uint64 dueBy; // #4734 — the offer's due-by date (unix seconds, 0 = none): a borrower request's latest due date, each fill's term the whole days left to it. EQUALITY vs the offer.
+        uint64 dueBy; // For a listed loan, the loan's due date by its clock. Else #4734 — the offer's due-by date (unix seconds, 0 = none): a borrower request's latest due date, each fill's term the whole days left to it. EQUALITY vs the offer.
+        uint64 settingsVersion; // VLT-752 — the version of the ACCEPTOR's own vault settings it was shown; an acceptance is refused once something has loosened the vault since, whoever sends it.
     }
 
     /// @notice The acceptor's commitment terms for `a` (#3379 B3 part 2c-2):
@@ -147,7 +148,7 @@ library LibAcceptTerms {
                 a.minLiquidationLtvBps,
                 a.maxLiqDiscountBps
             ),
-            abi.encode(a.dueBy)
+            abi.encode(a.dueBy, a.settingsVersion)
         );
     }
 
@@ -155,12 +156,19 @@ library LibAcceptTerms {
     ///         collateral a BORROWER acceptor pledges on an ERC-20 loan (the
     ///         asset, its id, and the amount, one for an ERC-721 or the
     ///         quantity for an ERC-1155), which the loan's collateral lien
-    ///         then holds; nothing for a lender acceptor (the principal leaves
-    ///         the vault for the borrower) or a rental (its prepay is not
-    ///         liened). The same rule as `LibEncumbrance.createCollateralLien`.
+    ///         then holds (the same rule as
+    ///         `LibEncumbrance.createCollateralLien`); the NFT a LENDER
+    ///         acceptor rents out, which stays in its vault for the rental;
+    ///         nothing for a lender acceptor of an ERC-20 loan (the principal
+    ///         leaves the vault for the borrower) or a renter (its prepay is
+    ///         not liened).
     function stake(AcceptTerms memory a) internal pure returns (address asset, uint256 tokenId, uint256 amount) {
         // OfferType.Lender = 0 (the acceptor borrows), AssetType.ERC20 = 0.
-        if (a.offerType != 0 || a.assetType != 0) return (address(0), 0, 0);
+        if (a.offerType != 0) {
+            if (a.assetType == 0) return (address(0), 0, 0);
+            return (a.lendingAsset, a.tokenId, a.assetType == 1 ? 1 : a.quantity);
+        }
+        if (a.assetType != 0) return (address(0), 0, 0);
         if (a.collateralAssetType == 0) return (a.collateralAsset, 0, a.collateralAmount);
         if (a.collateralAssetType == 1) return (a.collateralAsset, a.collateralTokenId, 1);
         return (a.collateralAsset, a.collateralTokenId, a.collateralQuantity);

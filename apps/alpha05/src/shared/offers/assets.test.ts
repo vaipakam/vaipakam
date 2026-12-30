@@ -6,58 +6,31 @@ import { TLIQ, WETH } from './testOffer';
 type Hex = `0x${string}`;
 const DIAMOND: Hex = '0x9999999999999999999999999999999999999999';
 
-function client(status: number, liquidity: () => number): PublicClient {
+const NONE = '0x0000000000000000000000000000000000000000';
+
+/** A protocol whose `liquidityAnswer` is what `answer` gives. */
+function client(answer: () => readonly [number, string]): PublicClient {
   return {
-    readContract: vi.fn(async ({ functionName }: { functionName: string }) => (functionName === 'getAssetPriceStatus' ? [status, 0n, 0] : liquidity())),
+    readContract: vi.fn(async ({ functionName }: { functionName: string }) => {
+      if (functionName !== 'liquidityAnswer') throw new Error(functionName);
+      return answer();
+    }),
   } as unknown as PublicClient;
 }
 
 describe('an asset’s class, as the protocol reads it', () => {
-  it('reports a distrusted price before asking about liquidity', async () => {
-    expect(
-      await readOpeningClass(
-        client(2, () => 0),
-        DIAMOND,
-        WETH,
-      ),
-    ).toBe('distrusted');
+  it('reads liquid and illiquid from the protocol’s own answer', async () => {
+    expect(await readOpeningClass(client(() => [0, NONE]), DIAMOND, WETH)).toBe('liquid');
+    expect(await readOpeningClass(client(() => [1, NONE]), DIAMOND, WETH)).toBe('illiquid');
   });
-  it('reads liquid and illiquid from the liquidity probe', async () => {
-    expect(
-      await readOpeningClass(
-        client(0, () => 0),
-        DIAMOND,
-        WETH,
-      ),
-    ).toBe('liquid');
-    expect(
-      await readOpeningClass(
-        client(1, () => 1),
-        DIAMOND,
-        WETH,
-      ),
-    ).toBe('illiquid');
+  it('is distrusted, never illiquid, while a price the answer rests on can’t be used', async () => {
+    expect(await readOpeningClass(client(() => [1, WETH]), DIAMOND, WETH)).toBe('distrusted');
   });
   it('lets a read failure through rather than guessing a class', async () => {
-    await expect(
-      readOpeningClass(
-        client(0, () => {
-          throw new Error('rpc down');
-        }),
-        DIAMOND,
-        WETH,
-      ),
-    ).rejects.toThrow('rpc down');
-  });
-  it('follows the probe a new loan records when the close-out probe answers differently', async () => {
-    const disagreeing = (opening: number, closeOut: number) =>
-      ({
-        readContract: vi.fn(async ({ functionName }: { functionName: string }) =>
-          functionName === 'getAssetPriceStatus' ? [0, 0n, 0] : functionName === 'checkLiquidity' ? opening : closeOut,
-        ),
-      }) as unknown as PublicClient;
-    expect(await readOpeningClass(disagreeing(1, 0), DIAMOND, WETH)).toBe('illiquid');
-    expect(await readOpeningClass(disagreeing(0, 1), DIAMOND, WETH)).toBe('liquid');
+    const down = client(() => {
+      throw new Error('rpc down');
+    });
+    await expect(readOpeningClass(down, DIAMOND, WETH)).rejects.toThrow('rpc down');
   });
 });
 

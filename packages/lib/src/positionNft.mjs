@@ -26,6 +26,8 @@ export const POSITION_ROUTE = Object.freeze({
   EarlyWithdrawalSale: 2,
   PrepayCollateralListing: 3,
   SwapToRepayIntent: 4,
+  /** A collateral sale listing posted on the offer the position came from. */
+  OfferSaleListing: 6,
 });
 
 const u256 = (name) => ({ name, type: 'uint256' });

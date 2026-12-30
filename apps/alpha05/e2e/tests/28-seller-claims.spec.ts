@@ -30,7 +30,7 @@ async function fitsWidth(page: Page): Promise<void> {
  *  the position into a matching buy offer from another wallet. Returns the
  *  loan and what the seller is owed, gross and net of the loan's fee. */
 async function soldLoan(sc: ReturnType<typeof scenario>): Promise<{ loanId: bigint; gross: bigint; net: bigint }> {
-  const terms = { principalWeth: '1', collateralTliq: '30000', rateBps: 1000, days: 30 };
+  const terms = { principalWeth: '1', collateralTliq: '5000', rateBps: 1000, days: 30 };
   const { loanId } = await openLoan(sc, { lender: 'lender', borrower: 'borrower', ...terms });
   await anvilRpc('evm_increaseTime', [10 * 86_400]);
   await anvilRpc('evm_mine');
@@ -46,8 +46,8 @@ async function soldLoan(sc: ReturnType<typeof scenario>): Promise<{ loanId: bigi
   const [, , , claims] = await sc.read<Ledger>('getInterestLedger', [loanId]);
   const mine = claims.find((c) => c.seller.toLowerCase() === sc.address('lender').toLowerCase());
   expect(mine).toBeDefined();
-  const { treasuryFeeBpsAtInit } = await sc.read<{ treasuryFeeBpsAtInit: bigint }>('getLoanDetails', [loanId]);
-  const fee = BigInt(treasuryFeeBpsAtInit) === 0n ? 100n : BigInt(treasuryFeeBpsAtInit);
+  const { treasuryFeeBps } = await sc.read<{ treasuryFeeBps: bigint }>('getLoanDetails', [loanId]);
+  const fee = BigInt(treasuryFeeBps) === 0n ? 100n : BigInt(treasuryFeeBps);
   return { loanId, gross: mine!.grossOwed, net: (mine!.grossOwed * (10_000n - fee)) / 10_000n };
 }
 
@@ -87,7 +87,7 @@ test('a sold position lists its interest from the index, offers nothing while th
   await expect(receipt).toContainText('From the ended loan’s recovery');
   await expect(receipt).not.toContainText('Stays unpaid when your claim closes');
   await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');
-  await expect(receipt).toContainText('Every open seller claim on the loan closes');
+  await expect(receipt).toContainText('Your claim closes once it is paid, or once nothing more can arrive on this loan.');
   await expect(receipt).toContainText('Wallet prompts: 1');
   await fitsWidth(page);
 
@@ -174,7 +174,7 @@ test('when the index fails, a sold loan is found from the chain and its interest
   const wallet = () => sc.pub.readContract({ address: WETH, abi: erc20Abi, functionName: 'balanceOf', args: [seller] });
   const before = await free();
   const walletBefore = await wallet();
-  const held = await sc.read<bigint>('getSellerInterestHeld', [loanId, seller, WETH]);
+  const [held] = await sc.read<readonly [bigint, bigint]>('getSellerInterestHeld', [loanId, seller, WETH]);
   expect(held).toBeGreaterThan(0n);
   // Paid net of the fee; the per-second figure may differ by rounding only.
   expect(held > net ? held - net : net - held).toBeLessThanOrEqual(2n);

@@ -85,6 +85,14 @@ library LibTestPositionNFT {
         );
     }
 
+    /// @dev `holder` locks its position tokens, unless they are locked.
+    function lockHolder(address diamond, address holder) internal {
+        PositionNFT nft = core(diamond);
+        if (nft.isLocked(holder)) return;
+        VM.prank(holder);
+        nft.lock();
+    }
+
     /// @dev Read from the Diamond's storage with `vm.load`, never with a call:
     ///      a test writes `vm.prank(x); LibTestPositionNFT.core(d).approve(...)`
     ///      and `vm.expectRevert(); LibTestPositionNFT.core(d).ownerOf(...)`,

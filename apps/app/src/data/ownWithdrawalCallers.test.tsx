@@ -183,9 +183,9 @@ afterEach(async () => {
 describe.each(callers)('$name’s withdrawal', ({ open, send }) => {
   it('asks the limit about the amount it withdraws, and sends it when it is paid at once', async () => {
     await open();
-    expect(state.asked.at(-1)).toEqual([OWNER, 0, TOKEN, FIVE]);
+    expect(state.asked.at(-1)).toEqual([OWNER, 0, TOKEN, FIVE, OWNER]);
     await press(send());
-    expect(withdrawalsSent()).toEqual([[FIVE]]);
+    expect(withdrawalsSent()).toEqual([[FIVE, OWNER, FIVE]]);
   });
   it('says the amount waits, and for how long, before it is sent', async () => {
     state.waits = [2, 0n, 86_400n];
@@ -214,10 +214,16 @@ describe.each(callers)('$name’s withdrawal', ({ open, send }) => {
     await press(send());
     expect(state.writes).toEqual([]);
   });
-  it('names the recovery address it pays, and sends nothing if that changes', async () => {
+  it('names the recovery address it pays, on screen and in what is signed', async () => {
     state.snap = escapeTo(RECOVERY);
     await open();
     expect(host.textContent).toContain(RECOVERY);
+    await press(send());
+    expect(withdrawalsSent()).toEqual([[FIVE, RECOVERY, FIVE]]);
+  });
+  it('sends nothing when the recovery address changed after it was shown', async () => {
+    state.snap = escapeTo(RECOVERY);
+    await open();
     state.fresh = escapeTo(DIAMOND);
     await press(send());
     expect(state.writes).toEqual([]);

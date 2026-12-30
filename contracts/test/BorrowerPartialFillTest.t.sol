@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {RiskPreviewFacet} from "../src/facets/RiskPreviewFacet.sol";
@@ -306,14 +307,10 @@ contract BorrowerPartialFillTest is SetupTest {
         LibVaipakam.Offer memory B =
             OfferCancelFacet(address(diamond)).getOffer(borrowerOfferId);
         assertEq(B.amountFilled, 5_000, "B.amountFilled tracks the match");
-        // Clamp-up math (issue #164): the matcher picks
-        // `max(lender_required, B.collateralAmount)`. Here
-        // `lender_required = 1500` and `B.collateralAmount (min) = 1500`,
-        // so the pick lands exactly at the borrower's floor.
-        assertEq(
-            B.collateralAmountFilled, 1_500,
-            "clamp-up pick = max(lenderReq, B.collateralAmount)"
-        );
+        // The range's line: 1_500 goes with 1_000 and 2_000 with 10_000, so
+        // 5_000 locks 1_500 + 500 * 4_000 / 9_000, rounded up. The lender
+        // asks for less.
+        assertEq(B.collateralAmountFilled, 1_723, "the line's figure for the amount");
         assertFalse(B.accepted, "borrower offer stays OPEN post-partial-fill");
 
         // Vault balance: under partial-fill, the borrower's
@@ -493,17 +490,17 @@ contract BorrowerPartialFillTest is SetupTest {
             OfferCancelFacet(address(diamond)).getOffer(borrowerOfferId);
         assertEq(b3.amountFilled, 10_000, "match 3: amountFilled = max");
         assertTrue(b3.accepted, "match 3: dust-close flips accepted");
-        assertEq(b3.collateralAmountFilled, 1_500, "3 matches x 500 collat");
+        // On the range's line (500 with 1_000, 5_000 with 10_000) the three
+        // amounts lock 2_500, 2_000 and 500: all that was stated.
+        assertEq(b3.collateralAmountFilled, 5_000, "2_500 + 2_000 + 500");
 
-        // Dust-close refunds residual collateral
-        // (`collateralAmountMax - collateralAmountFilled = 5_000 -
-        // 1_500 = 3_500`) into the borrower's vault as free balance; no
-        // wallet payment (#3744, the payout rule).
+        // Nothing is left to free, and nothing is paid to the wallet
+        // (#3744, the payout rule).
         assertEq(
             VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, mockCollateralERC20, 0)
                 - borrowerFreePre,
-            3_500,
-            "dust-close frees the residual collateral in the holder's vault"
+            0,
+            "the whole statement is locked"
         );
         assertEq(ERC20(mockCollateralERC20).balanceOf(borrower), borrowerWalletPre, "no wallet payment");
     }
@@ -1098,6 +1095,151 @@ contract BorrowerPartialFillTest is SetupTest {
         assertGt(boundByRisk, 0, "the gate's bound, not the lender's, set the amount somewhere");
     }
 
+
+    // ─────────────────────────────────────────────────────────────────
+    // What a part of a request locks: what the borrower stated
+    // ─────────────────────────────────────────────────────────────────
+
+    /// @dev A request for 1,000 to 10,000 that states one collateral figure.
+    function _oneFigureRequest(uint256 collateral) internal returns (uint256) {
+        return _postBorrowerOffer({
+            creator: borrower, amountMin: 1_000, amountMax: 10_000, rateMin: 500, rateMax: 600,
+            collateralMin: collateral, collateralMax: collateral
+        });
+    }
+
+    function _matchedCollateral(uint256 lo, uint256 bo) internal returns (uint256) {
+        LibOfferMatch.MatchResult memory r = _preview(lo, bo);
+        assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok), "matchable");
+        uint256 loanId = OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        uint256 locked = LoanFacet(address(diamond)).getLoanDetails(loanId).collateralAmount;
+        assertEq(locked, r.reqCollateral, "locked as previewed");
+        return locked;
+    }
+
+    /// @notice Each part locks its share of what is left, rounded up, and the
+    ///         last part takes the rest, whatever smaller figure each lender
+    ///         asked. The parts add up to exactly what was stated.
+    function test_oneFigure_eachPartLocksItsShareAndTheLastTheRest() public {
+        uint256 bo = _oneFigureRequest(3_001);
+        assertEq(_matchedCollateral(_postLenderOffer(lender, 4_000, 500, 600, 500), bo), 1_201, "3,001 * 4/10, up");
+        assertEq(_matchedCollateral(_postLenderOffer(lender2, 5_000, 500, 600, 500), bo), 1_500, "1,800 * 5/6");
+        assertEq(_matchedCollateral(_postLenderOffer(lender3, 1_000, 500, 600, 100), bo), 300, "all that is left");
+        LibVaipakam.Offer memory b = OfferCancelFacet(address(diamond)).getOffer(bo);
+        assertTrue(b.accepted, "filled");
+        assertEq(b.collateralAmountFilled, 3_001, "the whole statement");
+    }
+
+    /// @notice A part that leaves less than the request's own least amount
+    ///         ends the request, so it is the last part and takes everything.
+    function test_oneFigure_thePartThatEndsTheRequestTakesTheRest() public {
+        uint256 bo = _oneFigureRequest(3_001);
+        assertEq(_matchedCollateral(_postLenderOffer(lender, 9_500, 500, 600, 500), bo), 3_001, "500 left is no part");
+        assertTrue(OfferCancelFacet(address(diamond)).getOffer(bo).accepted, "ended");
+    }
+
+    /// @notice A lender who asks more than the part's share is refused, though
+    ///         the whole request holds enough: the rest belongs to the parts
+    ///         still to come.
+    function test_oneFigure_shareUnderTheLendersAskIsRefused() public {
+        uint256 bo = _oneFigureRequest(3_001);
+        uint256 lo = _postLenderOffer(lender, 4_000, 500, 600, 1_202);
+        assertEq(uint8(_preview(lo, bo).errorCode), uint8(LibOfferMatch.MatchError.CollateralBelowRequired));
+        vm.expectRevert();
+        OfferMatchFacet(address(diamond)).matchOffers(lo, bo);
+        assertEq(_matchedCollateral(_postLenderOffer(lender2, 4_000, 500, 600, 1_201), bo), 1_201, "the share itself");
+    }
+
+    /// @notice An edit after a part filled changes only the parts to come: they
+    ///         share what the new figures leave.
+    function test_oneFigure_editAfterAPartSharesWhatIsLeftNow() public {
+        uint256 bo = _oneFigureRequest(3_000);
+        assertEq(_matchedCollateral(_postLenderOffer(lender, 4_000, 500, 600, 500), bo), 1_200);
+        vm.prank(borrower);
+        OfferMutateFacet(address(diamond)).setOfferCollateral(bo, 4_200, 4_200, type(uint64).max);
+        LibTestTiming.backdateTerms(address(diamond), bo);
+        assertEq(_matchedCollateral(_postLenderOffer(lender2, 2_000, 500, 600, 500), bo), 1_000, "3,000 left, 2/6 of it");
+        vm.prank(borrower);
+        OfferMutateFacet(address(diamond)).setOfferAmount(bo, 1_000, 8_000, type(uint64).max);
+        LibTestTiming.backdateTerms(address(diamond), bo);
+        assertEq(_matchedCollateral(_postLenderOffer(lender3, 1_000, 500, 600, 500), bo), 1_000, "2,000 left, half of it");
+    }
+
+    /// @notice A stated range: a lender who asks more than the line gets it up
+    ///         to the range's higher figure, and none above it.
+    function test_range_lendersAskIsMetUpToTheHigherFigure() public {
+        uint256 bo = _postBorrowerOffer({
+            creator: borrower, amountMin: 1_000, amountMax: 10_000, rateMin: 500, rateMax: 600,
+            collateralMin: 1_500, collateralMax: 2_000
+        });
+        assertEq(
+            uint8(_preview(_postLenderOffer(lender2, 5_000, 500, 600, 2_001), bo).errorCode),
+            uint8(LibOfferMatch.MatchError.CollateralBelowRequired),
+            "more than the range allows"
+        );
+        assertEq(_matchedCollateral(_postLenderOffer(lender, 5_000, 500, 600, 1_900), bo), 1_900, "over the 1,723 line");
+    }
+
+    // ─────────────────────────────────────────────────────────────────
+    // A match held to the figures on the screen ("take the rest")
+    // ─────────────────────────────────────────────────────────────────
+
+    /// @dev A request partly filled, and the offer a lender posts for its rest
+    ///      with the loan their screen showed.
+    function _restOfARequest()
+        internal
+        returns (uint256 bo, uint256 lo, OfferMatchFacet.ShownLoan memory shown)
+    {
+        bo = _oneFigureRequest(3_000);
+        OfferMatchFacet(address(diamond)).matchOffers(_postLenderOffer(lender, 4_000, 500, 600, 500), bo);
+        lo = _postRangedLenderOffer(lender2, 1_000, 6_000, 500, 600, 1_800);
+        shown = OfferMatchFacet.ShownLoan({principal: 6_000, rateBps: 550, collateral: 1_800, durationDays: 30});
+    }
+
+    function test_matchAsShown_opensTheLoanShown() public {
+        (uint256 bo, uint256 lo, OfferMatchFacet.ShownLoan memory shown) = _restOfARequest();
+        vm.prank(lender2);
+        uint256 loanId = OfferMatchFacet(address(diamond)).matchOffersAsShown(lo, bo, shown);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(loan.principal, 6_000);
+        assertEq(loan.interestRateBps, 550);
+        assertEq(loan.collateralAmount, 1_800);
+        assertTrue(OfferCancelFacet(address(diamond)).getOffer(bo).accepted, "the rest is taken");
+    }
+
+    /// @notice Somebody took a part in between: the match does not run and the
+    ///         posted offer stays open and whole.
+    function test_matchAsShown_refusedWhenSomebodyTookAPartFirst() public {
+        (uint256 bo, uint256 lo, OfferMatchFacet.ShownLoan memory shown) = _restOfARequest();
+        OfferMatchFacet(address(diamond)).matchOffers(_postLenderOffer(lender3, 2_000, 500, 600, 600), bo);
+
+        OfferMatchFacet.ShownLoan memory actual =
+            OfferMatchFacet.ShownLoan({principal: 4_000, rateBps: 550, collateral: 1_200, durationDays: 30});
+        vm.expectRevert(abi.encodeWithSelector(OfferMatchFacet.MatchDiffersFromShown.selector, shown, actual));
+        vm.prank(lender2);
+        OfferMatchFacet(address(diamond)).matchOffersAsShown(lo, bo, shown);
+
+        LibVaipakam.Offer memory posted = OfferCancelFacet(address(diamond)).getOffer(lo);
+        assertFalse(posted.accepted, "still open");
+        assertEq(posted.amountFilled, 0, "nothing of it filled");
+        vm.prank(lender2);
+        OfferCancelFacet(address(diamond)).cancelOffer(lo);
+    }
+
+    /// @notice Each figure alone refuses the match.
+    function test_matchAsShown_everyFigureIsHeld() public {
+        (uint256 bo, uint256 lo, OfferMatchFacet.ShownLoan memory actual) = _restOfARequest();
+        for (uint256 i; i < 4; ++i) {
+            OfferMatchFacet.ShownLoan memory shown = OfferMatchFacet.ShownLoan({
+                principal: actual.principal + (i == 0 ? 1 : 0),
+                rateBps: actual.rateBps + (i == 1 ? 1 : 0),
+                collateral: actual.collateral + (i == 2 ? 1 : 0),
+                durationDays: actual.durationDays + (i == 3 ? 1 : 0)
+            });
+            vm.expectRevert(abi.encodeWithSelector(OfferMatchFacet.MatchDiffersFromShown.selector, shown, actual));
+            OfferMatchFacet(address(diamond)).matchOffersAsShown(lo, bo, shown);
+        }
+    }
 
     // ─────────────────────────────────────────────────────────────────
     // #3615 — a pro-rata pair admits a borrower term inside the lender's

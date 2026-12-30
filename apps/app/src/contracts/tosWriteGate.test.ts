@@ -9,6 +9,7 @@
 import { describe, expect, it } from 'vitest';
 import { encodeFunctionData } from 'viem';
 import { DIAMOND_ABI_VIEM, PositionNFTABI, VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
+import { VAULT_REFILL_ABI, endRefillCall } from '@vaipakam/lib/reserveRefillView';
 import { directAuth, protectionCall, recoveryCall } from '@vaipakam/lib/protectedAccountView';
 import { EXIT_WRITES, isExitWrite } from './tosWriteGate';
 
@@ -32,6 +33,7 @@ describe('isExitWrite', () => {
     for (const fn of [
       'acceptTerms',
       'repayLoan',
+      'startLastSale',
       'repayPartial',
       'precloseDirect',
       'claimAsBorrower',
@@ -76,6 +78,8 @@ describe('isExitWrite', () => {
       'postCapacityDeposit',
       // #2814 — funding the reserve is new custody.
       'fundBorrowingReserve',
+      // Buying a loan's collateral is a purchase, not a way out.
+      'buyAtLastSale',
     ]) {
       expect(isExitWrite(fn, []), fn).toBe(false);
     }
@@ -132,7 +136,7 @@ describe('isExitWrite', () => {
       ['cancelSetting', [4, directAuth(me)]],
       ['cancelAllowlisted', [other, directAuth(me)]],
       ['enable', [3 * 86_400, directAuth(me)]],
-      ['finalizeSettings', []],
+      ['applyChange', [2, '0x0000000000000000000000000000000000000000', directAuth(me)]],
       ['signerChange', [4, other, directAuth(me)]],
       ['replacement', [3, other, directAuth(me)]],
     ] as const) {
@@ -150,26 +154,36 @@ describe('isExitWrite', () => {
     const other = '0x00000000000000000000000000000000000000b2' as const;
     for (const [fn, args] of [
       ['addAllowlisted', [other, directAuth(me)]],
-      ['finalizeAllowlisted', [other]],
+      ['applyChange', [6, other, directAuth(me)]],
       ['setDelay', [86_400, directAuth(me)]],
       ['requestDisable', [directAuth(me)]],
       ['signerChange', [1, other, directAuth(me)]],
       ['signerChange', [2, me, directAuth(me)]],
       ['signerChange', [3, other, directAuth(me)]],
-      ['finalizeSigner', [other]],
+      ['requestPositionUnlock', [directAuth(me)]],
       ['replacement', [1, other, directAuth(me)]],
       ['replacement', [2, other, directAuth(me)]],
-      ['finalizeReplacement', []],
+      ['completeReplacement', [directAuth(me)]],
     ] as const) {
       expect(isExitWrite('protect', [protectionCall(fn, args)]), `${fn}(${String(args[0])})`).toBe(true);
     }
     for (const [fn, args] of [
       ['cancelRecoveryAddress', [directAuth(me)]],
-      ['clearRecoveryAddress', [directAuth(me)]],
+      ['clearRecoveryAddress', [other, directAuth(me)]],
       ['settleRecoveryAddress', []],
     ] as const) {
       expect(isExitWrite('protect', [recoveryCall(fn, args)]), fn).toBe(true);
     }
+  });
+
+  it('permits ending a refill rule through ledger(), and nothing else that entry carries (#4534)', () => {
+    const vault = '0x00000000000000000000000000000000000000aa';
+    expect(isExitWrite('ledger', endRefillCall(vault, 7n).args)).toBe(true);
+    expect(isExitWrite('ledger', [encodeFunctionData({ abi: VAULT_REFILL_ABI, functionName: 'refillRoomOf', args: [7n] })])).toBe(false);
+    expect(isExitWrite('ledger', [call('cancelOffer', [1n]).callData])).toBe(false);
+    expect(isExitWrite('ledger', ['0xdeadbeef'])).toBe(false);
+    expect(isExitWrite('ledger', [])).toBe(false);
+    expect(isExitWrite('setRefillRule', [])).toBe(false);
   });
 
   it('still refuses a protect() it cannot read', () => {
@@ -183,6 +197,8 @@ describe('isExitWrite', () => {
     for (const fn of [
       'getOrCreateUserVault',
       'depositToVault',
+      // The wallet's own send of an NFT to its vault.
+      'safeTransferFrom',
       'depositVPFIToVault',
       'depositVPFIToVaultWithPermit',
       'depositToReady',
@@ -203,7 +219,7 @@ describe('isExitWrite', () => {
     const batch = [
       call('claimAsLender', [1n]),
       call('claimAsBorrower', [2n]),
-      call('withdrawVPFIFromVault', [10n]),
+      call('withdrawVPFIFromVault', [10n, `0x${'aa'.repeat(20)}`, 10n]),
     ];
     expect(isExitWrite('multicall', [batch])).toBe(true);
   });
@@ -261,6 +277,17 @@ describe('isExitWrite', () => {
     expect(isExitWrite('pokeMyTier', [])).toBe(true);
     // Granting it is new authority.
     expect(isExitWrite('setVPFIDiscountConsent', [true])).toBe(false);
+  });
+
+  it('permits turning a shared top-up off, never on or changing it (#4534, PLT-071)', () => {
+    expect(isExitWrite('clearSharedTopUp', [1n])).toBe(true);
+    expect(isExitWrite('setSharedTopUp', [1n, 1_300_000_000_000_000_000n])).toBe(false);
+  });
+
+  it('permits taking back an agreement to new loan terms, never giving or completing one (#4192)', () => {
+    expect(isExitWrite('withdrawLoanChange', [1n, false])).toBe(true);
+    expect(isExitWrite('agreeLoanChange', [1n, false])).toBe(false);
+    expect(isExitWrite('runLoanChange', [1n])).toBe(false);
   });
 
   it('permits turning auto-extend limits off, never on', () => {

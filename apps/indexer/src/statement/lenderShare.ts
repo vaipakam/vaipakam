@@ -398,7 +398,7 @@ export function buildLenderShare(input: ShareInput): LenderOwnShareAnswer {
         l.push({
           at: e.blockAt,
           loanId: int(a.loanId),
-          amount: e.kind === 'SignedOfferMatched' ? big(a.fillAmount) : null,
+          amount: big(e.kind === 'SignedOfferMatched' ? a.fillAmount : a.amount),
         });
         signedFills.set(hash, l);
         return;

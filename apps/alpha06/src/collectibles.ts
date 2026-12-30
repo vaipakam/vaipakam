@@ -1,3 +1,8 @@
+import { ACCEPT_COMMITMENT_TYPES, acceptCommitmentMessage } from '@vaipakam/lib/acceptCommitment'
+import { verifyVault, walletUnits } from './vaultDestination.ts'
+import { nftSendData, offerPostCommitment, offerStake, PROOF_SEND, randomCommitmentNonce, vaultProof, type VaultCommitment } from '@vaipakam/lib/offerPostCommitment'
+import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
+import vaultAbi from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json'
 import { borrowerPayout, nftUnits } from './nftLoan.ts'
 import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
@@ -9,7 +14,7 @@ import deployments from '@vaipakam/contracts/deployments.json' with { type: 'jso
 import { networkId } from './chains.ts'
 import { assets, type Pair } from './model.ts'
 import {
-  clients,
+  clients, vaultVersion, acceptanceTerms,
   diamond,
   marketAccess,
   post,
@@ -110,6 +115,11 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   const share = await read<bigint>('getTreasuryFeeBps')
   const total = nft.rent ? (order.amount * BigInt(order.days) * (10000n + buffer)) / 10000n : order.amount
   let approved = false
+  let boundSend = false
+  let available = 0n
+  let transfer = order.quantity
+  let vault: Address | undefined
+  let version: bigint | undefined
   let offer: Offer | undefined
   if (row) {
     for (const key of [
@@ -161,27 +171,36 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       throw Error('Insufficient mUSDC for this order.')
     approved = (await client.readContract({ ...token, functionName: 'allowance', args: [account, diamond] })) >= total
   } else {
-    const args = { address: nft.contract, blockNumber: block.number }
-    if (nft.standard === 1) {
-      const owner = await client.readContract({ ...args, abi: erc721Abi, functionName: 'ownerOf', args: [nft.token] })
-      if (owner.toLowerCase() !== account.toLowerCase()) throw Error('This wallet does not own the NFT.')
-      approved =
-        (
-          await client.readContract({ ...args, abi: erc721Abi, functionName: 'getApproved', args: [nft.token] })
-        ).toLowerCase() === diamond.toLowerCase()
-    } else if (
-      (await client.readContract({ ...args, abi: erc1155Abi, functionName: 'balanceOf', args: [account, nft.token] })) <
-      order.quantity
-    )
-      throw Error('Not enough units in this wallet.')
-    approved =
-      approved ||
-      (await client.readContract({
-        ...args,
-        abi: erc721Abi,
-        functionName: 'isApprovedForAll',
-        args: [account, diamond],
-      }))
+    const blockNumber = block.number
+    const recorded = await client.readContract({
+      address:diamond, abi:factory as Abi, functionName:'getUserVaultAddress', args:[account], blockNumber,
+    }) as Address
+    if (recorded !== zeroAddress) {
+      verifyVault(networkId, diamond, account, recorded, deployments[networkId])
+      const code = await client.getCode({address:recorded,blockNumber})
+      if (!code || code === '0x') throw Error('The vault has no code. Do not send the NFT.')
+      const core = await client.readContract({address:recorded,abi:vaultAbi as Abi, functionName:'protectionCore', blockNumber}) as [boolean,boolean,number,Address,boolean]
+      if (core[3].toLowerCase() !== account.toLowerCase() || core[4] || core[1]) throw Error('Check your vault ownership and lock.')
+      boundSend = core[0]
+      vault = recorded
+      version = await vaultVersion(client,account,blockNumber)
+      available = await read<bigint>('withdrawableNow',account,nft.standard,nft.contract,nft.token)
+      transfer = walletUnits(order.quantity, available, boundSend)
+      approved = transfer === 0n
+    }
+    if (!approved) {
+      const args = {address:nft.contract, blockNumber}
+      if (nft.standard === 1) {
+        const owner = await client.readContract({...args,abi:erc721Abi,functionName:'ownerOf',args:[nft.token]})
+        if (owner.toLowerCase() !== account.toLowerCase()) {
+          if (boundSend && owner.toLowerCase() === vault?.toLowerCase()) throw Error('Protected NFT in vault')
+          throw Error('This wallet does not own the NFT.')
+        }
+      } else if (await client.readContract({...args,abi:erc1155Abi,functionName:'balanceOf',args:[account,nft.token]}) < transfer) {
+        if (boundSend && available) throw Error('Protected NFT in vault')
+        throw Error('Wallet units required · ' + transfer + ' · Available in vault · ' + available)
+      }
+    }
   }
   await guard()
   return {
@@ -196,7 +215,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
     share,
     buffer,
     total,
-    approved,
+    approved, vault, version, boundSend, transfer, available,
     paysCash,
     tokenWarning,
     block: block.number,
@@ -216,6 +235,8 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
       fresh.band?.termAverage1e18 !== review.band?.termAverage1e18 ||
       fresh.time > time + 300n ||
       fresh.time < time ||
+      fresh.transfer !== review.transfer || fresh.available !== review.available ||
+      fresh.boundSend !== review.boundSend || fresh.vault !== review.vault || fresh.version !== review.version ||
       fresh.approved !== approved ||
       fresh.total !== review.total ||
       fresh.share !== review.share ||
@@ -230,8 +251,43 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
   const send = sender(account, provider, progress)
   if (!approved) {
     if (review.paysCash) return send('approve', [diamond, review.total], assets.mUSDC)
-    if (nft.standard === 2) return send('setApprovalForAll', [diamond, true], nft.contract, erc1155Abi)
-    return send('approve', [diamond, nft.token], nft.contract, erc721Abi)
+    if (!review.vault) return send('getOrCreateUserVault',[account],diamond,factory as Abi)
+    if (review.version === undefined) throw Error('Vault settings unavailable.')
+    // A protected NFT can only be committed by the transfer that brings
+    // it in. Bind that transfer to this order, including nonce and deadline.
+    const deadline = time+300n
+    const params = {...review.params,rateFarFromAverageAcknowledged:acknowledge}
+    let commitment: VaultCommitment | null = null
+    let terms: Awaited<ReturnType<typeof acceptanceTerms>> | undefined
+    if (review.boundSend) {
+      if (offer) {
+        terms = await acceptanceTerms({
+          account, provider, trade:{...order,lend:params.offerType===1,collateral:0n},band:{outside:acknowledge},
+        },offer,deadline)
+        if (terms.settingsVersion !== review.version) throw Error('Vault settings changed.')
+        commitment = {primaryType:'Accept', types:ACCEPT_COMMITMENT_TYPES, message:acceptCommitmentMessage(terms),
+          stake:{asset:nft.contract,tokenId:nft.token,amount:order.quantity,erc20:false}}
+      } else {
+        commitment = offerPostCommitment(params,offerStake(params),{nonce:randomCommitmentNonce(),deadline})
+      }
+      const m = commitment.message
+      if (String(m.setAsideAsset).toLowerCase() !== nft.contract.toLowerCase() ||
+          BigInt(String(m.setAsideTokenId)) !== nft.token || BigInt(String(m.setAsideAmount)) !== order.quantity)
+        throw Error('NFT commitment changed.')
+    }
+    const data = nftSendData(commitment,review.version)
+    const args = [account,review.vault,nft.token]
+    const receipt = nft.standard === 2
+      ? await send('safeTransferFrom',[...args,review.transfer,data],nft.contract,erc1155Abi)
+      : await send('safeTransferFrom',[...args,data],nft.contract,erc721Abi)
+    if (!commitment) return receipt
+    const {client,guard,latest} = clients(provider,account)
+    await guard()
+    const head = await latest()
+    if (head.timestamp>deadline || await vaultVersion(client,account,head.number)!==review.version)
+      throw Error('Review changed or expired.')
+    return offer ? send('acceptOffer',[offer.id,terms,'0x'])
+      : send('createOffer',[params,deadline,vaultProof(commitment,PROOF_SEND,'0x')])
   }
   if (!offer)
     return postOffer(

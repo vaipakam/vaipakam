@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -29,15 +30,16 @@ import { shortAddress } from '../../shared/ui/format';
 type Hex = `0x${string}`;
 
 /** The store key the step on one loan keeps its state under. */
-export function recommitKey(loanId: bigint): string {
-  return `position.heldRecommit.${loanId.toString()}`;
+export function recommitKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.heldRecommit', scope, loanId);
 }
 
 /** Whether the step on the loan is open or in flight: the page keeps the
  *  card through its outcome, though nothing is held by then. */
 export function useHeldRecommitHeld(loanId: bigint): boolean {
-  const entry = useTxEntry(recommitKey(loanId));
-  const [open] = useStoredValue<boolean>(`${recommitKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const entry = useTxEntry(recommitKey(flowScope, loanId));
+  const [open] = useStoredValue<boolean>(`${recommitKey(flowScope, loanId)}:open`);
   return open === true || holdsFlow(entry.phase);
 }
 
@@ -65,7 +67,8 @@ export function HeldRecommitCard({ loanId, chain, own, meta, asset }: HeldRecomm
   const read = useOwnRead(['position', 'heldRecommit', diamond, loanId.toString()], () => readRecommitReview(own, diamond, loanId, identity), {
     perBlock: true,
   });
-  const [, setOpen] = useStoredValue<boolean>(`${recommitKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [, setOpen] = useStoredValue<boolean>(`${recommitKey(flowScope, loanId)}:open`);
   const held = useHeldRecommitHeld(loanId);
   const amount = (v: bigint) => tokenAmount(v, asset, meta, format);
   const state = read.data ? recommitState(read.data) : null;
@@ -112,7 +115,8 @@ function RecommitFlow({ loanId, chain, own, meta, asset, onClose }: HeldRecommit
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = recommitKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = recommitKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<RecommitReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

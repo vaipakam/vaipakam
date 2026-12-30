@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSettingsVersion} from "./helpers/LibTestSettingsVersion.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -38,8 +39,20 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
-import {periodicQuote} from "./helpers/ForcedSaleQuote.sol";
+import {periodicQuote, liquidationQuote, defaultQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
+import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
+import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
+import {VaultProtection} from "../src/vault/VaultProtection.sol";
+import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
+import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
+import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 
 /// @title StandingInstructionTest
 /// @notice #3681 — the borrowing reserve and the three standing
@@ -92,6 +105,10 @@ contract StandingInstructionTest is SetupTest {
     }
 
     function _createMonthlyLoan() internal {
+        _createLoan(LibVaipakam.PeriodicInterestCadence.Monthly);
+    }
+
+    function _createLoan(LibVaipakam.PeriodicInterestCadence cadence) internal {
         vm.prank(lender);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
             LibVaipakam.CreateOfferParams({
@@ -118,7 +135,7 @@ contract StandingInstructionTest is SetupTest {
                 amountMax: 1000 ether,
                 interestRateBpsMax: 1200,
                 collateralAmountMax: 5000 ether,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.Monthly,
+                periodicInterestCadence: cadence,
                 expiresAt: 0,
                 fillMode: LibVaipakam.FillMode.Partial,
                 refinanceTargetLoanId: 0,
@@ -213,13 +230,13 @@ contract StandingInstructionTest is SetupTest {
     // ─── 1. The reserve ───────────────────────────────────────────────
 
     function test_reserve_fundAndWithdrawBothKinds() public {
-        (, , uint256 free0, , ) = AutoLifecycleSettingsFacet(address(diamond)).getExtendFunding(LOAN, borrower);
+        (,, uint256 free0,,,) = AutoLifecycleSettingsFacet(address(diamond)).getExtendFunding(LOAN, borrower);
         _fund(borrower, PAYMENT, 30 ether);
         _fund(borrower, COLLATERAL, 400 ether);
         StandingInstructionPlanFacet.ReserveView memory v = _view();
         assertEq(v.paymentReserve, 30 ether);
         assertEq(v.collateralReserve, 400 ether);
-        (, , uint256 otherFree, , ) = AutoLifecycleSettingsFacet(address(diamond)).getExtendFunding(LOAN, borrower);
+        (,, uint256 otherFree,,,) = AutoLifecycleSettingsFacet(address(diamond)).getExtendFunding(LOAN, borrower);
         assertEq(otherFree, free0, "the funded amount is reserved, not added to the free balance");
 
         // Payout rule (2026-11-19): the reserve becomes free balance in the
@@ -335,16 +352,17 @@ contract StandingInstructionTest is SetupTest {
     ///      per-asset pause leaves them open whichever of the loan's assets is
     ///      paused; only the protocol-wide pause skips the instruction.
     function test_assetPause_leavesReservesAndTopUpOpen_protocolPauseSkips() public {
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         _fund(borrower, COLLATERAL, 3000 ether);
         _fund(borrower, PAYMENT, 10 ether);
         assertEq(_view().paymentReserve, 10 ether, "the payment reserve was funded under the pause");
         _set(1.3e18, 1.6e18, false, false, 0);
         _mockHf(1.2e18);
-        StandingInstructionPlanFacet.ReserveView memory v = _view();
-        assertEq(v.topUpSkipsNow.length, 0, "the view states no skip under the asset pause");
-        assertEq(v.topUpsNow.length, 1, "the top-up is due");
+        (StandingInstructionPlanFacet.TopUpItem[] memory ups, StandingInstructionPlanFacet.WalkSkip[] memory skips) =
+            _plan().previewCollateralTopUp(B);
+        assertEq(skips.length, 0, "the view states no skip under the asset pause");
+        assertEq(ups.length, 1, "the top-up is due");
 
         vm.prank(runner);
         _si().runCollateralTopUp(B);
@@ -353,9 +371,9 @@ contract StandingInstructionTest is SetupTest {
         uint256 coll = _loan().collateralAmount;
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         AdminFacet(address(diamond)).pause();
-        v = _view();
-        assertEq(v.topUpSkipsNow.length, 1, "the view states the skip");
-        assertEq(v.topUpSkipsNow[0].reason, 6, "the protocol pause still skips");
+        (, skips) = _plan().previewCollateralTopUp(B);
+        assertEq(skips.length, 1, "the view states the skip");
+        assertEq(skips[0].reason, 6, "the protocol pause still skips");
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 1, 6, 0, runner);
         vm.prank(runner);
@@ -411,10 +429,11 @@ contract StandingInstructionTest is SetupTest {
         ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
         m.setFlagged(borrower, true);
 
-        StandingInstructionPlanFacet.ReserveView memory v = _view();
-        assertEq(v.topUpsNow.length, 0, "no top-up while flagged");
-        assertEq(v.topUpSkipsNow.length, 1, "the view states the skip");
-        assertEq(v.topUpSkipsNow[0].reason, 10, "by name");
+        (StandingInstructionPlanFacet.TopUpItem[] memory ups, StandingInstructionPlanFacet.WalkSkip[] memory skips) =
+            _plan().previewCollateralTopUp(B);
+        assertEq(ups.length, 0, "no top-up while flagged");
+        assertEq(skips.length, 1, "the view states the skip");
+        assertEq(skips[0].reason, 10, "by name");
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(LOAN, 1, 10, 0, runner);
         vm.prank(runner);
@@ -559,7 +578,8 @@ contract StandingInstructionTest is SetupTest {
         assertEq(_view().paymentReserve, 0, "drew exactly what it charged");
     }
 
-    /// @dev Repaying from the reserve stays open to a flagged owner.
+    /// @dev Repaying from the reserve stays open to a flagged owner, and both
+    ///      legs are delivered, not set aside.
     function test_repay_paidWhileTheOwnerIsSanctioned() public {
         _set(0, 0, false, true, 1 hours);
         vm.warp(startTs + 90 days - 1 hours);
@@ -569,9 +589,18 @@ contract StandingInstructionTest is SetupTest {
         m.setFlagged(borrower, true);
         _pay();
         assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "repaid in full");
+        RepayEnd memory e = _end();
+        assertEq(e.parkedLender, 0, "the lender's due was delivered");
+        assertEq(e.parkedTreasury, 0, "the treasury share was delivered");
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, borrower));
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
     }
 
     function test_repay_onePlanForTheDueDate() public {
+        // Only a loan that pays its interest at the end can be extended.
+        _createLoan(LibVaipakam.PeriodicInterestCadence.None);
+        vm.prank(borrower);
+        B = BorrowingFacet(address(diamond)).openBorrowing(LOAN + 1);
         _set(0, 0, false, true, 0);
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(AutoLifecycleSettingsFacet.DueDatePlanExists.selector, 0));
@@ -795,7 +824,498 @@ contract StandingInstructionTest is SetupTest {
         vm.prank(runner);
         vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.NothingToRun.selector, B, uint8(2)));
         _si().runPayments(B);
+        // The seller's own lock does not hold a reserve that pays none of
+        // its loans any more.
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).lock();
+        vm.prank(borrower);
+        _si().clearStandingInstructions(B);
         vm.prank(borrower);
         _si().withdrawBorrowingReserve(borrower, B, PAYMENT, 50 ether);
+    }
+
+    // ─── The owner's account is locked, replaced or recovered ─────────
+
+    uint32 internal constant DELAY = 2 days;
+
+    /// @dev How the account comes to be held. Open: protected, not locked.
+    enum Hold {
+        Open,
+        OwnerLock,
+        SignerLock,
+        KeeperLock,
+        TokensOnly,
+        VaultNotApplied,
+        Replaced,
+        Recovered
+    }
+
+    struct StepEnd {
+        uint256 status;
+        uint256 principal;
+        uint256 collateral;
+        uint256 paymentReserve;
+        uint256 collateralReserve;
+        uint256 interestSettled;
+        uint64 checkpoint;
+        uint256 lenderHeld;
+        uint256 treasury;
+        uint256 parkedTreasury;
+        uint256 borrowerFree;
+    }
+
+    function _pa() internal view returns (ProtectedAccountFacet) {
+        return ProtectedAccountFacet(address(diamond));
+    }
+
+    /// @dev Protect the borrower's account with one signer in force and a
+    ///      keeper that may only lock it.
+    function _protectBorrower() internal {
+        LibTestProtection.enableWithNfts(address(diamond), borrower, DELAY);
+        LibTestProtection.addSigner(address(diamond), borrower, borrower, makeAddr("signer"), DELAY);
+        vm.startPrank(borrower);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(makeAddr("lockKeeper"), LibVaipakam.KEEPER_ACTION_LOCK_VAULT);
+        vm.stopPrank();
+    }
+
+    function _hold(Hold how) internal {
+        if (how == Hold.OwnerLock) {
+            LibTestProtection.lock(address(diamond), borrower, borrower);
+        } else if (how == Hold.SignerLock) {
+            LibTestProtection.lock(address(diamond), borrower, makeAddr("signer"));
+        } else if (how == Hold.KeeperLock) {
+            vm.prank(makeAddr("lockKeeper"));
+            _pa().lockVaultFor(borrower);
+        } else if (how == Hold.TokensOnly) {
+            vm.prank(borrower);
+            LibTestPositionNFT.core(address(diamond)).lock();
+        } else if (how == Hold.VaultNotApplied) {
+            // The vault is locked; nobody has applied it on the platform side.
+            LibTestProtection.call(
+                address(diamond),
+                borrower,
+                borrower,
+                abi.encodeCall(VaultProtection.lock, (LibTestProtection.direct(borrower)))
+            );
+        } else if (how == Hold.Replaced) {
+            LibTestProtection.propose(address(diamond), borrower, borrower, makeAddr("newWallet"));
+            vm.warp(vm.getBlockTimestamp() + DELAY);
+            LibTestProtection.completeReplacement(address(diamond), borrower);
+        } else if (how == Hold.Recovered) {
+            VaipakamVaultImplementation v = LibTestProtection.vaultOf(address(diamond), borrower);
+            address named = LibTestProtection.namedRecovery(v);
+            vm.prank(borrower);
+            v.protect(abi.encodeCall(VaultRecovery.clawback, (named, _twoAssets(), LibTestProtection.direct(borrower))));
+        }
+    }
+
+    function _twoAssets() internal view returns (VaultOutflowTypes.ClawbackAsset[] memory a) {
+        a = new VaultOutflowTypes.ClawbackAsset[](2);
+        a[0] = VaultOutflowTypes.ClawbackAsset({kind: VaultOutflowTypes.AssetKind.ERC20, asset: mockERC20, tokenId: 0});
+        a[1] = VaultOutflowTypes.ClawbackAsset({
+            kind: VaultOutflowTypes.AssetKind.ERC20, asset: mockCollateralERC20, tokenId: 0
+        });
+    }
+
+    function _stepEnd() internal view returns (StepEnd memory e) {
+        LibVaipakam.Loan memory l = _loan();
+        e.status = uint256(l.status);
+        e.principal = l.principal;
+        e.collateral = l.collateralAmount;
+        e.paymentReserve = _view().paymentReserve;
+        e.collateralReserve = _view().collateralReserve;
+        e.interestSettled = l.interestSettled;
+        e.checkpoint = l.lastPeriodicInterestSettledAt;
+        e.lenderHeld = _lenderHeld();
+        e.treasury = IERC20(mockERC20).balanceOf(address(diamond));
+        (e.parkedTreasury,) = TreasuryParkFacet(address(diamond)).getParkedTreasury(borrower, mockERC20);
+        e.borrowerFree = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, mockERC20, 0);
+    }
+
+    /// @dev Run the step numbered `step` once it is due, reserves funded and
+    ///      the instruction set before the account came to be held.
+    function _runDueStep(uint8 step) internal returns (StepEnd memory) {
+        if (step == 1) {
+            vm.warp(startTs + 20 days);
+            _mockHf(1.2e18);
+            vm.prank(runner);
+            _si().runCollateralTopUp(B);
+        } else {
+            vm.warp(step == 2 ? startTs + 30 days : startTs + 90 days - 1 hours);
+            _pay();
+        }
+        return _stepEnd();
+    }
+
+    /// @dev Each of the three steps that only apply the borrowing's own
+    ///      reserve, with the account held in the way `how`, ends exactly
+    ///      where it ends with the account open.
+    function _assertStepsRun(Hold how) internal {
+        for (uint8 step = 1; step <= 3; ++step) {
+            uint256 clean = vm.snapshotState();
+            if (how != Hold.TokensOnly) _protectBorrower();
+            _fund(borrower, PAYMENT, 1_100 ether);
+            _fund(borrower, COLLATERAL, 3_000 ether);
+            if (step == 1) _set(1.3e18, 1.6e18, false, false, 0);
+            else if (step == 2) _set(0, 0, true, false, 0);
+            else _set(0, 0, false, true, 1 hours);
+
+            StepEnd memory before = _stepEnd();
+            uint256 ready = vm.snapshotState();
+            StepEnd memory open = _runDueStep(step);
+            assertTrue(keccak256(abi.encode(open)) != keccak256(abi.encode(before)), "the step moves something");
+            vm.revertToState(ready);
+            _hold(how);
+            StepEnd memory held = _runDueStep(step);
+            // A clawback takes what was free; a step takes none of it.
+            if (how == Hold.Recovered) (open.borrowerFree, held.borrowerFree) = (0, 0);
+            assertEq(keccak256(abi.encode(held)), keccak256(abi.encode(open)), "the same end as with the account open");
+            vm.revertToState(clean);
+        }
+    }
+
+    function test_held_ownerLock_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.OwnerLock);
+    }
+
+    function test_held_signerLock_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.SignerLock);
+    }
+
+    function test_held_lockKeeper_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.KeeperLock);
+    }
+
+    function test_held_tokensOnly_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.TokensOnly);
+    }
+
+    function test_held_vaultLockNotApplied_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.VaultNotApplied);
+    }
+
+    function _exitOf(address who) internal view returns (uint8 e) {
+        (bool ok, bytes memory ret) =
+            address(diamond).staticcall(abi.encodeWithSignature("positionExitOf(address)", who));
+        require(ok, "positionExitOf");
+        e = abi.decode(ret, (uint8));
+    }
+
+    /// @dev The vault's own lock counts at once, and its unlock ends it from
+    ///      the same record: nothing stays held after it.
+    function test_held_vaultLockNotApplied_isHeld_andTheUnlockEndsIt() public {
+        uint8 held = uint8(LibProtectedAccount.PositionExit.Held);
+        LibTestProtection.enable(address(diamond), borrower, DELAY);
+        uint8 open = _exitOf(borrower);
+        assertTrue(open != held, "open before the lock");
+        _hold(Hold.VaultNotApplied);
+        assertEq(_exitOf(borrower), held, "held from the lock on");
+        assertEq(_view().accountSkipNow, 7, "and the view says so");
+        LibTestProtection.requestUnlock(address(diamond), borrower, borrower);
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        LibTestProtection.applySettings(address(diamond), borrower);
+        assertEq(_exitOf(borrower), open, "open again");
+        assertEq(_view().accountSkipNow, 0);
+    }
+
+    /// @dev What keeps a loan safe or ends it never asks about a lock: the
+    ///      holder's repayment and top-up from a wallet, and every forced
+    ///      close.
+    function test_held_vaultLockNotApplied_repayTopUpAndForcedClosesStayOpen() public {
+        _protectBorrower();
+        _hold(Hold.VaultNotApplied);
+        LibSwap.AdapterCall[] memory calls = new LibSwap.AdapterCall[](1);
+        calls[0] = LibSwap.AdapterCall({adapterIdx: ADAPTER_IDX, data: ""});
+        uint256 held = vm.snapshotState();
+
+        ERC20Mock(mockCollateralERC20).mint(borrower, 10 ether);
+        ERC20Mock(mockERC20).mint(borrower, 2_000 ether);
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), 10 ether);
+        vm.stopPrank();
+        LibTestSettingsVersion.send(
+            address(diamond), borrower, abi.encodeCall(AddCollateralFacet.addCollateral, (LOAN, 10 ether))
+        );
+        vm.startPrank(borrower);
+        assertEq(_loan().collateralAmount, 5_010 ether, "collateral added");
+        IERC20(mockERC20).approve(address(diamond), 2_000 ether);
+        RepayFacet(address(diamond)).repayLoan(LOAN);
+        vm.stopPrank();
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "repaid by hand");
+        vm.revertToState(held);
+
+        vm.warp(startTs + 31 days + 1);
+        uint256 quote = periodicQuote(address(diamond), LOAN);
+        vm.prank(runner);
+        RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(LOAN, quote, calls);
+        assertGt(_loan().interestSettled, 0, "the periodic settlement ran");
+        vm.revertToState(held);
+
+        _mockHf(0.9e18);
+        quote = liquidationQuote(address(diamond), LOAN);
+        vm.prank(runner);
+        RiskFacet(address(diamond)).triggerLiquidation(LOAN, quote, calls);
+        assertTrue(_loan().status != LibVaipakam.LoanStatus.Active, "liquidated");
+        vm.revertToState(held);
+        _mockHf(2e18);
+
+        vm.warp(startTs + 90 days + 31 days);
+        quote = defaultQuote(address(diamond), LOAN);
+        vm.prank(runner);
+        DefaultedFacet(address(diamond)).triggerDefault(LOAN, quote, calls);
+        assertTrue(_loan().status != LibVaipakam.LoanStatus.Active, "defaulted");
+    }
+
+    function test_held_replaced_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.Replaced);
+    }
+
+    function test_held_recovered_theThreeStepsRunAsOpen() public {
+        _assertStepsRun(Hold.Recovered);
+    }
+
+    /// @dev A short reserve is never made up from the free balance.
+    function test_held_shortReserve_leavesTheFreeBalance() public {
+        _protectBorrower();
+        ERC20Mock(mockERC20).mint(borrower, 2_000 ether);
+        vm.prank(borrower);
+        IERC20(mockERC20).approve(address(diamond), 2_000 ether);
+        LibTestSettingsVersion.deposit(
+            address(diamond), borrower, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 2_000 ether
+        );
+        _fund(borrower, PAYMENT, 3 ether);
+        _set(0, 0, true, true, 1 hours);
+        _hold(Hold.OwnerLock);
+        uint256 free = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, mockERC20, 0);
+
+        vm.warp(startTs + 30 days);
+        _pay();
+        assertEq(_loan().interestSettled, 3 ether, "the interest is paid in part");
+        assertEq(_view().paymentReserve, 0);
+
+        vm.warp(startTs + 90 days - 1 hours);
+        _pay();
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Active), "the repayment waits");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, mockERC20, 0),
+            free,
+            "the free balance is untouched"
+        );
+    }
+
+    /// @dev A treasury share that cannot be delivered parks, as it does with
+    ///      the account open.
+    function test_held_aRefusedShareParks_asOpen() public {
+        _protectBorrower();
+        _fund(borrower, PAYMENT, 50 ether);
+        _set(0, 0, true, false, 0);
+        uint256 ready = vm.snapshotState();
+        StepEnd[2] memory ends;
+        for (uint256 i; i < 2; ++i) {
+            if (i == 1) _hold(Hold.OwnerLock);
+            vm.warp(startTs + 30 days);
+            vm.mockCallRevert(
+                address(diamond), abi.encodeWithSelector(ITreasuryFeeHost.collectFeeFromDiamond.selector), "refused"
+            );
+            _pay();
+            vm.clearMockedCalls();
+            ends[i] = _stepEnd();
+            if (i == 0) vm.revertToState(ready);
+        }
+        assertGt(ends[0].parkedTreasury, 0, "the share parked");
+        assertEq(keccak256(abi.encode(ends[1])), keccak256(abi.encode(ends[0])), "and the same under the lock");
+    }
+
+    /// @dev The stored borrower is an earlier holder: the new holder's
+    ///      borrowing runs under its own lock as it does open.
+    function test_held_newHolderOfAMovedPosition_runsAsOpen() public {
+        address holder = makeAddr("holder2");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        uint256 tokenId = _loan().borrowerTokenId;
+        LibTestPositionNFT.waitOutCooldown(address(diamond), tokenId);
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).transferFrom(borrower, holder, tokenId);
+        vm.prank(holder);
+        B = BorrowingFacet(address(diamond)).openBorrowing(LOAN);
+        _fund(holder, PAYMENT, 50 ether);
+        vm.prank(holder);
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(0, 0, true, false, 0));
+        uint256 ready = vm.snapshotState();
+        uint256[2] memory settled;
+        for (uint256 i; i < 2; ++i) {
+            if (i == 1) {
+                vm.prank(holder);
+                LibTestPositionNFT.core(address(diamond)).lock();
+            }
+            vm.warp(startTs + 30 days);
+            _pay();
+            settled[i] = _loan().interestSettled;
+            if (i == 0) vm.revertToState(ready);
+        }
+        assertGt(settled[0], 0, "the interest is paid");
+        assertEq(settled[1], settled[0], "and the same under the lock");
+    }
+
+    /// @dev The list of steps that go on is closed.
+    function test_held_onlyTheThreeStepsAreOnTheList() public pure {
+        for (uint256 i; i < 256; ++i) {
+            assertEq(LibStandingInstructions.runsFromReserve(uint8(i)), i >= 1 && i <= 3);
+        }
+    }
+
+    function _expectSetRefused(address who, bytes memory why, uint64 trigger, uint64 target, bool pay, bool repay, uint32 lead)
+        internal
+    {
+        vm.prank(who);
+        vm.expectRevert(why);
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(trigger, target, pay, repay, lead));
+    }
+
+    /// @dev While held and the loan open: the reserve stays, no instruction
+    ///      that pays from it is lowered or cleared, and the loan stays in the
+    ///      borrowing, whoever asks.
+    function _assertReserveStays() internal {
+        address[3] memory who = [borrower, makeAddr("signer"), runner];
+        for (uint256 i; i < who.length; ++i) {
+            for (uint8 kind; kind < 2; ++kind) {
+                vm.prank(who[i]);
+                vm.expectRevert(abi.encodeWithSelector(LibBorrowing.LockedReservePaysOpenLoan.selector, borrower, B));
+                _si().withdrawBorrowingReserve(borrower, B, kind, 1 ether);
+            }
+            bytes memory why = i == 0
+                ? abi.encodeWithSelector(LibBorrowing.LockedReservePaysOpenLoan.selector, borrower, B)
+                : abi.encodeWithSelector(LibBorrowing.BorrowingNotOwner.selector, B, who[i]);
+            vm.prank(who[i]);
+            vm.expectRevert(why);
+            _si().clearStandingInstructions(B);
+            vm.prank(who[i]);
+            vm.expectRevert(why);
+            BorrowingFacet(address(diamond)).separate(LOAN);
+            _expectSetRefused(who[i], why, 1.25e18, 1.5e18, true, true, 1 hours);
+            _expectSetRefused(who[i], why, 1.3e18, 1.45e18, true, true, 1 hours);
+            _expectSetRefused(who[i], why, 1.3e18, 1.5e18, false, true, 1 hours);
+            _expectSetRefused(who[i], why, 1.3e18, 1.5e18, true, false, 0);
+            _expectSetRefused(who[i], why, 1.3e18, 1.5e18, true, true, 1 hours - 1);
+        }
+    }
+
+    /// @dev With no loan counting any more: the owner lowers, clears and
+    ///      takes the reserve back into the vault, the account still held.
+    function _assertReserveFree(bytes memory why) internal {
+        _set(1.25e18, 1.45e18, false, false, 0);
+        LibVaipakam.BorrowerInstructions memory now_ = _view().instructions;
+        assertEq(now_.topUpTriggerHf, 1.25e18, "lowered");
+        assertFalse(now_.payInterest || now_.repayAtDue, "switched off");
+        _expectSetRefused(borrower, why, 1.25e18, 1.45e18, true, false, 0);
+        vm.prank(borrower);
+        _si().clearStandingInstructions(B);
+        _expectSetRefused(borrower, why, 1.25e18, 1.45e18, false, false, 0);
+        uint256 rest = _view().paymentReserve;
+        vm.prank(borrower);
+        _si().withdrawBorrowingReserve(borrower, B, PAYMENT, rest);
+        assertEq(_view().paymentReserve, 0, "the reserve is back in the vault");
+    }
+
+    /// @dev While held, no part of the instructions may stand higher than it
+    ///      did, and none lower while the reserve pays an open loan. The
+    ///      reserve then repays that loan, and what is left is the owner's.
+    function _assertNoRaise(bytes memory why) internal {
+        _expectSetRefused(borrower, why, 1.31e18, 1.5e18, true, true, 1 hours);
+        _expectSetRefused(borrower, why, 1.3e18, 1.51e18, true, true, 1 hours);
+        _expectSetRefused(borrower, why, 1.3e18, 1.5e18, true, true, 1 hours + 1);
+        // One part lower does not pay for another that is higher.
+        _expectSetRefused(borrower, why, 1.2e18, 1.51e18, false, true, 1 hours);
+        // The same again changes nothing and is accepted.
+        _set(1.3e18, 1.5e18, true, true, 1 hours);
+        _assertReserveStays();
+
+        // A loan whose failed sale is still being settled is open.
+        uint256 snap = vm.snapshotState();
+        LibVaipakam.Loan memory l = _loan();
+        l.status = LibVaipakam.LoanStatus.FallbackPending;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        _assertReserveStays();
+        vm.revertToState(snap);
+
+        // More may be put in from the wallet, and the reserve pays the loan.
+        if (_view().paymentReserve == 0) _fund(borrower, PAYMENT, 1_200 ether);
+        vm.warp(startTs + 90 days - 1 hours);
+        _pay();
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "the reserve repaid the loan");
+        assertGt(_view().paymentReserve, 0);
+        _assertReserveFree(why);
+    }
+
+    function test_held_vaultLock_settingsAndReserveStay_untilTheLoanEnds() public {
+        _protectBorrower();
+        _set(1.3e18, 1.5e18, true, true, 1 hours);
+        _hold(Hold.OwnerLock);
+        _assertNoRaise(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrower));
+    }
+
+    function test_held_tokensOnly_settingsAndReserveStay_untilTheLoanEnds() public {
+        _set(1.3e18, 1.5e18, true, true, 1 hours);
+        _hold(Hold.TokensOnly);
+        _assertNoRaise(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+    }
+
+    function test_held_recovered_settingsAndReserveStay_untilTheLoanEnds() public {
+        _protectBorrower();
+        _fund(borrower, PAYMENT, 1_200 ether);
+        _set(1.3e18, 1.5e18, true, true, 1 hours);
+        _hold(Hold.Recovered);
+        _assertNoRaise(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrower));
+    }
+
+    /// @dev The wallet that replaced the owner manages the settings, and the
+    ///      steps then run on them.
+    function test_held_replaced_theNewWalletRaises_andTheStepRuns() public {
+        _protectBorrower();
+        _fund(borrower, PAYMENT, 50 ether);
+        _hold(Hold.Replaced);
+        vm.prank(makeAddr("newWallet"));
+        _si().setStandingInstructions(B, 0, StandingInstructionFacet.InstructionInput(0, 0, true, false, 0));
+        vm.warp(startTs + 30 days);
+        _pay();
+        assertGt(_loan().interestSettled, 0, "the interest is paid on the new settings");
+        assertEq(_view().accountSkipNow, 7, "the steps outside the list stay stopped");
+    }
+
+    function _expectStrangerRefused() internal {
+        vm.prank(runner);
+        vm.expectRevert(abi.encodeWithSelector(LibBorrowing.LockedReservePaysOpenLoan.selector, borrower, B));
+        _si().withdrawBorrowingReserve(borrower, B, PAYMENT, 1 ether);
+    }
+
+    /// @dev While a loan of a recovered account counts, the fallback state
+    ///      included, nobody releases the reserve; after the
+    ///      last one anyone may, and the sweep moves it on.
+    function test_held_recovered_reserveServesTheLoanFirst_thenAnyoneReleasesIt() public {
+        _protectBorrower();
+        _fund(borrower, PAYMENT, 1_200 ether);
+        _set(0, 0, false, true, 1 hours);
+        _hold(Hold.Recovered);
+        _expectStrangerRefused();
+
+        LibVaipakam.Loan memory l = _loan();
+        l.status = LibVaipakam.LoanStatus.FallbackPending;
+        uint256 snap = vm.snapshotState();
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        _expectStrangerRefused();
+        vm.revertToState(snap);
+
+        vm.warp(startTs + 90 days - 1 hours);
+        _pay();
+        assertEq(uint256(_loan().status), uint256(LibVaipakam.LoanStatus.Repaid), "the reserve repaid the loan");
+        uint256 rest = _view().paymentReserve;
+        assertGt(rest, 0);
+        vm.prank(runner);
+        _si().withdrawBorrowingReserve(borrower, B, PAYMENT, rest);
+        address rec = LibTestProtection.recoveryOf(borrower);
+        uint256 rec0 = IERC20(mockERC20).balanceOf(rec);
+        vm.prank(runner);
+        RecoveryClawbackFacet(address(diamond)).sweepRecovered(borrower, _twoAssets());
+        assertEq(IERC20(mockERC20).balanceOf(rec) - rec0, rest, "and the rest reaches the recovery address");
     }
 }

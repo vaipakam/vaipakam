@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
@@ -66,7 +67,7 @@ contract SaleExitVerdictFacet {
     ///                  Diamond ABI.
     /// @param reopensAt The earliest time this refusal can lift by time alone
     ///                  or by a permissionless step anyone may take (tearing
-    ///                  down an expired listing or offset). 0 when no time is
+    ///                  down an expired listing). 0 when no time is
     ///                  known: it needs a decision (an unpause, a cancel by the
     ///                  offer's creator, a price move) or never lifts.
     struct SaleRefusal {
@@ -75,7 +76,7 @@ contract SaleExitVerdictFacet {
     }
 
     /// @dev Upper bound on refusals per route; sized above the classifier's count.
-    uint256 private constant MAX_REFUSALS = 24;
+    uint256 private constant MAX_REFUSALS = 29;
 
     /// @dev A fixed-capacity refusal list built in memory, trimmed on return.
     struct Refusals {
@@ -150,8 +151,11 @@ contract SaleExitVerdictFacet {
     }
 
     /// @notice The borrower's preclose offset linked to `loanId` (#3188), or 0
-    ///         when none. While one is linked both lender exits refuse
-    ///         (`OffsetActiveOnLoan`) and the borrower position is locked.
+    ///         when none. While one is linked the borrower position is locked.
+    ///         The lender position stays free: it may be sold, listed or
+    ///         advanced against, and the offset, when it is taken, closes the
+    ///         loan and pays whoever holds the lender position then. So a
+    ///         buyer of the position can be paid off early.
     ///         Every offset carries an expiry, the last moment it can still be
     ///         accepted; once it has passed, anyone may clear the link with
     ///         `OfferCancelFacet.cancelOffer` on this offer, which unlocks the
@@ -231,11 +235,22 @@ contract SaleExitVerdictFacet {
             }
         }
 
+        // A payment to the lender side still waits in a payer's vault. It is
+        // the holder's, so it is released and claimed before a sale; anyone
+        // may release it, at a moment the token decides, so no time is known.
+        {
+            bytes memory waiting = LibLenderSide.waitingRefusal(s, loanId);
+            if (waiting.length != 0) {
+                _add(r, waiting, 0);
+                if (_full(r)) return _trim(r);
+            }
+        }
+
         // Protected account mode — a locked or retired holder's position does
         // not leave it by sale; the lock lifts only by its delayed unlock (no
         // known reopening time), and a retired account never reopens.
         LibProtectedAccount.Core memory pa = LibProtectedAccount.core(holder);
-        if (pa.retired || (pa.enabled && pa.locked)) {
+        if (pa.retired || pa.locked) {
             _add(
                 r,
                 pa.retired
@@ -318,7 +333,11 @@ contract SaleExitVerdictFacet {
             }
         }
         // The listing vehicle escrows no collateral, so it needs ERC-20 collateral.
-        if (listing && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20) {
+        // A basket holds ERC-20 legs only (#4537).
+        if (
+            listing && !LibLoanCollateral.isBasket(loan)
+                && LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
+        ) {
             _add(
                 r,
                 abi.encodeWithSelector(EarlyWithdrawalFacet.SaleOfferCollateralMustBeERC20.selector),
@@ -347,21 +366,10 @@ contract SaleExitVerdictFacet {
             if (_full(r)) return _trim(r);
         }
 
-        // A live borrower offset is a settlement in flight. Its creator may
-        // cancel it at any time; anyone may once it has expired unaccepted.
-        uint256 offsetOfferId = s.loanToOffsetOfferId[loanId];
-        if (offsetOfferId != 0) {
-            LibVaipakam.Offer storage offset = s.offers[offsetOfferId];
-            _add(
-                r,
-                abi.encodeWithSelector(EarlyWithdrawalFacet.OffsetActiveOnLoan.selector),
-                // forge-lint: disable-next-line(unsafe-typecast)
-                !offset.accepted && offset.expiresAt != 0
-                    ? uint64(_earliestTeardown(offset.expiresAt))
-                    : 0
-            );
-            if (_full(r)) return _trim(r);
-        }
+        // A borrower's open offset is not a refusal: it locks the borrower
+        // position only, settles at its own acceptance and pays whoever holds
+        // the lender position then. The entries' callers state it from
+        // {getLoanOffsetOffer}: the buyer can be paid off early.
 
         // The loan's term. Past maturity closes both routes for good. A listing
         // needs at least `MIN_SALE_LISTING_SECONDS` of term left to run in.
@@ -418,8 +426,13 @@ contract SaleExitVerdictFacet {
         // Governance's per-asset pause covers both legs on both routes.
         _assetPause(r, loan.principalAsset);
         if (_full(r)) return _trim(r);
-        _assetPause(r, LibLoanCollateral.asset(loan));
-        if (_full(r)) return _trim(r);
+        {
+            address[] memory assets = LibLoanCollateral.assets(loan);
+            for (uint256 i; i < assets.length; ++i) {
+                _assetPause(r, assets[i]);
+                if (_full(r)) return _trim(r);
+            }
+        }
 
 
         // Admission last: the only check that reaches the oracles. A guard

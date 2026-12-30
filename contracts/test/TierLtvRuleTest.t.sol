@@ -2,7 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
-import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OracleAdminFacet} from "../src/facets/OracleAdminFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -12,7 +12,7 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 
 /// @title TierLtvRuleTest
 /// @notice #3547 (owner decision 2026-11-11) — each tier has a DEFAULT
-///         init-LTV (50 / 60 / 65%) and a GOVERNANCE CEILING (55 / 69 / 82%).
+///         init-LTV (50 / 60 / 65%) and a GOVERNANCE CEILING (55 / 69 / 75%, PRC-618).
 ///         A usable peer reading (fresh, peer reads not paused) replaces the
 ///         default, lower or higher, and the result is never above the
 ///         ceiling. A reading above the ceiling is clipped at the read; one
@@ -22,7 +22,7 @@ contract TierLtvRuleTest is SetupTest {
     uint16 internal constant T1_DEFAULT = 5_000;
     uint16 internal constant T3_DEFAULT = 6_500;
     uint16 internal constant T1_CEIL = 5_500;
-    uint16 internal constant T3_CEIL = 8_200;
+    uint16 internal constant T3_CEIL = 7_500;
 
     address internal aave = makeAddr("aaveDataProvider");
     address internal comet = makeAddr("comet");
@@ -40,7 +40,7 @@ contract TierLtvRuleTest is SetupTest {
     }
 
     function _setCeilings(uint16 c1, uint16 c2, uint16 c3) internal {
-        ConfigFacet(address(diamond)).setTierLtvParams(c1, 0, c2, 0, c3, 500);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(c1, 0, c2, 0, c3, 500);
     }
 
     // ─── The read rule ─────────────────────────────────────────────────
@@ -52,8 +52,8 @@ contract TierLtvRuleTest is SetupTest {
     }
 
     function test_readingAboveDefault_belowCeiling_isUsed() public {
-        _seed(3, 7_800);
-        assertEq(_effective(3), 7_800, "a peer reading may raise the default");
+        _seed(3, 7_300);
+        assertEq(_effective(3), 7_300, "a peer reading may raise the default");
     }
 
     function test_readingBelowDefault_isUsed() public {
@@ -77,60 +77,93 @@ contract TierLtvRuleTest is SetupTest {
     }
 
     function test_ceilingLowered_bindsAtOnce() public {
-        _seed(3, 8_000);
-        _setCeilings(5_500, 6_900, 7_500);
-        assertEq(_effective(3), 7_500, "a lowered ceiling binds the next read");
+        _seed(3, 7_400);
+        _setCeilings(5_500, 6_900, 7_000);
+        assertEq(_effective(3), 7_000, "a lowered ceiling binds the next read");
     }
 
     function test_ceilingRaised_admitsStoredReadingUpToIt() public {
-        _seed(3, 8_100);
-        _setCeilings(5_500, 6_900, 7_500);
-        assertEq(_effective(3), 7_500);
-        _setCeilings(5_500, 6_900, 8_200);
-        assertEq(_effective(3), 8_100, "the read follows the ceiling as it stands now");
+        _seed(3, 7_200);
+        _setCeilings(5_500, 6_900, 7_000);
+        assertEq(_effective(3), 7_000);
+        _setCeilings(5_500, 6_900, 7_400);
+        assertEq(_effective(3), 7_200, "the read follows the ceiling as it stands now");
     }
 
     function test_staleReading_fallsBackToDefault() public {
-        _seed(3, 8_000);
+        _seed(3, 7_400);
         vm.warp(block.timestamp + 14 days + 1);
         assertEq(_effective(3), T3_DEFAULT, "a hard-stale reading is not used");
     }
 
     function test_freshAtHardTtl_isStillUsed() public {
-        _seed(3, 8_000);
+        _seed(3, 7_400);
         vm.warp(block.timestamp + 14 days);
-        assertEq(_effective(3), 8_000, "14 days exactly is still fresh");
+        assertEq(_effective(3), 7_400, "14 days exactly is still fresh");
     }
 
-    function test_peerReadsPaused_fallsBackToDefault() public {
-        _seed(3, 8_000);
+    /// @dev Pausing never raises a limit (#3824 rule 4): while it lasts the
+    ///      value is the lower of the default and the last reading.
+    function test_peerReadsPaused_neverRaisesALimit() public {
+        _seed(1, T1_DEFAULT);
+        _seed(2, 5_500);
+        _seed(3, 7_400);
         AdminFacet(address(diamond)).setPeerLtvReadsPaused(true);
-        assertEq(_effective(3), T3_DEFAULT, "paused peer reads skip the reading");
+        assertEq(_effective(1), T1_DEFAULT, "a reading at the default");
+        assertEq(_effective(2), 5_500, "a reading below the default keeps binding");
+        assertEq(_effective(3), T3_DEFAULT, "a reading above the default is not used");
+        vm.warp(vm.getBlockTimestamp() + 14 days + 1);
+        assertEq(_effective(2), 5_500, "a reading grown too old in the pause still holds it down");
+        AdminFacet(address(diamond)).setPeerLtvReadsPaused(false);
+        assertEq(_effective(2), 6_000, "the reading is dropped when the pause ends");
+        assertEq(_effective(3), T3_DEFAULT, "and is not trusted again");
+    }
+
+    function test_peerReadsPaused_withoutAReading_usesDefault() public {
+        AdminFacet(address(diamond)).setPeerLtvReadsPaused(true);
+        assertEq(_effective(3), T3_DEFAULT);
     }
 
     function test_setDefault_usedWithoutReading() public {
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(0, 0, 7_000);
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(0, 0, 7_000);
         assertEq(_effective(3), 7_000, "a set default applies with no reading");
     }
 
     function test_setDefault_doesNotBindReading() public {
         // The default is replaced by a usable reading in both directions.
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(0, 0, 7_500);
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(0, 0, 7_500);
         _seed(3, 7_000);
         assertEq(_effective(3), 7_000, "a reading below the default stands");
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(0, 0, 6_000);
-        _seed(3, 7_800);
-        assertEq(_effective(3), 7_800, "a reading above the default stands");
+        LoanFiguresFacet(address(diamond)).setTierMaxInitLtvBps(0, 0, 6_000);
+        _seed(3, 7_300);
+        assertEq(_effective(3), 7_300, "a reading above the default stands");
     }
 
-    function test_defaultAboveCeiling_readsAsCeiling() public {
-        ConfigFacet(address(diamond)).setTierMaxInitLtvBps(6_000, 6_500, 7_000);
-        assertEq(_effective(1), T1_CEIL, "a default above the ceiling reads as the ceiling");
-        assertEq(_effective(2), 6_500, "a default under the ceiling is unchanged");
+    /// @dev A default above its own tier's ceiling is refused, from either
+    ///      side of the relation.
+    function test_defaultAboveCeiling_refused() public {
+        LoanFiguresFacet f = LoanFiguresFacet(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(LoanFiguresFacet.TierCapAboveCeiling.selector, uint8(1), 6_000, T1_CEIL));
+        f.setTierMaxInitLtvBps(6_000, 6_500, 7_000);
+        f.setTierMaxInitLtvBps(T1_CEIL, 6_500, 7_000);
+        vm.expectRevert(abi.encodeWithSelector(LoanFiguresFacet.TierCapAboveCeiling.selector, uint8(3), 7_000, 6_950));
+        f.setTierLtvParams(T1_CEIL, 0, 6_900, 0, 6_950, 0);
+        f.setTierLtvParams(T1_CEIL, 0, 6_900, 0, 7_000, 0);
     }
 
-    function test_invalidTier_isZero() public view {
-        assertEq(_effective(0), 0);
+    /// @dev PRC-615: no tier has the lowest cap in force less the step, so a
+    ///      peer reading that lowers a tier lowers it too, down to the least cap.
+    function test_noTier_isTheLowestCapLessTheStep() public {
+        assertEq(_effective(0), 4_000);
+        _seed(3, 4_500);
+        assertEq(_effective(0), 3_500, "below the lowest cap in force");
+        _seed(3, 2_500);
+        assertEq(_effective(0), 2_000, "never below the least cap");
+        _seed(3, 1_500);
+        assertEq(_effective(0), 1_500, "nor above the lowest cap");
+    }
+
+    function test_unknownTier_isZero() public view {
         assertEq(_effective(4), 0);
     }
 
@@ -170,7 +203,7 @@ contract TierLtvRuleTest is SetupTest {
     }
 
     function test_refresh_storesReadingAboveCeiling_clippedAtRead() public {
-        _configureTier3(9_000); // tier-3 haircut 5pp ⇒ 8_500, above 82%
+        _configureTier3(9_000); // tier-3 haircut 5pp ⇒ 8_500, above 75%
         vm.expectEmit(true, false, false, true, address(diamond));
         emit OracleFacet.TierLtvCacheUpdated(3, 8_500, 0, 2);
         OracleFacet(address(diamond)).refreshTierLtvCache();

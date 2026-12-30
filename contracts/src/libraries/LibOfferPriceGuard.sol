@@ -82,6 +82,11 @@ library LibOfferPriceGuard {
     /// @notice A guard cannot be put on this offer: one of its assets is not
     ///         an ERC-20, or a current price for either cannot be read.
     error OfferPriceGuardUnpriced(uint256 offerId);
+    /// @notice The price-move limit signed with an offer has a form no guard
+    ///         can take: outside the allowed range, without both prices it is
+    ///         measured from, prices without a limit, or a limit on an offer
+    ///         that is not one ERC-20 against another.
+    error SignedPriceLimitMalformed(uint16 maxMoveBps, uint256 refCollateralPrice1e18, uint256 refPrincipalPrice1e18);
 
     /// @notice Arm a guard of `maxMoveBps` for the next offer `creator` posts
     ///         in this transaction. Consumed by {takeArmed}; cleared by the
@@ -122,13 +127,63 @@ library LibOfferPriceGuard {
         (bool okC, uint256 pC) = LibPairCalm.price1e18(LibLoanCollateral.asset(o));
         (bool okP, uint256 pP) = LibPairCalm.price1e18(o.lendingAsset);
         if (!okC || !okP) revert OfferPriceGuardUnpriced(offerId);
+        _write(s, offerId, maxMoveBps, pC, pP);
+    }
+
+    /// @dev The one write of a guard's row, and its event.
+    function _write(LibVaipakam.Storage storage s, uint256 offerId, uint16 maxMoveBps, uint256 pC, uint256 pP) private {
         s.offerPriceGuard[offerId] = LibVaipakam.OfferPriceGuard({
             maxMoveBps: maxMoveBps,
             setAt: uint64(block.timestamp),
             refCollateralPrice1e18: pC,
             refPrincipalPrice1e18: pP
         });
-        emit OfferPriceGuardSet(offerId, o.creator, maxMoveBps, pC, pP);
+        emit OfferPriceGuardSet(offerId, s.offers[offerId].creator, maxMoveBps, pC, pP);
+    }
+
+    /// @notice Record on `offerId` the guard its maker signed with the offer:
+    ///         a limit of `maxMoveBps` measured from the two prices signed. An
+    ///         offer signed without one records nothing. The caller has run
+    ///         {requireSignedForm}.
+    function recordSigned(
+        LibVaipakam.Storage storage s,
+        uint256 offerId,
+        uint16 maxMoveBps,
+        uint256 refCollateralPrice1e18,
+        uint256 refPrincipalPrice1e18
+    ) internal {
+        if (maxMoveBps == 0) return;
+        _write(s, offerId, maxMoveBps, refCollateralPrice1e18, refPrincipalPrice1e18);
+    }
+
+    /// @notice Whether a signed limit has a form a guard can take: a limit in
+    ///         the range a posted offer's has, with both prices, on two ERC-20
+    ///         assets; or none of the three. A basket or an NFT has no one
+    ///         price to measure from, so neither carries a limit.
+    /// @param singlePair Whether the offer names one ERC-20 collateral and an
+    ///                   ERC-20 lent asset.
+    function signedFormOk(
+        uint16 maxMoveBps,
+        uint256 refCollateralPrice1e18,
+        uint256 refPrincipalPrice1e18,
+        bool singlePair
+    ) internal pure returns (bool) {
+        if (maxMoveBps == 0) return refCollateralPrice1e18 == 0 && refPrincipalPrice1e18 == 0;
+        return singlePair && refCollateralPrice1e18 != 0 && refPrincipalPrice1e18 != 0
+            && maxMoveBps >= LibVaipakam.OFFER_PRICE_GUARD_BPS_MIN && maxMoveBps <= LibVaipakam.OFFER_PRICE_GUARD_BPS_MAX;
+    }
+
+    /// @notice Refuse a signed limit of a form no guard can take
+    ///         ({signedFormOk}).
+    function requireSignedForm(
+        uint16 maxMoveBps,
+        uint256 refCollateralPrice1e18,
+        uint256 refPrincipalPrice1e18,
+        bool singlePair
+    ) internal pure {
+        if (!signedFormOk(maxMoveBps, refCollateralPrice1e18, refPrincipalPrice1e18, singlePair)) {
+            revert SignedPriceLimitMalformed(maxMoveBps, refCollateralPrice1e18, refPrincipalPrice1e18);
+        }
     }
 
     /// @notice Refuse a fill of `offerId` (and of `otherOfferId`, the other
@@ -217,14 +272,23 @@ library LibOfferPriceGuard {
         if (g.maxMoveBps == 0) return (Status.Off, 0);
         LibVaipakam.Offer storage o = s.offers[offerId];
         if (o.creator == address(0)) return (Status.NoOffer, 0);
-        address cAsset = LibLoanCollateral.asset(o);
+        return standing(g, LibLoanCollateral.asset(o), o.lendingAsset);
+    }
+
+    /// @notice Where the guard `g` on an offer of `lendingAsset` against
+    ///         `cAsset` stands now, stored or as signed ({status}).
+    function standing(LibVaipakam.OfferPriceGuard memory g, address cAsset, address lendingAsset)
+        internal
+        view
+        returns (Status st, uint256 moveBps)
+    {
         (bool okC, uint256 pC) = LibPairCalm.price1e18(cAsset);
-        (bool okP, uint256 pP) = LibPairCalm.price1e18(o.lendingAsset);
+        (bool okP, uint256 pP) = LibPairCalm.price1e18(lendingAsset);
         if (!okC || !okP) return (Status.Unpriced, 0);
         moveBps = LibPairCalm.moveBps(pC, pP, g.refCollateralPrice1e18, g.refPrincipalPrice1e18);
         if (moveBps > g.maxMoveBps) return (Status.Moved, moveBps);
         LibPairCalm.Calm calm = LibPairCalm.calmNow(
-            cAsset, o.lendingAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
+            cAsset, lendingAsset, pC, pP, LibVaipakam.cfgSaleFloor().calmMoveBps
         );
         if (calm == LibPairCalm.Calm.NoCheckpoint) return (Status.NoCheckpoint, moveBps);
         if (calm == LibPairCalm.Calm.Moving) return (Status.NotCalm, moveBps);

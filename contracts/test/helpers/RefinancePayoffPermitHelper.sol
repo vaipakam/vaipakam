@@ -156,7 +156,7 @@ library RefinancePayoffPermitHelper {
                 == address(0)
         ) return false;
         uint256 deadline = block.timestamp + 1 days;
-        (, , , , uint256 walletShareBy, , , , , ) =
+        (, , , , uint256 walletShareBy, , , , , , ) =
             RefinancePayoffFacet(diamond).getRefinancePayoff(loanId, offerId, deadline);
         attachSigned(diamond, pk, asset, loanId, offerId, walletShareBy, nonce, deadline);
         return true;

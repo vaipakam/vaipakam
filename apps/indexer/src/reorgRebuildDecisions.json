@@ -13,6 +13,10 @@
       "do": "clear",
       "reason": "the watermark over activity_events, which starts again with it"
     },
+    "asset_pause_events": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
+    },
     "auction_holds": {
       "do": "clear",
       "reason": "written from the Diamond's own events; the replay writes it again"
@@ -56,6 +60,10 @@
     "grace_sale_relay": {
       "do": "clear",
       "reason": "the relay status of each grace-period sale order; the agent hands every order still live to the relay again, which accepts a repeat, and records the answer"
+    },
+    "grace_schedules": {
+      "do": "clear",
+      "reason": "written from the Diamond's own events; the replay writes it again"
     },
     "indexer_chain_anchor": {
       "do": "clear",

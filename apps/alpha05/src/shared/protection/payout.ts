@@ -4,11 +4,11 @@
  * happened to it, measured from the transaction's own logs.
  *
  * A payout from a protected account's OWN vault to its wallet is queued for
- * the account's delay, or kept in the vault while the account is locked or
- * its queue is full (`LibProtectedAccount.gate`). A payment to a protected
+ * the account's delay, or kept in the vault while the account is locked. A payment to a protected
  * wallet from anyone else's vault is paid into the account's vault instead,
  * so it leaves only through the account's own withdrawal and its delay. A
- * wallet without the mode is paid at once.
+ * wallet without the mode is paid at once, unless the platform's withdrawal
+ * limit makes its own withdrawal wait (`ownWithdrawal.ts`).
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
 import { ProtectedAccountFacetABI, VaipakamVaultImplementationABI, VaultOutflowFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
@@ -19,7 +19,7 @@ import {
   type ProtectedAccountRecordFromVault,
   type VaultProtectionPending,
   type VaultProtectionState,
-} from '@vaipakam/lib/protectedAccountView';
+} from '@vaipakam/lib/protectedAccountRecord';
 import { answerOrNull } from '../reads/answer';
 
 type Hex = `0x${string}`;
@@ -27,6 +27,9 @@ type Hex = `0x${string}`;
 const PROTECTED = ProtectedAccountFacetABI as Abi;
 /** #3379 B2 — the account's vault, which holds its protected record. */
 export const VAULT = VaipakamVaultImplementationABI as Abi;
+/** The vault's protected-mode reads beyond `protectionState`, answered at the
+ *  vault's own address and held in their own ABI. */
+export const VAULT_READS = VAULT_PROTECTION_VIEWS_ABI;
 const ZERO = '0x0000000000000000000000000000000000000000';
 const PAYOUT = VaultPayoutFacetABI as Abi;
 const OUTFLOW = VaultOutflowFacetABI as Abi;
@@ -91,8 +94,7 @@ export async function readProtectedRecord(c: PublicClient, diamond: Hex, account
   const [state, owner, pending] = await Promise.all([
     c.readContract({ address: vault, abi: VAULT, functionName: 'protectionState', ...at }) as Promise<VaultProtectionState>,
     c.readContract({ address: vault, abi: VAULT, functionName: 'vaultOwner', ...at }) as Promise<Hex>,
-    // Inline fragment until the vault ABI is re-exported with this view.
-    c.readContract({ address: vault, abi: VAULT_PROTECTION_VIEWS_ABI, functionName: 'protectionPending', ...at }) as Promise<VaultProtectionPending>,
+    c.readContract({ address: vault, abi: VAULT_READS, functionName: 'protectionPending', ...at }) as Promise<VaultProtectionPending>,
   ]);
   return { record: protectedAccountFromVault(account, protection, state, owner, pending), vault, signers: state[5], allowlist: state[6] };
 }
@@ -115,21 +117,23 @@ export async function readProtection(c: PublicClient, diamond: Hex, account: Hex
  *    which it then withdraws (a loan claim, a new loan's principal: see
  *    `CREDIT_CLASSES`); protected mode does not change it;
  *  - `wallet`: paid at once;
- *  - `queued`: the account's own vault, waiting out its delay (or kept in
- *    the vault if the queue turns out full; the outcome says which);
+ *  - `queued`: the account's own vault, waiting out its delay;
+ *  - `limited`: the account's own vault, waiting because the platform's
+ *    withdrawal limit holds it (an account without protected mode, see
+ *    `ownWithdrawal.ts`);
  *  - `held`: the account's own vault while it is locked;
  *  - `vault`: paid into the account's vault from another one;
  *  - `recovery`: the account's recovery address, at once, while a pause's
  *    escape route is open (the account's own withdrawal only, see
  *    `ownWithdrawal.ts`);
- *  - `closed`: nowhere, because a pause takes no new withdrawal from a
- *    protected account without a recovery address in force;
- *  - `unknown`: the mode, or the recovery address, could not be read. */
-export type PayoutRoute = 'credit' | 'wallet' | 'queued' | 'held' | 'vault' | 'recovery' | 'closed' | 'unknown';
+ *  - `unknown`: the mode, or what else decides the route, could not be
+ *    read. */
+export type PayoutRoute = 'credit' | 'wallet' | 'queued' | 'limited' | 'held' | 'vault' | 'recovery' | 'unknown';
 
 export function payoutRoute(protection: Protection | null, account: Hex, source: Hex): PayoutRoute {
   if (protection === null) return 'unknown';
-  if (!protection.enabled) return 'wallet';
+  // A locked account is held whether or not protected mode is on.
+  if (!protection.enabled && !protection.locked) return 'wallet';
   if (source.toLowerCase() !== account.toLowerCase()) return 'vault';
   return protection.locked ? 'held' : 'queued';
 }

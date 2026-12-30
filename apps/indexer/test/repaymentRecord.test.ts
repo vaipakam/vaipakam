@@ -211,6 +211,17 @@ describe('how each loan closed', () => {
     expect((await read()).loans).toMatchObject({ defaulted: 1, liquidated: 1 });
   });
 
+  it('classes a basket close-out and the last sale by the event that states each', async () => {
+    const { loan, event, read } = db();
+    loan(1, { status: 'defaulted' });
+    event(1, 'BasketLiquidated', T0 + 8 * DAY);
+    loan(2, { status: 'defaulted' });
+    event(2, 'BasketDefaulted', T0 + 40 * DAY);
+    loan(3, { status: 'defaulted' });
+    event(3, 'LastSaleBought', T0 + 90 * DAY);
+    expect((await read()).loans).toMatchObject({ defaulted: 2, liquidated: 1, unclassified: 0 });
+  });
+
   it('counts a closed loan with no classifying event as unclassified', async () => {
     const { loan, event, read } = db();
     loan(1, { status: 'settled' });

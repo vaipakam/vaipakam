@@ -52,8 +52,8 @@ const autoExtendSet = (block: number, txIndex: number, enabled: boolean) =>
     block,
     txIndex,
     DIAMOND,
-    encodeEventTopics({ abi: DIAMOND_ABI_VIEM, eventName: 'AutoExtendEnabledSet' } as never) as Hex[],
-    encodeAbiParameters([{ type: 'bool' }], [enabled]),
+    encodeEventTopics({ abi: DIAMOND_ABI_VIEM, eventName: 'AutoExtendEnabledSet', args: { by: TOKEN } } as never) as Hex[],
+    encodeAbiParameters([{ type: 'bool' }, { type: 'uint64' }], [enabled, 0n]),
   );
 
 const cut = (block: number, txIndex: number, facet: string, action: number) =>
@@ -161,8 +161,8 @@ describe('the event history (#3921)', () => {
     // The event layer is exact between the two: the setting is off there,
     // though the block's end-of-block read says on.
     expect(mid.fromEvents.AutoExtendEnabledSet).toMatchObject({ args: { enabled: false }, block: 200, txIndex: 3, carriesValue: true });
-    expect((await settingsAt(d1, CHAIN, { block: 150 })).fromEvents.AutoExtendEnabledSet?.args).toEqual({ enabled: true });
-    expect((await settingsAt(d1, CHAIN, { block: 300 })).fromEvents.AutoExtendEnabledSet?.args).toEqual({ enabled: true });
+    expect((await settingsAt(d1, CHAIN, { block: 150 })).fromEvents.AutoExtendEnabledSet?.args).toMatchObject({ enabled: true });
+    expect((await settingsAt(d1, CHAIN, { block: 300 })).fromEvents.AutoExtendEnabledSet?.args).toMatchObject({ enabled: true });
     const after200 = await settingsAt(d1, CHAIN, { block: 300 });
     expect(after200.inForce).toMatchObject({ block_number: 200, tx_index: 5, unknown_between: 0 });
     expect(raw.prepare("SELECT COUNT(*) AS n FROM settings_history WHERE values_basis = 'pending'").get()).toEqual({ n: 0 });
@@ -189,7 +189,7 @@ describe('the event history (#3921)', () => {
     // URL or key, so a plain error is named by its kind.
     expect(String(row.read_error)).not.toBe('');
     // The event's own value stands.
-    expect((await settingsAt(d1, CHAIN, { block: 101 })).fromEvents.AutoExtendEnabledSet?.args).toEqual({ enabled: true });
+    expect((await settingsAt(d1, CHAIN, { block: 101 })).fromEvents.AutoExtendEnabledSet?.args).toMatchObject({ enabled: true });
   });
 
   it('a pending block above the cursor is not read, and a refused read leaves the row pending', async () => {

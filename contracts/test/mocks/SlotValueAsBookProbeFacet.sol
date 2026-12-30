@@ -37,7 +37,7 @@ contract SlotValueAsBookProbeFacet {
         LibVaipakam.Offer memory borrowerSide;
         borrowerSide.id = counterpartyOfferId;
         return OfferMatchFacet(address(this)).matchCoreValues(
-            lenderSide, borrowerSide, 0, address(0), LibVaipakam.LoanSource.BookMatch, bytes32(counterpartyOfferId)
+            lenderSide, borrowerSide, address(0), LibVaipakam.LoanSource.BookMatch, bytes32(counterpartyOfferId)
         );
     }
 }

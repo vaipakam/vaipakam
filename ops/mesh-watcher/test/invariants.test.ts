@@ -30,6 +30,7 @@ import {
 } from '../src/abi';
 import {
   checkHardInvariants,
+  checkSaleVenues,
   expectedAvail,
   asFreshSnapshot,
   fmt,
@@ -3122,5 +3123,35 @@ describe('compositionUnavailableGap', () => {
     );
     expect(gap.detail).not.toContain('SUPERSECRETKEY');
     expect(gap.detail).not.toContain('base.example');
+  });
+});
+
+describe('sale venues — can collateral still be sold', () => {
+  const venues = (on: bigint, registered: bigint) =>
+    checkSaleVenues(observation({ mirrorLocal: { saleVenues: { on, registered } } }));
+
+  it('pages when none is on, whether they were stopped or never registered', () => {
+    for (const [on, registered] of [[0n, 3n], [0n, 0n]] as const) {
+      const found = venues(on, registered);
+      expect(found.map((f) => [f.key, f.severity])).toEqual([
+        [`sale-venues/none:${MIRROR}`, 'critical'],
+      ]);
+      expect(found[0]!.detail).toContain(`venues registered = ${registered}`);
+    }
+  });
+
+  it('says so when one of several is left, without paging', () => {
+    expect(venues(1n, 3n).map((f) => [f.key, f.severity])).toEqual([
+      [`sale-venues/one-left:${MIRROR}`, 'advisory'],
+    ]);
+  });
+
+  it('stays quiet with two on, and on a chain that only ever had one', () => {
+    expect(venues(2n, 3n)).toEqual([]);
+    expect(venues(1n, 1n)).toEqual([]);
+  });
+
+  it('says nothing about a count it could not read: the gap does', () => {
+    expect(checkSaleVenues(observation())).toEqual([]);
   });
 });

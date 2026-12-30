@@ -9,13 +9,11 @@ import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
-import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
-import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
 import {LibSignedOffer} from "../libraries/LibSignedOffer.sol";
+import {LibOfferPriceGuard} from "../libraries/LibOfferPriceGuard.sol";
+import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibOfferAdmission} from "../libraries/LibOfferAdmission.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -32,6 +30,7 @@ import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {ProfileFacet} from "./ProfileFacet.sol";
 import {ReferralFacet} from "./ReferralFacet.sol";
+import {SaleAdmissionFacet} from "./SaleAdmissionFacet.sol";
 
 /**
  * @title OfferPreviewFacet
@@ -157,7 +156,19 @@ contract OfferPreviewFacet {
         preview.interestRateBps = _isErc20
             ? (_isLender ? offer.interestRateBps : offer.interestRateBpsMax)
             : offer.interestRateBps;
-        preview.collateralAmount = LibLoanCollateral.amountMem(offer);
+        // What the listed loan answers for a lender-sale vehicle, all of it from
+        // one read (`SaleAdmissionFacet.previewListedLoan`); empty otherwise.
+        uint256 _saleLoanId = s.saleOfferToLoanId[offerId];
+        SaleAdmissionFacet.ListedLoan memory _listed;
+        if (_saleLoanId != 0) _listed = SaleAdmissionFacet(address(this)).previewListedLoan(offerId);
+        // #4537 — the listing of an open basket loan's position names no
+        // single collateral: this view answers every other question about it,
+        // with `collateralAmount` 0, and `BasketLoanFacet.previewBasketAccept`
+        // states each asset. Any other basket offer is refused by the read,
+        // because its collateral is what the acceptor signs.
+        LibLoanCollateral.Single memory _coll;
+        if (!_listed.basket) _coll = LibLoanCollateral.singleMem(offer);
+        preview.collateralAmount = _coll.amount;
 
         // #3635 A — a rate-linked offer opens at its EFFECTIVE endpoint for
         // its term (`RateLinkFacet.originationRate`), so the preview quotes
@@ -184,11 +195,9 @@ contract OfferPreviewFacet {
         // it would quote a stale principal the accept then rejects at the bind.
         // Principal `==` live, collateral projected as the live floor the buyer
         // signs (`>=`-bound). Rate stays the seller's offer ask (bound to offer).
-        uint256 _saleLoanId = s.saleOfferToLoanId[offerId];
         if (_saleLoanId != 0) {
-            LibVaipakam.Loan storage _saleLoan = s.loans[_saleLoanId];
-            preview.effectivePrincipal = _saleLoan.principal;
-            preview.collateralAmount = LibLoanCollateral.amount(_saleLoan);
+            preview.effectivePrincipal = _listed.principal;
+            preview.collateralAmount = _listed.collateralAmount;
         }
 
         // Collateral residual refund — only fires for borrower offers
@@ -204,11 +213,11 @@ contract OfferPreviewFacet {
         if (
             !_isLender
                 && _isErc20
-                && LibLoanCollateral.assetTypeMem(offer) == LibVaipakam.AssetType.ERC20
-                && offer.collateralAmountMax > LibLoanCollateral.amountMem(offer)
+                && _coll.assetType == LibVaipakam.AssetType.ERC20
+                && offer.collateralAmountMax > _coll.amount
         ) {
             preview.collateralResidualRefund =
-                offer.collateralAmountMax - LibLoanCollateral.amountMem(offer);
+                offer.collateralAmountMax - _coll.amount;
         }
 
         // LIF estimate. ERC-20 path only — NFT rental offers don't
@@ -294,7 +303,7 @@ contract OfferPreviewFacet {
             return preview;
         }
         // #3443 — mirrors `_acceptOffer`'s terms-age gate, right after expiry.
-        if (!LibTiming.termsAged(offer.termsSetAt)) {
+        if (!LibTiming.offerAged(offer.termsSetAt, offer.refinanceTargetLoanId)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.TermsTooFresh;
             return preview;
         }
@@ -306,56 +315,12 @@ contract OfferPreviewFacet {
         // the classifier the transaction will actually revert with.
         // `Active` persists through the grace window, and a pre-upgrade GTC
         // vehicle (`expiresAt == 0`) never trips the expiry gate above.
-        if (_saleLoanId != 0) {
-            LibVaipakam.Loan storage _saleLoanM = s.loans[_saleLoanId];
-            // The position must still EXIST before anything is measured about
-            // it (Codex #1635 r10). This classifier used to sit far below the
-            // solvency block, so a listing whose loan was HF-liquidated before
-            // its stale listing was torn down previewed as "below its solvency
-            // floor" — a health shortfall reported for a position that no
-            // longer exists. Hoisted to match `_acceptOffer`, which now rejects
-            // a non-Active linked loan before it measures anything, so
-            // first-failure parity between the two surfaces still holds.
-            if (_saleLoanM.status != LibVaipakam.LoanStatus.Active) {
-                preview.errorCode = OfferAcceptFacet.AcceptError.SaleLoanNotActive;
-                return preview;
-            }
-            if (
-                block.timestamp >= LibLoanClock.maturity(_saleLoanM)
-            ) {
-                preview.errorCode =
-                    OfferAcceptFacet.AcceptError.SaleLoanPastMaturity;
-                return preview;
-            }
-            // #1503 PR-E (design item 11) — mirror the accept-time solvency
-            // admission floor. Classified rather than reverted so the buyer
-            // sees "this position is below its sale floor" on the card.
-            // The classifier's code is preserved, not collapsed. Code 1 is
-            // genuinely "health factor below its floor"; 2-5 are weaker
-            // inherited terms or a live LTV over the admission cap, and
-            // reporting those as a health-factor failure would tell the buyer
-            // something false about their position (Codex #1635 r4). The
-            // `SALE_ADMISSION_UNAVAILABLE` sentinel — the classifier could not
-            // be consulted, so nothing was measured — lands on the same neutral
-            // blocked result for exactly that reason (Codex #1635 r5).
-            (uint8 _saleCode, , ) = LibSaleSolvency.saleSolvency(_saleLoanId);
-            if (_saleCode == 1) {
-                preview.errorCode = OfferAcceptFacet
-                    .AcceptError
-                    .SalePositionBelowSolvencyFloor;
-                return preview;
-            }
-            if (_saleCode != 0) {
-                preview.errorCode = OfferAcceptFacet
-                    .AcceptError
-                    .SaleAdmissionBlocked;
-                return preview;
-            }
-            // #1835 (Codex #1891 F1) — the accept refuses a vehicle whose
-            // behavioural terms disagree with the live loan. Classified here so
-            // the card can disable "Accept" instead of letting the buyer
-            // discover it by burning gas.
-            //
+        // The three standings are one classification of the listed loan, made
+        // where the solvency classifier lives: not Active, past maturity, then
+        // not admissible by sale.
+        if (_listed.standing != OfferAcceptFacet.AcceptError.None) {
+            preview.errorCode = _listed.standing;
+            return preview;
         }
         if (LibVaipakam.openingScreenFlags(acceptor)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedAcceptor;
@@ -367,19 +332,20 @@ contract OfferPreviewFacet {
         }
         // #3744 — the holder of the offer's token takes the creator's side
         // of the loan, so a flagged holder makes the offer unfillable.
-        // An unstored signed offer (offerId 0) is materialized with its signer
-        // holding the token, so its holder is its creator.
-        address offerHolder =
-            offerId == 0 ? offer.creator : LibOfferRefund.holder(LibVaipakam.storageSlot().offers[offerId]);
+        // An unstored signed offer carries no token yet, and is materialized
+        // with its signer holding it, so its holder is its creator.
+        address offerHolder = LibOfferRefund.holderOfMemory(offer);
         if (offerHolder != offer.creator && LibVaipakam.openingScreenFlags(offerHolder)) {
             preview.errorCode = OfferAcceptFacet.AcceptError.SanctionedOfferHolder;
             return preview;
         }
-        // Per-asset pause check — read storage directly so we don't
-        // re-enter the reverting helper (`LibFacet.requireAssetNotPaused`).
+        // Per-asset pause check — the one predicate behind
+        // `LibFacet.requireAssetNotPaused`, read without its revert.
+        // A listing asks every asset of the loan it sells.
         if (
-            s.assetPaused[offer.lendingAsset]
-                || s.assetPaused[LibLoanCollateral.assetMem(offer)]
+            _saleLoanId != 0
+                ? _listed.assetPaused
+                : LibFacet.isAssetPaused(offer.lendingAsset) || LibFacet.isAssetPaused(_coll.asset)
         ) {
             preview.errorCode = OfferAcceptFacet.AcceptError.AssetPaused;
             return preview;
@@ -491,34 +457,13 @@ contract OfferPreviewFacet {
         // the one gate that finding named while the next stayed ahead of it. A
         // new classifier belongs ABOVE this one unless, like self-buy, relisting
         // genuinely remains available.
-        if (_saleLoanId != 0) {
-            LibVaipakam.Offer storage _vehicle = s.offers[offerId];
-            LibVaipakam.Loan storage _staleChk = s.loans[_saleLoanId];
-            if (
-                _vehicle.allowsPartialRepay != _staleChk.allowsPartialRepay ||
-                _vehicle.allowsPrepayListing != _staleChk.allowsPrepayListing ||
-                _vehicle.useFullTermInterest != _staleChk.useFullTermInterest ||
-                _vehicle.periodicInterestCadence != _staleChk.periodicInterestCadence
-            ) {
-                preview.errorCode = OfferAcceptFacet
-                    .AcceptError
-                    .SaleListingTermsStale;
-                return preview;
-            }
+        if (_listed.termsStale) {
+            preview.errorCode = OfferAcceptFacet.AcceptError.SaleListingTermsStale;
+            return preview;
         }
-
-        if (_saleLoanId != 0) {
-            LibVaipakam.Loan storage _saleLoan = s.loans[_saleLoanId];
-            // (Both the `Active` and the live-maturity classifiers sit EARLIER
-            // in this chain — right after the expiry gate, mirroring
-            // `_acceptOffer`'s ordering; Codex #1505 r3, #1635 r10. The
-            // `Active` check moved up there because the solvency block must not
-            // measure a position that no longer exists, which left the copy
-            // that used to be here unreachable.)
-            if (acceptor == LibPositionNFT.ownerOf(_saleLoan.borrowerTokenId)) {
-                preview.errorCode = OfferAcceptFacet.AcceptError.SaleSelfBuy;
-                return preview;
-            }
+        if (_saleLoanId != 0 && acceptor == _listed.borrowerHolder) {
+            preview.errorCode = OfferAcceptFacet.AcceptError.SaleSelfBuy;
+            return preview;
         }
 
         // #3734 / #3864 / #3025 / #3358 / #4164 / #4475 — loan creation then
@@ -530,35 +475,29 @@ contract OfferPreviewFacet {
         // Asked of their one preview host, the one the match and intent
         // previews ask too, so the three report the same refusal.
         {
-            OfferPriceGuardFacet.OriginationRefusal r = OfferPriceGuardFacet(address(this)).previewAcceptOrigination(
+            // A listing of a basket position opens no loan, so it has no
+            // cadence and no new pledge to ask about.
+            LibCarried.CadenceTerms memory _cadence;
+            if (!_listed.basket) _cadence = _loanFigures(offer, _coll, preview.effectivePrincipal);
+            OfferAcceptFacet.AcceptError r = OfferPriceGuardFacet(address(this)).previewAcceptOrigination(
                 OfferPriceGuardFacet.AcceptOrigination({
                     offerId: offerId,
                     saleLoanId: _saleLoanId,
                     creator: offer.creator,
                     holder: offerHolder,
                     acceptor: acceptor,
-                    cadence: LibCadenceAdmission.originationTermsFromMemory(offer, preview.effectivePrincipal),
-                    collateralAsset: LibLoanCollateral.assetMem(offer),
+                    cadence: _cadence,
                     collateralAmount: preview.collateralAmount,
                     borrowerOffer: offer.offerType == LibVaipakam.OfferType.Borrower,
                     minLiquidationLtvBps: offer.minLiquidationLtvBps,
-                    maxLiqDiscountBps: offer.maxLiqDiscountBps
+                    maxLiqDiscountBps: offer.maxLiqDiscountBps,
+                    prepayAsset: offer.prepayAsset,
+                    lendingAgreed: offer.principalLiquidity,
+                    collateralAgreed: offer.collateralLiquidity
                 })
             );
-            if (r != OfferPriceGuardFacet.OriginationRefusal.None) {
-                preview.errorCode = r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
-                    ? OfferAcceptFacet.AcceptError.NetworkClosing
-                    : r == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted
-                        ? OfferAcceptFacet.AcceptError.TermsNotAccepted
-                        : r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
-                            ? OfferAcceptFacet.AcceptError.ExposureLimitReached
-                            : r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort
-                                ? OfferAcceptFacet.AcceptError.PledgeRecordShort
-                            : r == OfferPriceGuardFacet.OriginationRefusal.OpeningStampOutsideBound
-                                ? OfferAcceptFacet.AcceptError.OpeningStampOutsideBound // #4475
-                            : r == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted
-                                ? OfferAcceptFacet.AcceptError.CadenceNotAdmitted
-                                : OfferAcceptFacet.AcceptError.PriceGuardRefused;
+            if (r != OfferAcceptFacet.AcceptError.None) {
+                preview.errorCode = r;
                 return preview;
             }
         }
@@ -681,8 +620,21 @@ contract OfferPreviewFacet {
             : (params.collateralAmountMax == 0 ? params.collateralAmount : params.collateralAmountMax);
         p.makerFreeHolding = LibReadyBalance.spendableViaHost(o.signer, p.stakeAsset);
         p.accept = _previewAcceptCore(
-            _asMaterialized(params, o.signer), 0, acceptor, LibPausable.paused(), _signedBlock(o, sig, set, acceptor, auth, p, params)
+            _asMaterialized(params, o),
+            0,
+            acceptor,
+            LibPausable.paused(),
+            _signedBlock(o, sig, set, acceptor, auth, p, params)
         );
+        // #3358 — the signed price-move limit. The offer is not stored, so the
+        // origination rules above could not ask its guard; reported when
+        // nothing else refuses the fill.
+        if (p.accept.errorCode == OfferAcceptFacet.AcceptError.None && o.maxPriceMoveBps != 0) {
+            (LibOfferPriceGuard.Status st,) = OfferPriceGuardFacet(address(this)).signedPriceLimitStanding(
+                o.lendingAsset, o.collateralAsset, o.maxPriceMoveBps, o.refCollateralPrice1e18, o.refPrincipalPrice1e18
+            );
+            if (st != LibOfferPriceGuard.Status.Clear) p.accept.errorCode = OfferAcceptFacet.AcceptError.PriceGuardRefused;
+        }
     }
 
     /// @dev The signed fill's own first refusal, in its order, or `None`.
@@ -696,36 +648,7 @@ contract OfferPreviewFacet {
         LibVaipakam.CreateOfferParams memory params
     ) private view returns (OfferAcceptFacet.AcceptError) {
         LibSignedOffer.VetFailure f = LibSignedOffer.vetFailure(o, p.orderHash, acceptor, auth);
-        if (f == LibSignedOffer.VetFailure.WrongRoute) return OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape;
-        if (f == LibSignedOffer.VetFailure.FullNeedsMaxCStar) return OfferAcceptFacet.AcceptError.SignedOfferMalformed;
-        if (f == LibSignedOffer.VetFailure.DeadlinePassed) return OfferAcceptFacet.AcceptError.SignedOfferDeadlinePassed;
-        if (f == LibSignedOffer.VetFailure.Expired) return OfferAcceptFacet.AcceptError.OfferExpired;
-        if (f == LibSignedOffer.VetFailure.NonceInvalidated) return OfferAcceptFacet.AcceptError.SignedOfferNonceUsed;
-        if (f == LibSignedOffer.VetFailure.Consumed) return OfferAcceptFacet.AcceptError.SignedOfferConsumed;
-        if (f == LibSignedOffer.VetFailure.BelowCancelFloor) return OfferAcceptFacet.AcceptError.SignedOfferBelowCancelFloor;
-        if (f == LibSignedOffer.VetFailure.TreasuryFeeAboveCap || f == LibSignedOffer.VetFailure.LoanInitiationFeeAboveCap) {
-            return OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap;
-        }
-        if (f == LibSignedOffer.VetFailure.TakerNotAllowed) return OfferAcceptFacet.AcceptError.SignedOfferTakerNotAllowed;
-        // #4810 — the taker rule's refusals, one code each, matching the
-        // fill's named reverts.
-        if (f == LibSignedOffer.VetFailure.TakerNotListed) return OfferAcceptFacet.AcceptError.SignedOfferTakerNotListed;
-        if (f == LibSignedOffer.VetFailure.TakerListAndTaker) {
-            return OfferAcceptFacet.AcceptError.SignedOfferTakerListAndTaker;
-        }
-        if (f == LibSignedOffer.VetFailure.OpenTimeWithoutTaker) {
-            return OfferAcceptFacet.AcceptError.SignedOfferOpenTimeWithoutTaker;
-        }
-        if (f == LibSignedOffer.VetFailure.ListTimeWithoutBoth) {
-            return OfferAcceptFacet.AcceptError.SignedOfferListTimeWithoutBoth;
-        }
-        if (f == LibSignedOffer.VetFailure.OpenTimeNotAfterListTime) {
-            return OfferAcceptFacet.AcceptError.SignedOfferOpenTimeNotAfterListTime;
-        }
-        if (f == LibSignedOffer.VetFailure.ListNotYetOpen) return OfferAcceptFacet.AcceptError.SignedOfferListNotYetOpen;
-        if (f == LibSignedOffer.VetFailure.CoSignatureInvalid) {
-            return OfferAcceptFacet.AcceptError.SignedOfferCoSignatureInvalid;
-        }
+        if (f != LibSignedOffer.VetFailure.None) return _vetError(f);
         (bool ok, ) = LibSignedOffer.verify(o, sig, set);
         if (!ok) return OfferAcceptFacet.AcceptError.SignedOfferBadSignature;
         // `OfferCreateFacet._materializeSignedOffer`'s shape: both legs
@@ -748,11 +671,18 @@ contract OfferPreviewFacet {
                 // (`ShorterTermNeedsFullTermInterest` at the fill).
                 || (params.lifecycleFlex & LibVaipakam.LIFECYCLE_FLEX_SHORTER_TERM != 0 && !params.useFullTermInterest)
         ) return OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape;
+        if (VaultFactoryFacet(address(this)).settingsVersion(o.signer) != o.settingsVersion) {
+            return OfferAcceptFacet.AcceptError.SignedOfferSettingsChanged;
+        }
+        if (!LibOfferPriceGuard.signedFormOk(o.maxPriceMoveBps, o.refCollateralPrice1e18, o.refPrincipalPrice1e18, true)) {
+            return OfferAcceptFacet.AcceptError.SignedOfferPriceLimitMalformed;
+        }
         // `OfferCreateFacet._createOfferSetup`'s live gates, at their place in
         // the fill: before the stake is read. Either can change after the
         // order was signed, and neither is cured by funding or resizing it.
         if (LibVaipakam.openingScreenFlags(o.signer)) return OfferAcceptFacet.AcceptError.SanctionedCreator;
-        if (LibFacet.isAssetPaused(params.lendingAsset) || LibFacet.isAssetPaused(params.collateralAsset)) {
+        if (LibFacet.isAssetPaused(params.lendingAsset) || LibFacet.isAssetPaused(params.collateralAsset)
+            || LibFacet.isAssetPaused(params.prepayAsset)) {
             return OfferAcceptFacet.AcceptError.AssetPaused;
         }
         if (p.makerFreeHolding < p.stakeRequired) return OfferAcceptFacet.AcceptError.SignedOfferMakerShort;
@@ -761,18 +691,49 @@ contract OfferPreviewFacet {
         return OfferAcceptFacet.AcceptError.None;
     }
 
+    /// @dev Each refusal of the shared signed-order check by its accept-error
+    ///      name, indexed by the refusal. A refusal added to
+    ///      {LibSignedOffer.VetFailure} needs its row here: a missing one is an
+    ///      out-of-range read, which reverts rather than reporting another
+    ///      refusal's name.
+    function _vetError(LibSignedOffer.VetFailure f) private pure returns (OfferAcceptFacet.AcceptError) {
+        OfferAcceptFacet.AcceptError[18] memory byFailure = [
+            OfferAcceptFacet.AcceptError.None, // None
+            OfferAcceptFacet.AcceptError.SignedOfferMalformed, // FullNeedsMaxCStar
+            OfferAcceptFacet.AcceptError.SignedOfferDeadlinePassed, // DeadlinePassed
+            OfferAcceptFacet.AcceptError.OfferExpired, // Expired
+            OfferAcceptFacet.AcceptError.SignedOfferNonceUsed, // NonceInvalidated
+            OfferAcceptFacet.AcceptError.SignedOfferConsumed, // Consumed
+            OfferAcceptFacet.AcceptError.SignedOfferBelowCancelFloor, // BelowCancelFloor
+            OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap, // TreasuryFeeAboveCap
+            OfferAcceptFacet.AcceptError.SignedOfferFeeAboveCap, // LoanInitiationFeeAboveCap
+            OfferAcceptFacet.AcceptError.SignedOfferTakerNotAllowed, // TakerNotAllowed
+            OfferAcceptFacet.AcceptError.SignedOfferCoSignatureInvalid, // CoSignatureInvalid
+            OfferAcceptFacet.AcceptError.SignedOfferUnsupportedShape, // WrongRoute
+            OfferAcceptFacet.AcceptError.SignedOfferTakerNotListed, // TakerNotListed
+            OfferAcceptFacet.AcceptError.SignedOfferTakerListAndTaker, // TakerListAndTaker
+            OfferAcceptFacet.AcceptError.SignedOfferOpenTimeWithoutTaker, // OpenTimeWithoutTaker
+            OfferAcceptFacet.AcceptError.SignedOfferListTimeWithoutBoth, // ListTimeWithoutBoth
+            OfferAcceptFacet.AcceptError.SignedOfferOpenTimeNotAfterListTime, // OpenTimeNotAfterListTime
+            OfferAcceptFacet.AcceptError.SignedOfferListNotYetOpen // ListNotYetOpen
+        ];
+        return byFailure[uint8(f)];
+    }
+
     /// @dev The term fields the fill would write on the offer it creates for
     ///      `params` (`OfferCreateFacet._writeOfferFields` copies each one
     ///      verbatim), with what a fresh signed materialization carries: not
     ///      accepted, nothing filled, no terms age (#3443) and the signer's
     ///      consent, which the signature is. Derived and bookkeeping fields the
     ///      accept checks do not read stay zero.
-    function _asMaterialized(LibVaipakam.CreateOfferParams memory params, address signer)
-        private
-        pure
-        returns (LibVaipakam.Offer memory offer)
-    {
-        offer.creator = signer;
+    function _asMaterialized(
+        LibVaipakam.CreateOfferParams memory params,
+        LibSignedOffer.SignedOffer calldata o
+    ) private pure returns (LibVaipakam.Offer memory offer) {
+        offer.principalLiquidity = LibSignedOffer.standing(o.lendingAssetIlliquid);
+        offer.collateralLiquidity = LibSignedOffer.standing(o.collateralAssetIlliquid);
+        offer.prepayAsset = params.prepayAsset;
+        offer.creator = o.signer;
         offer.offerType = params.offerType;
         offer.lendingAsset = params.lendingAsset;
         offer.amount = params.amount;
@@ -796,11 +757,27 @@ contract OfferPreviewFacet {
         offer.creatorRiskAndTermsConsent = true;
     }
 
+    /// @dev The figures of the loan `offer` opens with `principal`.
+    function _loanFigures(
+        LibVaipakam.Offer memory offer,
+        LibLoanCollateral.Single memory coll,
+        uint256 principal
+    ) private pure returns (LibCarried.CadenceTerms memory) {
+        return LibCarried.CadenceTerms({
+            lendingAsset: offer.lendingAsset,
+            assetType: offer.assetType,
+            collateralAsset: coll.asset,
+            collateralAssetType: coll.assetType,
+            durationDays: offer.durationDays,
+            cadence: offer.periodicInterestCadence,
+            principal: principal
+        });
+    }
+
     /// @dev The holder of `offer`'s position token, or its creator when it
     ///      has none (an unstored signed offer).
-    function _holderOf(LibVaipakam.Offer memory offer) private view returns (address h) {
-        if (offer.positionTokenId != 0) h = LibPositionNFT.core().holderOf(offer.positionTokenId);
-        if (h == address(0)) h = offer.creator;
+    function _holderOf(LibVaipakam.Offer memory offer) private view returns (address) {
+        return LibOfferRefund.tokenHolderOf(offer.positionTokenId, offer.creator);
     }
 
 

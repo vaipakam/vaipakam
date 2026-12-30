@@ -2,13 +2,13 @@
  *  substantiate, and never a zero. */
 import { describe, expect, it } from 'vitest';
 import { copy } from '../content/copy';
-import { healthView, liquidationPriceText, type LoanRisk } from './risk';
+import { healthDetailText, healthView, liquidationPriceText, type LoanRisk } from './risk';
 
 const WAD = 10n ** 18n;
 const priced = (over: Partial<LoanRisk> = {}): LoanRisk => ({
   priced: true,
   healthFactor: 2n * WAD,
-  ltvBps: 4_000n,
+  ltv: 4_000n,
   liquidationPrice: {
     kind: 'priced',
     perUnitWad: 30_000n * WAD,
@@ -20,7 +20,16 @@ const priced = (over: Partial<LoanRisk> = {}): LoanRisk => ({
 describe('healthView', () => {
   it('states the loan-to-value the protocol reports, in basis points, as a percentage', () => {
     expect(healthView(priced()).ltvPct).toBe('40%');
-    expect(healthView(priced({ ltvBps: 11_250n })).ltvPct).toBe('112.5%');
+    expect(healthView(priced({ ltv: 11_250n })).ltvPct).toBe('112.5%');
+  });
+
+  it('states the health factor alone for a loan with no loan-to-value', () => {
+    const view = healthView(priced({ ltv: null }));
+    expect(view.ltvPct).toBeNull();
+    expect(healthDetailText(view)).toBe(copy.risk.advancedDetailHealth('2.00', copy.risk.advancedDetailDrop('50%')));
+    expect(healthDetailText(healthView(priced()))).toBe(
+      copy.risk.advancedDetail('2.00', '40%', copy.risk.advancedDetailDrop('50%')),
+    );
   });
 });
 
@@ -62,7 +71,7 @@ describe('liquidationPriceText', () => {
   });
 
   it('gives a reason, not a figure, for every case without one', () => {
-    expect(liquidationPriceText({ priced: false, healthFactor: 0n, ltvBps: 0n }, 'WBTC')).toBe(
+    expect(liquidationPriceText({ priced: false, healthFactor: 0n, ltv: 0n }, 'WBTC')).toBe(
       copy.risk.liquidationPriceNotPriced,
     );
     expect(liquidationPriceText(priced({ liquidationPrice: { kind: 'none' } }), 'WBTC')).toBe(

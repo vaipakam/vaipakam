@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
@@ -257,6 +258,11 @@ contract PerkFacet is
         //    is a delta-checked operation that verifies the balance rose.
         //    Spending VPFI lowers the buyer's hold tier; the withdraw
         //    refreshes their tier record at that moment (#1820).
+        //    A purchase is the buyer's own spend of vault balance, not a fee:
+        //    their own money only, and a protected account's Ready balance
+        //    only (VLT-321). Booked before the VPFI leaves, because Ready is
+        //    compared with what is free at that moment.
+        LibOwnSpend.spend(msg.sender, vpfi, spend);
         uint256 balanceBefore = IERC20(vpfi).balanceOf(address(this));
         LibVaultOutflow.toDiamondERC20(msg.sender, vpfi, spend, 0, OutflowReason.RECYCLE);
 

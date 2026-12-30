@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestExposure} from "./helpers/LibTestExposure.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
@@ -23,7 +24,7 @@ import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
-import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {IBasketHealth} from "../src/interfaces/IBasketHealth.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibTestBasketLien} from "./helpers/LibTestBasketLien.sol";
@@ -70,6 +71,9 @@ contract BasketFlaggedBorrowerTest is SetupTest {
         BasketFacet(address(diamond)).setBasketsEnabled(true);
         admitBasketTiers();
 
+        // 50,000 of leg B: above what a tier 1 asset may back, and this suite
+        // is not about that limit.
+        LibTestExposure.deepAsset(address(diamond), legB, 3);
         loanId = _open();
         list = new MockSanctionsList();
         ProfileFacet(address(diamond)).setSanctionsOracle(address(list));
@@ -193,14 +197,20 @@ contract BasketFlaggedBorrowerTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
 
         list.setFlagged(borrower, false);
+        uint256 freeA = _holding(mockCollateralERC20);
+        uint256 freeB = _holding(legB);
         vm.prank(borrower);
         ClaimFacet(address(diamond)).claimAsBorrower(loanId);
         (, uint256[] memory left) = BasketInKindFacet(address(diamond)).getBasketRestHeld(loanId);
         assertEq(left[0] + left[1], 0, "the claim released it");
         assertEq(LibTestBasketLien.loanLegs(address(diamond), borrower, loanId).length, 0, "the lien ended");
-        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
-        assertGe(IERC20(mockCollateralERC20).balanceOf(vault), held[0], "leg A in the borrower's vault");
-        assertGe(IERC20(legB).balanceOf(vault), held[1], "leg B in the borrower's vault");
+        assertEq(_holding(mockCollateralERC20) - freeA, held[0], "leg A is the borrower's to withdraw");
+        assertEq(_holding(legB) - freeB, held[1], "leg B is the borrower's to withdraw");
+    }
+
+    /// @dev What the borrower may withdraw of `token` from their vault.
+    function _holding(address token) private view returns (uint256) {
+        return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, token, 0);
     }
 
     // ─── The three steps ──────────────────────────────────────────────────

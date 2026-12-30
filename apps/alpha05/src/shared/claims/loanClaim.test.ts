@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { claimVerdict, type ClaimInputs } from '../eligibility/claim';
-import { claimCall, claimLanes, extraLiened, mayCarryBasketRecord, sideClaimableStatus, sideOpen, sideReadStatus, sideShown, slicesOnly, slicesUnread, type SideClaim } from './loanClaim';
+import { claimCall, collectsRest, partKind, sideClaimableStatus, sideOpen, sideShown, waitsForRelease, type ClaimLane, type ClaimWait, type SideClaim } from './loanClaim';
 
 const A = '0x00000000000000000000000000000000000000aa' as const;
 const B = '0x00000000000000000000000000000000000000bb' as const;
@@ -17,11 +17,11 @@ const empty: SideClaim = {
   quantity: 0n,
   heldForLender: 0n,
   hasRentalNftReturn: false,
-  surplus: null,
-  liened: null,
-  basket: null,
+  parts: [],
+  waits: null,
 };
-const erc20Loan = { assetType: 0, principalAsset: A, prepayAsset: B, tokenId: 0n, quantity: 0n };
+const part = (kind: ClaimLane['kind'], amount = 5n): ClaimLane => ({ kind, asset: A, assetType: 0, tokenId: 0n, amount });
+const openPayment: ClaimWait = { finalPayment: false, toBeShared: false, openPayments: 1n };
 
 describe('sideClaimableStatus', () => {
   it('lets the lender claim in fallback and the borrower only once it has ended', () => {
@@ -40,42 +40,35 @@ describe('sideShown', () => {
   });
 });
 
-describe('sideOpen and claimLanes', () => {
+describe('sideOpen', () => {
   it('keeps a lender claim recorded at zero open: it still closes the position', () => {
     const zero = { ...empty, asset: A };
-    expect(sideOpen('lender', zero, 0)).toBe(true);
-    expect(claimLanes('lender', zero, erc20Loan)).toEqual([]);
-    expect(sideOpen('lender', empty, 0)).toBe(false);
+    expect(sideOpen('lender', zero)).toBe(true);
+    expect(sideOpen('lender', { ...zero, claimed: true })).toBe(false);
+    expect(sideOpen('lender', empty) || sideOpen('borrower', zero)).toBe(false);
   });
-  it('lists the lender row, held funds and a rented NFT back, in order', () => {
-    const c = { ...empty, asset: A, amount: 9n, heldForLender: 2n };
-    expect(claimLanes('lender', c, erc20Loan).map((l) => [l.kind, l.asset, l.amount])).toEqual([
-      ['row', A, 9n],
-      ['held', A, 2n],
-    ]);
-    const rental = { assetType: 1, principalAsset: B, prepayAsset: A, tokenId: 4n, quantity: 0n };
-    expect(claimLanes('lender', { ...empty, asset: A, amount: 3n }, rental).map((l) => [l.kind, l.asset, l.amount])).toEqual([
-      ['row', A, 3n],
-      ['rentalReturn', B, 1n],
-    ]);
+  it('stays open on either side while any payout is still recorded, whatever the row says', () => {
+    const left = { ...empty, asset: A, claimed: true, parts: [part('held')] };
+    expect(sideOpen('lender', left) && sideOpen('borrower', { ...left, parts: [part('surplus')] })).toBe(true);
+    expect(collectsRest(left)).toBe(true);
+    expect(collectsRest({ ...left, claimed: false }) || collectsRest({ ...left, parts: [] })).toBe(false);
   });
-  it('pays each borrower row on its own flag, the liened collateral whenever the claim runs', () => {
-    const surplusOnly = { ...empty, asset: A, claimed: true, surplus: { asset: B, amount: 4n }, liened: { asset: B, amount: 1n } };
-    expect(sideOpen('borrower', surplusOnly, 0)).toBe(true);
-    expect(claimLanes('borrower', surplusOnly, erc20Loan).map((l) => l.kind)).toEqual(['liened', 'surplus']);
-    expect(claimLanes('borrower', { ...empty, asset: A, claimed: true }, erc20Loan)).toEqual([]);
-    expect(claimLanes('borrower', { ...empty, asset: A, assetType: 1, tokenId: 7n }, erc20Loan).map((l) => [l.kind, l.amount])).toEqual([['row', 1n]]);
+  it('stays open while a payment waits with its payer, and says when that is all there is', () => {
+    const waits = { ...empty, asset: A, claimed: true, waits: openPayment };
+    expect(sideOpen('lender', waits) && waitsForRelease(waits)).toBe(true);
+    expect(waitsForRelease({ ...waits, parts: [part('held')] })).toBe(false);
+    // The claim tries the final payment again by itself.
+    expect(waitsForRelease({ ...waits, waits: { ...openPayment, finalPayment: true, openPayments: 0n } })).toBe(false);
   });
-  it('counts liened collateral only in another token than the row', () => {
-    expect(extraLiened({ asset: A, amount: 5n, released: false }, A)).toBeNull();
-    expect(extraLiened({ asset: B, amount: 5n, released: true }, A)).toBeNull();
-    expect(extraLiened({ asset: B, amount: 5n, released: false }, A)).toEqual({ asset: B, amount: 5n });
+  it('names every payout the protocol lists, and none it does not know', () => {
+    expect([0, 1, 2, 3, 4, 5, 6, 7, 8].map(partKind)).toEqual(['row', 'held', 'rentalReturn', 'basketSlice', 'row', 'surplus', 'surplus', 'basketRest', null]);
+    expect([claimCall('lender'), claimCall('borrower')]).toEqual(['claimAsLender', 'claimAsBorrower']);
   });
 });
 
 describe('claimVerdict', () => {
-  const claim: SideClaim = { ...empty, asset: A, amount: 9n };
-  const base: ClaimInputs = { side: 'lender', status: 1, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim };
+  const claim: SideClaim = { ...empty, asset: A, amount: 9n, parts: [part('row', 9n)] };
+  const base: ClaimInputs = { side: 'lender', status: 1, paused: false, holder: ME, manager: ME, claim };
   const code = (i: Partial<ClaimInputs>) => claimVerdict({ ...base, ...i }, ME, copy, 1).refusals[0]?.code ?? 'open';
   it('is open for the holder of a side with something to pay', () => {
     expect(code({})).toBe('open');
@@ -87,7 +80,7 @@ describe('claimVerdict', () => {
     expect(code({ side: 'borrower', status: 4 })).toBe('InvalidLoanStatus');
   });
   it('refuses a claimed or empty side before the holder, and another wallet', () => {
-    expect(code({ claim: { ...claim, claimed: true }, holder: null })).toBe('AlreadyClaimed');
+    expect(code({ claim: { ...claim, claimed: true, parts: [] }, holder: null })).toBe('AlreadyClaimed');
     expect(code({ side: 'borrower', claim: empty, holder: null })).toBe('NothingToClaim');
     expect(code({ holder: B, manager: B })).toBe('NotNFTOwner');
     expect(code({ claim: empty })).toBe('NothingToClaim');
@@ -96,8 +89,8 @@ describe('claimVerdict', () => {
     // ME manages B: ME collects what B holds, a basket share kept from an
     // earlier claim included.
     expect(code({ holder: B, manager: ME })).toBe('open');
-    const kept: SideClaim = { ...empty, asset: A, claimed: true, basket: { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] } };
-    expect(code({ holder: B, manager: ME, status: 3, claim: kept })).toBe('open');
+    const kept: SideClaim = { ...empty, asset: A, claimed: true, parts: [part('basketSlice')] };
+    expect(code({ holder: B, manager: ME, status: 2, claim: kept })).toBe('open');
     // ME was replaced by B and still holds the token: B collects, not ME.
     const replaced = claimVerdict({ ...base, manager: B }, ME, copy, 1).refusals[0];
     expect([replaced?.code, replaced?.reason]).toEqual(['NotNFTOwner', 'loanClaim.replaced']);
@@ -121,54 +114,18 @@ describe('claimVerdict', () => {
   });
 });
 
-describe('a basket closed in kind (#4537 C4)', () => {
-  const slices = { slicesRecorded: true, slices: [{ asset: A, amount: 5n }], heldRest: [] };
-  const retry: SideClaim = { ...empty, asset: A, claimed: true, basket: slices };
-
-  // Codex #4824 r9 — a rest can be held on a Repaid loan (a holder's exit or
-  // a full swap-to-repay), so the borrower reads on every status its claim runs on.
-  it('reads the borrower held rest on every status the borrower claim runs on', () => {
-    for (const status of [1, 2, 5]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(true);
-    for (const status of [0, 3, 4]) expect(mayCarryBasketRecord('borrower', { status, assetType: 0 })).toBe(false);
-    expect(mayCarryBasketRecord('borrower', { status: 1, assetType: 1 })).toBe(false);
+describe('a claim that left something', () => {
+  const left: SideClaim = { ...empty, asset: A, claimed: true, parts: [part('basketRest')] };
+  const verdict = (side: 'lender' | 'borrower', claim: SideClaim, status = 2) =>
+    claimVerdict({ side, status, paused: false, holder: ME, manager: ME, claim }, ME, copy, 0);
+  it('opens the same claim again on either side', () => {
+    expect([verdict('borrower', left).state, verdict('lender', { ...left, parts: [part('held')] }).state]).toEqual(['open', 'open']);
   });
-
-  it('reads the lender basket record only on an ERC-20 loan that defaulted or settled', () => {
-    expect(mayCarryBasketRecord('lender', { status: 2, assetType: 0 }) && mayCarryBasketRecord('lender', { status: 3, assetType: 0 })).toBe(true);
-    expect(mayCarryBasketRecord('lender', { status: 1, assetType: 0 }) || mayCarryBasketRecord('lender', { status: 2, assetType: 1 })).toBe(false);
-    expect(sideReadStatus('lender', 3)).toBe(true);
-    expect(sideReadStatus('borrower', 3)).toBe(false);
+  it('says what is left has to be released first, instead of offering a claim that pays nothing', () => {
+    const v = verdict('lender', { ...left, parts: [], waits: openPayment });
+    expect([v.refusals[0]?.code, v.refusals[0]?.reason]).toEqual(['ClaimPartsRefused', 'loanClaim.waitsForRelease']);
   });
-
-  it('keeps a claimed lender open for the retry while shares stay recorded, with the shares as its payout', () => {
-    expect(slicesOnly('lender', retry)).toBe(true);
-    expect(sideOpen('lender', retry, 0)).toBe(true);
-    expect(claimCall('lender', retry)).toBe('claimBasketSlices');
-    expect(claimLanes('lender', retry, erc20Loan).map((l) => [l.kind, l.amount])).toEqual([['basketSlice', 5n]]);
-    expect(sideOpen('lender', { ...retry, basket: null }, 0)).toBe(false);
-    expect(claimCall('lender', { ...retry, claimed: false })).toBe('claimAsLender');
-  });
-
-  it('adds the shares after the lender’s own payouts, and says unread amounts are unread', () => {
-    const c = { ...empty, asset: A, amount: 9n, basket: slices };
-    expect(claimLanes('lender', c, erc20Loan).map((l) => l.kind)).toEqual(['row', 'basketSlice']);
-    const unread = { ...retry, basket: { ...slices, slices: 'unread' as const } };
-    expect(claimLanes('lender', unread, erc20Loan)).toEqual([]);
-    expect(slicesUnread('lender', unread) && sideOpen('lender', unread, 0)).toBe(true);
-  });
-
-  it('counts a held rest as the borrower’s to claim', () => {
-    const held = { ...empty, basket: { slicesRecorded: false, slices: [], heldRest: [{ asset: B, amount: 2n }] } };
-    expect(sideOpen('borrower', held, 0)).toBe(true);
-    expect(claimLanes('borrower', held, erc20Loan).map((l) => [l.kind, l.asset, l.amount])).toEqual([['basketRest', B, 2n]]);
-    const v = claimVerdict({ side: 'borrower', status: 2, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim: held }, ME, copy, 0);
-    expect(v.state).toBe('open');
-  });
-
-  it('opens the retry on a settled loan, and refuses a settled lender with nothing recorded', () => {
-    const open = claimVerdict({ side: 'lender', status: 3, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim: retry }, ME, copy, 0);
-    expect(open.state).toBe('open');
-    const shut = claimVerdict({ side: 'lender', status: 3, loanAssetType: 0, paused: false, holder: ME, manager: ME, claim: { ...retry, basket: null } }, ME, copy, 0);
-    expect(shut.state).not.toBe('open');
+  it('is closed on a settled loan', () => {
+    expect(verdict('lender', left, 3).refusals[0]?.reason).toBe('loanClaim.settled');
   });
 });

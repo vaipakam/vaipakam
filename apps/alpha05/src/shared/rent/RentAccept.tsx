@@ -24,11 +24,12 @@ import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, recordedOther, type LegOutcome } from '../tx/outcome';
 import { askAfter } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
+import { shownSettingsVersion } from '../tx/settingsVersion';
 import { stepWindow } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
@@ -118,10 +119,12 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
       //    The NFT is unpriced, so the signature names it as the illiquid
       //    leg the review showed; a rental has no collateral leg.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
+      const settingsVersion = await shownSettingsVersion(own, diamond);
       const message = buildAcceptTerms(r.offer, {
         acceptor: account,
         linkedLoanId: r.linkedLoanId,
         riskTermsHash: r.riskTermsHash,
+        settingsVersion,
         nonce: freshNonce(),
         deadline: block.value.timestamp + BigInt(stepWindow('acceptRental', approvalWindow.choice)),
         illiquidLending: r.nftClass === 'illiquid',
@@ -182,7 +185,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
       setLoanId(opened.loanId);
       legs.push({ status: 'done', label: format('rent.legRental', { id: opened.loanId.toString() }) });
     } else {
-      legs.push({ status: 'not-done', label: format('rent.legNoRental', { id: offerId.toString() }), reason: text('rent.noRental') });
+      legs.push(missing(format('rent.legNoRental', { id: offerId.toString() }), text('rent.noRental')));
     }
     const pay = o.prepayAsset;
     const need = reviewCost(r).total;
@@ -209,7 +212,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
     const mine = update !== null && update.user.toLowerCase() === account.toLowerCase() && update.quantity === (o.assetType === ASSET_ERC1155 ? o.quantity : 1n);
     const until = update !== null && update.expires > 0n ? formatUtc(Number(update.expires)) : text('receipt.unknown');
     const label = o.assetType === ASSET_ERC1155 && update !== null ? format('rent.useMulti', { nft, quantity: update.activeTotal.toString() }) : format('rent.legUse', { nft, until });
-    legs.push(mine ? { status: 'done', label } : { status: 'not-done', label, reason: text('rent.useOther') });
+    legs.push(mine ? { status: 'done', label } : recordedOther(update, label, text('rent.useOther')));
     return legs;
   };
 
@@ -235,7 +238,7 @@ export function RentAccept({ offerId, chain, own, meta, terms, onClose }: RentAc
     sameSubject: (a, b) => a.offerId === b.offerId,
     changed: (before, next) => rentChangedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   useEffect(() => {

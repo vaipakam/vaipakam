@@ -96,7 +96,7 @@ library LibVaultArrival {
     function _receivingVault(address owner) private returns (address vault) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.sanctionedDepositExemptUser = owner;
-        vault = LibFacet.getOrCreateVault(owner);
+        vault = LibFacet.vaultOf(owner);
         s.sanctionedDepositExemptUser = address(0);
     }
 

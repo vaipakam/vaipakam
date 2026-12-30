@@ -21,7 +21,6 @@
  */
 import type { PublicClient } from 'viem';
 import { BaseError, ContractFunctionRevertedError } from 'viem';
-import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
 import { captureTxError } from '../lib/errors';
@@ -42,6 +41,7 @@ import { assertMayOpenLive } from './sanctions';
 import { saleSettlementNow } from './loanSalePending';
 import { readSellerBoundsQuote } from './sellerBoundsQuote';
 import { FEE_MODE_FULL, readFeeEntitlement } from './tariff';
+import { simulateNamedStep } from '../contracts/settingsVersion';
 
 /** The loan fields a listing plan reads — a subset of the indexer row, so
  *  both the page's reconciled row and a Positions list row satisfy it. */
@@ -204,15 +204,16 @@ export async function checkSaleListing(
   // relist cooldown, a live offset, a position that can't be consolidated)
   // and, with the reviewed figures, a minimum that has already moved.
   try {
-    await publicClient.simulateContract({
-      address: diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'createLoanSaleOffer',
-      // The deadline from the same chain time the checks above read, so
-      // the simulation answers for a transaction sent now.
-      args: boundListingArgs(loan.loanId, terms, bounds, txValidUntil(latestBlock.timestamp)),
-      account: holder,
-    });
+    await simulateNamedStep(
+      publicClient,
+      {
+        functionName: 'createLoanSaleOffer',
+        // The deadline from the same chain time the checks above read, so
+        // the simulation answers for a transaction sent now.
+        args: boundListingArgs(loan.loanId, terms, bounds, txValidUntil(latestBlock.timestamp)),
+      },
+      { diamond, account: holder },
+    );
   } catch (simErr) {
     return { reason: listingRefusalText(simErr), boundsMoved: reviewedBoundsMoved(simErr) };
   }
@@ -225,6 +226,9 @@ export type SaleListingPlan =
       loanId: number;
       /** The figures this listing is bound to, frozen at the review. */
       bounds: ListingBounds;
+      /** Interest the seller earned that waits in the held balance: paid into
+       *  their vault by the sale, not handed to the buyer (#4977). */
+      heldInterest: bigint;
       /** The settlement a buyer's acceptance would deduct right now. */
       settlementNow: bigint;
       /** What the loan page states before a listing is signed, for a
@@ -299,6 +303,7 @@ export async function planSaleListingForBatch(
       kind: 'ready',
       loanId: loan.loanId,
       bounds: { minSellerNet: bounds.minSellerNet, maxHeld: bounds.maxHeld },
+      heldInterest: live.heldInterestOnSale ?? 0n,
       settlementNow,
       notes,
     };

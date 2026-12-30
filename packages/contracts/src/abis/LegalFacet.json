@@ -150,6 +150,19 @@
   },
   {
     "type": "function",
+    "name": "getNetworkClosingCount",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getTosVersionInForceAt",
     "inputs": [
       {
@@ -390,6 +403,19 @@
         "name": "hash",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "reopenNetworkIfClosingCount",
+    "inputs": [
+      {
+        "name": "expectedCount",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "outputs": [],

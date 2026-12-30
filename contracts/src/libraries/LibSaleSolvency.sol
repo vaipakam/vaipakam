@@ -46,9 +46,9 @@ import {LibPriceRead} from "./LibPriceRead.sol";
  *         For the unpriceable case the design reserves the policy for the
  *         contract owners; this takes the Phase-1 EXCLUSION, and takes it
  *         unconditionally. The progressive-risk-access consent ladder is not a
- *         substitute: it classifies assets by identity and depth class, so a
- *         blue-chip leg with a stale feed is unpriceable while still requiring
- *         no opt-up or pair consent, and deferring to it would wave exactly
+ *         substitute: it classifies assets, not measurements, so a buyer who
+ *         consented to an unpriced pair would take a position nothing
+ *         measured, and deferring to it would wave exactly
  *         that position through (Codex #1635 r8). Refusing here is not the
  *         "silent blocking" the design doc rules out — the refusal names the
  *         condition and the leg. See the note on `saleAdmission`.
@@ -117,20 +117,15 @@ library LibSaleSolvency {
         uint256 capBps
     );
 
-    /// @notice The position's inherited TREASURY-FEE snapshot is higher than
-    ///         the rate a loan originated today would carry, so the incoming
-    ///         lender would net less on settlement than their own offer's
-    ///         terms imply. Same one-directional inherited-terms rule as
-    ///         {SaleInheritsWeakerRiskTerms} — a LOWER inherited fee stays
-    ///         sellable — but a SEPARATE error on purpose: the fee is an
-    ///         economic term, not a collateral bound, and reporting it as a
-    ///         weaker risk term would tell the buyer something false about
-    ///         the position's safety (#1918, #1503 design item 18).
-    error SaleInheritsWorseFeeTerms(
-        uint256 loanId,
-        uint256 inheritedBps,
-        uint256 currentBps
-    );
+    /// @notice The lender's extra in a close-out in kind, as the loan recorded
+    ///         it at its opening, is lower than a loan opened today would
+    ///         record, so the incoming lender would get less than their own
+    ///         offer implies. One-directional like
+    ///         {SaleInheritsWeakerRiskTerms}: a higher one stays sellable. The
+    ///         borrower pays this extra, so a sale cannot raise it. The other
+    ///         recorded fees never refuse a sale: the sale lowers them
+    ///         ({LibLoanFees.lowerAtSale}).
+    error SaleInheritsWorseCloseOutRate(uint256 loanId, uint256 inheritedBps, uint256 currentBps);
 
     /// @notice The classifier returned a code this mapping does not know.
     ///         Unreachable on a coherent deploy — both sides ship together —
@@ -167,7 +162,9 @@ library LibSaleSolvency {
         // rather than a pair of figures — there is no measurement to report,
         // which is the whole point of the refusal.
         if (code == 6) revert SaleLegUnpriceable(loanId, uint8(a));
-        if (code == 7) revert SaleInheritsWorseFeeTerms(loanId, a, b);
+        // 7, 9 and 10 are retired and never reused: a sale lowers those
+        // recorded figures itself ({LibLoanFees.lowerAtSale}).
+        if (code == 8) revert SaleInheritsWorseCloseOutRate(loanId, a, b);
         // 2/3/4 map onto which = 0/1/2 — and BOUNDED, not a catch-all. Until
         // #1918 the line below was the fall-through for every unhandled code,
         // so adding a classifier code without a branch here did not fail: it

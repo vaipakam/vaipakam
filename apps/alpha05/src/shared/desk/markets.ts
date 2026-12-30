@@ -22,7 +22,7 @@
 import { getAddress } from 'viem';
 import { ASSET_ERC20, OFFER_TYPE_LENDER, type LiveLoanRow } from '../positions/model';
 import type { IndexerClient } from '../reads/world/indexerClient';
-import { bookRowFrom, lapsed, type BookRow } from '../offers/book';
+import { bookRowFrom, lapsed, type BookRow, type PairRow } from '../offers/book';
 import type { BookLink } from '../offers/bookLinks';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 
@@ -162,7 +162,7 @@ export async function readMarketBook(indexer: IndexerClient, chainId: number, m:
 /** One rate on one side of the ladder. */
 export interface DeskStep {
   rateBps: bigint;
-  offers: BookRow[];
+  offers: PairRow[];
   /** The open amounts of the step's offers, summed: depth, not one take. */
   open: bigint;
 }
@@ -213,7 +213,7 @@ export function openAmount(r: Pick<BookRow, 'amount' | 'amountMax' | 'amountFill
   return top > r.amountFilled ? top - r.amountFilled : 0n;
 }
 
-function steps(rows: readonly BookRow[], highFirst: boolean): DeskStep[] {
+function steps(rows: readonly PairRow[], highFirst: boolean): DeskStep[] {
   const by = new Map<bigint, DeskStep>();
   for (const r of rows) {
     const rateBps = quoteRate(r);
@@ -237,11 +237,12 @@ export function deskLadder(
   fitsTerm: (row: BookRow) => boolean = (row) => offerTermNow(row, nowSec) === m.durationDays,
 ): DeskLadder {
   const leftOut: LadderLeftOut = { expired: 0, notThisMarket: 0, moved: 0, vehicle: 0, takeover: 0, filled: 0 };
-  const asks: BookRow[] = [];
-  const bids: BookRow[] = [];
+  const asks: PairRow[] = [];
+  const bids: PairRow[] = [];
   for (const r of rows) {
     if (
       r.assetType !== ASSET_ERC20 ||
+      r.collateralKind !== 'single' ||
       r.collateralAssetType !== ASSET_ERC20 ||
       r.lendingAsset.toLowerCase() !== m.lending.toLowerCase() ||
       r.collateralAsset.toLowerCase() !== m.collateral.toLowerCase() ||

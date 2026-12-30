@@ -86,11 +86,12 @@ it('observes empty scans, independent switches, protocol pause and wrong RPC cha
         return reply(
           broken === 'funding'
             ? '0x'
-            : encodeAbiParameters(parseAbiParameters('address,uint256,uint256,uint256,uint256'), [
+            : encodeAbiParameters(parseAbiParameters('address,uint256,uint256,uint256,uint256,uint256'), [
                 zeroAddress,
                 0n,
                 0n,
                 20n,
+                25n,
                 25n,
               ]),
         );

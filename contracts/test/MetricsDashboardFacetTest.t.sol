@@ -6,12 +6,15 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibMetricsTypes} from "../src/libraries/LibMetricsTypes.sol";
 import {MetricsDashboardFacet} from "../src/facets/MetricsDashboardFacet.sol";
+import {InteractionRewardsLensFacet} from "../src/facets/InteractionRewardsLensFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {ClaimPart, ClaimPartView} from "../src/interfaces/IClaimPartsHost.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 
 /**
  * @notice Tests the per-user dashboard surface
  *         (AnalyticalGettersDesign §3.1 / D1–D4): scalar snapshot
- *         + three paginated list views.
+ *         + paged counts + three paginated list views.
  *
  *         Uses TestMutatorFacet to scaffold loans / offers / claims
  *         straight into storage, so the bundled views are exercised
@@ -100,17 +103,76 @@ contract MetricsDashboardFacetTest is SetupTest {
 
     // ── snapshot scalar reads ──────────────────────────────────────────────
 
-    /// @dev Empty state — every counter zero, every reward 0.
+    function _positions(address user) internal view returns (MetricsDashboardFacet.PositionCounts memory c) {
+        (c,) = dash.countUserDashboardPositions(user, 0, 100);
+    }
+
+    /// @dev Empty state: every count zero, no balance, and the reward figure
+    ///      is a known zero that the next claim covers whole.
     function testSnapshot_emptyUser() public view {
         MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
-        assertEq(snap.lenderLoanCount, 0);
-        assertEq(snap.borrowerLoanCount, 0);
-        assertEq(snap.activeOfferCount, 0);
-        assertEq(snap.filledOfferCount, 0);
-        assertEq(snap.lenderClaimableCount, 0);
-        assertEq(snap.borrowerClaimableCount, 0);
         assertEq(snap.vaultVpfiBalance, 0);
         assertEq(snap.vpfiTier, 0);
+        assertEq(snap.nextClaimRewards, 0);
+        assertTrue(snap.rewardsKnown);
+        assertFalse(snap.rewardsNextStepOnly);
+        MetricsDashboardFacet.PositionCounts memory c = _positions(lender);
+        assertEq(c.lenderLoans + c.borrowerLoans + c.lenderClaims + c.borrowerClaims, 0);
+        (uint32 open, uint32 filled, uint256 next) = dash.countUserDashboardOffers(lender, 0, 100);
+        assertEq(open + filled, 0);
+        assertEq(next, 0);
+    }
+
+    /// @dev A reward read that fails is "not known", never a zero balance.
+    function testSnapshot_unreadableReward_isNotKnown() public {
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(InteractionRewardsLensFacet.previewInteractionRewards.selector, lender),
+            "x"
+        );
+        MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
+        assertFalse(snap.rewardsKnown);
+        assertEq(snap.nextClaimRewards, 0);
+    }
+
+    /// @dev With more reward entries than one claim reads, the figure says it
+    ///      is the next claim's only.
+    function testSnapshot_rewardOfALongIndex_isTheNextStepOnly() public {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(InteractionRewardsLensFacet.previewInteractionRewards.selector, lender),
+            abi.encode(uint256(7 ether), uint256(0), uint256(0))
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(InteractionRewardsLensFacet.getRewardClaimWindow.selector, lender),
+            abi.encode(uint256(0), uint256(128), uint256(129), uint64(0))
+        );
+        MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
+        assertEq(snap.nextClaimRewards, 7 ether);
+        assertTrue(snap.rewardsKnown);
+        assertTrue(snap.rewardsNextStepOnly);
+    }
+
+    /// @dev The counts read a page at a time: pages add up to the whole, and
+    ///      the cursor says when the end is reached.
+    function testCounts_pagesAddUp() public {
+        _seedActiveLoan(1, lender, borrower);
+        _seedActiveLoan(2, borrower, lender);
+        _seedActiveLoan(3, lender, borrower2);
+        TestMutatorFacet(address(diamond)).setNextLoanId(4);
+        (MetricsDashboardFacet.PositionCounts memory a, uint256 next) = dash.countUserDashboardPositions(lender, 0, 2);
+        assertEq(next, 2);
+        MetricsDashboardFacet.PositionCounts memory b;
+        (b, next) = dash.countUserDashboardPositions(lender, next, 2);
+        assertEq(next, 3, "the inventory's length");
+        assertEq(a.lenderLoans + b.lenderLoans, 2);
+        assertEq(a.borrowerLoans + b.borrowerLoans, 1);
+
+        vm.expectRevert(abi.encodeWithSelector(MetricsDashboardFacet.LimitTooLarge.selector, 101, 100));
+        dash.countUserDashboardPositions(lender, 0, 101);
+        vm.expectRevert(abi.encodeWithSelector(MetricsDashboardFacet.LimitTooLarge.selector, 101, 100));
+        dash.countUserDashboardOffers(lender, 0, 101);
     }
 
     /// @dev User on lender side of one loan + borrower side of another
@@ -120,9 +182,9 @@ contract MetricsDashboardFacetTest is SetupTest {
         _seedActiveLoan(2, borrower, lender); // role-swapped: lender is borrower here
         TestMutatorFacet(address(diamond)).setNextLoanId(3);
 
-        MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
-        assertEq(snap.lenderLoanCount, 1);
-        assertEq(snap.borrowerLoanCount, 1);
+        MetricsDashboardFacet.PositionCounts memory c = _positions(lender);
+        assertEq(c.lenderLoans, 1);
+        assertEq(c.borrowerLoans, 1);
     }
 
     /// @dev Counts open vs filled offers separately (D4). Both states
@@ -146,9 +208,9 @@ contract MetricsDashboardFacetTest is SetupTest {
         filled.collateralAssetType = LibVaipakam.AssetType.ERC20;
         TestMutatorFacet(address(diamond)).setOffer(2, filled);
 
-        MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
-        assertEq(snap.activeOfferCount, 1);
-        assertEq(snap.filledOfferCount, 1);
+        (uint32 openCount, uint32 filledCount,) = dash.countUserDashboardOffers(lender, 0, 100);
+        assertEq(openCount, 1);
+        assertEq(filledCount, 1);
     }
 
     // ── paginated loans ────────────────────────────────────────────────────
@@ -172,6 +234,28 @@ contract MetricsDashboardFacetTest is SetupTest {
         assertTrue(rows[0].loan.id == 1 || rows[0].loan.id == 2);
         assertTrue(rows[1].loan.id == 1 || rows[1].loan.id == 2);
         assertTrue(rows[0].loan.id != rows[1].loan.id);
+        assertTrue(rows[0].ltvKnown && rows[0].healthKnown);
+    }
+
+    /// @dev A risk figure that cannot be read is marked "not known" on its own
+    ///      row, in both lists, and no row is lost.
+    function testLoans_unreadableRisk_isNotKnown_andTheRowsStay() public {
+        _seedActiveLoan(1, lender, borrower);
+        _seedActiveLoan(2, lender, borrower);
+        TestMutatorFacet(address(diamond)).setNextLoanId(3);
+        vm.mockCallRevert(address(diamond), abi.encodeCall(RiskFacet.calculateLTV, (2)), "x");
+        vm.mockCallRevert(address(diamond), abi.encodeCall(RiskFacet.calculateHealthFactor, (2)), "x");
+
+        (MetricsDashboardFacet.LoanWithRisk[] memory rows,) = dash.getUserDashboardLoans(lender, false, 0, 50);
+        assertEq(rows.length, 2, "both rows stay");
+        assertTrue(rows[0].ltvKnown && rows[0].healthKnown);
+        assertFalse(rows[1].ltvKnown || rows[1].healthKnown);
+        assertEq(rows[1].healthFactor, 0);
+
+        (MetricsDashboardFacet.LoanWithRiskAndSide[] memory both,) = dash.getUserDashboardLoansBothSides(lender, 0, 50);
+        assertEq(both.length, 2);
+        assertTrue(both[0].ltvKnown && both[0].healthKnown);
+        assertFalse(both[1].ltvKnown || both[1].healthKnown);
     }
 
     /// @dev #2930 — the cursor is a position in the user's loan index and
@@ -234,10 +318,8 @@ contract MetricsDashboardFacetTest is SetupTest {
             dash.getUserDashboardLoansBothSides(lender, 0, 50);
         assertEq(both.length, 2, "both-sides view surfaces FallbackPending");
 
-        // Headline snapshot counts include the FallbackPending loan.
-        MetricsDashboardFacet.DashboardScalars memory snap =
-            dash.getUserDashboardSnapshot(lender);
-        assertEq(snap.lenderLoanCount, 2, "lender count includes FallbackPending");
+        // The headline count includes the FallbackPending loan.
+        assertEq(_positions(lender).lenderLoans, 2, "lender count includes FallbackPending");
     }
 
     function testLoansBothSides_unifiedMergedPage() public {
@@ -313,7 +395,7 @@ contract MetricsDashboardFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(1, mockERC20);
         TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(1, 200 ether);
 
-        (uint256[] memory loanIds, LibVaipakam.ClaimInfo[] memory claims, ) =
+        (uint256[] memory loanIds, ClaimPartView[] memory claims, ) =
             dash.getUserDashboardClaimables(lender, /* borrowerSide */ false, 0, 50);
         assertEq(loanIds.length, 1);
         assertEq(loanIds[0], 1);
@@ -341,21 +423,42 @@ contract MetricsDashboardFacetTest is SetupTest {
             1, LibVaipakam.AssetType.ERC721, 9, 1
         );
 
-        (uint256[] memory lIds, LibVaipakam.ClaimInfo[] memory lClaims, ) =
+        (uint256[] memory lIds, ClaimPartView[] memory lClaims, ) =
             dash.getUserDashboardClaimables(lender, false, 0, 50);
         assertEq(lIds.length, 1, "lender NFT return listed");
-        assertEq(lClaims[0].amount, 0);
+        assertEq(lClaims[0].amount, 1, "one NFT, though its row holds no amount");
         assertEq(lClaims[0].tokenId, 7);
 
-        (uint256[] memory bIds, LibVaipakam.ClaimInfo[] memory bClaims, ) =
+        (uint256[] memory bIds, ClaimPartView[] memory bClaims, ) =
             dash.getUserDashboardClaimables(borrower, true, 0, 50);
         assertEq(bIds.length, 1, "borrower NFT collateral return listed");
         assertEq(bClaims[0].tokenId, 9);
 
-        MetricsDashboardFacet.DashboardScalars memory snapL = dash.getUserDashboardSnapshot(lender);
-        assertEq(snapL.lenderClaimableCount, 1, "lender count matches the list");
-        MetricsDashboardFacet.DashboardScalars memory snapB = dash.getUserDashboardSnapshot(borrower);
-        assertEq(snapB.borrowerClaimableCount, 1, "borrower count matches the list");
+        assertEq(_positions(lender).lenderClaims, 1, "lender count matches the list");
+        assertEq(_positions(borrower).borrowerClaims, 1, "borrower count matches the list");
+    }
+
+    /// @dev A side owed several parts gets a row for each, with the loan
+    ///      repeated, and is still one claim in the count.
+    function testClaimables_everyPartIsListed() public {
+        _seedLoanStatus(1, lender, borrower, LibVaipakam.LoanStatus.Repaid);
+        TestMutatorFacet(address(diamond)).setNextLoanId(2);
+        TestMutatorFacet(address(diamond)).setLenderClaimAssetRaw(1, mockERC20);
+        TestMutatorFacet(address(diamond)).setLenderClaimAmountRaw(1, 200 ether);
+        TestMutatorFacet(address(diamond)).setHeldForLenderRaw(1, 30 ether);
+
+        (uint256[] memory ids, ClaimPartView[] memory parts, uint256 next) =
+            dash.getUserDashboardClaimables(lender, false, 0, 50);
+        assertEq(ids.length, 2);
+        assertEq(ids[0], 1);
+        assertEq(ids[1], 1);
+        assertEq(uint256(parts[0].part), uint256(ClaimPart.LenderRow));
+        assertEq(parts[0].amount, 200 ether);
+        assertEq(uint256(parts[1].part), uint256(ClaimPart.LenderHeld));
+        assertEq(parts[1].amount, 30 ether);
+        assertEq(parts[1].vaultOwner, lender);
+        assertEq(next, 1);
+        assertEq(_positions(lender).lenderClaims, 1, "one side, one claim");
     }
 
     /// @dev #941 — a row on a loan the claim refuses (still Active) is not
@@ -389,8 +492,8 @@ contract MetricsDashboardFacetTest is SetupTest {
         assertEq(both.length, 1);
         assertFalse(both[0].borrowerSide, "held as the lender side");
 
-        assertEq(dash.getUserDashboardSnapshot(lender).lenderLoanCount, 0);
-        assertEq(dash.getUserDashboardSnapshot(lender2).lenderLoanCount, 1);
+        assertEq(_positions(lender).lenderLoans, 0);
+        assertEq(_positions(lender2).lenderLoans, 1);
     }
 
     /// @dev A claim is listed for the wallet it pays (the holder), never for
@@ -403,13 +506,13 @@ contract MetricsDashboardFacetTest is SetupTest {
 
         (uint256[] memory senderIds, , ) = dash.getUserDashboardClaimables(lender, false, 0, 50);
         assertEq(senderIds.length, 0, "no payout listed for the sender");
-        (uint256[] memory holderIds, LibVaipakam.ClaimInfo[] memory claims, ) =
+        (uint256[] memory holderIds, ClaimPartView[] memory claims, ) =
             dash.getUserDashboardClaimables(lender2, false, 0, 50);
         assertEq(holderIds.length, 1, "the payout is listed for the holder");
         assertEq(claims[0].amount, 200 ether);
 
-        assertEq(dash.getUserDashboardSnapshot(lender).lenderClaimableCount, 0);
-        assertEq(dash.getUserDashboardSnapshot(lender2).lenderClaimableCount, 1);
+        assertEq(_positions(lender).lenderClaims, 0);
+        assertEq(_positions(lender2).lenderClaims, 1);
     }
 
     /// @dev The per-position claim-pending rule, positional, and its guards.
@@ -468,8 +571,8 @@ contract MetricsDashboardFacetTest is SetupTest {
         assertEq(open[0].id, 1);
         (LibMetricsTypes.OfferSummary[] memory filled, ) = dash.getUserDashboardOffers(lender, true, 0, 50);
         assertEq(filled.length, 0);
-        MetricsDashboardFacet.DashboardScalars memory snap = dash.getUserDashboardSnapshot(lender);
-        assertEq(snap.activeOfferCount, 1);
-        assertEq(snap.filledOfferCount, 0);
+        (uint32 openCount, uint32 filledCount,) = dash.countUserDashboardOffers(lender, 0, 100);
+        assertEq(openCount, 1);
+        assertEq(filledCount, 0);
     }
 }

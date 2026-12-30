@@ -6,6 +6,7 @@ import {AutoLifecycleFacet} from "../src/facets/AutoLifecycleFacet.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibLoanTerms} from "../src/libraries/LibLoanTerms.sol";
 
 /**
  * @title AutoLifecycleFacetTest
@@ -154,8 +155,8 @@ contract AutoLifecycleFacetTest is SetupTest {
         // the public ABI surface that the dapp + indexer must
         // decode. A rename would break consumers silently if the
         // selector check isn't here.
-        assertTrue(AutoLifecycleFacet.UnsupportedAssetTypeForExtend.selector != bytes4(0));
-        assertTrue(AutoLifecycleFacet.PeriodicCadenceMustSettleFirst.selector != bytes4(0));
+        assertTrue(LibLoanTerms.UnsupportedAssetTypeForExtend.selector != bytes4(0));
+        assertTrue(LibLoanTerms.PeriodicCadenceMustSettleFirst.selector != bytes4(0));
         assertTrue(AutoLifecycleFacet.BothSideAutoExtendRequired.selector != bytes4(0));
         assertTrue(AutoLifecycleFacet.AutoExtendRateOutOfBand.selector != bytes4(0));
         assertTrue(AutoLifecycleFacet.AutoExtendExpiryExceedsCap.selector != bytes4(0));

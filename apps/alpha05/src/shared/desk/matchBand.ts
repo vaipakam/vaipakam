@@ -30,12 +30,12 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
-import type { BookRow } from '../offers/book';
+import type { BookRow, PairRow } from '../offers/book';
 import { lifFeeOf, lifTermsOf, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { answerOrNull } from '../reads/answer';
 import { screenOutage } from '../sanctions/posture';
 import type { Receipt, ReceiptRow } from '../receipt/types';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatBps, shortAddress } from '../ui/format';
 import type { DeskLadder } from './markets';
@@ -104,6 +104,11 @@ export const MATCH_ERRORS = [
   'ExposureLimitReached',
   'PledgeRecordShort',
   'OpeningStampOutsideBound', // #4475
+  'RentalNotMatchable',
+  'LendingLimitReached',
+  'LoanAssetPaused',
+  'AssetsNotAsAgreed',
+  'PayeeHasNoVault',
 ] as const;
 export type MatchErrorName = (typeof MATCH_ERRORS)[number];
 
@@ -158,6 +163,11 @@ const REFUSAL: Readonly<Record<MatchErrorName, CopyKey>> = {
   ExposureLimitReached: 'matchBand.codeExposure',
   PledgeRecordShort: 'matchBand.codePledgeShort',
   OpeningStampOutsideBound: 'matchBand.codeOpeningStamp',
+  RentalNotMatchable: 'matchBand.codeRental',
+  LendingLimitReached: 'matchBand.codeLendingLimit',
+  LoanAssetPaused: 'matchBand.codeAssetPaused',
+  AssetsNotAsAgreed: 'matchBand.codeAssetsMoved',
+  PayeeHasNoVault: 'matchBand.codePayeeNoVault',
 };
 
 /** Why the protocol refuses a pair, in words. */
@@ -169,8 +179,8 @@ export function refusalText(code: number, copy: Copy): string {
 
 /** A lender's offer and a borrower's request whose rates overlap. */
 export interface MatchPair {
-  ask: BookRow;
-  bid: BookRow;
+  ask: PairRow;
+  bid: PairRow;
 }
 
 export function pairKey(p: Pick<MatchPair, 'ask' | 'bid'>): string {
@@ -513,7 +523,7 @@ export function measureMatch(r: MatchReview, logs: readonly Log[], diamond: Hex,
     const a = e.args as { lenderOfferId?: bigint; borrowerOfferId?: bigint; matcher?: string };
     return e.eventName === 'OfferMatched' && a.lenderOfferId === r.pair.ask.id && a.borrowerOfferId === r.pair.bid.id && a.matcher?.toLowerCase() === me;
   });
-  if (!matched) return [{ status: 'not-done', label: text('matchBand.legMatch'), reason: text('matchBand.legMissing') }];
+  if (!matched) return [missing(text('matchBand.legMatch'), text('matchBand.legMissing'))];
   const a = matched.args as { loanId?: bigint; matchAmount?: bigint; matchRateBps?: bigint };
   const lending = r.pair.ask.lendingAsset;
   const legs: LegOutcome[] = [
@@ -547,7 +557,7 @@ export function measureMatch(r: MatchReview, logs: readonly Log[], diamond: Hex,
   legs.push(
     got > 0n
       ? { status: 'done', label: format('matchBand.legShare', { amount: words(lending, got) }) }
-      : { status: 'not-done', label: text('matchBand.legShareLabel'), reason: text('matchBand.legNoShare') },
+      : missing(text('matchBand.legShareLabel'), text('matchBand.legNoShare')),
   );
   return legs;
 }

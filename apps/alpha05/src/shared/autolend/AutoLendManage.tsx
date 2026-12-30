@@ -8,14 +8,17 @@ import { refusalFromError, stopped, stoppedSend } from '../eligibility/refusal';
 import { legVerdict, moved } from '../offers/acceptOutcome';
 import { readVault } from '../offers/reads';
 import { parseAmount } from '../post/postModel';
-import { payoutOutcomes } from '../protection/payout';
+import { escapeRecovery, withdrawPayee } from '../protection/ownWithdrawal';
+import { payoutOutcomes, type PayoutOutcome } from '../protection/payout';
 import { payoutLegs } from '../protection/payoutCopy';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { addSplit } from '../vault/spendable';
+import { ArrivesShort } from '../vault/ArrivesShort';
+import { expectedArrival } from '../vault/arrives';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
 import { askAfter } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
@@ -90,8 +93,8 @@ export function useOpenManages(): readonly OpenManage[] {
 interface AutoLendManageProps {
   kind: ManageKind;
   lending: Hex;
-  /** The setting acted on; null for a take-back from a balance no listed
-   *  setting lends (adding and stopping need a setting). */
+  /** The setting acted on; null for a step on the asset's lending balance
+   *  alone (stopping needs a setting). */
   pair: ManagePair | null;
   /** Set aside and not lent, as the list read it: the default a stop takes
    *  back, and the figure a take-back is checked against before the review
@@ -203,7 +206,7 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
         if (proved.kind === 'not-signed') return stop(format('autoLend.stoppedAfterApproval', { reason: refusalFromError(proved.error).reason }));
         proof = proved.proof;
       }
-      const call = manageCall(d, account, proof);
+      const call = manageCall(d, account, proof, withdrawPayee(review.facts.exit, account));
       let dry: Awaited<ReturnType<typeof askAfter>>;
       try {
         dry = await askAfter(own, approvedAt, (c, blockNumber) => c.simulateContract({ address: diamond, ...call, account, blockNumber }));
@@ -243,7 +246,7 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
         legs.push(
           logs.stopped
             ? { status: 'done', label: text('autoLend.mLegStopped') }
-            : { status: 'not-done', label: text('autoLend.mLegStopped'), reason: text('autoLend.mNotStopped') },
+            : missing(text('autoLend.mLegStopped'), text('autoLend.mNotStopped')),
         );
       }
       if (d.kind === 'add') {
@@ -267,16 +270,19 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
         const released = logs.withdrawn ?? 0n;
         if (released !== d.amount) {
           legs.push({
-            status: released === 0n ? 'not-done' : 'unknown',
+            status: 'unknown',
             label: format('autoLend.mLegReleased', { amount: amt(d.amount) }),
             reason: format('autoLend.mReleasedOther', { amount: exact(lending, released), expected: exact(lending, d.amount) }),
           });
         }
-        // Paid through the owner's withdrawal door: to the wallet, or queued
-        // or kept in the vault for a protected account. Measured from the
-        // token's own transfer to the wallet and the protocol's routing
-        // records, as the vault's own Withdraw is.
-        const outcomes = payoutOutcomes(receipt.logs, diamond, account, lending);
+        // Paid by the protocol's one Withdraw: to the wallet (or the recovery
+        // address the escape pays), or queued. Measured from the token's own
+        // transfer and the protocol's routing records, as the vault's own
+        // Withdraw is; what a locked account's vault kept is the event's own
+        // word, since no other record states it.
+        const outcomes: PayoutOutcome[] = payoutOutcomes(receipt.logs, diamond, account, lending);
+        if (logs.kept > 0n) outcomes.push({ kind: 'held', amount: logs.kept });
+        const recovery = review.route === 'recovery' && review.facts.exit !== null ? escapeRecovery(review.facts.exit) : null;
         const routedTotal = outcomes.reduce((t, o) => t + o.amount, 0n);
         // Without the vault's address the wallet part cannot be measured, so
         // unless the routing records account for the whole amount the
@@ -285,16 +291,17 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
           legs.push({ status: 'unknown', label: format('autoLend.mLegReceived', { what: amt(d.amount) }), reason: text('accept.vaultUnknown') });
           return legs;
         }
+        const arrived = vault === null ? 0n : moved(receipt.logs, lending, vault, recovery ?? account);
         legs.push(
           ...payoutLegs(
             {
               outcomes,
-              wallet: vault === null ? 0n : moved(receipt.logs, lending, vault, account),
-              expected: d.amount,
+              wallet: arrived,
+              expected: outcomes.length > 0 ? d.amount : expectedArrival(d.amount, d.least, arrived),
               protection: review.facts.protection,
               what: amt,
               exact: (v) => exact(lending, v),
-              walletLeg: (what) => format('autoLend.mLegReceived', { what }),
+              walletLeg: (what) => format(recovery === null ? 'autoLend.mLegReceived' : 'payout.legRecovery', { what }),
               walletOther: (got, expected) => format('autoLend.mReceivedOther', { amount: got, expected }),
             },
             copy,
@@ -420,11 +427,10 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
     return text(e === 'empty' ? 'autoLend.errEmpty' : 'autoLend.errInvalid');
   };
   const renews = !/^\s*0*\.?0*\s*$/.test(renewCeiling ?? '');
-  // Adding and stopping act on a setting; only a take-back runs without one.
+  // Stopping acts on a setting; adding and taking back act on the balance.
   const draftOf = (amount: bigint): ManageDraft | null => {
     if (kind === 'takeBack') return { kind, lending, pair, amount };
-    if (pair === null) return null;
-    if (kind === 'stop') return { kind, lending, pair, amount };
+    if (kind === 'stop') return pair === null ? null : { kind, lending, pair, amount };
     return renewal !== null && renewal.ok ? { kind, lending, pair, amount, renewal: renewal.terms } : null;
   };
   const confirm = () => {
@@ -553,6 +559,9 @@ export function AutoLendManage({ kind, lending, pair, unlent, chain, own, meta, 
                 {b}
               </Notice>
             ))}
+            {review.short !== null && tx.phase.kind === 'review' && draft.kind !== 'add' && (
+              <ArrivesShort arrives={review.short} exact={(v) => exact(lending, v)} onAccept={(least) => setDraft({ ...draft, least })} />
+            )}
             <WhyLink summaryKey="autoLend.mWhySummary" detailKey="autoLend.mWhy" />
             {tx.phase.kind === 'review' && (
               <p>

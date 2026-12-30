@@ -14,6 +14,7 @@ import {CadenceAdmissionFacet} from "../src/facets/CadenceAdmissionFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
+import {LibOpeningAssets} from "../src/libraries/LibOpeningAssets.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibCarried} from "../src/libraries/LibCarried.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
@@ -523,12 +524,20 @@ contract PeriodicInterestCadenceTest is SetupTest {
     /// @dev A leg that loses its liquidity after posting refuses the cadence
     ///      it can no longer carry (Filter 0), read in the accepting
     ///      transaction rather than from the offer's record.
-    function testAccept_CollateralTurnedIlliquid_FinerCadenceRefused() public {
+    function testAccept_CollateralTurnedIlliquid_Refused() public {
         _enableFeature();
         _priceBothLegs1000();
         uint256 offerId = _create(_baseLenderParams(1000 ether, 60, MONTHLY));
         mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid);
-        vm.expectPartialRevert(IVaipakamErrors.CadenceNotAllowedForIlliquid.selector);
+        // The offer was signed for liquid collateral, so the changed standing
+        // refuses before the cadence is asked.
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOpeningAssets.AssetLiquidityNotAsAgreed.selector,
+                mockCollateralERC20,
+                LibVaipakam.LiquidityStatus.Illiquid
+            )
+        );
         this.acceptAsBorrower(offerId);
     }
 

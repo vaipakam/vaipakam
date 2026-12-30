@@ -50,6 +50,7 @@ export const FACET_FILES = {
   custody: 'RewardCustodyFacet',
   reconciliation: 'RewardReconciliationFacet',
   remittanceLens: 'RewardRemittanceLensFacet',
+  admin: 'AdminFacet',
 } as const;
 
 /** The compiled `RewardAggregatorFacet` ABI (watched views), as viem consumes it. */
@@ -91,6 +92,11 @@ export const REWARD_RECONCILIATION_ABI = abiSubset.RewardReconciliationFacet as 
  *  reverts this read alone. */
 export const REWARD_REMITTANCE_LENS_ABI = abiSubset.RewardRemittanceLensFacet as unknown as Abi;
 
+/** The admin facet, for the count of sale venues that are on
+ *  (`swapVenuesOn`). Its own import for the same attribution reason as the
+ *  others. */
+export const ADMIN_ABI = abiSubset.AdminFacet as unknown as Abi;
+
 /**
  * Every view this Worker calls, with the output shape its reader assumes.
  * `outputs` lists `name:type` pairs in declaration order — the assertion
@@ -104,7 +110,7 @@ const EXPECTED_VIEWS: ReadonlyArray<{
   readonly inputs: readonly string[];
   readonly outputs: readonly string[];
   /** Which compiled facet ABI carries the view (default: aggregator). */
-  readonly facet?: 'repatriation' | 'custody' | 'reconciliation' | 'remittanceLens';
+  readonly facet?: 'repatriation' | 'custody' | 'reconciliation' | 'remittanceLens' | 'admin';
 }> = [
   {
     name: 'getExpectedSourceChainIds',
@@ -272,6 +278,14 @@ const EXPECTED_VIEWS: ReadonlyArray<{
     ],
     facet: 'custody',
   },
+  // How many registered sale venues are on. Every sale of collateral needs
+  // one, so the last one going off pages (`sale-venues`).
+  {
+    name: 'swapVenuesOn',
+    inputs: [],
+    outputs: ['on:uint256', 'registered:uint256'],
+    facet: 'admin',
+  },
 ] as const;
 
 /** Names of the views asserted above — handy for tests and diagnostics. */
@@ -302,6 +316,7 @@ export function assertAbiShape(
   custodyAbi: Abi = REWARD_CUSTODY_ABI,
   reconciliationAbi: Abi = REWARD_RECONCILIATION_ABI,
   remittanceLensAbi: Abi = REWARD_REMITTANCE_LENS_ABI,
+  adminAbi: Abi = ADMIN_ABI,
 ): void {
   const problems: string[] = [];
 
@@ -315,7 +330,9 @@ export function assertAbiShape(
             ? reconciliationAbi
             : expected.facet === 'remittanceLens'
               ? remittanceLensAbi
-              : abi;
+              : expected.facet === 'admin'
+                ? adminAbi
+                : abi;
     const matches = source.filter(
       (item): item is AbiFunction =>
         item.type === 'function' && item.name === expected.name,

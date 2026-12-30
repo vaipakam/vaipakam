@@ -7,6 +7,7 @@ import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {VPFIToken} from "../../src/token/VPFIToken.sol";
 import {IVPFIToken} from "../../src/interfaces/IVPFIToken.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
+import {GuardianRole} from "../../src/crosschain/GuardianRole.sol";
 import {GuardianPausable} from "../../src/crosschain/GuardianPausable.sol";
 import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 
@@ -197,7 +198,7 @@ contract VPFITokenTest is Test {
     ///      by name (#937).
     function testPauseRefusesStranger() public {
         vm.prank(ALICE);
-        vm.expectRevert(abi.encodeWithSelector(GuardianPausable.NotGuardianOrOwner.selector, ALICE));
+        vm.expectRevert(abi.encodeWithSelector(GuardianRole.NotGuardianOrOwner.selector, ALICE));
         token.pause();
     }
 
@@ -211,7 +212,7 @@ contract VPFITokenTest is Test {
         token.setGuardian(GUARDIAN);
 
         vm.expectEmit(true, true, false, false, address(token));
-        emit GuardianPausable.GuardianUpdated(address(0), GUARDIAN);
+        emit GuardianRole.GuardianUpdated(address(0), GUARDIAN);
         vm.prank(OWNER);
         token.setGuardian(GUARDIAN);
         assertEq(token.guardian(), GUARDIAN);

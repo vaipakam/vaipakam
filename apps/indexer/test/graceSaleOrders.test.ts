@@ -12,7 +12,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env';
-import { processLoanLogs } from '../src/chainIndexer';
+import { GRACE_SALE_END_REASONS, graceSaleEndReason, processLoanLogs } from '../src/chainIndexer';
 import { handleLoanById } from '../src/loanRoutes';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
 
@@ -155,7 +155,36 @@ describe('grace-period sale orders (#3334)', () => {
       log('GraceSaleOrderEnded', { loanId: 8n, orderHash: HASH_B, reason: 1, by: DIAMOND }, 101n),
     ]);
     expect(row(h, HASH_A)).toMatchObject({ ended_at: NOW - 10, end_reason: 'holder_cancelled', ended_by: POSTER.toLowerCase(), last_event_block: 101 });
-    expect(row(h, HASH_B)).toMatchObject({ end_reason: 'paid_or_cured' });
+    expect(row(h, HASH_B)).toMatchObject({ end_reason: 'repaid_in_full' });
+  });
+
+  it('names an order\'s end in the order of the contracts\' own list', () => {
+    const src = readFileSync(new URL('../../../contracts/src/libraries/LibLiveOrder.sol', import.meta.url), 'utf8');
+    const members = /enum OrderEnd \{([^}]*)\}/.exec(src)![1]!.split(',').map((m) => m.trim()).filter(Boolean);
+    const words = members.map((m) => m.replace(/([a-z])([A-Z])/g, '$1_$2').toLowerCase());
+    // The holder's own cancel keeps the word its rows have always had.
+    expect(words[0]).toBe('cancelled_by_holder');
+    expect(GRACE_SALE_END_REASONS).toEqual(['holder_cancelled', ...words.slice(1)]);
+    expect(graceSaleEndReason(words.length)).toBe('ended_by_step');
+  });
+
+  it('drops a standing swap order that gave way to another step, and leaves the loan and a grace order alone', async () => {
+    const h = createSqliteD1(ALL_MIGRATIONS);
+    seedActiveLoan(h, 7);
+    seedActiveLoan(h, 8);
+    await run(h, [
+      posted(8, HASH_B),
+      log('SwapToRepayIntentCommitted', {
+        loanId: 7n, committedBy: POSTER, orderHash: HASH_A, fillOrKill: true, makerAmount: 5n, takerAmount: 4n,
+         deadline: BigInt(NOW + 600),
+      }),
+    ]);
+    const intents = () => h.db.prepare('SELECT loan_id FROM swap_to_repay_intents').all();
+    expect(intents()).toEqual([{ loan_id: 7 }]);
+    await run(h, [log('SwapToRepayIntentEndedByStep', { loanId: 7n, orderHash: HASH_A, reason: 2, by: POSTER }, 101n)]);
+    expect(intents()).toEqual([]);
+    expect(h.db.prepare('SELECT status FROM loans WHERE loan_id = 7').get()).toEqual({ status: 'active' });
+    expect(row(h, HASH_B)).toMatchObject({ ended_at: null });
   });
 
   it('ends the order by the intent cancel and force-cancel, by order hash only', async () => {

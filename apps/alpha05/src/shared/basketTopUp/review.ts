@@ -53,7 +53,7 @@ import { LOAN_STATUS_ACTIVE } from '../positions/model';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { allowanceSteps } from '../tx/approval';
 import { chainValidUntil } from '../tx/deadline';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatScaled } from '../ui/format';
 import { skipText } from '../runYourself/standing';
@@ -417,6 +417,8 @@ export function topUpReceipt(r: TopUpReview, w: TopUpWords, copy: Copy): Receipt
     case 'leg':
       rows.push({ label: text('basketTopUp.rowLeg'), value: { kind: 'text', text: w.symbol(c.asset) }, binding: true }, borrowing);
       consequences.push(text('basketTopUp.legLocked'));
+      // #4534 step 3b: another leg than the named one ends its refill rule.
+      if (f?.reserveLeg && f.reserveLeg.toLowerCase() !== c.asset.toLowerCase()) consequences.push(text('basketTopUp.legEndsRefill'));
       break;
     case 'fund':
       rows.push(
@@ -475,13 +477,13 @@ export function measureTopUp(r: TopUpReview, logs: readonly Log[], diamond: Hex,
   const { text, format } = copy;
   const c = r.choice;
   const label = topUpTitle(c.action, r.loanId, copy);
-  const notRecorded = (): LegOutcome[] => [{ status: 'not-done', label, reason: text('basketTopUp.notRecorded') }];
+  const notRecorded = (): LegOutcome[] => [missing(label, text('basketTopUp.notRecorded'))];
   switch (c.action) {
     case 'leg': {
       const set = reserveLegSet(logs, diamond, account);
       if (set === null) return notRecorded();
       const l = format('basketTopUp.legDone', { asset: w.symbol(set.asset), id: set.borrowingId.toString() });
-      return [set.asset.toLowerCase() === c.asset.toLowerCase() ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.legOther') }];
+      return [set.asset.toLowerCase() === c.asset.toLowerCase() ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.legOther'), proof: 'stated' }];
     }
     case 'fund': {
       const got = collateralFunded(logs, diamond, account);
@@ -490,14 +492,14 @@ export function measureTopUp(r: TopUpReview, logs: readonly Log[], diamond: Hex,
       return [
         got.amount === c.amount
           ? { status: 'done', label: l }
-          : { status: 'not-done', label: l, reason: format('basketTopUp.fundOther', { amount: w.amount(got.asset, got.amount, true), expected: w.amount(got.asset, c.amount, true) }) },
+          : { status: 'not-done', label: l, reason: format('basketTopUp.fundOther', { amount: w.amount(got.asset, got.amount, true), expected: w.amount(got.asset, c.amount, true) }), proof: 'stated' },
       ];
     }
     case 'arm': {
       const set = topUpLevelsSet(logs, diamond, account);
       if (set === null) return notRecorded();
       const l = format('basketTopUp.armDone', { trigger: formatHealthFactor(set.trigger), target: formatHealthFactor(set.target) });
-      return [set.trigger === c.trigger && set.target === c.target ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.armOther') }];
+      return [set.trigger === c.trigger && set.target === c.target ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.armOther'), proof: 'stated' }];
     }
     case 'clear': {
       const b = r.read?.facts.borrowingId ?? 0n;
@@ -511,7 +513,7 @@ export function measureTopUp(r: TopUpReview, logs: readonly Log[], diamond: Hex,
       const legs: LegOutcome[] = [
         got.amount === want
           ? { status: 'done', label: l }
-          : { status: 'not-done', label: l, reason: format('basketTopUp.fundOther', { amount: w.amount(got.asset, got.amount, true), expected: w.amount(got.asset, want, true) }) },
+          : { status: 'not-done', label: l, reason: format('basketTopUp.fundOther', { amount: w.amount(got.asset, got.amount, true), expected: w.amount(got.asset, want, true) }), proof: 'stated' },
       ];
       // Added to again after the review: what stays reserved is said.
       if (got.reserved > 0n) legs.push({ status: 'done', label: format('basketTopUp.left', { amount: w.amount(got.asset, got.reserved, false) }) });

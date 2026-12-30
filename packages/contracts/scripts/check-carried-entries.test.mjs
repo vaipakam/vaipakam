@@ -8,7 +8,9 @@ import {
   CARRIED_FILE,
   carriedEntries,
   isDiamondGate,
+  loanOpeners,
   namesCarried,
+  openersVerdict,
   verdict,
 } from '../../../contracts/script/check-carried-entries.mjs';
 
@@ -117,4 +119,25 @@ test('a missing carried file, a missing contract or no carried entry at all fail
   assert.ok(problems.some((p) => p.includes(CARRIED_FILE)));
   assert.ok(problems.some((p) => p.includes('Gone')));
   assert.ok(problems.some((p) => p.includes('keying has broken')));
+});
+
+const member = (memberName) => ({ nodeType: 'MemberAccess', memberName });
+const accept = contractUnit('src/facets/OfferAcceptFacet.sol', 'OfferAcceptFacet', [fn('_initiateLoan', [], [member('initiateLoan')])]);
+const creation = (asks) =>
+  contractUnit('src/facets/LoanFacet.sol', 'LoanFacet', [fn('initiateLoan', [], asks ? [member('requireOpeningAssets')] : [])]);
+
+test('loan creation has one caller and asks about its assets', () => {
+  assert.deepEqual(openersVerdict(loanOpeners([accept, creation(true)])), []);
+});
+
+test('a second caller of loan creation is refused', () => {
+  const other = contractUnit('src/facets/NewFacet.sol', 'NewFacet', [fn('open', [], [member('initiateLoan')])]);
+  const problems = openersVerdict(loanOpeners([accept, creation(true), other]));
+  assert.equal(problems.length, 1);
+  assert.match(problems[0], /NewFacet\.open calls LoanFacet\.initiateLoan/);
+});
+
+test('a loan creation that no longer asks, or a listed caller that no longer calls, is refused', () => {
+  assert.match(openersVerdict(loanOpeners([accept, creation(false)]))[0], /does not ask requireOpeningAssets/);
+  assert.match(openersVerdict(loanOpeners([creation(true)]))[0], /no longer calls it/);
 });

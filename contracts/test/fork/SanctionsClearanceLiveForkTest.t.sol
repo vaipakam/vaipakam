@@ -116,7 +116,7 @@ contract SanctionsClearanceLiveForkTest is Test {
         flags[0] = true;
         _roundTrip(id, target, flags);
 
-        (uint64 requestId,,,, SanctionsDelistingTimelock.ClearanceState state) = tl.clearanceOf(id);
+        (uint64 requestId,,,, SanctionsDelistingTimelock.ClearanceState state,) = tl.clearanceOf(id);
         assertEq(
             uint8(state), uint8(SanctionsDelistingTimelock.ClearanceState.Flagged), "the stand-in's flag came back"
         );
@@ -260,7 +260,7 @@ contract SanctionsClearanceLiveForkTest is Test {
         (uint256 id, address target) = _drillProposal();
         _roundTrip(id, target, new bool[](1));
 
-        (,,,, SanctionsDelistingTimelock.ClearanceState state) = tl.clearanceOf(id);
+        (,,,, SanctionsDelistingTimelock.ClearanceState state,) = tl.clearanceOf(id);
         assertEq(uint8(state), uint8(SanctionsDelistingTimelock.ClearanceState.Cleared), "the clearance came back");
         (bool ready,) = tl.readiness(id);
         assertTrue(ready, "the proposal is executable on the stand-in's clearance");
@@ -360,7 +360,7 @@ contract SanctionsClearanceLiveForkTest is Test {
         vm.prank(relayer);
         bytes32 requestMessageId = tl.requestClearance{value: fee}(id);
         Vm.AccountAccess[] memory sent = vm.stopAndReturnStateDiff();
-        (uint64 requestId,,,,) = tl.clearanceOf(id);
+        (uint64 requestId,,,,,) = tl.clearanceOf(id);
         _deliver(sent, tlMessenger, tlFork, bnbMessenger, bnbFork, requestMessageId);
 
         // `_deliver` left BNB selected.

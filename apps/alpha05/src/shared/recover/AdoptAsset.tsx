@@ -14,7 +14,7 @@ import { answerOrNull } from '../reads/answer';
 import { exactTokenAmount, tokenAmount, useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { chainValidUntil } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
 import { askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
@@ -222,9 +222,6 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
   const read = (d: AdoptDraft, who: string) => readAdoptReview(own, diamond, d, who);
 
   const approvalWindow = useApprovalWindow('adoptAsset', chain);
-  // #3770: the protocol checks the adoption signature as a key wallet's
-  // only, so a contract wallet cannot adopt yet; say so rather than fail.
-  const contractWallet = approvalWindow.wallet.kind === 'contract';
   const tx = useTrackedTx({
     key: ADOPT_KEY,
     chainId: chain.chainId,
@@ -232,7 +229,6 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
     sources: own.sources,
     send: async () => {
       if (!review) throw new Error('no adoption under review');
-      if (contractWallet) throw new StatedRefusal({ code: 'AdoptNeedsKeyWallet', reason: text('recover.contractWalletNotYet'), reopensAt: null, remedy: null });
       const d = review.draft;
       const stop = (reason: string): never => {
         throw new StatedRefusal({ code: 'AdoptStopped', reason, reopensAt: null, remedy: null });
@@ -270,7 +266,7 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
       });
       // The protocol's dry run with the real signature: its own verdict on
       // everything else about this adoption now.
-      const call = adoptCall(d, deadline, signature);
+      const call = adoptCall(account, d, deadline, signature);
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('recover.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
@@ -291,9 +287,9 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
     const what = (v: bigint) => (nft ? recoverName(d.subject, v, meta, copy) : amountText(v));
     const label = format('recover.legCounted', { what: what(want) });
     const rec = adoptRecorded(logs, diamond, account, d.subject);
-    if (rec.kind === 'barred') return [{ status: 'not-done', label, reason: format('recover.legBarred', { source: rec.source }) }];
-    if (rec.kind === 'none') return [{ status: 'not-done', label, reason: text('recover.legNone') }];
-    if (rec.amount !== want) return [{ status: 'not-done', label, reason: format('recover.legOther', { amount: exact(rec.amount), expected: exact(want) }) }];
+    if (rec.kind === 'barred') return [{ status: 'not-done', label, reason: format('recover.legBarred', { source: rec.source }), proof: 'stated' }];
+    if (rec.kind === 'none') return [missing(label, text('recover.legNone'))];
+    if (rec.amount !== want) return [{ status: 'done', label, note: format('recover.legOther', { amount: exact(rec.amount), expected: exact(want) }) }];
     return [{ status: 'done', label }];
   };
 
@@ -407,11 +403,7 @@ function AdoptFlow({ chain, own, draft, onChange, onClose }: AdoptProps & { draf
               </>
             )}
             <WhyLink summaryKey="recover.whyAdoptSummary" detailKey="recover.whyAdopt" />
-            {contractWallet ? (
-              <p className="tier-a" data-testid="adopt-contract-wallet">{text('recover.contractWalletNotYet')}</p>
-            ) : (
-              <ApprovalWindowChoice step="adoptAsset" chain={chain} state={approvalWindow} />
-            )}
+            <ApprovalWindowChoice step="adoptAsset" chain={chain} state={approvalWindow} />
             <button type="button" className="btn btn-link" onClick={change} data-testid="recover-adopt-change">
               {text('recover.adoptChange')}
             </button>

@@ -53,13 +53,15 @@ import {LibPriceGuard} from "./LibPriceGuard.sol";
 library LibPoolRange {
     /// @notice The most reads one pool's two walks may make together: every
     ///         tick record and every bitmap word read counts one (#4083
-    ///         walk-bound ruling, 2026-12-13). Provisional until the fork gas
-    ///         figures (#4454) set it; it must cover a 0.05% pool's whole
-    ///         reach (spacing 10) at the default band and at a probe slippage
-    ///         up to 6% ({readBound}(10, 300, saleRangeTicks(600)) = 166).
-    ///         A setting that pushes that reach past it is a launch-check
-    ///         finding, not a reason to lower it.
-    uint256 internal constant READ_CEILING = 192;
+    ///         walk-bound ruling, 2026-12-13). Half of {TOTAL_READ_CEILING},
+    ///         which is the share each direction of a reading, the sale and
+    ///         the purchase, always has (row 60b), so one pool's whole reach
+    ///         always fits a direction's own share. It covers a 0.05% pool
+    ///         (spacing 10) at the default band and at a probe slippage up to
+    ///         5.5% ({readBound}(10, 300, saleRangeTicks(550)) = 156; 80 at
+    ///         the default 2%). ConfigFacet refuses a setting that pushes
+    ///         that reach past it, and the launch check reports one.
+    uint256 internal constant READ_CEILING = 160;
 
     /// @notice The most reads one READING may make over all its pools'
     ///         walks together (total-bound ruling and reading gas
@@ -75,7 +77,8 @@ library LibPoolRange {
     ///         2026-12-15 fork figures put the line at about 346 reads on
     ///         the costliest asset (Arbitrum WBTC), so 320 keeps about 7%
     ///         margin, and still covers the 0.05% tier's whole reach
-    ///         (about 150 reads, within {READ_CEILING}). A cheaper read
+    ///         (80 reads at the default settings) once for a sale and once
+    ///         for a purchase, each in its own pool. A cheaper read
     ///         lets it rise again only on new fork figures.
     ///         Reaching it never reverts and never refuses a reading:
     ///         each size is decided on what was read (PRC-553), and the pools
@@ -167,6 +170,13 @@ library LibPoolRange {
     uint256 private constant Q96 = 1 << 96;
     uint256 private constant BPS = 10_000;
     uint256 private constant FEE_DENOM = 1_000_000;
+    /// @dev A sale is worked in units 2^32 times finer than the tokens' own.
+    ///      Each stretch rounds its intake and payout down once, so with whole
+    ///      units a tick added inside a stretch took up to a unit off the
+    ///      payout and could turn a size at the bound into a failing one.
+    ///      In these units the walk's hundreds of roundings stay far below
+    ///      one unit together: liquidity added never lowers a reading (PRC-544).
+    uint256 private constant SALE_FRACTION_BITS = 32;
 
     /// @notice The stretches a sale from the average tick meets, in order.
     /// @param  edges   `edges[i]` is the far end (as sqrt price, 96-bit) of
@@ -322,11 +332,44 @@ library LibPoolRange {
     ///         the probed range (sale walk), each plus the bitmap words over
     ///         it, with one word more at each end. Capped by the caller at
     ///         {READ_CEILING}.
-    function readBound(int24 spacing, uint256 band, uint256 rangeTicks) internal pure returns (uint256) {
+    /// @param  bandBps The admission band ({withinBand}), in basis points.
+    function readBound(int24 spacing, uint256 bandBps, uint256 rangeTicks) internal pure returns (uint256) {
         if (spacing <= 0) return 0;
         // forge-lint: disable-next-line(unsafe-typecast)
         uint256 sp = uint256(int256(spacing));
-        return _walkReads(sp, band) + _walkReads(sp, rangeTicks);
+        return _walkReads(sp, _lnTicks(bandBps, BPS - Math.min(bandBps, BPS))) + _walkReads(sp, rangeTicks);
+    }
+
+    /// @notice Whether a pool's present price stands within `bandBps` of its
+    ///         average: the lower of the two prices no less than that share
+    ///         under the higher, the measure the feed comparison uses too.
+    ///         A tick is a constant RATIO of prices, so a distance in ticks
+    ///         is never compared with the percentage itself. The one rule of
+    ///         every pool read; the ratio is rounded down, against the pool.
+    /// @dev    The ratio is (10,000 / 10,001) to the distance, by repeated
+    ///         squaring: the hosts that only compare (the oracle's own pool
+    ///         probe) then need no table of tick prices. 21 squarings of a
+    ///         96-bit fraction lose far less than a hundredth of a tick.
+    function withinBand(int24 curTick, int24 meanTick, uint256 bandBps) internal pure returns (bool) {
+        if (bandBps >= BPS) return true;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint256 d = curTick > meanTick ? uint256(int256(curTick) - meanTick) : uint256(int256(meanTick) - curTick);
+        uint256 ratio = Q96;
+        uint256 step = (Q96 * BPS) / (BPS + 1);
+        for (; d != 0; d >>= 1) {
+            if (d & 1 == 1) ratio = (ratio * step) / Q96;
+            step = (step * step) / Q96;
+        }
+        return ratio * BPS >= (BPS - bandBps) * Q96;
+    }
+
+    /// @dev At least the ticks a price moves over when it falls by
+    ///      `part / (part + rest)`: -ln(1 - s) <= s / (1 - s), and one tick
+    ///      is ln(1.0001) > 1 / 10,001. Without a logarithm; the whole tick
+    ///      range when nothing is left.
+    function _lnTicks(uint256 part, uint256 rest) private pure returns (uint256) {
+        if (rest == 0) return uint256(int256(MAX_TICK)) * 2;
+        return Math.mulDiv(part, 10_001, rest, Math.Rounding.Ceil);
     }
 
     /// @notice A fresh bound of `n` reads (at most {READ_CEILING}).
@@ -355,9 +398,8 @@ library LibPoolRange {
     /// @notice The liquidity in range at `meanTick`, rebuilt from the
     ///         present level `curLiquidity` at `curTick` by the nets of the
     ///         initialized ticks between (E-3).
-    /// @param  band The furthest the present tick may lie from the average,
-    ///         in ticks (the admission band). Beyond it the pool is not read
-    ///         at its average.
+    /// @param  bandBps The admission band ({withinBand}). Beyond it the pool
+    ///         is not read at its average.
     /// @return ok     The level was rebuilt.
     /// @param  r    The pool's read bound, spent here and then by
     ///              {salePath}.
@@ -372,11 +414,10 @@ library LibPoolRange {
         int24 curTick,
         uint256 curLiquidity,
         int24 meanTick,
-        uint256 band,
+        uint256 bandBps,
         Reads memory r
     ) internal view returns (bool ok, bool budget, uint256 level) {
-        int256 d = int256(curTick) - int256(meanTick);
-        if ((d < 0 ? -d : d) > int256(band)) return (false, false, 0);
+        if (!withinBand(curTick, meanTick, bandBps)) return (false, false, 0);
         if (poolLayout != LAYOUT_UNISWAP_V3 || spacing <= 0) return (curTick == meanTick, false, curLiquidity);
         level = curLiquidity;
         bool down = meanTick < curTick;
@@ -422,7 +463,7 @@ library LibPoolRange {
     ///         the walk and read as failing.
     function saleRangeTicks(uint256 slippageBps) internal pure returns (uint256) {
         if (slippageBps >= BPS) return uint256(int256(MAX_TICK)) * 2;
-        return Math.mulDiv(2 * slippageBps, 10_001, BPS - slippageBps, Math.Rounding.Ceil) + 1;
+        return _lnTicks(2 * slippageBps, BPS - slippageBps) + 1;
     }
 
     /// @notice The stretches a sale from `meanTick` meets, each with its
@@ -506,23 +547,33 @@ library LibPoolRange {
     ///         fail one. The bound on the rest of the range is the capped
     ///         figure's alone (PRC-553): past the path's end the live level
     ///         is not known, so the live figure gives only the least impact.
-    /// @dev    Within one stretch this is the constant-liquidity swap, the
+    /// @dev    Worked in finer units than the token's own
+    ///         ({SALE_FRACTION_BITS}), so splitting a stretch in two never
+    ///         takes a whole unit off the payout.
+    ///         Within one stretch this is the constant-liquidity swap, the
     ///         same figure `LibSlippage.priceImpactBps` gives on the virtual
-    ///         reserves; every rounding reads the pool as no deeper than the
-    ///         figures.
+    ///         reserves. Every step is rounded against the sale: the fee and
+    ///         what a stretch takes in up, what it pays out down, and the
+    ///         value the payout is compared with up. The fee is taken once,
+    ///         off the whole sale, not again at each stretch, so a further
+    ///         liquidity boundary costs a sale no more than units of these
+    ///         finer ones, never a fee unit of the token (PRC-544).
     function saleImpactBps(Path memory p, uint160 sqrtMean, uint256 amountIn, uint256 feePips, bool down, bool live)
         internal
         pure
         returns (bool passed, uint256 impactBps)
     {
         if (amountIn == 0) return (true, 0);
+        if (amountIn > type(uint256).max >> SALE_FRACTION_BITS) return (false, BPS);
+        amountIn <<= SALE_FRACTION_BITS;
+        uint256 cap = p.cap << SALE_FRACTION_BITS;
         uint256 rem = Math.mulDiv(amountIn, FEE_DENOM - feePips, FEE_DENOM);
         uint256 out;
         uint256 a = sqrtMean;
         for (uint256 i; i < p.n && rem != 0; ++i) {
             uint256 b = p.edges[i];
-            uint256 l = p.levels[i];
-            if (!live && l > p.cap) l = p.cap;
+            uint256 l = p.levels[i] << SALE_FRACTION_BITS;
+            if (!live && l > cap) l = cap;
             if (l != 0 && a != b) {
                 uint256 got;
                 (got, rem) = down ? _stepDown(l, a, b, rem) : _stepUp(l, a, b, rem);
@@ -530,7 +581,7 @@ library LibPoolRange {
             }
             a = b;
         }
-        return _finish(out, rem, a, _given(amountIn, sqrtMean, down), p.end, p.cap, down, live);
+        return _finish(out, rem, a, _given(amountIn, sqrtMean, down, Math.Rounding.Ceil), p.end, cap, down, live);
     }
 
     /// @notice One pool's sale, every tested size at once, in both figures
@@ -540,10 +591,12 @@ library LibPoolRange {
     ///         of `open` and `passed`, and `impact[4 * f + k]`, are size k in
     ///         figure f. Each size ends as {saleImpactBps} would give it on
     ///         the walk's path.
+    ///         Amounts and liquidity are in the finer units of
+    ///         {SALE_FRACTION_BITS}.
     /// @param  rem    Each size after the pool's fee.
     /// @param  given  Each size's value at the average price.
     /// @param  taken  Per figure: what the stretches walked so far take in
-    ///                when used in full.
+    ///                when used in full, each rounded up.
     /// @param  paid   Per figure: what those stretches pay out.
     /// @param  a      Where the walked stretches end (sqrt price, 96-bit).
     struct Sale {
@@ -580,19 +633,26 @@ library LibPoolRange {
         uint256 rangeTicks
     ) internal pure returns (Sale memory w) {
         w.down = down;
-        w.cap = meanLiquidity;
+        w.cap = meanLiquidity << SALE_FRACTION_BITS;
         w.limit = limitBps;
         w.a = sqrtMean;
         w.end = sqrtPriceX96AtTick(_rangeEndTick(meanTick, down, rangeTicks));
         w.checkFrom = _checkFrom(sqrtMean, feePips, limitBps, down);
         for (uint256 k; k < 4; ++k) {
             if (want & (uint256(1) << k) == 0 || amountsIn[k] == 0) continue;
-            w.given[k] = _given(amountsIn[k], sqrtMean, down);
-            w.rem[k] = Math.mulDiv(amountsIn[k], FEE_DENOM - feePips, FEE_DENOM);
             w.open |= (uint256(1) << k) | (uint256(1) << (4 + k));
-            // A size with no value at the average price, or nothing left
-            // after the fee, ends as it would after any walk.
-            if (w.given[k] == 0 || w.rem[k] == 0) {
+            if (amountsIn[k] > type(uint256).max >> SALE_FRACTION_BITS) {
+                // Larger than any pool could absorb.
+                _close(w, k, false, BPS);
+                _close(w, 4 + k, false, BPS);
+                continue;
+            }
+            uint256 amountIn = amountsIn[k] << SALE_FRACTION_BITS;
+            w.given[k] = _given(amountIn, sqrtMean, down, Math.Rounding.Ceil);
+            w.rem[k] = Math.mulDiv(amountIn, FEE_DENOM - feePips, FEE_DENOM);
+            // A size with nothing left after the fee ends as it would after
+            // any walk.
+            if (w.rem[k] == 0) {
                 for (uint256 f; f < 2; ++f) {
                     (bool ok, uint256 imp) = _finish(0, w.rem[k], w.a, w.given[k], w.end, w.cap, down, f == 1);
                     _close(w, 4 * f + k, ok, imp);
@@ -640,7 +700,7 @@ library LibPoolRange {
             }
             if (down ? next <= end : next >= end) {
                 // The last stretch: none can follow it.
-                if (!_stretch(w, w.end, level, 0)) finishSale(w);
+                if (!_stretch(w, w.end, level)) finishSale(w);
                 return;
             }
             if (!init) {
@@ -648,9 +708,7 @@ library LibPoolRange {
                 t = down ? next - 1 : next;
                 continue;
             }
-            // Each later stretch ends at a crossing, which costs a read, or
-            // at the range end: no more than `r.left + 1` can follow.
-            if (_stretch(w, sqrtPriceX96AtTick(next), level, r.left + 1)) return;
+            if (_stretch(w, sqrtPriceX96AtTick(next), level)) return;
             if (r.left == 0) {
                 w.stopped = true;
                 w.budget = true;
@@ -683,10 +741,10 @@ library LibPoolRange {
     }
 
     /// @dev Take the stretch from `w.a` to `b` at `level` into every open
-    ///      size; true once no size is open. `more` is the most stretches
-    ///      that can still follow this one.
-    function _stretch(Sale memory w, uint256 b, uint256 level, uint256 more) private pure returns (bool) {
+    ///      size; true once no size is open.
+    function _stretch(Sale memory w, uint256 b, uint256 level) private pure returns (bool) {
         uint256 a = w.a;
+        level <<= SALE_FRACTION_BITS;
         if (a != b) {
             bool same = level <= w.cap;
             uint256 cap;
@@ -727,7 +785,7 @@ library LibPoolRange {
             for (uint256 k = 4; k > 0; --k) {
                 uint256 bit = 4 * f + k - 1;
                 if (w.open & (uint256(1) << bit) == 0) continue;
-                if (!_shownToFail(w, f, k - 1, more)) break;
+                if (!_shownToFail(w, f, k - 1)) break;
                 _close(w, bit, false, BPS);
             }
         }
@@ -735,22 +793,19 @@ library LibPoolRange {
     }
 
     /// @dev Even if the rest of size k sold at the price reached, figure f
-    ///      would pay too little to pass. The rest is valued high (rounded
-    ///      up, plus the most the finish's own rounding can add), so this
-    ///      never fails a size a longer walk would pass or leave undecided.
-    ///      A whole stretch's intake is rounded down by less than 2 units
-    ///      ({_whole}), so it can pay for up to 2 units it does not count:
-    ///      a run of thin stretches can pay a small rest from intake that
-    ///      rounds to nothing. Each of the `more` stretches that can still
-    ///      follow is therefore credited 2 extra units of the rest.
-    function _shownToFail(Sale memory w, uint256 f, uint256 k, uint256 more) private pure returns (bool) {
+    ///      would pay too little to pass. No later stretch pays a unit it
+    ///      takes in more than this price, and none takes in fewer units than
+    ///      it uses ({_whole} rounds that up), so the rest is worth at most
+    ///      itself at this price; it is valued rounded up, plus the most the
+    ///      finish's own two roundings can add. So this never fails a size a
+    ///      longer walk would pass or leave undecided.
+    function _shownToFail(Sale memory w, uint256 f, uint256 k) private pure returns (bool) {
         uint256 a = w.a;
         if (w.limit >= BPS || a == 0) return false;
-        uint256 left = w.rem[k] - w.taken[f] + 2 * more;
-        uint256 most = w.down
-            ? Math.mulDiv(Math.mulDiv(left, a, Q96, Math.Rounding.Ceil), a, Q96, Math.Rounding.Ceil) + 1
-            : Math.mulDiv(Math.mulDiv(left, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil) + Q96 / a + 2;
-        return Math.mulDiv(w.paid[f] + most, BPS, w.given[k], Math.Rounding.Ceil) < BPS - w.limit;
+        (uint256 n, uint256 d) = w.down ? (a, Q96) : (Q96, a);
+        uint256 most =
+            Math.saturatingAdd(_twice(w.rem[k] - w.taken[f], n, d, Math.Rounding.Ceil), n / d + 2);
+        return _shareUp(Math.saturatingAdd(w.paid[f], most), w.given[k]) < BPS - w.limit;
     }
 
     /// @dev The price before which no size can be shown to fail. Every unit
@@ -786,11 +841,31 @@ library LibPoolRange {
     }
 
     /// @dev The value of `amountIn` of the asset, in the other token, at the
-    ///      average price `sqrtMean`: what a sale's payout is compared with.
-    function _given(uint256 amountIn, uint256 sqrtMean, bool down) private pure returns (uint256) {
-        return down
-            ? Math.mulDiv(Math.mulDiv(amountIn, sqrtMean, Q96), sqrtMean, Q96)
-            : Math.mulDiv(Math.mulDiv(amountIn, Q96, sqrtMean), Q96, sqrtMean);
+    ///      average price `sqrtMean`: what a sale's payout is compared with,
+    ///      rounded up there, and down where it is a least payment.
+    function _given(uint256 amountIn, uint256 sqrtMean, bool down, Math.Rounding r) private pure returns (uint256) {
+        return down ? _twice(amountIn, sqrtMean, Q96, r) : _twice(amountIn, Q96, sqrtMean, r);
+    }
+
+    /// @dev `x` times `n / d`, twice (a square-root price applied to an
+    ///      amount), at most the largest uint256: a pool at an extreme price
+    ///      reads as a very large value, never as a refused reading.
+    function _twice(uint256 x, uint256 n, uint256 d, Math.Rounding r) private pure returns (uint256) {
+        return _mulDivCapped(_mulDivCapped(x, n, d, r), n, d, r);
+    }
+
+    function _mulDivCapped(uint256 x, uint256 y, uint256 d, Math.Rounding r) private pure returns (uint256) {
+        (uint256 high,) = Math.mul512(x, y);
+        // At or above `d` in the high word the quotient does not fit; one
+        // below it, rounding up still might not.
+        if (high >= d - 1 && high != 0) return type(uint256).max;
+        return Math.mulDiv(x, y, d, r);
+    }
+
+    /// @dev `out` over `given` in basis points, rounded up, at most the
+    ///      largest uint256.
+    function _shareUp(uint256 out, uint256 given) private pure returns (uint256) {
+        return _mulDivCapped(out, BPS, given, Math.Rounding.Ceil);
     }
 
     /// @dev A sale's impact once the stretches it met have paid `out` and
@@ -824,13 +899,14 @@ library LibPoolRange {
                 }
                 if (rem > rest) return (false, BPS);
             }
-            out += down
-                ? Math.mulDiv(Math.mulDiv(rem, a, Q96), a, Q96, Math.Rounding.Ceil)
-                : Math.mulDiv(Math.mulDiv(rem, Q96, a, Math.Rounding.Ceil), Q96, a, Math.Rounding.Ceil);
-            uint256 least = Math.mulDiv(out, BPS, given, Math.Rounding.Ceil);
+            out = Math.saturatingAdd(
+                out,
+                down ? _twice(rem, a, Q96, Math.Rounding.Ceil) : _twice(rem, Q96, a, Math.Rounding.Ceil)
+            );
+            uint256 least = _shareUp(out, given);
             return (false, least >= BPS ? 0 : BPS - least);
         }
-        uint256 ratio = Math.mulDiv(out, BPS, given);
+        uint256 ratio = _mulDivCapped(out, BPS, given, Math.Rounding.Floor);
         return (true, ratio >= BPS ? 0 : BPS - ratio);
     }
 
@@ -853,7 +929,7 @@ library LibPoolRange {
         returns (uint256)
     {
         if (sqrtMean == 0 || limitBps >= BPS) return 0;
-        return Math.mulDiv(_given(amountIn, sqrtMean, down), BPS - limitBps, BPS);
+        return Math.mulDiv(_given(amountIn, sqrtMean, down, Math.Rounding.Floor), BPS - limitBps, BPS);
     }
 
     /// @notice An asset-side depth for PRC-552's materiality: the pool's
@@ -880,15 +956,16 @@ library LibPoolRange {
     }
 
     /// @dev One stretch from `a` to `b` at liquidity `l`, used in full: what
-    ///      it takes in (`cap`) and what it pays out (`full`).
+    ///      it takes in (`cap`, rounded up) and what it pays out (`full`,
+    ///      rounded down).
     function _whole(uint256 l, uint256 a, uint256 b, bool down) private pure returns (uint256 cap, uint256 full) {
         if (down) {
             // token0 the stretch absorbs: l * (a - b) / (a * b), in 96-bit terms.
-            cap = Math.mulDiv(Math.mulDiv(l, Q96, b), a - b, a);
+            cap = Math.mulDiv(Math.mulDiv(l, Q96, b, Math.Rounding.Ceil), a - b, a, Math.Rounding.Ceil);
             full = Math.mulDiv(l, a - b, Q96);
         } else {
             // token1 the stretch absorbs: l * (b - a).
-            cap = Math.mulDiv(l, b - a, Q96);
+            cap = Math.mulDiv(l, b - a, Q96, Math.Rounding.Ceil);
             full = Math.mulDiv(Math.mulDiv(l, Q96, a), b - a, b);
         }
     }

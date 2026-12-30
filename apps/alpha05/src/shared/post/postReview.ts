@@ -15,11 +15,15 @@
  * rule it could get wrong. While the collateral is not yet approved, the
  * dry run stops at the pull itself, which is the one refusal the approval
  * step clears; it is named as such, and the dry run after the approval is
- * the protocol's verdict on the whole request.
+ * the protocol's verdict on the whole request. An NFT is not approved: its
+ * owner sends it to its own vault first (#4988), so the send and the
+ * request are dry-run together, one after the other, before any prompt.
  */
+import { readWaitingRises, risesKey, type WaitingRises } from '../fees/waitingRises';
+import { readNewLoanFigures } from '../risk/loanFigures';
 import { readOpenLimit } from '../risk/riskChange';
 import type { Abi, PublicClient } from 'viem';
-import { OfferCreateFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
+import { OfferCreateFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, revertArgs, UNRECOGNISED } from '../eligibility/refusal';
@@ -29,7 +33,7 @@ import { CONFIG, ORACLE, readGraceSeconds, readTreasuryFeeBps, readVault, readWa
 import { readLifTerms, sameLifTerms, type LifTerms } from '../offers/initiationFee';
 import { readLateFeeSchedule, type LateFeeSchedule } from '../whatIf/whatIf';
 import { assetName, tokenAmount, type TokenMetaMap } from '../reads/tokens';
-import { askThrough } from '../tx/simulate';
+import { askThrough, type Asked } from '../tx/simulate';
 import { chainValidUntil } from '../tx/deadline';
 import { allowanceSteps } from '../tx/approval';
 import { formatBps, shortAddress } from '../ui/format';
@@ -40,15 +44,14 @@ import { CADENCE_ERRORS, cadenceRefusalText, classifyCadenceError, periodGraceLo
 import { needFromRefusal, type RiskNeed } from '../risk/riskAccess';
 import { readPostTariff, tariffBlockers, tariffKey, type PostTariff } from './tariffReview';
 import { postCall, readGuardPriced } from './guardPost';
-import { assumedProof, assumeSignedOverride } from './vaultCommit';
-import { probeTransfer, type TransferProbe } from '../nft/transferProbe';
-import { diamondMayMove, holds, readErc1155, readErc721, type Erc1155State, type Erc721State } from '../nft/nft';
+import { assumedProof, assumeSignedOverride, offerPostHash, offerSetAside, readCommitVault, sendProof } from './vaultCommit';
+import { checkSend, type TransferProbe } from '../nft/nftSendCall';
+import { nftBlockText, nftName, nftPrompts, nftRoute, nftStakeKey, readNftStake, transferBlock, type NftStake } from '../nft/nftStake';
 import { boundFromStamp, readStampBasis, sameStampBasis, type StampBasis } from '../risk/openingStamp';
 
 type Hex = `0x${string}`;
 
 export const CREATE_ABI = OfferCreateFacetABI as Abi;
-const RISK = RiskFacetABI as Abi;
 
 /** The health factor the depth-tiered regime admits a loan at: the
  *  liquidation threshold itself (1.0), as the protocol's start-of-loan check
@@ -121,13 +124,17 @@ export interface PostReview {
    *  loan fixes the share in force when it opens); null for a request, or
    *  when it could not be read. */
   protocolShareBps: bigint | null;
+  /** Announced fee rises that may count before the offer is taken; null
+   *  when they could not be read. */
+  rises: WaitingRises | null;
   /** The poster's vault; the zero address when posting opens it. */
   vault: Hex;
   /** What the wallet holds of what posting locks (the collateral for a
    *  request, the amount for an offer) and what it lets the protocol move,
    *  read at the same time as the rest. */
   holding: Holding;
-  /** #3433: a test transfer of a pledged NFT, at the holding's block. */
+  /** #3433: a test send of a pledged NFT to the vault, at the holding's
+   *  block. */
   transfer: TransferProbe;
   /** #3715: the checked rate against the warning band around the average
    *  for this term. Outside it, the post needs the creator's second
@@ -222,14 +229,10 @@ export type StartGate = { kind: 'hf'; floor: bigint; tiered: boolean } | { kind:
 
 /** The collateral as the wallet stands on it. An ERC-20 leg: the balance and
  *  allowance, and the wallet prompts the approval takes (0 when the
- *  allowance covers it, 2 when the token must be set to zero first). An
- *  ERC-721 leg (NFT-13): who holds the token and whether the protocol may
- *  move it. An ERC-1155 leg: how many of the token the wallet holds and
- *  whether the wallet already lets the protocol move the collection. */
-export type Holding =
-  | { kind: 'erc20'; funds: WalletFunds; approvalSteps: number }
-  | { kind: 'erc721'; tokenId: bigint; state: Erc721State }
-  | { kind: 'erc1155'; tokenId: bigint; quantity: bigint; state: Erc1155State };
+ *  allowance covers it, 2 when the token must be set to zero first). An NFT
+ *  leg (NFT-13): where the token is, the wallet or its own vault, and so
+ *  how it is set aside (nftStake). */
+export type Holding = { kind: 'erc20'; funds: WalletFunds; approvalSteps: number } | { kind: 'nft'; stake: NftStake };
 
 /** The token errors a pull without an approval ends in, by name and by
  *  selector (the protocol's ABI does not carry a token's errors, so viem
@@ -245,11 +248,12 @@ const PULL_ERRORS = new Set([
   'SafeERC20FailedOperation',
   '0xfb8f41b2',
   '0x5274afe7',
-  'ERC721InsufficientApproval',
-  '0x177e802f',
-  'ERC1155MissingApprovalForAll',
-  '0xe237d922',
 ]);
+
+/** The refusals the action ends in while its NFT is not in the vault yet,
+ *  or no send has named it: what the owner's own send clears, not a verdict
+ *  on the action. */
+export const UNSENT_ERRORS: ReadonlySet<string> = new Set(['DepositoryHoldingExceeded', 'CommitmentNotFree', 'CommitmentNeedsSend', 'CommitmentNotProven']);
 
 /** Reads the configured longest term, in days. */
 export async function readMaxDurationDays(client: PublicClient, diamond: Hex): Promise<bigint> {
@@ -265,16 +269,18 @@ export async function readMaxDurationDays(client: PublicClient, diamond: Hex): P
  * (a bare revert as some tokens give, an allowance message), is the pull
  * the approval step clears. The dry run after the approval is the
  * protocol's verdict on the whole request, so nothing is posted on this
- * reading alone.
+ * reading alone. `waiting` names the refusals the step still owed clears: a
+ * token pull's, or, for an NFT not sent yet, `UNSENT_ERRORS`.
  */
 export function judgeDryRun(
   outcome: { kind: 'answered' } | { kind: 'reverted'; error: unknown } | { kind: 'unreadable'; reason: string },
   allowanceCovers: boolean,
+  waiting: ReadonlySet<string> = PULL_ERRORS,
 ): CreateVerdict {
   if (outcome.kind === 'answered') return { kind: 'ok' };
   if (outcome.kind === 'unreadable') return { kind: 'unreadable', reason: outcome.reason };
   const refusal = refusalFromError(outcome.error);
-  if (!allowanceCovers && (PULL_ERRORS.has(refusal.code) || unnamed(refusal.code) || /allowance/i.test(refusal.reason))) return { kind: 'needs-approval' };
+  if (!allowanceCovers && (waiting.has(refusal.code) || unnamed(refusal.code) || /allowance/i.test(refusal.reason))) return { kind: 'needs-approval' };
   return {
     kind: 'refused',
     code: refusal.code,
@@ -344,14 +350,13 @@ export async function readLtv(client: PublicClient, diamond: Hex, borrowed: Hex,
   }
 }
 
-/** The start-of-loan limit, read live: the tunable health-factor floor
- *  (`getMinHealthFactor`, 1.2 to 2.0) while the depth-tiered regime is off;
- *  the liquidation threshold (1.0) and the tier's loan-to-value cap while it
- *  is on. */
-export async function readStartGate(client: PublicClient, diamond: Hex): Promise<StartGate> {
-  const tiered = (await client.readContract({ address: diamond, abi: CONFIG, functionName: 'getDepthTieredLtvEnabled' })) as boolean;
-  if (tiered) return { kind: 'hf', floor: HF_TIERED_FLOOR, tiered: true };
-  return { kind: 'hf', floor: (await client.readContract({ address: diamond, abi: RISK, functionName: 'getMinHealthFactor' })) as bigint, tiered: false };
+/** The start-of-loan limit, read live: the least health factor a loan on
+ *  this pair may open with now. A loan the tiers cover opens down to the
+ *  liquidation threshold (1.0), its loan-to-value cap being the limit that
+ *  counts; any other loan is held to the tunable floor (1.2 to 2.0). */
+export async function readStartGate(client: PublicClient, diamond: Hex, lending: Hex, collateral: Hex): Promise<StartGate> {
+  const { healthFloor } = await readNewLoanFigures(client, diamond, lending, collateral);
+  return { kind: 'hf', floor: healthFloor, tiered: healthFloor === HF_TIERED_FLOOR };
 }
 
 /** Whether a refusal carries no error name: a bare or unknown revert, or
@@ -366,7 +371,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   const { pair, parsed } = draft;
   const leg = pair.leg;
   const stake = stakeOf(draft.side, parsed, pair);
-  const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lateFee, lif, vault, held, protocolShareBps] = await Promise.all([
+  const [lendingClass, collateralClass, maxDurationDays, graceSeconds, lateFee, lif, vault, held, protocolShareBps, rises] = await Promise.all([
     r<AssetClass>((c) => readOpeningClass(c, diamond, pair.lending)),
     r<AssetClass>((c) => readOpeningClass(c, diamond, pair.collateral)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),
@@ -374,13 +379,14 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     r<LateFeeSchedule | null>((c) => readLateFeeSchedule(c, diamond)).catch(() => null),
     r<LifTerms>((c) => readLifTerms(c, diamond)),
     r<Hex>((c) => readVault(c, diamond, account)),
-    leg.kind === 'erc721'
-      ? r<Erc721State>((c) => readErc721(c, pair.collateral, leg.tokenId, account, diamond))
-      : leg.kind === 'erc1155'
-        ? r<Erc1155State>((c) => readErc1155(c, pair.collateral, leg.tokenId, account, diamond))
-        : r<WalletFunds>((c) => readWalletFunds(c, stake.asset, account, diamond)),
+    leg.kind === 'erc20'
+      ? r<WalletFunds>((c) => readWalletFunds(c, stake.asset, account, diamond))
+      : r<NftStake>((c) =>
+          readNftStake(c, diamond, account, { asset: pair.collateral, standard: leg.kind, tokenId: leg.tokenId, quantity: leg.kind === 'erc1155' ? leg.quantity : 1n }),
+        ),
     // Today's share: stated as such, so a failed read is said, not guessed.
     draft.side === 'lender' ? r<bigint>((c) => readTreasuryFeeBps(c, diamond)).catch(() => null) : Promise.resolve(null),
+    r<WaitingRises>((c) => readWaitingRises(c, diamond)).catch(() => null),
   ]);
   // #4475 — a request binds its borrower's stamp: the bound posted is the
   // stamp this review shows, so a loan never opens on worse figures.
@@ -388,10 +394,8 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     draft.side === 'borrower' && leg.kind === 'erc20' ? await r<StampBasis>((c) => readStampBasis(c, diamond, pair.lending, pair.collateral, [lendingClass, collateralClass])) : null;
   const params = createParams(parsed, pair, draft.expiresAt, draft.side, draft.integrator, boundFromStamp(stampBasis?.stamp ?? null));
   let holding: Holding;
-  if (leg.kind === 'erc721') {
-    holding = { kind: 'erc721', tokenId: leg.tokenId, state: held as Erc721State };
-  } else if (leg.kind === 'erc1155') {
-    holding = { kind: 'erc1155', tokenId: leg.tokenId, quantity: leg.quantity, state: held as Erc1155State };
+  if (leg.kind !== 'erc20') {
+    holding = { kind: 'nft', stake: held as NftStake };
   } else {
     const funds = held as WalletFunds;
     const approvalSteps =
@@ -400,8 +404,11 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
         : (await allowanceSteps({ accepts: (amount) => r<boolean>((c) => tokenAcceptsApproval(c, stake.asset, account, diamond, amount)) }, funds.allowance, stake.amount)).length;
     holding = { kind: 'erc20', funds, approvalSteps };
   }
-  const allowanceCovers = !needsApproval({ holding, draft, diamond });
-  const transfer = await probePledge(own, { holding, draft, diamond, account, vault: vault as Hex });
+  const nft = holding.kind === 'nft' ? { stake: holding.stake, route: nftRoute(holding.stake).kind } : null;
+  // Nothing more is owed before the post itself: the allowance covers it, or
+  // the NFT rests in the vault and a signature sets it aside.
+  let covers = nft === null ? !needsApproval({ holding, draft }) : nft.route === 'in-vault';
+  let transfer: TransferProbe = { kind: 'not-asked' };
   // The post exactly as it is sent: with a guard, the batch that arms it
   // (guardPost), so the protocol's verdict covers the guard too.
   // #3715: the band's own verdict on the checked rate, read first so a far
@@ -415,12 +422,27 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   // #3379: the creator's vault commitment is asked with the signature
   // assumed (vaultCommit): the review prompts for nothing, and the
   // send-time dry run carries the real signature.
-  const dryRun = (ack: boolean) =>
+  const signedRun = (ack: boolean) =>
     askThrough(own, async (c) => {
       const validUntil = await chainValidUntil(c, 'postOffer');
       const sent = { ...params, rateFarFromAverageAcknowledged: ack };
       return c.simulateContract({ address: diamond, ...postCall(CREATE_ABI, sent, parsed.guardBps, validUntil, assumedProof(validUntil)), account, stateOverride: assumeSignedOverride(account) });
     });
+  // #4988: an NFT the wallet sends is judged with its send: the send names
+  // this post, and the post follows it. Where the node cannot run the two in
+  // a row, the post alone is asked, which stops at the token still to arrive.
+  const sentRun = async (stake: NftStake, ack: boolean): Promise<Asked<unknown>> => {
+    const sent = { ...params, rateFarFromAverageAcknowledged: ack };
+    const [validUntil, to] = await Promise.all([r<bigint>((c) => chainValidUntil(c, 'postOffer')), r<Hex>((c) => readCommitVault(c, diamond, account))]);
+    const check = await checkSend(own, diamond, stake, to, offerPostHash(sent, offerSetAside(sent, 0n), 0n, validUntil), {
+      to: diamond,
+      ...postCall(CREATE_ABI, sent, parsed.guardBps, validUntil, sendProof(0n, validUntil)),
+    });
+    transfer = check.transfer;
+    covers = check.action !== null;
+    return check.action ?? signedRun(ack);
+  };
+  const dryRun = (ack: boolean): Promise<Asked<unknown>> => (nft?.route === 'send' ? sentRun(nft.stake, ack) : signedRun(ack));
   let dry = await dryRun(band.kind === 'outside');
   // The band moved between the read and the dry run, or could not be read:
   // the protocol's refusal names the gap, and the dry run is asked again
@@ -432,7 +454,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
       dry = await dryRun(true);
     }
   }
-  const verdict = judgeDryRun(dry, allowanceCovers);
+  const verdict = judgeDryRun(dry, covers, nft === null ? PULL_ERRORS : UNSENT_ERRORS);
   const farAck = band.kind === 'outside';
   const windows = band.kind === 'outside' ? await r<WindowAverages | null>((c) => readWindowAverages(c, diamond, pair.lending)).catch(() => null) : null;
   const rateBand: PostRateBand =
@@ -474,14 +496,14 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
           });
         })
       : Promise.resolve(null),
-    priced ? r<StartGate>((c) => readStartGate(c, diamond)).catch((): StartGate => ({ kind: 'unread' })) : Promise.resolve<StartGate>({ kind: 'none' }),
+    priced ? r<StartGate>((c) => readStartGate(c, diamond, pair.lending, pair.collateral)).catch((): StartGate => ({ kind: 'unread' })) : Promise.resolve<StartGate>({ kind: 'none' }),
     r<boolean>((c) => c.readContract({ address: diamond, abi: CONFIG, functionName: 'getPartialFillEnabled' }) as Promise<boolean>).catch(() => null),
     parsed.cadence === 0 ? Promise.resolve(null) : r<bigint>((c) => readGraceSeconds(c, diamond, BigInt(periodGraceLookupDays(parsed.cadence)))).catch(() => null),
     readPostTariff(own, diamond, parsed, pair, lendingClass),
     parsed.guardBps === null ? Promise.resolve(null) : r<boolean>((c) => readGuardPriced(c, diamond, pair.lending, pair.collateral)),
-    priced && !lender ? r<bigint | null>((c) => readOpenLimit(c, diamond, pair.collateral)).catch(() => null) : Promise.resolve(null),
+    priced && !lender ? r<bigint | null>((c) => readOpenLimit(c, diamond, pair.lending, pair.collateral)).catch(() => null) : Promise.resolve(null),
   ]);
-  const probed = probe === null ? null : judgeLimit(probe, allowanceCovers);
+  const probed = probe === null ? null : judgeLimit(probe, covers);
   const risk: PostRisk = {
     direct,
     largest,
@@ -511,6 +533,7 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
     guardPriced,
     lif,
     protocolShareBps: protocolShareBps as bigint | null,
+    rises,
     vault,
     holding,
     transfer,
@@ -519,64 +542,42 @@ export async function readPostReview(own: OwnStateClient, diamond: Hex, draft: P
   };
 }
 
-/** #3433: a request pledging an NFT the wallet holds tests its move first. */
-function probePledge(own: OwnStateClient, r: Pick<PostReview, 'holding' | 'draft' | 'diamond' | 'account' | 'vault'>): Promise<TransferProbe> {
-  const h = r.holding;
-  if (r.draft.side !== 'borrower' || h.kind === 'erc20' || collateralLack(r).kind !== 'none') return Promise.resolve({ kind: 'not-asked' });
-  return probeTransfer(own, {
-    asset: r.draft.pair.collateral,
-    standard: h.kind,
-    tokenId: h.tokenId,
-    quantity: h.kind === 'erc1155' ? h.quantity : 1n,
-    holder: r.account,
-    diamond: r.diamond,
-    vault: r.vault,
-    protocolMayMove: !needsApproval(r),
-    blockNumber: h.state.blockNumber,
-  });
-}
-
 /** What posting locks of an ERC-20, as the draft states it. */
 export function stakeOfDraft(d: PostDraft): { asset: Hex; amount: bigint } {
   return stakeOf(d.side, d.parsed, d.pair);
 }
 
-/** Whether what posting locks needs an approval step first. */
-type Standing = Pick<PostReview, 'holding' | 'draft' | 'diamond'>;
+type Standing = Pick<PostReview, 'holding' | 'draft'>;
 
+/** Whether what posting locks needs an approval step first: an ERC-20's
+ *  alone, since an NFT is sent by its owner and never approved. */
 export function needsApproval(r: Standing): boolean {
-  const h = r.holding;
-  if (h.kind === 'erc721') return !diamondMayMove(h.state, r.diamond);
-  if (h.kind === 'erc1155') return !h.state.approvedForAll;
-  return h.funds.allowance < stakeOfDraft(r.draft).amount;
+  return r.holding.kind === 'erc20' && r.holding.funds.allowance < stakeOfDraft(r.draft).amount;
 }
 
-/** The wallet prompts the approval takes: one for an ERC-721 token; for an
- *  ERC-1155 collection, two (the operator approval, and taking it back
- *  once the request settles); the allowance steps for an ERC-20. */
+/** The wallet prompts the approval takes: the allowance steps of an ERC-20. */
 export function approvalPrompts(r: Standing): number {
-  const h = r.holding;
-  if (h.kind === 'erc721') return needsApproval(r) ? 1 : 0;
-  if (h.kind === 'erc1155') return needsApproval(r) ? 2 : 0;
-  return h.approvalSteps;
+  return r.holding.kind === 'erc20' ? r.holding.approvalSteps : 0;
 }
 
-/** The wallet prompts posting asks for: the approval steps when needed,
- *  the signature of the vault commitment (#3379, moves nothing), the
- *  request itself, and the tariff's own transaction when chosen. */
+/** The wallet prompts posting asks for: what sets the stake aside (for an
+ *  ERC-20 the approval steps when needed and the signature of the vault
+ *  commitment, #3379, which moves nothing; for an NFT its send, with the
+ *  vault's creation when there is none, or that signature), the request
+ *  itself, and the tariff's own transaction when chosen. */
 export function promptCount(r: Standing): number {
-  return 2 + approvalPrompts(r) + (r.draft.parsed.tariff !== null ? 1 : 0);
+  const aside = r.holding.kind === 'nft' ? nftPrompts(r.holding.stake) : 1 + approvalPrompts(r);
+  return aside + 1 + (r.draft.parsed.tariff !== null ? 1 : 0);
 }
 
-/** What the wallet lacks of what posting locks: an ERC-20 shortfall in
- *  base units (the collateral, or a lender's amount), for an ERC-721 token that it does not exist or is held elsewhere,
- *  or for an ERC-1155 token how many of it the wallet is short. */
-export type Lack = { kind: 'none' } | { kind: 'amount'; missing: bigint } | { kind: 'no-token' } | { kind: 'not-held' } | { kind: 'units'; missing: bigint };
+/** What the wallet lacks of what posting locks: an ERC-20 shortfall in base
+ *  units (the collateral, or a lender's amount), or an NFT that nothing can
+ *  set aside as it stands (`nftBlockText` says why). */
+export type Lack = { kind: 'none' } | { kind: 'amount'; missing: bigint } | { kind: 'nft' };
 
-export function collateralLack(r: Pick<PostReview, 'holding' | 'draft' | 'account'>): Lack {
+export function collateralLack(r: Pick<PostReview, 'holding' | 'draft'>): Lack {
   const h = r.holding;
-  if (h.kind === 'erc721') return h.state.owner === null ? { kind: 'no-token' } : holds(h.state, r.account) ? { kind: 'none' } : { kind: 'not-held' };
-  if (h.kind === 'erc1155') return h.state.balance < h.quantity ? { kind: 'units', missing: h.quantity - h.state.balance } : { kind: 'none' };
+  if (h.kind === 'nft') return nftRoute(h.stake).kind === 'blocked' ? { kind: 'nft' } : { kind: 'none' };
   const missing = shortfall(h.funds.balance, stakeOfDraft(r.draft).amount);
   return missing > 0n ? { kind: 'amount', missing } : { kind: 'none' };
 }
@@ -602,20 +603,11 @@ export function postBlockers(r: PostReview, meta: TokenMetaMap | null, copy: Pic
     const stake = stakeOfDraft(r.draft);
     const amt = (v: bigint) => tokenAmount(v, stake.asset, meta, copy.format);
     out.push(copy.format(k.blockShortfall, { have: amt(h.funds.balance), missing: amt(lack.missing), need: amt(stake.amount) }));
-  } else if ((lack.kind === 'no-token' || lack.kind === 'not-held') && h.kind === 'erc721') {
-    out.push(copy.format(lack.kind === 'no-token' ? 'request.blockNoToken' : 'request.blockNotHeld', { id: String(h.tokenId) }));
-  } else if (lack.kind === 'units' && h.kind === 'erc1155') {
-    out.push(copy.format('request.blockUnits', { have: String(h.state.balance), need: String(h.quantity), id: String(h.tokenId) }));
-  }
-  // #3433: a token that would not move is refused before anything is built.
-  if (r.transfer.kind === 'refused' && h.kind !== 'erc20') {
-    out.push(
-      copy.format(r.transfer.by === 'protocol' ? 'request.blockTransferProtocol' : 'request.blockTransferHolder', {
-        id: String(h.tokenId),
-        reason: r.transfer.reason,
-        block: String(r.transfer.blockNumber),
-      }),
-    );
+  } else if (h.kind === 'nft') {
+    const why = nftBlockText(h.stake, copy);
+    if (why !== null) out.push(why);
+    // #3433: a token that would not move is refused before anything is built.
+    if (r.transfer.kind === 'refused') out.push(transferBlock(h.stake, r.transfer, copy));
   }
   // A risk-access refusal comes before the pull, so the shortfall never
   // explains it; it is named with the step that clears it (ACC-RISK).
@@ -650,7 +642,7 @@ export function postBlockers(r: PostReview, meta: TokenMetaMap | null, copy: Pic
   else if (guardUnpriced) out.push(copy.text('request.blockGuardUnpriced'));
   else if (r.verdict.kind === 'refused' && r.verdict.schedule !== undefined)
     out.push(copy.format('request.blockSchedule', { reason: cadenceRefusalText(r.verdict.schedule, unit || copy.text('home.exposureUnit'), copy) }));
-  else if (r.verdict.kind === 'refused' && lack.kind === 'none') out.push(copy.format(k.blockRefused, { reason: r.verdict.reason }));
+  else if (r.verdict.kind === 'refused' && lack.kind === 'none' && r.transfer.kind !== 'refused') out.push(copy.format(k.blockRefused, { reason: r.verdict.reason }));
   if (r.verdict.kind === 'unreadable') out.push(copy.format(k.blockUnread, { reason: r.verdict.reason }));
   out.push(...tariffBlockers(r.tariff, copy, r.draft.side));
   return out;
@@ -675,13 +667,16 @@ export function changedBetween(a: PostReview, b: PostReview, copy: Pick<CopyAcce
     a.periodGraceSeconds !== b.periodGraceSeconds ||
     !sameLifTerms(a.lif, b.lif) ||
     a.maxDurationDays !== b.maxDurationDays ||
-    a.protocolShareBps !== b.protocolShareBps
+    a.protocolShareBps !== b.protocolShareBps ||
+    risesKey(a.rises) !== risesKey(b.rises)
   )
     return copy.text('request.changedConfig');
   if (tariffKey(a.tariff) !== tariffKey(b.tariff)) return copy.text('request.changedTariff');
   if (a.guardPriced !== b.guardPriced) return copy.text('request.changedGuardPriced');
-  if (lackKey(collateralLack(a)) !== lackKey(collateralLack(b)) || needsApproval(a) !== needsApproval(b) || approvalPrompts(a) !== approvalPrompts(b))
-    return copy.text(a.holding.kind === 'erc20' ? 'accept.changedFunds' : 'request.changedToken');
+  if (a.holding.kind === 'nft' && b.holding.kind === 'nft') {
+    if (nftStakeKey(a.holding.stake) !== nftStakeKey(b.holding.stake) || a.transfer.kind !== b.transfer.kind) return copy.text('request.changedToken');
+  } else if (lackKey(collateralLack(a)) !== lackKey(collateralLack(b)) || needsApproval(a) !== needsApproval(b) || approvalPrompts(a) !== approvalPrompts(b))
+    return copy.text('accept.changedFunds');
   if (a.vault.toLowerCase() !== b.vault.toLowerCase()) return copy.text('accept.changedVault');
   if (bandKey(a.rateBand) !== bandKey(b.rateBand)) return copy.text('termAverage.changedBand');
   // #4475 — the bound the request posts is the stamp the receipt shows,
@@ -708,7 +703,7 @@ function riskKey(r: PostRisk): string {
 }
 
 function lackKey(l: Lack): string {
-  return l.kind === 'amount' || l.kind === 'units' ? `${l.kind}:${l.missing}` : l.kind;
+  return l.kind === 'amount' ? `amount:${l.missing}` : l.kind;
 }
 
 /** A loan-to-value read as the receipt states it; a worthless collateral is
@@ -746,7 +741,5 @@ export async function readPostFormInputs(client: PublicClient, diamond: Hex, acc
  *  empty for an ERC-20 leg, which is named by its amount. */
 export function lockedName(h: Holding, collateral: Hex, meta: TokenMetaMap | null, format: CopyAccess['format']): string {
   const asset = assetName(collateral, meta);
-  if (h.kind === 'erc721') return format('asset.nft', { asset, id: String(h.tokenId) });
-  if (h.kind === 'erc1155') return format('asset.nft1155', { asset, id: String(h.tokenId), amount: String(h.quantity) });
-  return '';
+  return h.kind === 'erc20' ? '' : nftName(h.stake, asset, format);
 }

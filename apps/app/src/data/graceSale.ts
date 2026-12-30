@@ -10,7 +10,7 @@
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
-import type { Address, PublicClient } from 'viem';
+import { maxUint256, type Address, type PublicClient } from 'viem';
 import {
   gracePostureBlock,
   graceWillRetry,
@@ -39,6 +39,7 @@ export interface GraceSaleOrder {
   startPrice: bigint;
   minPrice: bigint;
   floorNow: bigint;
+  /** Zero, and not a price, while `fill.blocks` holds `priceWaits`. */
   priceNow: bigint;
   guardedBound: bigint;
   route: number;
@@ -49,15 +50,15 @@ export interface GraceSaleOrder {
    *  (`GraceSaleFacet.requireIntentFillAllowed` and the fill hook) that do
    *  not depend on the buyer or the price paid: the position moved since
    *  posting (for good), the default route turned to a sale for a whole-lot
-   *  order by anyone, the recovery time after a sequencer outage for an
-   *  order by anyone, and the holder's position lock for the holder's own
+   *  order by anyone, a sequencer outage or its recovery time, a price the
+   *  network does not vouch for now (an order by anyone), and the holder's position lock for the holder's own
    *  order (an order by anyone is a forced close, which a lock never stops). `unknownChecks` names the checks whose read failed:
    *  never rounded to either answer. The end time is the card's, against
    *  the clock it renders with. */
   fill: GraceFillVerdict;
 }
 
-export type GraceFillBlock = 'moved' | 'routeSale' | 'outage' | 'locked';
+export type GraceFillBlock = 'moved' | 'routeSale' | 'outage' | 'locked' | 'priceWaits';
 
 export interface GraceFillVerdict {
   blocks: GraceFillBlock[];
@@ -69,8 +70,9 @@ const SIZING_SIZED_TO_NEED = 1;
 /** `LibProtectedAccount.PositionExit.Held`: the holder's positions, and the
  *  collateral behind them, may not leave by a step the holder chose. */
 const POSITION_EXIT_HELD = 2;
-/** `LibDefaultRoute.Route.Sale`. */
-const ROUTE_SALE = 0;
+/** `LibDefaultRoute.Route`, by name: a route is never read by its number
+ *  alone. `graceSale.test.ts` holds it to the contract's own list. */
+export const DEFAULT_ROUTE = { Sale: 0, InKind: 1, Refused: 2, LastResort: 3 } as const;
 
 /** `LibPositionNFT.RouteReason.SwapToRepayIntent`, the route every grace
  *  sale order is bound to. */
@@ -90,6 +92,10 @@ export interface GraceSaleState {
   /** The holder opted out of the order by anyone. */
   optedOut: boolean;
   floorNow: bigint;
+  /** When the holder's own order may be posted: a time, already past when it
+   *  may be now, or `locked` while the holder's account is locked. An order
+   *  by anyone never waits. */
+  holderOpensAt: number | 'locked';
   order: GraceSaleOrder | null;
 }
 
@@ -124,21 +130,23 @@ export async function readGraceSale(
     if (isFunctionDoesNotExistRevert(err)) {
       return {
         supported: false, enabled: false, dueAt: 0, graceEnd: 0, anyoneDeadline: 0,
-        allowed: false, optedOut: false, floorNow: 0n, order: null,
+        allowed: false, optedOut: false, floorNow: 0n, holderOpensAt: 0, order: null,
       };
     }
     throw err;
   }
   const [w, v] = await Promise.all([
-    call('graceSaleWindow', [loanId]) as Promise<readonly [bigint, bigint, bigint, boolean, boolean, bigint]>,
+    call('graceSaleWindow', [loanId]) as Promise<readonly [bigint, bigint, bigint, boolean, boolean, bigint, bigint]>,
     call('getGraceSale', [loanId]) as Promise<{
       live: boolean; byAnyone: boolean; orderHash: `0x${string}`; lot: bigint; startTime: bigint;
       endTime: bigint; startPrice: bigint; minPrice: bigint; floorNow: bigint; priceNow: bigint;
       guardedBound: bigint; route: number; sizing: number; namedTaker: Address; namedTakerRefused: boolean;
+      priceWaits: boolean;
     }>,
   ]);
   const fill: GraceFillVerdict = { blocks: [], unknownChecks: [] };
   if (v.live) {
+    if (v.priceWaits) fill.blocks.push('priceWaits');
     const check = async (name: GraceFillBlock, blocked: () => Promise<boolean>) => {
       const r: FlowMoved = await chainRouteVerdict(blocked);
       if (r === 'yes') fill.blocks.push(name);
@@ -159,15 +167,13 @@ export async function readGraceSale(
       v.byAnyone && Number(v.sizing) !== SIZING_SIZED_TO_NEED
         ? check('routeSale', async () => {
             const [readable, route] = (await call('graceSaleRouteNow', [loanId])) as readonly [boolean, number];
-            return readable && Number(route) === ROUTE_SALE;
+            return readable && Number(route) === DEFAULT_ROUTE.Sale;
           })
         : Promise.resolve(),
-      v.byAnyone
-        ? check('outage', async () => {
-            const [, windowEnd] = (await call('getSequencerOutageWindow')) as readonly [bigint, bigint];
-            return Number(windowEnd) > Math.floor(Date.now() / 1000);
-          })
-        : Promise.resolve(),
+      check('outage', async () => {
+        const [, windowEnd] = (await call('getSequencerOutageWindow')) as readonly [bigint, bigint];
+        return Number(windowEnd) > Math.floor(Date.now() / 1000);
+      }),
     ]);
   }
   return {
@@ -179,6 +185,7 @@ export async function readGraceSale(
     allowed: w[3],
     optedOut: w[4],
     floorNow: w[5],
+    holderOpensAt: w[6] === maxUint256 ? 'locked' : Number(w[6]),
     order: v.live
       ? {
           byAnyone: v.byAnyone,

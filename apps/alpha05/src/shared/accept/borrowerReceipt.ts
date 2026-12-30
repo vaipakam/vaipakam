@@ -12,7 +12,8 @@ import { allInRow } from '../offers/allInRow';
 import type { Receipt } from '../receipt/types';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan } from '../ui/format';
-import { cadenceText, needsApproval, promptCount, valueRows, ZERO, ZERO_HASH, type AcceptReview } from './acceptReview';
+import { counterpartyText } from '../offers/parties';
+import { cadenceText, needsApproval, parallelSaleText, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
 import { sourceLabel } from './acceptSource';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { dueSection } from '../repay/dueLine';
@@ -172,19 +173,7 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
       text(!o.allowsPrepayListing ? 'accept.prepayListingNo' : o.collateralAssetType === ASSET_ERC20 ? 'accept.prepayListingNotNft' : 'accept.prepayListingYes'),
       true,
     ),
-    textRow(
-      'accept.rowParallelSale',
-      text(
-        !o.allowsParallelSale
-          ? 'accept.parallelNo'
-          : o.collateralAssetType === ASSET_ERC20
-            ? 'accept.parallelNotNft'
-            : o.parallelSaleOrderHash === ZERO_HASH
-              ? 'accept.parallelYes'
-              : 'accept.parallelLive',
-      ),
-      true,
-    ),
+    textRow('accept.rowParallelSale', parallelSaleText(r, copy), true),
     textRow(
       'accept.rowRefinance',
       o.refinanceTargetLoanId === 0n ? text('accept.refinanceNone') : format('accept.refinanceLoan', { id: o.refinanceTargetLoanId.toString() }),
@@ -201,7 +190,7 @@ export function borrowerReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy
     },
     {
       label: text('accept.rowLender'),
-      value: { kind: 'text', text: o.creator },
+      value: { kind: 'text', text: counterpartyText(r.counterparty, copy) },
       binding: false,
     },
     {

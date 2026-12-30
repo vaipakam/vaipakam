@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
 import {LibTestTermsCut} from "./helpers/LibTestTermsCut.sol";
+import {LibTestLoanClockCut} from "./helpers/LibTestLoanClockCut.sol";
 import {LibTestAcceptTermsCut} from "./helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "./helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.sol"; // #4475
@@ -148,6 +149,11 @@ contract WorkflowComplianceAndRejection is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
     }
 
@@ -346,6 +352,7 @@ contract WorkflowComplianceAndRejection is Test {
         });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
+        cuts = LibTestLoanClockCut.withLoanClock(cuts);
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
         )); // #3734, #3635 A
@@ -360,6 +367,8 @@ contract WorkflowComplianceAndRejection is Test {
 
         // Initialize diamond services
         LibTestVaultBeacon.install(address(diamond), address(this));
+        // An NFT an owner sends to its vault is booked by the depository.
+        LibTestVaultBeacon.installDepository(address(diamond));
         LibTestPositionNFT.install(address(diamond), address(this));
         LibTestVaultBeacon.setTreasury(address(diamond), address(diamond));
         AdminFacet(address(diamond)).setZeroExProxy(makeAddr("zeroEx"));
@@ -396,10 +405,10 @@ contract WorkflowComplianceAndRejection is Test {
 
         // Risk params for mockUsdc
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(address(mockUsdc), 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(address(mockUsdc), 8000);
         // Risk params for mockWeth (used as distinct collateral asset after SelfCollateralizedOffer invariant)
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(address(mockWeth), 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(address(mockWeth), 8000);
 
         // Mock oracle: mockUsdc = Liquid, $1 price
         mockLiquidity(address(mockUsdc), LibVaipakam.LiquidityStatus.Liquid);

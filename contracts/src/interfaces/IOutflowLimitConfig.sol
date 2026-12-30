@@ -25,6 +25,9 @@ interface IOutflowLimitConfig {
     /// @param nftRefill      Seconds for that count to refill from empty.
     /// @param numeraire      The unit of account the values are stated in
     ///                       (the price guard's `NUMERAIRE_SYMBOL`).
+    /// @param lastWait       The longest further wait of a held withdrawal,
+    ///                       in seconds after its own release time. Kept in
+    ///                       the withdrawal's row when it is made.
     struct Limits {
         uint256 threshold;
         uint64 delay;
@@ -35,8 +38,26 @@ interface IOutflowLimitConfig {
         uint64 nftCap;
         uint64 nftRefill;
         bytes32 numeraire;
+        uint64 lastWait;
     }
+
+    /// @notice The two rooms one ERC-20 may have in its own units, on top of
+    ///         those in the unit of account: what one vault, and all vaults
+    ///         together, may send of it to wallets when full, and the seconds
+    ///         each takes to refill from empty. All zero = the asset has none.
+    struct UnitRoom {
+        uint128 vaultCap;
+        uint64 vaultRefill;
+        uint128 platformCap;
+        uint64 platformRefill;
+    }
+
+    /// @notice The rooms of `asset` in its own units, all zero for none.
+    function unitRoom(address asset) external view returns (UnitRoom memory);
 
     /// @notice Every live setting.
     function limits() external view returns (Limits memory);
+
+    /// @notice How many trusted withdrawal addresses one vault may hold.
+    function trustedMost() external view returns (uint64);
 }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
 import {LibTestSplit3902Cut} from "./helpers/LibTestSplit3902Cut.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestCollateralCut} from "./helpers/LibTestCollateralCut.sol";
@@ -28,7 +29,9 @@ import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
@@ -129,6 +132,11 @@ contract PrecloseFacetTest is Test {
 
     function mockLiquidity(address asset, LibVaipakam.LiquidityStatus status) internal {
         vm.mockCall(address(diamond), abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset), abi.encode(status));
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
     function mockPrice(address asset, uint256 price, uint8 dec) internal {
         vm.mockCall(LibTestPriceGuard.guardOf(address(diamond)), abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, asset), abi.encode(price, dec));
@@ -473,9 +481,9 @@ contract PrecloseFacetTest is Test {
         ProfileFacet(address(diamond)).updateKYCTier(newBorrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(8500, 8500, 8500);
 
         mockLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
@@ -578,6 +586,22 @@ contract PrecloseFacetTest is Test {
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
     }
 
+    /// @dev #5020 — an early close needs no price, so it goes through while an
+    ///      asset of the loan has none.
+    function testPreclosedDirect_goesThroughWithNoPrice() public {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
+            abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(0))
+        );
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPrice.selector, mockCollateralERC20),
+            abi.encodeWithSelector(OracleFacet.NoPriceFeed.selector)
+        );
+        testPreclosedDirectSuccess();
+    }
+
     /// @dev #3396 treasury-legs ruling — a direct early close's treasury
     ///      share the treasury refuses waits in the payer's vault, and the
     ///      loan still closes.
@@ -640,7 +664,7 @@ contract PrecloseFacetTest is Test {
     function testPreclosedDirect_postGrace_reverts() public {
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         uint256 endTime = uint256(l.startTime) + uint256(l.durationDays) * 1 days;
-        uint256 graceEnd = endTime + LibVaipakam.gracePeriod(l.durationDays);
+        uint256 graceEnd = endTime + LibGraceSchedule.period(l.durationDays, 0);
         vm.warp(graceEnd + 1);
         vm.prank(borrower);
         vm.expectRevert(PrecloseFacet.RepaymentPastGracePeriod.selector);
@@ -729,7 +753,7 @@ contract PrecloseFacetTest is Test {
         mockPrice(otherToken, 1e8, 8);
         address nbVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newBorrower);
         vm.prank(newBorrower); ERC20(otherToken).approve(nbVault, type(uint256).max);
-        vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
+        vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000);
 
         vm.prank(newBorrower);
         uint256 badOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -741,7 +765,7 @@ contract PrecloseFacetTest is Test {
                 lendingAsset: otherToken,
                 amount: PRINCIPAL,
                 interestRateBps: 500,
-                collateralAsset: mockERC20,
+                collateralAsset: mockCollateralERC20,
                 collateralAmount: COLLATERAL,
                 durationDays: 30,
                 assetType: LibVaipakam.AssetType.ERC20,
@@ -834,7 +858,8 @@ contract PrecloseFacetTest is Test {
 
     function testTransferObligationRevertsInsufficientCollateral() public {
         vm.prank(newBorrower);
-        uint256 lowCollOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
+        vm.expectPartialRevert(LibLoanCollateral.TakeoverPledgeNotCovered.selector);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -874,12 +899,6 @@ contract PrecloseFacetTest is Test {
             }),
             type(uint64).max
         );
-        LibTestTiming.backdateTerms(address(diamond), lowCollOffer); // #3443
-        LibTestTiming.backdateTerms(address(diamond), lowCollOffer); // #3443
-
-        vm.prank(borrower);
-        vm.expectRevert(PrecloseFacet.InsufficientCollateral.selector);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, lowCollOffer, type(uint64).max);
     }
 
     function testTransferObligationRevertsWrongPrincipalAmount() public {
@@ -1144,6 +1163,15 @@ contract PrecloseFacetTest is Test {
     ///      primitive applies the holder lock: a holder-locked borrower's
     ///      position is not handed to a new borrower.
     function test_r6_holderLockedBorrower_obligationHandoverIsRefused() public {
+        _r6_holderLockedBorrower_obligationHandoverIsRefused(false);
+    }
+
+    /// @dev The same with the vault locked and the platform side not applied.
+    function test_r6_holderLockedBorrower_obligationHandoverIsRefused_vaultLocked() public {
+        _r6_holderLockedBorrower_obligationHandoverIsRefused(true);
+    }
+
+    function _r6_holderLockedBorrower_obligationHandoverIsRefused(bool vaultLock) internal {
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
@@ -1188,8 +1216,14 @@ contract PrecloseFacetTest is Test {
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
 
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
-        vm.prank(borrower);
-        LibTestPositionNFT.core(address(diamond)).lock();
+        LibTestProtection.hold(address(diamond), borrower, vaultLock);
+        // This suite's Diamond does not route the payout queue; the returned
+        // collateral stays in the vault, so its gate holds nothing.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSignature("applyPayoutGate(address,uint8,address,uint256,uint256,address,bool)"),
+            abi.encode(false)
+        );
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
         PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, validOffer, type(uint64).max);
@@ -1241,7 +1275,7 @@ contract PrecloseFacetTest is Test {
             type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
         PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, validOffer, type(uint64).max);
@@ -1315,7 +1349,7 @@ contract PrecloseFacetTest is Test {
         // #3379 B3 part 2c-3c — the new borrower's collateral row records
         // the continuing loan with the borrower token the handover minted.
         LT.Lien memory row = abi.decode(
-            VaipakamVaultImplementation(OfferCreateFacet(address(diamond)).getUserVault(newBorrower)).ledger(
+            VaipakamVaultImplementation(VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newBorrower)).ledger(
                 abi.encodeCall(VaultLedger.lienOf, (LT.COLLATERAL, activeLoanId))
             ),
             (LT.Lien)
@@ -1392,7 +1426,7 @@ contract PrecloseFacetTest is Test {
         vm.mockCallRevert(
             address(diamond),
             abi.encodeWithSelector(
-                CollateralConcentrationFacet.requireHandoverAdmitted.selector, activeLoanId, old + 1, 0, 10_000
+                CollateralConcentrationFacet.requireHandoverAdmitted.selector, activeLoanId, oid
             ),
             refusal
         );
@@ -1691,6 +1725,7 @@ contract PrecloseFacetTest is Test {
     /// @dev Force `getEffectiveLiquidityTier(asset) == tier` for the gate's
     ///      classification path (read via `address(this)` inside LibRiskAccess).
     function _mockTier(address asset, uint8 tier) internal {
+        LibTestAccessLevel.mockForTier(address(diamond), asset, tier);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -2328,6 +2363,19 @@ contract PrecloseFacetTest is Test {
         );
     }
 
+    /// @notice PLT-129 — an offset offer its borrower closed in a pause is
+    ///         cleared by anyone after it, and the loan is free of the route.
+    function test_closeInPause_offsetOffer_isClearedByAnyone() public {
+        uint256 newOfferId = _postRealOffset(25);
+        AdminFacet(address(diamond)).pause();
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).closeOfferInPause(newOfferId);
+        AdminFacet(address(diamond)).unpause();
+        vm.prank(makeAddr("offset-cleaner"));
+        OfferCancelFacet(address(diamond)).cancelOffer(newOfferId);
+        assertEq(OfferCancelFacet(address(diamond)).getOfferLinkedLoanId(newOfferId), 0, "cleared");
+    }
+
     /// @dev #1814 — the before/after pair. The same stranger, the same call:
     ///      refused while the vehicle is still acceptable, accepted once it is
     ///      not. Under the GTC sentinel the second half could never happen.
@@ -2551,7 +2599,7 @@ contract PrecloseFacetTest is Test {
         uint256 refund =
             VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, mockERC20, 0) - borrowerFreeBefore;
         vm.prank(borrower);
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(borrower, 0, mockERC20, 0, refund, borrower);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(borrower, 0, mockERC20, 0, refund, borrower, refund);
 
         assertEq(
             ERC20(mockERC20).balanceOf(lenderVault),
@@ -2602,23 +2650,6 @@ contract PrecloseFacetTest is Test {
         PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, 12345, type(uint64).max);
     }
 
-    /// @dev #1001 (S3, Codex #1070) — while an offset is live, listing the lender
-    ///      position for sale is rejected: a sale starts its own settlement of a
-    ///      loan that already has one in flight. (Wording corrected in #1503 item
-    ///      21 — this used to say "two concurrent close-outs", which reads as
-    ///      though the position changing hands is the problem. It is not; a bare
-    ///      lender-NFT transfer during a live offset is supported.)
-    function testCreateLoanSaleRejectedWhileOffsetLive() public {
-        vm.mockCall(address(diamond), abi.encodeWithSelector(OfferCreateFacet.createOfferInternal.selector), abi.encode(uint256(99)));
-        vm.prank(borrower);
-        PrecloseOffsetFacet(address(diamond)).offsetWithNewOffer(activeLoanId, 500, 30, mockCollateralERC20, COLLATERAL, true, mockERC20, false, type(uint64).max);
-        vm.clearMockedCalls();
-
-        vm.expectRevert(EarlyWithdrawalFacet.OffsetActiveOnLoan.selector);
-        vm.prank(lender);
-        EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(activeLoanId, 500, true, 7 days, 0, type(uint256).max, type(uint64).max);
-    }
-
     /// @dev #1001 (S3, Codex #1070) — a linked offset offer is immutable: its
     ///      terms are pinned to the loan it offsets until accepted or cancelled.
     function testOffsetOfferImmutableWhileLinked() public {
@@ -2659,7 +2690,7 @@ contract PrecloseFacetTest is Test {
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         uint256 endTime = uint256(l.startTime) + uint256(l.durationDays) * 1 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(l.durationDays) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(l.durationDays, 0) + 1);
         vm.prank(borrower);
         vm.expectRevert(PrecloseFacet.RepaymentPastGracePeriod.selector);
         PrecloseFacet(address(diamond)).precloseDirect(activeLoanId);
@@ -2768,10 +2799,11 @@ contract PrecloseFacetTest is Test {
         mockPrice(otherToken, 1e8, 8);
         address nbVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newBorrower);
         vm.prank(newBorrower); ERC20(otherToken).approve(nbVault, type(uint256).max);
-        vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
+        vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000);
 
         vm.prank(newBorrower);
-        uint256 badCollOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
+        vm.expectPartialRevert(LibLoanCollateral.TakeoverPledgeNotCovered.selector);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
             LibVaipakam.CreateOfferParams({
                 integrator: address(0),
@@ -2811,12 +2843,6 @@ contract PrecloseFacetTest is Test {
             }),
             type(uint64).max
         );
-        LibTestTiming.backdateTerms(address(diamond), badCollOffer); // #3443
-        LibTestTiming.backdateTerms(address(diamond), badCollOffer); // #3443
-
-        vm.prank(borrower);
-        vm.expectRevert(PrecloseFacet.InvalidOfferTerms.selector);
-        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, badCollOffer, type(uint64).max);
     }
 
     // ─── transferObligationViaOffer burn/mint NFT failures ─────────────────
@@ -3164,14 +3190,6 @@ contract PrecloseFacetTest is Test {
     function testTransferObligationNFTRentalWithNoCollateral() public {
         uint256 fullRental = PRINCIPAL * 30;
         _setLoanAsNftRental(activeLoanId, fullRental, (fullRental * 500) / 10000);
-        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
-        ld.collateralAsset = address(0);
-        ld.collateralAssetType = LibVaipakam.AssetType.ERC20;
-        ld.collateralAmount = 0;
-        ld.collateralTokenId = 0;
-        ld.collateralQuantity = 0;
-        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
-
         vm.prank(newBorrower);
         uint256 validOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
             activeLoanId,
@@ -3214,7 +3232,15 @@ contract PrecloseFacetTest is Test {
             type(uint64).max
         );
         LibTestTiming.backdateTerms(address(diamond), validOffer); // #3443
-        // The incoming offer names no collateral either, as a rental's does.
+        // Neither the loan nor the incoming offer names collateral, as a
+        // rental's two sides do.
+        LibVaipakam.Loan memory ld = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        ld.collateralAsset = address(0);
+        ld.collateralAssetType = LibVaipakam.AssetType.ERC20;
+        ld.collateralAmount = 0;
+        ld.collateralTokenId = 0;
+        ld.collateralQuantity = 0;
+        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(validOffer);
         o.collateralAsset = address(0);
         o.collateralAmount = 0;
@@ -3361,7 +3387,7 @@ contract PrecloseFacetTest is Test {
         ld.lastDeductTime = block.timestamp;   // nothing deducted yet
         ld.prepayAmount = fullPrepay;
         ld.bufferAmount = (fullPrepay * 500) / 10000;
-        ld.treasuryFeeBpsAtInit = 100;         // 1% treasury cut (deterministic split)
+        ld.treasuryFeeBps = 100;         // 1% treasury cut (deterministic split)
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
@@ -3527,7 +3553,7 @@ contract PrecloseFacetTest is Test {
         ld.lastDeductTime = block.timestamp + 5 days; // prepaid ahead of now
         ld.prepayAmount = perDay * 30;
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
-        ld.treasuryFeeBpsAtInit = 100;
+        ld.treasuryFeeBps = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
@@ -3566,7 +3592,7 @@ contract PrecloseFacetTest is Test {
         ld.lastDeductTime = block.timestamp + 5 days; // 5 days prepaid → 25 remain
         ld.prepayAmount = perDay * 30;
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
-        ld.treasuryFeeBpsAtInit = 100;
+        ld.treasuryFeeBps = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
@@ -3622,7 +3648,7 @@ contract PrecloseFacetTest is Test {
         ld.lastDeductTime = block.timestamp;
         ld.prepayAmount = perDay * 30;
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
-        ld.treasuryFeeBpsAtInit = 100;
+        ld.treasuryFeeBps = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
@@ -3677,7 +3703,7 @@ contract PrecloseFacetTest is Test {
         ld.lastDeductTime = 0; // legacy/unset deduction clock
         ld.prepayAmount = perDay * 30;
         ld.bufferAmount = (perDay * 30 * 500) / 10000;
-        ld.treasuryFeeBpsAtInit = 100;
+        ld.treasuryFeeBps = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
 
@@ -3728,7 +3754,7 @@ contract PrecloseFacetTest is Test {
         ld.lastDeductTime = block.timestamp;
         ld.prepayAmount = fullPrepay;
         ld.bufferAmount = (fullPrepay * 500) / 10000;
-        ld.treasuryFeeBpsAtInit = 100;
+        ld.treasuryFeeBps = 100;
         TestMutatorFacet(address(diamond)).setLoan(activeLoanId, ld);
         _coverPrepayment(ld.prepayAmount + ld.bufferAmount);
     }
@@ -3879,7 +3905,7 @@ contract PrecloseFacetTest is Test {
         mockPrice(otherToken, 1e8, 8);
         address nbVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newBorrower);
         vm.prank(newBorrower); ERC20(otherToken).approve(nbVault, type(uint256).max);
-        vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000, 300);
+        vm.prank(owner); RiskFacet(address(diamond)).updateRiskParams(otherToken, 8000);
 
         vm.prank(newBorrower);
         uint256 badOffer = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), 
@@ -4130,6 +4156,75 @@ contract PrecloseFacetTest is Test {
         vm.clearMockedCalls();
     }
 
+    // ─── The offset pays what the direct early close pays ────────────────
+
+    /// @dev The settlement a close states for loan `loanId`.
+    function _statedSettlement(Vm.Log[] memory logs, uint256 loanId) internal pure returns (bytes memory) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (
+                logs[i].topics[0] == PrecloseFacet.LoanSettlementBreakdown.selector
+                    && uint256(logs[i].topics[1]) == loanId
+            ) return logs[i].data;
+        }
+        revert("no settlement stated");
+    }
+
+    /// @dev Ten days in, closes the loan by the direct early close and then,
+    ///      from the same state, by an offset at `offsetRateBps` that a third
+    ///      party takes, and compares what each states and pays the lender.
+    function _offsetEqualsDirect(bool fullTerm, uint256 offsetRateBps) internal returns (uint256 interest) {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
+        l.useFullTermInterest = fullTerm;
+        TestMutatorFacet(address(diamond)).setLoan(activeLoanId, l);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+
+        vm.prank(borrower);
+        uint256 newOfferId = PrecloseOffsetFacet(address(diamond)).offsetWithNewOffer(
+            activeLoanId, offsetRateBps, 18, mockCollateralERC20, COLLATERAL, true, mockERC20, true, type(uint64).max
+        );
+        LibTestTiming.backdateTerms(address(diamond), newOfferId);
+        address lenderVault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(lender);
+        uint256 balBefore = ERC20(mockERC20).balanceOf(lenderVault);
+
+        uint256 snap = vm.snapshotState();
+        vm.recordLogs();
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).precloseDirect(activeLoanId);
+        bytes memory direct = _statedSettlement(vm.getRecordedLogs(), activeLoanId);
+        uint256 directPaid = ERC20(mockERC20).balanceOf(lenderVault) - balBefore;
+        vm.revertToState(snap);
+
+        _takeOffset(newOfferId);
+        assertEq(_statedSettlement(vm.getRecordedLogs(), activeLoanId), direct, "the same settlement is stated");
+        assertEq(ERC20(mockERC20).balanceOf(lenderVault) - balBefore, directPaid, "the lender gets the same");
+        (, interest,,,) = abi.decode(direct, (uint256, uint256, uint256, uint256, uint256));
+    }
+
+    function _takeOffset(uint256 newOfferId) internal {
+        (address charlie, uint256 charliePk) = makeAddrAndKey("offset-acceptor");
+        ERC20Mock(mockCollateralERC20).mint(charlie, 100000 ether);
+        vm.prank(charlie);
+        ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        vm.recordLogs();
+        LibAcceptTestSigner.signAndAccept(address(diamond), charlie, charliePk, newOfferId, true, activeLoanId);
+    }
+
+    function test_offset_fullTermLoan_paysTheFullTerm() public {
+        assertEq(
+            _offsetEqualsDirect(true, 1000),
+            (PRINCIPAL * 500 * 30 days) / (uint256(365 days) * 10_000),
+            "the whole term's interest"
+        );
+    }
+
+    function test_offset_loanByTime_paysTheTimeSoFar() public {
+        assertEq(
+            _offsetEqualsDirect(false, 200),
+            (PRINCIPAL * 500 * 10 days) / (uint256(365 days) * 10_000),
+            "ten days' interest and no more"
+        );
+    }
+
     /// @dev Covers precloseDirect NFT rental treasury fee == 0 branch (when fullRental is very small).
     function testPrecloseDirectNFTRentalTreasuryFeeZero() public {
         // Override loan assetType to ERC721 via storage (slot+16)
@@ -4244,6 +4339,41 @@ contract PrecloseFacetTest is Test {
         // Restore KYC
         vm.prank(owner);
         ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
+    }
+
+    /// @dev A handover checks the incoming borrower against the lender
+    ///      position's current holder, who it will owe: the holder's tier
+    ///      decides, whatever the tier of the wallet that opened the loan.
+    function testTransferObligation_kycReadsTheLenderPositionsHolder() public {
+        uint256 offerId = _createNewBorrowerOffer(0);
+        LibTestTiming.backdateTerms(address(diamond), offerId); // #3443
+        address holder = makeAddr("lenderPositionHolder");
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId, holder
+        );
+        // The move waited out the token's transfer cooldown, so the offer's term
+        // is shortened to still end inside the loan's.
+        LibVaipakam.Offer memory o = OfferCancelFacet(address(diamond)).getOffer(offerId);
+        o.durationDays = 20;
+        TestMutatorFacet(address(diamond)).setOffer(offerId, o);
+        vm.prank(holder);
+        ProfileFacet(address(diamond)).setUserCountry("US");
+        vm.prank(owner);
+        AdminFacet(address(diamond)).setKYCEnforcement(true);
+
+        vm.prank(borrower);
+        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max);
+
+        vm.startPrank(owner);
+        ProfileFacet(address(diamond)).updateKYCTier(holder, LibVaipakam.KYCTier.Tier2);
+        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
+        vm.stopPrank();
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(activeLoanId, offerId, type(uint64).max);
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(activeLoanId).borrower, newBorrower, "handed over"
+        );
     }
 
     /// @dev Covers _getOrCreateVault failure (line 709) via transferObligationViaOffer

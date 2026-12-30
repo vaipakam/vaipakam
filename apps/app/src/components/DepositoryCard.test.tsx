@@ -124,10 +124,10 @@ afterEach(async () => {
 describe('the vault card’s withdrawal', () => {
   it('asks the limit about exactly the typed amount, and sends an amount it lets through', async () => {
     await draw();
-    expect(state.asked.at(-1)).toEqual([OWNER, 0, TOKEN, 50n]);
+    expect(state.asked.at(-1)).toEqual([OWNER, 0, TOKEN, 50n, OWNER]);
     expect(host.querySelector('[data-testid="withdrawal-note"]')).toBeNull();
     await press(copy.depository.withdraw);
-    expect(state.writes).toEqual([['withdrawFromVault', [OWNER, 0, TOKEN, 0n, 50n, OWNER]]]);
+    expect(state.writes).toEqual([['withdrawFromVault', [OWNER, 0, TOKEN, 0n, 50n, OWNER, 50n]]]);
   });
   it('says the whole amount waits before the user signs, and names the button for it', async () => {
     state.waits = [2, 0n, 86_400n];
@@ -163,6 +163,6 @@ describe('the vault card’s withdrawal', () => {
     expect(state.writes).toEqual([]);
     state.fresh = null;
     await press(copy.depository.withdrawRecovery);
-    expect(state.writes).toEqual([['escapeWithdraw', [0, TOKEN, 0n, 50n]]]);
+    expect(state.writes).toEqual([['escapeWithdraw', [0, TOKEN, 0n, 50n, RECOVERY]]]);
   });
 });

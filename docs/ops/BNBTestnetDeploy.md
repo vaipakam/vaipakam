@@ -206,28 +206,10 @@ payment-token mode".
 
 ---
 
-## 5. Set the discount ETH price asset (mirror-side §5)
+## 5. (no step)
 
-`ConfigureVPFIBuy.s.sol` is canonical-only by design (rate/caps are
-authoritative on Base) — it reverts on chainId 97. Mirror chains only
-need the discount math's price-asset pointer, which we set via direct
-`cast send`:
-
-```bash
-DIAMOND=$(jq -r .diamond deployments/bnb-testnet/addresses.json)
-# The Diamond's WETH stand-in (§2), never WBNB: the asset is priced by ETH/USD.
-WETH=$(jq -r .weth deployments/bnb-testnet/addresses.json)
-cast send $DIAMOND "setVPFIDiscountETHPriceAsset(address)" $WETH \
-  --private-key $ADMIN_PRIVATE_KEY --rpc-url $BNB_TESTNET_RPC_URL --legacy
-```
-
-Verify:
-
-```bash
-cast call $DIAMOND "getVPFIBuyConfig()(uint256,uint256,uint256,uint256,bool,address)" \
-  --rpc-url $BNB_TESTNET_RPC_URL
-# Last field = the WETH stand-in (0x6D87...102d on the live Diamond)
-```
+The fee discount needs no price on a mirror chain or on Base: it lowers a
+fee in the asset the fee is taken in.
 
 ---
 

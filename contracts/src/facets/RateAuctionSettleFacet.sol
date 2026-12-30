@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibRateAuction} from "../libraries/LibRateAuction.sol";
+import {LibOpeningAssets} from "../libraries/LibOpeningAssets.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -22,6 +23,7 @@ import {OfferMatchFacet} from "./OfferMatchFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {RateAuctionFacet} from "./RateAuctionFacet.sol";
 import {RiskAccessFacet} from "./RiskAccessFacet.sol";
+import {CollateralConcentrationFacet} from "./CollateralConcentrationFacet.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 
@@ -103,19 +105,19 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     );
 
     /// @notice A filled bid's loan did not open for a reason that is the
-    ///         bid's own (AUC-063a): its money, its bidder flagged, its Terms
-    ///         or risk standing, its own limits. `reason` is the refusal as
-    ///         raised. Nothing moved; its turn is spent, the settle goes on
-    ///         to the next bid, and this bid's money may be released at once.
+    ///         bid's own (AUC-063a): its bidder is flagged, locked or replaced,
+    ///         or at its own lending limit. `reason` is the refusal as raised.
+    ///         Nothing moved; its turn is spent, the settle goes on to the
+    ///         next bid named, and this bid's money may be released at once.
     event RateAuctionBidSkipped(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
 
-    /// @notice A filled bid's loan could not open for a reason the bid
-    ///         shares with the auction (the pair's price, the borrower, a
-    ///         paused asset, or any refusal not known to be the bid's own):
-    ///         no turn is spent, the settle stops here and the next call
-    ///         tries this bid again (AUC-063a). `reason` is the refusal as
-    ///         raised.
-    event RateAuctionSettleWaiting(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
+    /// @notice A filled bid's loan could not open now, for a reason not known
+    ///         to be the bid's own (the pair's price or risk level, the
+    ///         borrower, a paused asset). Nothing changed: no turn is spent,
+    ///         the settle goes on to the next bid named, and any later call
+    ///         may name this bid again until the end time (AUC-063a).
+    ///         `reason` is the refusal as raised.
+    event RateAuctionBidNotOpened(uint256 indexed auctionId, uint256 indexed bidId, bytes reason);
 
     /// @notice Every filled bid has had its turn: `loansOpened` loans opened
     ///         and `bidsSkipped` were skipped. The collateral no loan took may
@@ -132,8 +134,8 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     /// @notice The network's sequencer is down or in its recovery period
     ///         (AUC-066): no loan opens until it ends, at `windowEnd`.
     error RateAuctionSequencerOutage(uint256 windowEnd);
-    /// @notice This bid is not one the close filled in this auction, or its
-    ///         loan has already opened.
+    /// @notice This bid is not one the close filled in this auction, it has
+    ///         already had its turn, or the call names it twice.
     error AuctionBidNotToSettle(uint256 bidId);
     /// @notice A settle call asked for more bids than one call may take
     ///         (`limit`, a governed setting), or for none.
@@ -143,7 +145,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     /// @notice One bid's turn in a settle call: `outcome` is
     ///         `LibRateAuction.SETTLE_OPENED` (with `loanId`),
-    ///         `SETTLE_SKIPPED` or `SETTLE_WAITING` (with the refusal in
+    ///         `SETTLE_SKIPPED` or `SETTLE_NOT_OPENED` (with the refusal in
     ///         `reason`, as the matching event states it).
     struct SettleOutcome {
         uint256 bidId;
@@ -218,11 +220,6 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         a.clearingLeft = fill - below;
         a.partialBidId = partialBidId;
         a.remainderUnfilled = remainder;
-        // The settle takes the filled bids in this order: from the lowest
-        // rate up to the clearing step, each step's bids in joining order.
-        uint16 last = a.stepCount - 1;
-        a.settleStep = last;
-        a.settleNext = s.rateAuctionStepQueue[auctionId][last].head;
         emit RateAuctionClosed(
             auctionId, LibRateAuction.rateOf(a, step), fill, total, ids, fills, partialBidId, remainder
         );
@@ -290,22 +287,25 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     // ─── Settle ───────────────────────────────────────────────────────────
 
-    /// @notice Open the loans of the next `count` filled bids (AUC-060 to
+    /// @notice Open the loans of the filled bids `bidIds` names (AUC-060 to
     ///         AUC-067). Anyone may call it after the close and before the
     ///         end time, except a wallet on a sanctions list; while a list
-    ///         cannot be read nobody settles. The bids are taken in the close's order, from the
-    ///         lowest rate up to the clearing step and on each step earliest
-    ///         first, so the caller chooses only how many, never which. A
-    ///         bid whose loan cannot open for a reason of its own is skipped
-    ///         and reported, and the call goes on; a refusal it shares with
-    ///         the auction spends no turn, and the call stops at that bid
-    ///         for the next call to try again (AUC-063a). A call takes at
-    ///         most the governed batch ({getRateAuctionSettleBatch}), and
-    ///         fewer if asked; the next call goes on from where it stopped.
+    ///         cannot be read nobody settles. Every filled bid's rate, amount
+    ///         and collateral were fixed by the close, so the order in which
+    ///         loans open changes none of them, and the caller names the bids:
+    ///         one that cannot open now holds back no other. A call names at
+    ///         most the governed batch ({getRateAuctionSettleBatch}); it is
+    ///         refused whole when a bid it names is not one the close filled
+    ///         in this auction, has had its turn, or is named twice.
+    ///         Each loan opens in a step of its own. One that cannot open for
+    ///         a reason of the bid's own is skipped and its turn is spent;
+    ///         any other refusal is reported and changes nothing, and the bid
+    ///         may be named again until the end time (AUC-063a).
     /// @return opened   How many loans opened.
     /// @return done     Whether every filled bid has now had its turn.
-    /// @return outcomes Each turn taken, in order, as its event states it.
-    function settleRateAuction(uint256 auctionId, uint256 count)
+    /// @return outcomes What became of each bid named, in the order named, as
+    ///                  its event states it.
+    function settleRateAuction(uint256 auctionId, uint256[] calldata bidIds)
         external
         nonReentrant
         whenNotPaused
@@ -316,21 +316,29 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         LibVaipakam.assertMayOpenScreen(msg.sender);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.RateAuction storage a = _auction(s, auctionId);
-        if (a.status != LibRateAuction.STATUS_CLOSED || a.settleDone || LibRateAuction.ended(a)) {
+        if (a.status != LibRateAuction.STATUS_CLOSED || LibRateAuction.settled(a) || LibRateAuction.ended(a)) {
             revert RateAuctionNotSettleable(auctionId);
         }
+        uint256 count = bidIds.length;
         uint256 limit = _settleBatch(s);
         if (count == 0 || count > limit) revert RateAuctionSettleBatchTooLarge(limit, count);
         if (LibLoanClock.inOutageWindow()) {
             (, uint256 windowEnd) = LibLoanClock.outageWindow();
             revert RateAuctionSequencerOutage(windowEnd);
         }
+        // All of them first, so a call that names a wrong bid does nothing.
+        for (uint256 i; i < count; ++i) {
+            uint256 bidId = bidIds[i];
+            _requireToSettle(a, s.auctionBids[bidId], auctionId, bidId);
+            for (uint256 j; j < i; ++j) {
+                if (bidIds[j] == bidId) revert AuctionBidNotToSettle(bidId);
+            }
+        }
         outcomes = new SettleOutcome[](count);
-        uint256 n;
-        for (; n < count; ++n) {
-            uint256 bidId = _nextFilledBid(s, a, auctionId);
-            if (bidId == 0) break;
-            outcomes[n].bidId = bidId;
+        for (uint256 i; i < count; ++i) {
+            uint256 bidId = bidIds[i];
+            SettleOutcome memory o = outcomes[i];
+            o.bidId = bidId;
             // Each loan in its own call, so one that cannot open undoes only
             // its own steps.
             // slither-disable-next-line low-level-calls
@@ -338,52 +346,43 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
                 address(this).call(abi.encodeCall(this.settleAuctionBid, (auctionId, bidId)));
             if (ok) {
                 ++opened;
-                outcomes[n].outcome = LibRateAuction.SETTLE_OPENED;
-                outcomes[n].loanId = abi.decode(ret, (uint256));
-            } else if (_bidAtFault(ret, s.auctionBids[bidId].bidder)) {
+                o.outcome = LibRateAuction.SETTLE_OPENED;
+                o.loanId = abi.decode(ret, (uint256));
+                continue;
+            }
+            o.reason = ret;
+            if (_bidAtFault(ret, s.auctionBids[bidId].bidder)) {
                 // Its turn is spent: the borrowing gives up the place it kept
                 // for this loan, and the bid's money may be released.
                 s.auctionBids[bidId].state = LibRateAuction.BID_SKIPPED;
                 ++a.bidsSkipped;
-                outcomes[n].outcome = LibRateAuction.SETTLE_SKIPPED;
-                outcomes[n].reason = ret;
+                o.outcome = LibRateAuction.SETTLE_SKIPPED;
                 emit RateAuctionBidSkipped(auctionId, bidId, ret);
             } else {
-                // Shared: the cursor goes back to this bid, no turn is spent.
-                a.settleNext = uint64(bidId);
-                outcomes[n].outcome = LibRateAuction.SETTLE_WAITING;
-                outcomes[n].reason = ret;
-                emit RateAuctionSettleWaiting(auctionId, bidId, ret);
-                ++n;
-                break;
+                o.outcome = LibRateAuction.SETTLE_NOT_OPENED;
+                emit RateAuctionBidNotOpened(auctionId, bidId, ret);
             }
         }
-        // slither-disable-next-line assembly
-        assembly ("memory-safe") {
-            mstore(outcomes, n)
-        }
-        if (!a.settleDone) _nextFilledBid(s, a, auctionId, false);
-        done = a.settleDone;
-        if (done) {
-            emit RateAuctionSettleFinished(auctionId, a.loansOpened, a.bidsSkipped);
-        }
+        done = LibRateAuction.settled(a);
+        if (done) emit RateAuctionSettleFinished(auctionId, a.loansOpened, a.bidsSkipped);
     }
 
     /// @dev Whether a refusal is the bid's own (AUC-063a): one of the
-    ///      refusals that name a wallet, naming the bidder. Every other
-    ///      refusal, including those naming the borrower and any not listed
-    ///      here, is shared, so a bid is never skipped for a reason that is
-    ///      not its own.
+    ///      refusals below, naming the bidder. Every other refusal, including
+    ///      those naming the borrower and any not listed here, leaves the bid
+    ///      as it was, so a bid is never skipped for a reason that is not its
+    ///      own. A pair that asks for a higher risk level than the bidder
+    ///      committed with is not the bid's own: the pair changed, not the
+    ///      bidder, and it may change back. The list holds facts of the
+    ///      bidder's own wallet only, never a market reading or a refusal the
+    ///      caller can bring about by the moment or the gas it chooses; an
+    ///      empty answer, such as a call that ran out of gas, matches nothing.
+    ///      A bid passed over holds back no other, so the list stays short.
     function _bidAtFault(bytes memory ret, address bidder) private pure returns (bool) {
         if (ret.length < 36) return false;
         bytes4 sel = bytes4(ret);
         if (
-            sel != bytes4(keccak256("SanctionedAddress(address)")) && sel != LibTerms.TermsNotAccepted.selector
-                && sel != LibRiskAccess.RiskTierTooLow.selector
-                && sel != LibRiskAccess.IlliquidPairNotConsented.selector
-                && sel != LibRiskAccess.MidTierPairNotAcknowledged.selector
-                && sel != LibEncumbrance.LendingBalanceInsufficient.selector
-                && sel != LibLendingBalance.LendingSlotLimitReached.selector
+            sel != bytes4(keccak256("SanctionedAddress(address)")) && sel != LibLendingBalance.LendingSlotLimitReached.selector
                 && sel != LibLendingBalance.LendingClosingDayLimitReached.selector
                 // The bidder's own protected account, locked or retired since
                 // it bid (RateAuctionDesign.md section 5: it stops only that
@@ -397,50 +396,6 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             who := mload(add(ret, 36))
         }
         return who == uint256(uint160(bidder));
-    }
-
-    /// @dev The next filled bid in the close's order, taken (the cursor moves
-    ///      past it), or 0 once every filled bid has had its turn, which
-    ///      marks the settle done.
-    function _nextFilledBid(LibVaipakam.Storage storage s, LibVaipakam.RateAuction storage a, uint256 auctionId)
-        private
-        returns (uint256)
-    {
-        return _nextFilledBid(s, a, auctionId, true);
-    }
-
-    /// @dev With `take` false the cursor only moves to the next filled bid
-    ///      (past empty steps), so a call that took the last one reports the
-    ///      settle done. Empty steps cost a read each, at most the ladder's
-    ///      256 over the whole settle.
-    function _nextFilledBid(
-        LibVaipakam.Storage storage s,
-        LibVaipakam.RateAuction storage a,
-        uint256 auctionId,
-        bool take
-    ) private returns (uint256) {
-        uint16 step = a.settleStep;
-        uint64 id = a.settleNext;
-        while (id == 0) {
-            if (step == a.clearingStep) {
-                a.settleStep = step;
-                a.settleDone = true;
-                return 0;
-            }
-            --step;
-            id = s.rateAuctionStepQueue[auctionId][step].head;
-        }
-        a.settleStep = step;
-        LibVaipakam.AuctionBid storage b = s.auctionBids[id];
-        // On the clearing step the filled bids are the front of the queue;
-        // the first with no fill ends the settle.
-        if (step == a.clearingStep && b.fill == 0) {
-            a.settleNext = id;
-            a.settleDone = true;
-            return 0;
-        }
-        a.settleNext = take ? b.nextInStep : id;
-        return take ? id : 0;
     }
 
     /// @notice One filled bid's loan. The Diamond's own step, called by
@@ -459,10 +414,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
         LibVaipakam.AuctionBid storage b = s.auctionBids[bidId];
-        uint256 amount = _fillOf(a, b);
-        if (b.auctionId != auctionId || b.state != LibRateAuction.BID_STANDING || amount == 0) {
-            revert AuctionBidNotToSettle(bidId);
-        }
+        uint256 amount = _requireToSettle(a, b, auctionId, bidId);
         // The fill moves from the bid's lien to the fill lien in one step, so
         // it is never free; the match core releases it in the step that
         // delivers it (#3851). The rest of a bid filled in part is free
@@ -490,6 +442,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         LibRateAuction.bindSettle(auctionId, bidId);
         // Both sides are built in the call and never rest on the book (#3851).
         LibVaipakam.Offer memory lenderSide = LibIntentFill.buildValue(p, b.bidder);
+        LibOpeningAssets.agreeBothLiquid(lenderSide);
         p.offerType = LibVaipakam.OfferType.Borrower;
         p.integrator = a.integrator; // the borrower's, carried on every loan (AUC-062)
         // #4475 — the bound on the opening stamp the borrower stated at the
@@ -498,8 +451,9 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         p.minLiquidationLtvBps = a.minLiquidationLtvBps;
         p.maxLiqDiscountBps = a.maxLiqDiscountBps;
         LibVaipakam.Offer memory borrowerSide = LibIntentFill.buildValue(p, a.borrower);
+        LibOpeningAssets.agreeBothLiquid(borrowerSide);
         loanId = OfferMatchFacet(address(this)).matchCoreValues(
-            lenderSide, borrowerSide, collateral, address(0), LibVaipakam.LoanSource.RateAuction, bytes32(bidId)
+            lenderSide, borrowerSide, address(0), LibVaipakam.LoanSource.RateAuction, bytes32(bidId)
         );
         LibRateAuction.clearSettle();
         b.state = LibRateAuction.BID_LOAN_OPENED;
@@ -513,6 +467,18 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         }
         ++a.loansOpened;
         emit RateAuctionLoanOpened(auctionId, bidId, loanId, b.bidder, amount, collateral, rateBps, borrowingId);
+    }
+
+    /// @dev The one rule for a bid a settle may name: of this auction, filled
+    ///      by the close, and not yet had its turn. Returns its fill.
+    function _requireToSettle(
+        LibVaipakam.RateAuction storage a,
+        LibVaipakam.AuctionBid storage b,
+        uint256 auctionId,
+        uint256 bidId
+    ) private view returns (uint256 amount) {
+        if (b.auctionId == auctionId && b.state == LibRateAuction.BID_STANDING) amount = _fillOf(a, b);
+        if (amount == 0) revert AuctionBidNotToSettle(bidId);
     }
 
     /// @dev What the close filled of a bid: all of it below the clearing step
@@ -618,7 +584,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             // A lower step index is a higher rate: above the clearing step.
             reason = LibRateAuction.RELEASE_ABOVE_CLEARING;
         } else if (a.status == LibRateAuction.STATUS_CLOSED && b.state == LibRateAuction.BID_SKIPPED) {
-            // Its turn in the settle came and its loan did not open.
+            // It had its turn in the settle and its loan did not open.
             reason = LibRateAuction.RELEASE_NOT_LENT;
         } else if (a.status == LibRateAuction.STATUS_CLOSED && b.step == a.clearingStep && b.fill == 0) {
             // On the clearing step behind the bids that used what was left,
@@ -648,7 +614,7 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
             LibRateAuction.uncount(s, a);
         } else if (a.status == LibRateAuction.STATUS_LAPSED) {
             reason = LibRateAuction.RELEASE_LAPSED;
-        } else if (a.status == LibRateAuction.STATUS_CLOSED && a.settleDone) {
+        } else if (a.status == LibRateAuction.STATUS_CLOSED && LibRateAuction.settled(a)) {
             // Every filled bid has had its turn: what no loan took.
             reason = LibRateAuction.RELEASE_NOT_LENT;
         } else {
@@ -672,26 +638,114 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
 
     // ─── Admission ────────────────────────────────────────────────────────
 
-    /// @notice The refusals every party committing to an auction shares
-    ///         (AUC-016, AUC-035): the pair (two different ERC-20s, neither
-    ///         answering as an NFT, both liquid and priced, the asset lent not
-    ///         priced by an exchange rate), a flagged or locked account, a
-    ///         wallet not current on the Terms or on a closing network, a
-    ///         paused asset, and a pair the party's risk-access standing does
-    ///         not admit. Returns when `party` may commit; reverts with the
-    ///         first refusal otherwise.
-    /// @dev    The one host of the rule: `RateAuctionFacet`'s open, bid and
-    ///         improve and their previews self-call it, so refresh the two
-    ///         facets together. A view: it reads and holds nothing.
-    /// @param party           The borrower opening or the lender bidding.
+    /// @notice The refusals an opening meets (AUC-016): the pair (two
+    ///         different ERC-20s, neither answering as an NFT, both liquid and
+    ///         priced, the asset lent not priced by an exchange rate), a
+    ///         flagged or locked account, a wallet not current on the Terms or
+    ///         on a closing network, a paused asset, and a pair the borrower's
+    ///         risk-access standing does not admit. Returns when `borrower`
+    ///         may open; reverts with the first refusal otherwise.
+    /// @dev    With {requireAuctionBidder}, the one host of the admission
+    ///         rules: `RateAuctionFacet`'s open, bid and improve and their
+    ///         previews self-call them, so refresh the two facets together. A
+    ///         view: it reads and holds nothing.
+    /// @param borrower        The wallet opening the auction.
     /// @param lendingAsset    The auction's lending asset.
     /// @param collateralAsset The auction's collateral asset.
-    function requireAuctionParty(address party, address lendingAsset, address collateralAsset) external view {
+    function requireAuctionOpener(address borrower, address lendingAsset, address collateralAsset) external view {
+        requireAuctionPairLiquid(lendingAsset, collateralAsset);
+        _requireCommitting(borrower, lendingAsset, collateralAsset);
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            RiskAccessFacet(address(this)).requireActorMayTransact(
+                borrower, LibRiskAccess.fungiblePair(lendingAsset, collateralAsset)
+            );
+        }
+    }
+
+    /// @notice The refusals a bid or an improvement meets (AUC-035): a flagged
+    ///         or locked account, a wallet not current on the Terms or on a
+    ///         closing network, a paused asset, and a bidder whose risk-access
+    ///         standing does not admit the pair at the level it asked for when
+    ///         the auction opened, or now where that is lower.
+    /// @dev    No market reading refuses a bid (#5078): whether the pair is
+    ///         liquid, its risk level and its opening figures may move after
+    ///         the open and move back, so a bid is taken and each loan is
+    ///         tested when it opens. {previewAuctionLoan} says what stands in
+    ///         its way now.
+    /// @param auctionId The auction bid in; the caller has checked it exists.
+    /// @param bidder    The lender bidding or improving.
+    function requireAuctionBidder(uint256 auctionId, address bidder) external view {
+        LibVaipakam.RateAuction storage a = LibVaipakam.storageSlot().rateAuctions[auctionId];
+        address lendingAsset = a.lendingAsset;
+        address collateralAsset = a.collateralAsset;
+        _requireCommitting(bidder, lendingAsset, collateralAsset);
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            RiskAccessFacet(address(this)).requireActorAtOpenedLevel(
+                bidder, LibRiskAccess.fungiblePair(lendingAsset, collateralAsset), a.openedLevel
+            );
+        }
+    }
+
+    /// @notice Refuses an auction on two assets that are not two different,
+    ///         liquid ones (AUC-007). A price that cannot be trusted now
+    ///         refuses with its own error.
+    function requireAuctionPairLiquid(address lendingAsset, address collateralAsset) public view {
         if (
             lendingAsset == collateralAsset || lendingAsset == address(0) || collateralAsset == address(0)
                 || OracleFacet(address(this)).checkLiquidity(lendingAsset) != LibVaipakam.LiquidityStatus.Liquid
                 || OracleFacet(address(this)).checkLiquidity(collateralAsset) != LibVaipakam.LiquidityStatus.Liquid
         ) revert RateAuctionFacet.RateAuctionPairNotEligible(lendingAsset, collateralAsset);
+    }
+
+    /// @notice What would keep a loan between the auction's borrower and
+    ///         `bidder` from opening if it opened now, of what the market can
+    ///         change after the auction opened: each entry is the refusal as
+    ///         raised, and none means none of these stands in the way.
+    ///         In this order: the two assets are liquid; the opening figures
+    ///         are inside the borrower's limits; the pair's risk level admits
+    ///         the borrower as it committed; and it admits `bidder` as it
+    ///         stands now.
+    /// @dev    Not the whole of what a loan's opening tests: the health of the
+    ///         loan and each party's own state are asked when it opens.
+    function previewAuctionLoan(uint256 auctionId, address bidder) external view returns (bytes[] memory blockers) {
+        LibVaipakam.RateAuction storage a = _auction(LibVaipakam.storageSlot(), auctionId);
+        LibRiskAccess.PairId memory pair = LibRiskAccess.fungiblePair(a.lendingAsset, a.collateralAsset);
+        blockers = new bytes[](4);
+        uint256 n = _addRefusal(
+            blockers, 0, abi.encodeCall(this.requireAuctionPairLiquid, (a.lendingAsset, a.collateralAsset))
+        );
+        n = _addRefusal(
+            blockers,
+            n,
+            abi.encodeCall(
+                CollateralConcentrationFacet.requireOpeningStampInside,
+                (a.collateralAsset, a.lendingAsset, a.minLiquidationLtvBps, a.maxLiqDiscountBps)
+            )
+        );
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            n = _addRefusal(
+                blockers,
+                n,
+                abi.encodeCall(RiskAccessFacet.requireCommittedStanding, (a.borrower, a.riskStanding, pair))
+            );
+            n = _addRefusal(blockers, n, abi.encodeCall(RiskAccessFacet.requireActorMayTransact, (bidder, pair)));
+        }
+        // slither-disable-next-line assembly
+        assembly ("memory-safe") {
+            mstore(blockers, n)
+        }
+    }
+
+    /// @dev Ask one check of the Diamond and keep its refusal, if any.
+    function _addRefusal(bytes[] memory list, uint256 n, bytes memory question) private view returns (uint256) {
+        (bool ok, bytes memory refusal) = LibFacet.tryCrossFacetView(question);
+        if (ok) return n;
+        list[n] = refusal;
+        return n + 1;
+    }
+
+    /// @dev What the borrower at its open and a bidder at its bid both pass.
+    function _requireCommitting(address party, address lendingAsset, address collateralAsset) private view {
         LibAssetKind.requireFungible(lendingAsset);
         LibAssetKind.requireFungible(collateralAsset);
         // A token priced by an exchange rate may be collateral but never the
@@ -702,20 +756,6 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         LibTerms.requireMayOpen(party);
         LibFacet.requireAssetNotPaused(lendingAsset);
         LibFacet.requireAssetNotPaused(collateralAsset);
-        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
-            RiskAccessFacet(address(this)).requireActorMayTransact(
-                party,
-                LibRiskAccess.PairId({
-                    lendAsset: lendingAsset,
-                    lendType: LibVaipakam.AssetType.ERC20,
-                    lendTokenId: 0,
-                    collAsset: collateralAsset,
-                    collType: LibVaipakam.AssetType.ERC20,
-                    collTokenId: 0,
-                    prepayAsset: address(0)
-                })
-            );
-        }
     }
 
     /// @notice What every wallet setting money aside for an auction must pass,
@@ -724,8 +764,8 @@ contract RateAuctionSettleFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     ///         is not locked or retired, and a network that is not closing.
     ///         Returns when `party` may; reverts with the first refusal.
     /// @dev    The Terms are not asked here: a borrower adding collateral is
-    ///         bound by its opening already, and {requireAuctionParty} asks
-    ///         them of a party that commits. A view: it holds nothing.
+    ///         bound by its opening already, and the two admission rules above
+    ///         ask them of a party that commits. A view: it holds nothing.
     /// @param party The borrower opening or adding collateral, or the lender
     ///              bidding or improving.
     function requireMayFundAuction(address party) external view {

@@ -6,11 +6,12 @@
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { encodeAbiParameters, encodeEventTopics, hashTypedData, keccak256, concat, toBytes, type Abi, type Log } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, hashTypedData, keccak256, concat, toBytes, ContractFunctionRevertedError, type Abi, type Log, type PublicClient } from 'viem';
 import { describe, expect, it } from 'vitest';
 import { VaultDepositoryFacetABI } from '@vaipakam/contracts/abis';
 import { copy as catalogue } from '../../content/copy';
 import {
+  adoptCall,
   ADOPTION_ACK_HASH,
   ADOPTION_ACK_TEXT,
   ADOPTION_TYPES,
@@ -23,6 +24,7 @@ import {
   barredBy,
   disownRecorded,
   disownStops,
+  readSourceScreen,
   type AdoptReview,
   type RecoverFacts,
 } from './adopt';
@@ -57,7 +59,6 @@ const facts = (over: Partial<RecoverFacts> = {}): RecoverFacts => ({
     retired: false,
     controller: '0x0000000000000000000000000000000000000000',
   },
-  eoaStyle: true,
   paused: false,
   screenSet: true,
   ackMatches: true,
@@ -133,7 +134,6 @@ describe('what stops adopting and disowning', () => {
     expect(adoptStops(facts(), copy)).toEqual([]);
     expect(adoptStops(facts({ vault: null }), copy)[0]).toContain('no vault');
     expect(adoptStops(facts({ protection: { ...facts().protection!, retired: true } }), copy)[0]).toContain('retired');
-    expect(adoptStops(facts({ eoaStyle: false }), copy)[0]).toContain('contract account');
     expect(adoptStops(facts({ ban: { source: FROM, screen: 'flagged' } }), copy)[0]).toContain('barred');
     expect(adoptStops(facts({ ban: 'unread' }), copy)[0]).toContain('could not be read');
     expect(adoptStops(facts({ opening: 'flagged' }), copy)[0]).toContain('flags this wallet');
@@ -157,18 +157,24 @@ describe('what stops adopting and disowning', () => {
     expect(barredBy(unread)).toBeNull();
     expect(banLifted(unread)).toBeNull();
     expect(adoptStops(unread, copy)[0]).toContain('cannot say now');
+    // Only a second screen refuses it: no bar, and the reason is the source.
+    const second = facts({ ban: { source: FROM, screen: 'refused' }, opening: 'flagged' });
+    expect(barredBy(second)).toBeNull();
+    expect(banLifted(second)).toBeNull();
+    expect(adoptStops(second, copy)[0]).toContain('not barred');
   });
 
-  it('leaves disowning open to a replaced wallet, a contract account, a barred vault and a pause', () => {
+  it('leaves disowning open to a barred vault and a pause', () => {
     const f = facts({
-      protection: { ...facts().protection!, retired: true },
-      eoaStyle: false,
       ban: { source: FROM, screen: 'flagged' },
       paused: true,
       screenSet: false,
     });
     expect(disownStops(f, copy)).toEqual([]);
     expect(disownStops(facts({ untracked: 0n }), copy)).toHaveLength(1);
+    // The account's manager disowns: not a wallet a replacement retired.
+    expect(disownStops(facts({ protection: { ...facts().protection!, retired: true } }), copy)[0]).toContain('replaced it');
+    expect(disownStops(facts({ protection: null }), copy)).toHaveLength(1);
     expect(disownStops(facts({ vault: null }), copy)[0]).toContain('no vault');
   });
 
@@ -184,9 +190,38 @@ describe('what stops adopting and disowning', () => {
     const amount = (v: bigint) => v.toString();
     expect(adoptBlockers(review({}), copy, amount)).toEqual([]);
     expect(adoptBlockers(review({ sourceScreen: 'flagged' }), copy, amount)[0]).toContain('flags this source');
+    expect(adoptBlockers(review({ sourceScreen: 'refused' }), copy, amount)[0]).toContain('Nothing is recorded');
     expect(adoptBlockers(review({ sourceScreen: 'unavailable' }), copy, amount)[0]).toContain('cannot answer');
     expect(adoptBlockers(review({ sourceScreen: 'unset' }), copy, amount)[0]).toContain('no sanctions screen set');
     expect(adoptBlockers(review({ draft: { subject: facts().subject, amount: 501n, source: FROM } }), copy, amount)[0]).toContain('no more can be adopted');
+  });
+});
+
+describe('the screen’s answer for a source', () => {
+  const LIST = '0x000000000000000000000000000000000000f1a6' as Hex;
+  /** Answers by function name; `null` reverts. */
+  const client = (answers: Record<string, unknown>) =>
+    ({
+      readContract: async ({ functionName }: { functionName: string }) => {
+        const v = answers[functionName];
+        if (v !== null) return v;
+        throw new ContractFunctionRevertedError({ abi: [], functionName });
+      },
+    }) as unknown as PublicClient;
+  const read = (own: boolean | null, whole: boolean | null, oracle: Hex = LIST) =>
+    readSourceScreen(client({ getSanctionsOracle: oracle, listedByOwnList: own, isSanctioned: whole }), DIAMOND, FROM);
+
+  it('bars only on the own list, and refuses on the second screen alone', async () => {
+    expect(await read(true, true)).toBe('flagged');
+    expect(await read(false, true)).toBe('refused');
+    expect(await read(false, false)).toBe('clean');
+  });
+
+  it('takes the own list’s flag when the second screen cannot answer, and nothing else', async () => {
+    expect(await read(true, null)).toBe('flagged');
+    expect(await read(false, null)).toBe('unavailable');
+    expect(await read(null, true)).toBe('unavailable');
+    expect(await read(false, false, '0x0000000000000000000000000000000000000000')).toBe('unset');
   });
 });
 
@@ -217,5 +252,13 @@ describe('the outcome, from the transaction’s record', () => {
     );
     expect(disownRecorded([disowned], DIAMOND, ME, subject)).toBe(250n);
     expect(disownRecorded([disowned], DIAMOND, ME, { ...subject, asset: FROM })).toBeNull();
+  });
+});
+
+describe('a contract wallet’s signature', () => {
+  it('is passed on whole, whatever its length', () => {
+    const signature = `0x${'ab'.repeat(200)}` as const;
+    const draft = { subject: { standard: 'erc20' as const, asset: TOKEN, tokenId: 0n }, amount: 5n, source: FROM };
+    expect(adoptCall(ME, draft, 9n, signature).args.at(-1)).toBe(signature);
   });
 });

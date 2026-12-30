@@ -20,7 +20,8 @@
  */
 
 import { createPublicClient, http, type Address } from 'viem';
-import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
+import { MetricsFacetABI } from '@vaipakam/contracts/abis';
+import { lowestCloseOutHealth } from './frameHealth';
 import type { Env } from './env';
 import { getDeployedNetworks } from './env';
 import { readJsonBody } from '@vaipakam/lib/requestBody';
@@ -39,7 +40,6 @@ const MAX_FRAME_POST_BYTES = 16 * 1024;
 // hit). Importing the compiled ABI makes a typo a compile-time
 // failure instead of a runtime FunctionDoesNotExist.
 const DIAMOND_FRAME_LOANS_ABI = MetricsFacetABI;
-const DIAMOND_FRAME_RISK_ABI = RiskFacetABI;
 
 /** What an error card can say. Its picture is drawn from its address, which
  *  anyone can write, so the address carries a name from this list and never
@@ -253,28 +253,8 @@ async function readNetworkLoans(
     console.error(`[frames] chain=${chain.name}`, redactedError(err));
     return { chain: chain.name, read: false };
   }
-  // HF reads are individual calls — for typical wallets this is small;
-  // for whales we'd want multicall.
-  let lowestHf: number | null = null;
-  let withoutHf = 0;
-  for (const id of loanIds) {
-    try {
-      const hfRaw = (await client.readContract({
-        address: chain.diamond as Address,
-        abi: DIAMOND_FRAME_RISK_ABI,
-        functionName: 'calculateHealthFactor',
-        args: [id],
-      })) as bigint;
-      const hf = Number(hfRaw) / 1e18;
-      if (lowestHf === null || hf < lowestHf) lowestHf = hf;
-    } catch {
-      // A loan whose collateral has no price reverts here, and a failed
-      // read lands here too. Either way the loan counts, and the card
-      // says how many gave no Health Factor.
-      withoutHf += 1;
-    }
-  }
-  return { chain: chain.name, read: true, count: loanIds.length, lowestHf, withoutHf };
+  const health = await lowestCloseOutHealth(client, chain.diamond as Address, loanIds);
+  return { chain: chain.name, read: true, count: loanIds.length, ...health };
 }
 
 /** The wallet and summary back out of an image address, or `null` when it is

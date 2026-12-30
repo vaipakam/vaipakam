@@ -84,13 +84,11 @@ contract MatchOffersScaffoldTest is SetupTest {
     ///         the selector".
     function test_matchOffersSelectorReachable() public {
         // A pair of zero ids passes the kill-switch (we flipped it
-        // ON in setUp) and lands in `previewMatch`, which classifies two
-        // never-created offers as `WrongOfferType`; `matchOffers` maps
-        // that to the typed `InvalidOfferType`. Match that exact error
+        // ON in setUp) and is refused as naming no offer. Match that exact error
         // (#2752): a bare `expectRevert()` would also pass on the
         // Diamond's `FunctionDoesNotExist` for an unrouted selector,
         // which is the regression this test exists to catch.
-        vm.expectRevert(LibOfferMatchExecute.InvalidOfferType.selector);
+        vm.expectRevert(abi.encodeWithSelector(LibOfferMatchExecute.MatchOfferNotFound.selector, 0));
         OfferMatchFacet(address(diamond)).matchOffers(0, 0);
     }
 

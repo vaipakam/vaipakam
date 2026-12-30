@@ -22,16 +22,18 @@
  *      proposal (its changes from the registry's own events, checked against
  *      the hash the registry stored) and the open loans of every token the
  *      plan may touch, and plans with `feed-registry-diff.mjs`;
- *   4. sets aside every pending proposal whose proposer no longer holds the
- *      authority it proposed under (removed as a proposer, ownership moved,
- *      or removed and appointed again, which starts a new generation): the
- *      registry will never execute it, so it covers nothing. Its own such
- *      proposals it withdraws; another proposer's it reports and leaves;
- *      then it WITHDRAWS each of its own pending proposals the plan no longer makes
+ *   4. sets aside every pending proposal that names a pair changed since it
+ *      was made: the registry will never execute it, so it covers nothing.
+ *      Its own such proposals it withdraws; another proposer's it reports and
+ *      leaves. (One whose proposer lost its authority, or whose time passed,
+ *      the registry itself no longer reads as pending.) Then it WITHDRAWS each
+ *      of its own pending proposals the plan no longer makes
  *      exactly as proposed (the bindings file changed, the directory moved,
  *      the entry it expected was replaced, or the token has open loans now),
  *      EXECUTES each of its own the delay has passed for, and PROPOSES the
- *      rest of the plan, at most 64 changes a proposal. A change the registry
+ *      rest of the plan, at most 64 changes a proposal and only while it has
+ *      fewer than 4 proposals waiting; what finds no place is named in the
+ *      report and proposed by a later run. A change the registry
  *      refuses on its own checks (a feed not live, a description that does
  *      not match) is dropped from the batch, named in the report, and the
  *      batch is proposed without it;
@@ -108,9 +110,19 @@ export const DEFAULT_LOG_CHUNK = 5000n;
  *  is given up for the run. */
 export const MAX_DROPS = 16;
 
+/** `VaipakamFeedRegistry.MAX_WAITING`: the most proposals one proposer may have
+ *  waiting. */
+export const MAX_WAITING = 4;
+
 const lower = (s) => String(s).toLowerCase();
 
-/** `VaipakamFeedRegistry.State`. */
+/**
+ * `VaipakamFeedRegistry.State`, as {proposals} answers it. A pending proposal
+ * nobody executed within 14 days of its wait answers as lapsed, and one whose
+ * proposer lost, at any time since, the authority it was made under answers as
+ * void. Neither is Pending here: it covers no pair, and its change is proposed
+ * again.
+ */
 const STATE = Object.freeze({ Pending: 1, Vetoed: 3 });
 
 // ---------------------------------------------------------------- proposals
@@ -173,9 +185,34 @@ export function pendingFrom({ onChain, cache, abi }) {
     const seen = cache.proposals[String(p.id)];
     if (!seen) throw new Error(`proposal ${p.id} is pending but its ChangesProposed event was not found from the scan's first block; nothing is proposed on this chain until it is`);
     if (changesHash(abi, seen.changes) !== lower(p.changesHash)) throw new Error(`proposal ${p.id}'s event does not hash to the registry's stored list; nothing is proposed on this chain`);
-    out.push({ id: p.id, proposer: getAddress(p.proposer), executableAt: p.executableAt, changes: seen.changes });
+    out.push({ id: p.id, proposer: getAddress(p.proposer), executableAt: p.executableAt, madeAtEpoch: p.madeAtEpoch, changes: seen.changes });
   }
   return out;
+}
+
+/**
+ * Split the pending proposals by whether the registry can still execute them
+ * as far as their pairs go: it refuses a proposal once any of its pairs was
+ * changed in a registry epoch later than the one it was made in. Such a
+ * proposal stays Pending on chain but can never execute, so it covers no
+ * pair. `changedAt(change)` gives the epoch of the pair's last change, read
+ * at the finalized block.
+ */
+export async function splitOutdated(pending, changedAt) {
+  const current = [];
+  const outdated = [];
+  for (const p of pending) {
+    let by = null;
+    for (const c of p.changes) {
+      if (BigInt(await changedAt(c)) > BigInt(p.madeAtEpoch)) {
+        by = c;
+        break;
+      }
+    }
+    if (by) outdated.push({ ...p, why: `${changeLabel(by)} was changed after it was made` });
+    else current.push(p);
+  }
+  return { current, outdated };
 }
 
 /**
@@ -197,40 +234,6 @@ export function vetoedFrom({ onChain, cache, abi }) {
     for (const c of seen.changes) out.push({ id: p.id, change: c });
   }
   return out;
-}
-
-/**
- * Whether a pending proposal can still execute: the registry executes it only
- * while its proposer holds the role it proposed under (the owner for an owner
- * proposal, a proposer otherwise) AND the proposer's authority generation is
- * the one recorded with it. Removing a proposer or moving ownership away
- * raises the generation, so a lapse is permanent, even if the same key is
- * appointed again. `auth` maps each lower-cased proposer to
- * `{ isOwner, isProposer, generation }`, read at the same block. A proposer
- * missing from `auth` throws: the run cannot judge what it did not read.
- */
-export function proposalLapsed(p, auth) {
-  const a = auth.get(lower(p.proposer));
-  if (!a) throw new Error(`the authority of proposal ${p.id}'s proposer ${p.proposer} was not read; nothing is proposed on this chain`);
-  const held = p.byOwner ? a.isOwner : a.isProposer;
-  return !held || BigInt(p.generation) !== BigInt(a.generation);
-}
-
-/**
- * Split the proposals read at the finalized block into those that still
- * count and the pending ones whose authority lapsed. A lapsed proposal stays
- * Pending on chain but can never execute, so it must neither cover a pair
- * nor be executed: `live` keeps every non-pending proposal (vetoes still
- * bind) and every pending one that can still execute.
- */
-export function splitLapsed(onChain, auth) {
-  const live = [];
-  const lapsed = [];
-  for (const p of onChain) {
-    if (p.state === STATE.Pending && proposalLapsed(p, auth)) lapsed.push({ id: p.id, proposer: getAddress(p.proposer), byOwner: p.byOwner });
-    else live.push(p);
-  }
-  return { live, lapsed };
 }
 
 /** Same change, field by field (report-only fields aside). */
@@ -298,8 +301,8 @@ export function refusedIndex(error, abi) {
  *   directory()          → { bytes } of Chainlink's directory file
  *   bindings()           → the parsed bindings file
  *   entries(block)       → the registry's live entries
- *   proposals(block)     → [{ id, state, proposer, executableAt, changesHash, byOwner, generation }]
- *   authority(addrs, b)  → Map of lower-cased proposer → { isOwner, isProposer, generation }
+ *   proposals(block)     → [{ id, state, proposer, executableAt, changesHash, madeAtEpoch }]
+ *   changedAt(c, block)  → the registry epoch in which the change's pair was last changed
  *   scan(toBlock)        → the proposal cache brought up to `toBlock`
  *   exposure(tokens, b)  → Map of open loans per token
  *   simulatePropose(changes, dir) → resolves, or throws the registry's refusal
@@ -307,7 +310,7 @@ export function refusedIndex(error, abi) {
  */
 export async function runChain({ chain, account, abi, maxRemove = DEFAULT_MAX_REMOVE, effects }) {
   const e = effects;
-  const r = { status: 'up-to-date', sent: [], withdrawn: [], lapsed: [], executed: [], proposed: [], refused: [], vetoed: [], held: [], covered: [], stale: [], notices: [] };
+  const r = { status: 'up-to-date', sent: [], withdrawn: [], outdated: [], executed: [], proposed: [], refused: [], vetoed: [], held: [], noPlace: [], covered: [], stale: [], notices: [] };
   if ((await e.chainId()) !== chain.id) throw new Error(`the RPC does not serve ${chain.name} (${chain.id})`);
   const roles = await e.roles();
   if (!roles.proposer) throw new Error('the key is not a proposer of this registry — the owner appoints it with setProposer');
@@ -329,11 +332,11 @@ export async function runChain({ chain, account, abi, maxRemove = DEFAULT_MAX_RE
   const entries = await e.entries(fin.number);
   const cache = await e.scan(fin.number);
   const onChain = await e.proposals(fin.number);
-  const proposers = [...new Set(onChain.filter((p) => p.state === STATE.Pending).map((p) => getAddress(p.proposer)))];
-  const { live, lapsed } = splitLapsed(onChain, await e.authority(proposers, fin.number));
-  const lapsedOwn = lapsed.filter((p) => lower(p.proposer) === lower(account));
-  r.lapsed = lapsed.filter((p) => lower(p.proposer) !== lower(account)).map((p) => ({ id: String(p.id), proposer: p.proposer }));
-  const pending = pendingFrom({ onChain: live, cache, abi });
+  const { current: pending, outdated } = await splitOutdated(pendingFrom({ onChain, cache, abi }), (c) => e.changedAt(c, fin.number));
+  const outdatedOwn = outdated.filter((p) => lower(p.proposer) === lower(account));
+  r.outdated = outdated
+    .filter((p) => lower(p.proposer) !== lower(account))
+    .map((p) => ({ id: String(p.id), proposer: p.proposer, why: p.why }));
   const vetoed = vetoedFrom({ onChain, cache, abi });
   const own = pending.filter((p) => lower(p.proposer) === lower(account));
   const others = pending.filter((p) => lower(p.proposer) !== lower(account));
@@ -351,13 +354,7 @@ export async function runChain({ chain, account, abi, maxRemove = DEFAULT_MAX_RE
     return out;
   };
   try {
-    // A lapsed proposal of this key first: it can never execute, and leaving
-    // it Pending would only clutter the registry's open list.
-    for (const p of lapsedOwn) {
-      await send('withdraw', [p.id], `withdraw proposal ${p.id}`);
-      r.withdrawn.push({ id: String(p.id), why: 'this key lost the authority it was proposed under (removed or appointed again since), so the registry will never execute it' });
-    }
-    for (const p of withdraw) {
+    for (const p of [...outdatedOwn, ...withdraw]) {
       await send('withdraw', [p.id], `withdraw proposal ${p.id}`);
       r.withdrawn.push({ id: String(p.id), why: p.why });
     }
@@ -372,7 +369,12 @@ export async function runChain({ chain, account, abi, maxRemove = DEFAULT_MAX_RE
       if (v) r.vetoed.push({ pair: changeLabel(c), proposal: String(v.id) });
       return !v;
     });
+    let places = MAX_WAITING - (keep.length - r.executed.length);
     for (let batch of batches(toPropose, MAX_CHANGES)) {
+      if (places <= 0) {
+        r.noPlace.push(...batch.map(changeLabel));
+        continue;
+      }
       for (let drops = 0; batch.length; drops++) {
         try {
           await e.simulatePropose(batch.map(encodable), dir);
@@ -386,6 +388,7 @@ export async function runChain({ chain, account, abi, maxRemove = DEFAULT_MAX_RE
       }
       if (!batch.length) continue;
       const out = await send('propose', [batch.map(encodable), dir.sha256, dir.date], `propose ${batch.length} change(s)`);
+      places -= 1;
       r.proposed.push({ id: out.proposalId ?? null, tx: out.hash, changes: batch.map(changeLabel) });
     }
   } catch (err) {
@@ -402,7 +405,7 @@ export async function runChain({ chain, account, abi, maxRemove = DEFAULT_MAX_RE
 /** Whether a report should reach the ops chat. */
 export function needsAlert(report) {
   return Object.values(report.chains).some(
-    (c) => c.status === 'failed' || c.status === 'refused' || c.status === 'sent' || c.held?.length || c.refused?.length || c.vetoed?.length || c.notices?.length || c.stale?.some((s) => s.inRegistry),
+    (c) => c.status === 'failed' || c.status === 'refused' || c.status === 'sent' || c.held?.length || c.noPlace?.length || c.refused?.length || c.vetoed?.length || c.notices?.length || c.stale?.some((s) => s.inRegistry),
   );
 }
 
@@ -413,12 +416,13 @@ export function summarizeChain(c) {
   const lines = [];
   if (c.directory) lines.push(`directory ${c.directory.date} (sha256 ${c.directory.sha256.slice(0, 18)}…); ${c.unchanged ?? 0} entries current${c.ratesLeft ? `, ${c.ratesLeft} rate entr${c.ratesLeft === 1 ? 'y' : 'ies'} left to the owner` : ''}`);
   for (const w of c.withdrawn) lines.push(`withdrew proposal ${w.id}: ${w.why}`);
-  for (const l of c.lapsed ?? []) lines.push(`set aside proposal ${l.id} by ${l.proposer}: its proposer lost the authority it was proposed under, so it can never execute and covers nothing; only that proposer can withdraw it`);
+  for (const l of c.outdated ?? []) lines.push(`set aside proposal ${l.id} by ${l.proposer}: ${l.why}, so it can never execute and covers nothing; only that proposer can withdraw it`);
   for (const x of c.executed) lines.push(`executed proposal ${x.id}: ${x.changes.join(', ')}`);
   for (const p of c.proposed) lines.push(`proposed${p.id ? ` ${p.id}` : ''} (${p.tx}): ${p.changes.join(', ')}; the Pauser Safe may veto it until its delay ends`);
   for (const v of c.vetoed) lines.push(`vetoed by the Safe in proposal ${v.proposal}, not proposed again: ${v.pair}; change or remove its binding`);
   for (const x of c.refused) lines.push(`the registry refused ${x.pair} (${x.error}); not proposed`);
   for (const h of c.held) lines.push(`for the ${h.for}: ${h.pair} — ${h.why}`);
+  if (c.noPlace?.length) lines.push(`not proposed, this key has ${MAX_WAITING} proposals waiting: ${c.noPlace.join(', ')}; a later run proposes them`);
   for (const s of c.stale) lines.push(`re-draft the bindings file: ${s.pair} — ${s.problems.join('; ')}${s.inRegistry ? ' (the registry keeps its current entry)' : ''}`);
   for (const n of c.notices) lines.push(`SHUTDOWN ${n.shutdownDate}: ${n.pair} (${n.feed}); bind its replacement before then`);
   if (c.covered.length) lines.push(`left to pending proposals: ${c.covered.map((x) => `${x.pair} (#${x.proposal})`).join(', ')}`);
@@ -525,23 +529,12 @@ function chainEffects(c, account, abis, cfg) {
       const n = await client.readContract({ ...reg, functionName: 'proposalCount', blockNumber });
       const out = [];
       for (let id = 1n; id <= n; id++) {
-        const [changesHashOnChain, , , executableAt, proposer, state, byOwner, generation] = await client.readContract({ ...reg, functionName: 'proposals', args: [id], blockNumber });
-        out.push({ id, state: Number(state), proposer, executableAt, changesHash: changesHashOnChain, byOwner, generation });
+        const [changesHashOnChain, , , executableAt, proposer, state, , , madeAtEpoch] = await client.readContract({ ...reg, functionName: 'proposals', args: [id], blockNumber });
+        out.push({ id, state: Number(state), proposer, executableAt, changesHash: changesHashOnChain, madeAtEpoch });
       }
       return out;
     },
-    authority: async (proposers, blockNumber) => {
-      const owner = await client.readContract({ ...reg, functionName: 'owner', blockNumber });
-      const out = new Map();
-      for (const a of proposers) {
-        const [isProposer, generation] = await Promise.all([
-          client.readContract({ ...reg, functionName: 'isProposer', args: [a], blockNumber }),
-          client.readContract({ ...reg, functionName: 'authGeneration', args: [a], blockNumber }),
-        ]);
-        out.set(lower(a), { isOwner: lower(a) === lower(owner), isProposer, generation });
-      }
-      return out;
-    },
+    changedAt: (c, blockNumber) => client.readContract({ ...reg, functionName: 'changedAtEpoch', args: [c.base, c.quote, c.kind], blockNumber }),
     scan: async (toBlock) => {
       let cache = null;
       try {
@@ -582,7 +575,7 @@ function chainEffects(c, account, abis, cfg) {
  */
 function check() {
   const abis = loadAbis();
-  for (const fn of ['propose', 'execute', 'withdraw', 'entriesPage', 'proposals', 'isProposer', 'authGeneration', 'owner']) {
+  for (const fn of ['propose', 'execute', 'withdraw', 'entriesPage', 'proposals', 'changedAtEpoch', 'isProposer', 'owner']) {
     if (!abis.registry.some((x) => x.type === 'function' && x.name === fn)) throw new Error(`the registry ABI has no ${fn}`);
   }
   const files = FEED_CHAINS.filter((c) => existsSync(bindingsPath(c.slug))).map((c) => `${c.slug} ${wantedEntries(JSON.parse(readFileSync(bindingsPath(c.slug), 'utf8'))).length}`);

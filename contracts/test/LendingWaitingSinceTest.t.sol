@@ -77,11 +77,11 @@ contract LendingWaitingSinceTest is InstantMarketBase {
         _add(lender, 100 ether);
         vm.warp(t0 + 50);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 40 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 40 ether, lender, 40 ether);
         assertEq(_since(lender), t0, "a withdrawal does not move it");
 
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 60 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 60 ether, lender, 60 ether);
         vm.warp(t0 + 500);
         _add(lender, 10 ether);
         assertEq(_since(lender), t0 + 500, "an empty balance starts again from now");

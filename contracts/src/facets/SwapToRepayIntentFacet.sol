@@ -20,7 +20,7 @@ import {IPostInteraction} from "@1inch/limit-order-protocol/contracts/interfaces
 import {RiskFacet} from "./RiskFacet.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
+import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibIntentCommit} from "../libraries/LibIntentCommit.sol";
 
 /**
@@ -304,8 +304,7 @@ contract SwapToRepayIntentFacet is
      *         no collateral: the lot stays in the vault until its own
      *         fill, where the LOP takes it straight to the taker.
      * @param  loanId Loan being repaid. Must be Active + ERC20-on-ERC20
-     *         + both legs allowlisted + caller is the current
-     *         borrower-NFT owner + HF >=
+     *         + caller is the current borrower-NFT owner + HF >=
      *         `cfgIntentMinCommitHF`.
      * @param  params Borrower-picked Fusion-order inputs (see
      *         {FusionOrderParams}). The diamond derives maker /
@@ -337,8 +336,7 @@ contract SwapToRepayIntentFacet is
         );
 
         // ── §5.1 step 1: eligibility gates ──────────────────────────
-        // Active + ERC20-on-ERC20 + both legs Liquid + tokens on
-        // both per-token allowlists + caller is the current
+        // Active + ERC20-on-ERC20 + both legs Liquid + caller is the current
         // borrower-NFT holder + caller is not the lender (latched
         // OR current NFT holder) + not past grace.
         if (loan.status != LibVaipakam.LoanStatus.Active)
@@ -353,8 +351,9 @@ contract SwapToRepayIntentFacet is
         ) revert UnsupportedLoanShape();
         LibAuth.requireBorrowerNftOwner(loan);
         LibAuth.requireNotLenderSide(loan);
-        // #3887 — no priced collateral close while the holder is Held.
-        LibProtectedAccount.requirePositionNotHeld(msg.sender);
+        // The holder's wait and account lock are asked where the order is
+        // registered (`LibIntentCommit.register`), by the rule its fill is
+        // held to.
         uint256 graceEnd = LibLoanClock.graceEnd(loan);
         if (block.timestamp > graceEnd) revert RepaymentPastGracePeriod();
 
@@ -454,7 +453,8 @@ contract SwapToRepayIntentFacet is
                 extensionHash: extensionHash
             }),
             params.extension,
-            msg.sender
+            msg.sender,
+            false
         );
 
         emit SwapToRepayIntentCommitted(
@@ -619,7 +619,7 @@ contract SwapToRepayIntentFacet is
     /// @dev Whether the trigger `reason` names holds for `loanId` now —
     ///      the same test the calling close-out applies before it acts:
     ///      HF below `HF_LIQUIDATION_THRESHOLD`; past the loan's grace
-    ///      end ({LibLoanClock.graceEnd}); or a periodic settlement due
+    ///      end ({LibLoanClock.pastGrace}); or a periodic settlement due
     ///      with a shortfall to sell for
     ///      ({LibPeriodicInterest.settleableShortfall}).
     function _forceCancelDue(
@@ -633,7 +633,7 @@ contract SwapToRepayIntentFacet is
         }
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (reason == ForceCancelReason.TimeDefaultDue) {
-            return block.timestamp >= LibLoanClock.graceEnd(loan);
+            return LibLoanClock.pastGrace(loan);
         }
         return LibPeriodicInterest.settleableShortfall(loan) > 0;
     }
@@ -739,9 +739,11 @@ contract SwapToRepayIntentFacet is
     ///         {IntentSurfaceDisabled} when the deployment's master switch
     ///         (`getIntentSwapToRepayEnabled`) is off, as the commit does, so
     ///         it never quotes a capability this deployment has turned off.
-    ///         Beyond that it checks only the loan shape and grace window the
-    ///         numbers need; it does not apply the commit's authority, HF,
-    ///         deadline or allowlist gates.
+    ///         It refuses too while a holder step on the loan is not open
+    ///         (`BorrowerSideNewlyHeld` with the time it opens, or
+    ///         `PositionNftsLocked`), as the commit does. Beyond that it checks
+    ///         only the loan shape and grace window the numbers need; it does
+    ///         not apply the commit's authority, HF or deadline gates.
     /// @param  loanId         The loan to quote.
     /// @return lot            Collateral the commit would put up for the auction (it stays in the
     ///                        borrower's vault until the fill takes it).
@@ -767,6 +769,10 @@ contract SwapToRepayIntentFacet is
             loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert UnsupportedLoanShape();
         if (block.timestamp > LibLoanClock.graceEnd(loan)) revert RepaymentPastGracePeriod();
+        // The wait and the lock the commit asks for the current holder, whose
+        // vault becomes the order's maker.
+        address holder = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
+        LibHolderStepGuard.enforce(loan, holder == address(0) ? loan.borrower : holder, address(0));
         (lot, minTakerAmount) = _sizeCommitLot(loan, _commitMinOut(loanId));
     }
 

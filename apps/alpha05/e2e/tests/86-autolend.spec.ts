@@ -113,15 +113,15 @@ test('a lender sets up Auto-lend: one choice, an exact approval, terms and fundi
   // What it does not promise, and what it does with repaid money.
   await expect(receipt).toContainText('nothing promises a fill');
   // Re-lending is switched off, so the review says repaid money stays put.
-  await expect(receipt).toContainText('Switched off: each repayment stays in your lending balance');
+  await expect(receipt).toContainText('Switched off: each repayment waits');
   await expect(receipt).toContainText('Repaid money is not lent again for you');
   await expect(receipt).toContainText('take back money that is not lent at any time while it is not paused');
   // The pause for a moving price starts on; the test chain has no hourly price checks yet.
   await expect(receipt).toContainText('Lending pauses while the collateral price is moving fast');
   await expect(receipt).toContainText('fills start after two hourly price checks');
   // The renewal terms signed with the money added.
-  await expect(receipt).toContainText('0: signs that no repaid money may be put back');
-  await expect(receipt).toContainText('does not apply them yet');
+  await expect(receipt).toContainText('None signed (0): repaid money is not lent again');
+  await expect(receipt).toContainText('Your vault applies them each time repaid money is lent again');
   // The approval, the commitment's signature, the setup.
   await expect(receipt).toContainText('Wallet prompts: 3');
   await fitsWidth(page);
@@ -268,7 +268,7 @@ test('on Positions a lender adds money, takes back money not lent, and stops, ea
   await expect(add.locator('.receipt')).toContainText('Add money to Auto-lend', { timeout: 60_000 });
   await expect(add.locator('.receipt')).toContainText('Your Auto-lend balance after this');
   await expect(add.locator('.receipt')).toContainText('does not promise a fill');
-  await expect(add.locator('.receipt')).toContainText('0: signs that no repaid money may be put back');
+  await expect(add.locator('.receipt')).toContainText('None signed (0): repaid money is not lent again');
   await fitsWidth(page);
   let sent = flags.sentTransactions;
   await add.getByRole('button', { name: 'Confirm in wallet' }).click();

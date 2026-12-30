@@ -79,7 +79,7 @@ What this design needs from #3337's index, to be built with it:
 - **Direct accept:** the acceptor signs exact terms, including the rate. For a linked offer the signed rate must sit inside the effective bounds at that moment; a rate that was valid when the screen loaded and is not when the transaction lands is refused, and the app re-quotes. The builder scouts how a direct accept picks the rate inside a ranged offer today and keeps that rule. Taking, setting or changing a fixed rate that is outside the warning band also needs the acknowledgement of `TermAverageAndLinkGuardsDesign.md` 6.4, linked or not.
 - **Signed (off-chain) offers:** the link fields join the signed offer type.
 - **Changing the link** (margin or on/off) is a change of terms: the terms-age wait (#3443) restarts. The reference moving is not a change of terms.
-- **Not offered** on NFT rentals, loan-sale offers or refinance requests in this build. They can follow once the lending case has run.
+- **Not offered** on NFT rentals, loan-sale offers, refinance requests or requests to take over a loan's debt (the handover books the typed rate) in this build. They can follow once the lending case has run.
 
 ### 4.6 Contract changes
 

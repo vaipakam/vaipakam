@@ -117,10 +117,10 @@ abstract contract AdoptionPathRunner is SetupTest {
     function _take(uint8 step, bool refused) internal {
         if (step == ARRIVE) _arrive(refused);
         else if (step == ADOPT_CLEAN) _adopt(ID, cleanSource, refused);
-        else if (step == DISOWN) _disown(ID);
+        else if (step == DISOWN) _disown(ID, refused);
         else if (step == BAN_ADOPT_CLEAN) _adopt(refused ? OTHER_ID : _freshAsset(), cleanSource, refused);
         else if (step == BAN_ADOPT_FLAGGED) _adopt(refused ? OTHER_ID : _freshAsset(), _newFlaggedSource(), refused);
-        else if (step == BAN_DISOWN) _disown(OTHER_ID);
+        else if (step == BAN_DISOWN) _disown(OTHER_ID, refused);
         else _clearSource(refused);
     }
 
@@ -172,17 +172,21 @@ abstract contract AdoptionPathRunner is SetupTest {
                 vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, pathOwner));
             } else {
                 // VLT-171: more than the untracked amount.
-                vm.expectRevert(IVaipakamErrors.RecoveryAmountExceedsUnsolicited.selector);
+                vm.expectRevert(
+                    abi.encodeWithSelector(IVaipakamErrors.RecoveryAmountExceedsUnsolicited.selector, 1, 0)
+                );
             }
         }
         vm.prank(pathOwner);
-        depo.adoptUntracked(K721, address(pathNft), id, 1, source, deadline, abi.encodePacked(r, sg, v));
+        depo.adoptUntracked(pathOwner, K721, address(pathNft), id, 1, source, deadline, abi.encodePacked(r, sg, v));
     }
 
-    /// @dev VLT-176: a mark that never reverts for the owner and moves nothing.
-    function _disown(uint256 id) internal {
+    /// @dev VLT-176: a mark that moves nothing. Refused where the vault holds
+    ///      none of the asset untracked: there is nothing to disown.
+    function _disown(uint256 id, bool refused) internal {
+        if (refused) vm.expectRevert(IVaipakamErrors.RecoveryAmountZero.selector);
         vm.prank(pathOwner);
-        VaultDepositoryFacet(address(diamond)).disownUntracked(K721, address(pathNft), id);
+        VaultDepositoryFacet(address(diamond)).disownUntracked(pathOwner, K721, address(pathNft), id);
     }
 
     /// @dev VLT-173: the screen stops flagging the source that banned the

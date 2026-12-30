@@ -9,7 +9,7 @@ import {
   queueClock,
   queueLogs,
   queueManager,
-  queueVerdict,
+  queueVerdict, limitHold,
   releaseCancels,
   ROW_CANCELLED,
   ROW_QUEUED,
@@ -49,7 +49,7 @@ function row(over: Partial<NonNullable<QueueRow['payout']>> = {}, id = 1n): Queu
   return {
     id,
     code: 'ABCDEF',
-    payout: { user: OWNER, state: ROW_QUEUED, kind: 0, asset: WETH, tokenId: 0n, amount: 100n, recipient: OWNER, releaseAt: NOW - 1, cosigned: false, needsCosign: null, releaseCancels: false, ...over },
+    payout: { user: OWNER, state: ROW_QUEUED, kind: 0, asset: WETH, tokenId: 0n, amount: 100n, leastArrives: 100n, recipient: OWNER, releaseAt: NOW - 1, cosigned: false, needsCosign: false, releaseCancels: false, limit: null, ...over },
   };
 }
 
@@ -61,8 +61,8 @@ describe('queue rules', () => {
     expect(code(queueVerdict('release', queue(), row({ releaseAt: NOW + 10 }), OTHER, NOW, copy))).toBe('PayoutNotDue');
     expect(queueVerdict('release', queue(), row({ releaseAt: NOW + 10 }), OTHER, NOW, copy).refusals[0]!.reopensAt).toBe(NOW + 10);
     expect(code(queueVerdict('release', queue({}, { locked: true }), row(), OTHER, NOW, copy))).toBe('ProtectedVaultLocked');
-    expect(code(queueVerdict('release', queue({}, { requireCosign: true }), row(), OTHER, NOW, copy))).toBe('CosignRequired');
-    expect(code(queueVerdict('release', queue({}, { requireCosign: true }), row({ cosigned: true }), OTHER, NOW, copy))).toBe('open');
+    expect(code(queueVerdict('release', queue({}, { requireCosign: true }), row({ needsCosign: true }), OTHER, NOW, copy))).toBe('CosignRequired');
+    expect(code(queueVerdict('release', queue({}, { requireCosign: true }), row({ needsCosign: true, cosigned: true }), OTHER, NOW, copy))).toBe('open');
     // Codex #3489 r2: the row's own reading of the release rule wins: an
     // unverified destination needs a co-sign with the setting off, and a
     // signerless account needs none with it on.
@@ -113,12 +113,15 @@ describe('queue rules', () => {
     expect(code(queueVerdict('cancel', queue(), row(), SIGNER, NOW, copy))).toBe('open');
     expect(code(queueVerdict('cancel', queue(), row(), OTHER, NOW, copy))).toBe('NotManagerOrSigner');
     expect(code(queueVerdict('cancel', queue(), row({ state: ROW_CANCELLED }), OWNER, NOW, copy))).toBe('RowNotQueued');
-    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row(), SIGNER, NOW, copy))).toBe('open');
+    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row({ needsCosign: true }), SIGNER, NOW, copy))).toBe('open');
     expect(code(queueVerdict('cosign', queue(), row({ needsCosign: true }), SIGNER, NOW, copy))).toBe('open');
-    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row(), OWNER, NOW, copy))).toBe('NotSigner');
-    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row({ cosigned: true }), SIGNER, NOW, copy))).toBe('AlreadyCosigned');
+    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row({ needsCosign: true }), OWNER, NOW, copy))).toBe('NotSigner');
+    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row({ needsCosign: true, cosigned: true }), SIGNER, NOW, copy))).toBe('open');
+    // Not answered for the row: unknown, whatever the account's setting is.
+    for (const on of [false, true])
+      for (const a of ['release', 'cosign'] as const) expect(code(queueVerdict(a, queue({}, { requireCosign: on }), row({ needsCosign: null }), SIGNER, NOW, copy))).toBe('unknown');
     // A signer never co-signs a payout to itself.
-    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row({ recipient: SIGNER }), SIGNER, NOW, copy))).toBe('CannotCosignOwnPayout');
+    expect(code(queueVerdict('cosign', queue({}, { requireCosign: true }), row({ needsCosign: true, recipient: SIGNER }), SIGNER, NOW, copy))).toBe('CannotCosignOwnPayout');
     expect(code(queueVerdict('cosign', queue(), row(), SIGNER, NOW, copy))).toBe('CosignNotRequired');
     expect(code(queueVerdict('cosign', queue({ signers: null }), row(), SIGNER, NOW, copy))).toBe('unknown');
     expect(holdsRole('cosign', queue(), OWNER)).toBe(false);
@@ -149,6 +152,7 @@ function log(eventName: string, args: Record<string, unknown>): Log {
   return { address: DIAMOND, topics: topics as [Hex, ...Hex[]], data } as unknown as Log;
 }
 const released = (id: bigint, delivered: bigint) => log('PayoutReleased', { account: OWNER, id, asset: WETH, amount: 100n, delivered, recipient: OWNER });
+const partly = (id: bigint, amount: bigint, remaining: bigint) => log('PayoutPartlyReleased', { account: OWNER, id, asset: WETH, amount, delivered: amount, remaining, recipient: OWNER });
 const cancelled = (id: bigint) => log('PayoutCancelled', { account: OWNER, id, by: DIAMOND });
 const cosigned = (id: bigint) => log('PayoutCosigned', { account: OWNER, id, signer: SIGNER });
 
@@ -171,7 +175,14 @@ describe('queue outcome', () => {
       { status: 'done', label: 'queue.legReleased{"what":"100 WETH","destination":"queue.toYourWallet"}' },
     ]);
     expect(measureQueueAction(review('release'), [released(1n, 98n)], DIAMOND, OWNER, what, copy)[0]!.status).toBe('unknown');
-    expect(measureQueueAction(review('release'), [], DIAMOND, OWNER, what, copy)[0]!.status).toBe('not-done');
+    expect(measureQueueAction(review('release'), [], DIAMOND, OWNER, what, copy)[0]!.status).toBe('unknown');
+  });
+
+  it('counts a release that paid part, and says what stays queued', () => {
+    expect(measureQueueAction(review('release'), [partly(1n, 60n, 40n)], DIAMOND, OWNER, what, copy)).toEqual([
+      { status: 'done', label: 'queue.legReleased{"what":"60 WETH","destination":"queue.toYourWallet"}' },
+      { status: 'done', label: 'queue.legRest{"what":"40 WETH"}' },
+    ]);
   });
 
   it('measures a release that cancelled as done only when the review said it would', () => {
@@ -194,9 +205,9 @@ describe('queue outcome', () => {
 
   it('measures a cancel and a co-sign from their events', () => {
     expect(measureQueueAction(review('cancel'), [cancelled(1n)], DIAMOND, OWNER, what, copy)[0]!.status).toBe('done');
-    expect(measureQueueAction(review('cancel'), [], DIAMOND, OWNER, what, copy)[0]!.status).toBe('not-done');
+    expect(measureQueueAction(review('cancel'), [], DIAMOND, OWNER, what, copy)[0]!.status).toBe('unknown');
     expect(measureQueueAction(review('cosign'), [cosigned(1n)], DIAMOND, SIGNER, what, copy)[0]!.status).toBe('done');
-    expect(measureQueueAction(review('cosign'), [cosigned(2n)], DIAMOND, SIGNER, what, copy)[0]!.status).toBe('not-done');
+    expect(measureQueueAction(review('cosign'), [cosigned(2n)], DIAMOND, SIGNER, what, copy)[0]!.status).toBe('unknown');
   });
 
   it('states in the receipt that a release cancels, and names another account', () => {
@@ -208,5 +219,18 @@ describe('queue outcome', () => {
     const unread = queueReceipt(review('release', { cancels: null }), OWNER, () => '100 WETH', copy);
     expect(unread.consequences).toContain('queue.allowUnread');
     expect(unread.rows.map((x) => x.label)).not.toContain('queue.rowAccount');
+  });
+
+  it('holds a due release while the withdrawal limits let nothing out, and names a part they do let out', () => {
+    const limit = { held: true, payNow: 0n, nextAt: NOW + 600, endDate: NOW + 9000 };
+    const held = queueVerdict('release', queue(), row({ limit }), OTHER, NOW, copy);
+    expect(held.state === 'closed' && held.refusals[0]).toMatchObject({ code: 'OutflowRoomShort', reopensAt: NOW + 600 });
+    const part = row({ limit: { ...limit, held: false, payNow: 40n } });
+    expect(code(queueVerdict('release', queue(), part, OTHER, NOW, copy))).toBe('open');
+    expect(limitHold(queue(), part, NOW)).toMatchObject({ left: 'part', payNow: 40n });
+    expect(limitHold(queue(), row({ limit: { ...limit, held: false, payNow: 100n } }), NOW)).toBeNull();
+    // Not due yet, or paid whole through the escape route: nothing to say.
+    expect(limitHold(queue(), row({ limit, releaseAt: NOW + 5 }), NOW)).toBeNull();
+    expect(limitHold({ paused: true }, row({ limit }), NOW)).toBeNull();
   });
 });

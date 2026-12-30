@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
+import {LibTestSettingsVersion} from "./helpers/LibTestSettingsVersion.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -68,6 +70,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
     /// @dev Force `getEffectiveLiquidityTier(asset) == tier` for the gate's
     ///      classification path (it reads this selector via `address(this)`).
     function _mockTier(address asset, uint8 tier) internal {
+        LibTestAccessLevel.mockForTier(address(diamond), asset, tier);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -190,6 +193,15 @@ contract RiskAccessAcceptGateTest is SetupTest {
     //     that WOULD require IlliquidCustom and the loan initiates fine.
     // ════════════════════════════════════════════════════════════════════════
 
+    /// @dev VLT-752 — `who` accepts as an app sends it, naming its settings'
+    ///      version. An external call, so an `expectRevert` before it covers
+    ///      the whole step.
+    function acceptNamed(address who, uint256 offerId, LibAcceptTerms.AcceptTerms calldata t, bytes calldata sig)
+        external
+    {
+        LibTestSettingsVersion.send(address(diamond), who, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, t, sig)));
+    }
+
     function test_acceptGate_offNoOpAllowsBlueChipOnlyAcceptor() public {
         // Lend leg blue-chip (tier 3); collateral leg illiquid (tier 0) so the
         // pair WOULD require IlliquidCustom were the gate on.
@@ -242,8 +254,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 BLUECHIP
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        this.acceptNamed(borrower, offerId, t, sig);
     }
 
     // ════════════════════════════════════════════════════════════════════════
@@ -284,8 +295,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 LibRiskAccess.IlliquidPairNotConsented.selector, borrower, pk
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        this.acceptNamed(borrower, offerId, t, sig);
 
         // Record the standing consent (cooldown 0 here) => the accept goes through.
         vm.prank(borrower);
@@ -338,8 +348,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 LibRiskAccess.IlliquidPairNotConsented.selector, borrower, pk
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        this.acceptNamed(borrower, offerId, t, sig);
         assertEq(
             RiskPreviewFacet(address(diamond))
                 .previewOfferAcceptBlock(offerId, borrower),
@@ -396,8 +405,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 BLUECHIP
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        this.acceptNamed(borrower, offerId, t, sig);
 
         // Opt UP to BroadLiquid (cooldown 0 => immediate) — NO per-pair consent.
         vm.prank(borrower);
@@ -485,8 +493,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 BLUECHIP
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId2, t, sig);
+        this.acceptNamed(borrower, offerId2, t, sig);
 
         // Re-affirm the tier against the live terms (fresh anchor). The bump
         // re-locked the standing consent too, so re-affirming the tier alone is
@@ -500,8 +507,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
         );
         (t, sig) = _buildAndSign(borrower, borrowerPk, offerId2);
         vm.expectPartialRevert(LibRiskAccess.IlliquidPairNotConsented.selector);
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId2, t, sig);
+        this.acceptNamed(borrower, offerId2, t, sig);
 
         // Re-record the consent against the live terms — the accept succeeds once
         // more, confirming the re-lock is recoverable.
@@ -641,8 +647,7 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 LibRiskAccess.RiskTierTooLow.selector, lender, ILLIQUID, BLUECHIP
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        this.acceptNamed(borrower, offerId, t, sig);
 
         // Arm the creator too => the stale-offer window is closed cleanly and the
         // accept now succeeds.
@@ -696,18 +701,23 @@ contract RiskAccessAcceptGateTest is SetupTest {
                 LibRiskAccess.IlliquidPairNotConsented.selector, borrower, pk
             )
         );
-        vm.prank(borrower);
-        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        this.acceptNamed(borrower, offerId, t, sig);
 
         // Grant a STANDING consent on the pair => the standing-consent branch
-        // returns before the ack check, so the same (still-forged) terms accept.
+        // returns before the ack check, so the same (still-forged) terms accept
+        // once signed again: a new consent retires the old signature (VLT-752).
         vm.prank(borrower);
         RiskAccessFacet(address(diamond)).setIlliquidPairConsent(
             _offerPair(mockERC20, mockCollateralERC20), true
         );
-        vm.prank(borrower);
-        uint256 loanId =
-            OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        t.settingsVersion = LibTestSettingsVersion.present(address(diamond), borrower);
+        sig = LibAcceptTestSigner.sign(address(diamond), t, borrowerPk);
+        uint256 loanId = abi.decode(
+            LibTestSettingsVersion.send(
+                address(diamond), borrower, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, t, sig))
+            ),
+            (uint256)
+        );
         assertEq(
             LoanFacet(address(diamond)).getLoanDetails(loanId).borrower,
             borrower,

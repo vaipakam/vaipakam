@@ -51,6 +51,9 @@ export const WALLET_CAP_NOT_MET = 'wallet-cap-not-met';
 /** The terms the index publishes, and so the ones the history accepts. */
 export const CURVE_TERMS = [7, 30, 90, 180, 365] as const;
 /** The history windows the index accepts. */
+/** The index caches the curve for five minutes; asking sooner gains nothing. */
+export const CURVE_STALE_MS = 5 * 60_000;
+
 export const HISTORY_RANGES = ['30d', '90d', '365d'] as const;
 export type HistoryRange = (typeof HISTORY_RANGES)[number];
 export const DEFAULT_HISTORY_RANGE: HistoryRange = '90d';

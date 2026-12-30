@@ -4,7 +4,7 @@ pragma solidity ^0.8.29;
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
-import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 
 /**
@@ -30,10 +30,10 @@ contract TierLiquidationGradientTest is SetupTest {
         // override (0 = unset) so the LIBRARY defaults surface.
         TestMutatorFacet(address(diamond)).setTierLiquidationLtvBpsAllRaw(0, 0, 0);
         (uint256 t1, uint256 t2, uint256 t3) =
-            ConfigFacet(address(diamond)).getTierLiquidationLtvBps();
-        assertEq(t1, 8000, "tier1 thinnest = 80%");
-        assertEq(t2, 8500, "tier2 = 85%");
-        assertEq(t3, 9000, "tier3 deepest = 90%");
+            LoanFiguresFacet(address(diamond)).getTierLiquidationLtvBps();
+        assertEq(t1, 7500, "tier1 thinnest = 75%");
+        assertEq(t2, 8000, "tier2 = 80%");
+        assertEq(t3, 8500, "tier3 deepest = 85%");
         assertTrue(t1 <= t2 && t2 <= t3, "deeper => higher threshold");
     }
 
@@ -42,11 +42,11 @@ contract TierLiquidationGradientTest is SetupTest {
     function testTierZeroFallbackIsConservative() public {
         TestMutatorFacet m = TestMutatorFacet(address(diamond));
         m.setTierLiquidationLtvBpsAllRaw(0, 0, 0); // clear the SetupTest 8500 pin
-        // Untierable tier 0 must get the LOWEST threshold, not Tier 3's 90%.
-        assertEq(m.tierLiquidationLtvBpsFor(0), 8000, "tier0 = conservative 80%");
-        assertEq(m.tierLiquidationLtvBpsFor(1), 8000, "tier1 = 80%");
-        assertEq(m.tierLiquidationLtvBpsFor(2), 8500, "tier2 = 85%");
-        assertEq(m.tierLiquidationLtvBpsFor(3), 9000, "tier3 = 90%");
+        // Untierable tier 0 must get the LOWEST threshold, not Tier 3's 85%.
+        assertEq(m.tierLiquidationLtvBpsFor(0), 7500, "tier0 = conservative 75%");
+        assertEq(m.tierLiquidationLtvBpsFor(1), 7500, "tier1 = 75%");
+        assertEq(m.tierLiquidationLtvBpsFor(2), 8000, "tier2 = 80%");
+        assertEq(m.tierLiquidationLtvBpsFor(3), 8500, "tier3 = 85%");
         // tier0 tracks tier1 (the conservative end), never tier3.
         assertEq(
             m.tierLiquidationLtvBpsFor(0),
@@ -59,46 +59,49 @@ contract TierLiquidationGradientTest is SetupTest {
 
     function testSetterAcceptsAscending() public {
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(8000, 8500, 9000);
+        LoanFiguresFacet(address(diamond)).setTierLiquidationLtvBps(7000, 8000, 8500);
         (uint256 t1, uint256 t2, uint256 t3) =
-            ConfigFacet(address(diamond)).getTierLiquidationLtvBps();
-        assertEq(t1, 8000);
-        assertEq(t2, 8500);
-        assertEq(t3, 9000);
+            LoanFiguresFacet(address(diamond)).getTierLiquidationLtvBps();
+        assertEq(t1, 7000);
+        assertEq(t2, 8000);
+        assertEq(t3, 8500);
     }
 
     function testSetterRejectsDescending() public {
-        // The pre-#999 gradient (thinnest tier 1 = 90%) is now rejected.
+        // Each figure is inside its own range; only their order is wrong.
         vm.prank(owner);
         vm.expectRevert(
             abi.encodeWithSelector(
-                ConfigFacet.NonMonotoneTierLiquidationLtvBps.selector,
-                uint256(9000),
-                uint256(8500),
-                uint256(8000)
+                LoanFiguresFacet.NonMonotoneTierLiquidationLtvBps.selector,
+                uint256(8000),
+                uint256(7500),
+                uint256(8500)
             )
         );
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(9000, 8500, 8000);
+        LoanFiguresFacet(address(diamond)).setTierLiquidationLtvBps(8000, 7500, 8500);
     }
 
     function testSetterAllowsEqual() public {
         // Flat gradient (every tier equal) satisfies T1 <= T2 <= T3.
-        vm.prank(owner);
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(8500, 8500, 8500);
+        // Tier 3's ceiling comes down first: it stays the margin under its line.
+        vm.startPrank(owner);
+        LoanFiguresFacet(address(diamond)).setTierLtvParams(5500, 500, 6900, 500, 7000, 500);
+        LoanFiguresFacet(address(diamond)).setTierLiquidationLtvBps(8000, 8000, 8000);
+        vm.stopPrank();
         (uint256 t1, uint256 t2, uint256 t3) =
-            ConfigFacet(address(diamond)).getTierLiquidationLtvBps();
-        assertEq(t1, 8500);
-        assertEq(t2, 8500);
-        assertEq(t3, 8500);
+            LoanFiguresFacet(address(diamond)).getTierLiquidationLtvBps();
+        assertEq(t1, 8000);
+        assertEq(t2, 8000);
+        assertEq(t3, 8000);
     }
 
     function testSetterTierZeroFallbackTracksNewTier1() public {
         // After a governance retune, tier 0 must still track the (new) tier-1
         // conservative value, not tier 3.
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(7000, 8000, 9500);
+        LoanFiguresFacet(address(diamond)).setTierLiquidationLtvBps(7000, 8000, 8800);
         TestMutatorFacet m = TestMutatorFacet(address(diamond));
         assertEq(m.tierLiquidationLtvBpsFor(0), 7000, "tier0 tracks retuned tier1");
-        assertEq(m.tierLiquidationLtvBpsFor(3), 9500, "tier3 retuned");
+        assertEq(m.tierLiquidationLtvBpsFor(3), 8800, "tier3 retuned");
     }
 }

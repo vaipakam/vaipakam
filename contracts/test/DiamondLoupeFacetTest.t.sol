@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
+import {LibDiamond} from "@diamond-3/libraries/LibDiamond.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {OwnershipFacet} from "../src/facets/OwnershipFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -24,6 +25,17 @@ interface ILoupe {
     function facetAddresses() external view returns (address[] memory);
     function facetAddress(bytes4 _selector) external view returns (address);
     function supportsInterface(bytes4 _interfaceId) external view returns (bool);
+}
+
+/// @dev A set-up call, and a second home for functions, for the cut-route tests.
+contract CutRouteProbe {
+    function moveRoute(address to) external {
+        LibDiamond.diamondStorage().selectorToFacetAndPosition[IDiamondCut.diamondCut.selector].facetAddress = to;
+    }
+
+    function otherCut() external pure returns (uint256) {
+        return 7;
+    }
 }
 
 /**
@@ -90,8 +102,12 @@ contract DiamondLoupeFacetTest is Test {
 
     function testFacetsReturnsCutFacet() public view {
         ILoupe.Facet[] memory fs = ILoupe(address(diamond)).facets();
-        // DiamondCutFacet is registered at construction; plus the 3 we added
-        assertGt(fs.length, 0);
+        address cut = ILoupe(address(diamond)).facetAddress(IDiamondCut.diamondCut.selector);
+        assertEq(fs[0].facetAddress, cut, "installed first, at construction");
+        assertEq(fs[0].functionSelectors.length, 1);
+        assertEq(fs[0].functionSelectors[0], IDiamondCut.diamondCut.selector);
+        assertEq(ILoupe(address(diamond)).facetAddresses()[0], cut);
+        assertEq(ILoupe(address(diamond)).facetFunctionSelectors(cut).length, 1);
     }
 
     function testFacetsContainsLoupeFacet() public view {
@@ -129,6 +145,74 @@ contract DiamondLoupeFacetTest is Test {
             }
         }
         assertTrue(found, "AdminFacet not found in facets()");
+    }
+
+    // ─── the cut function's own route ────────────────────────────────────────
+
+    function _one(address facet, IDiamondCut.FacetCutAction action, bytes4 sel)
+        private
+        pure
+        returns (IDiamondCut.FacetCut[] memory cuts)
+    {
+        bytes4[] memory sels = new bytes4[](1);
+        sels[0] = sel;
+        cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({facetAddress: facet, action: action, functionSelectors: sels});
+    }
+
+    /// The refused cut names both ends and leaves the facet list as it was.
+    function _assertRouteRefused(IDiamondCut.FacetCut[] memory cuts, address init, bytes memory data, address to) private {
+        bytes32 before = keccak256(abi.encode(ILoupe(address(diamond)).facets()));
+        vm.expectRevert(abi.encodeWithSelector(DiamondCutFacet.CutRouteChanged.selector, address(cutFacet), to));
+        IDiamondCut(address(diamond)).diamondCut(cuts, init, data);
+        assertEq(keccak256(abi.encode(ILoupe(address(diamond)).facets())), before, "nothing changed");
+        assertEq(ILoupe(address(diamond)).facetAddress(IDiamondCut.diamondCut.selector), address(cutFacet));
+    }
+
+    function test_CutRoute_RemoveRefused() public {
+        _assertRouteRefused(
+            _one(address(0), IDiamondCut.FacetCutAction.Remove, IDiamondCut.diamondCut.selector), address(0), "", address(0)
+        );
+    }
+
+    function test_CutRoute_ReplaceRefused() public {
+        address other = address(new CutRouteProbe());
+        _assertRouteRefused(
+            _one(other, IDiamondCut.FacetCutAction.Replace, IDiamondCut.diamondCut.selector), address(0), "", other
+        );
+    }
+
+    function test_CutRoute_RemoveThenAddElsewhereRefused() public {
+        address other = address(new CutRouteProbe());
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](2);
+        cuts[0] = _one(address(0), IDiamondCut.FacetCutAction.Remove, IDiamondCut.diamondCut.selector)[0];
+        cuts[1] = _one(other, IDiamondCut.FacetCutAction.Add, IDiamondCut.diamondCut.selector)[0];
+        _assertRouteRefused(cuts, address(0), "", other);
+    }
+
+    function test_CutRoute_SetUpCallMovingItRefused() public {
+        address other = address(new CutRouteProbe());
+        _assertRouteRefused(
+            new IDiamondCut.FacetCut[](0), other, abi.encodeCall(CutRouteProbe.moveRoute, (other)), other
+        );
+        _assertRouteRefused(
+            new IDiamondCut.FacetCut[](0), other, abi.encodeCall(CutRouteProbe.moveRoute, (address(0))), address(0)
+        );
+    }
+
+    /// Ordinary cuts pass, one that adds a function to the cut facet included.
+    function test_CutRoute_OtherCutsPass() public {
+        address other = address(new CutRouteProbe());
+        IDiamondCut(address(diamond)).diamondCut(
+            _one(other, IDiamondCut.FacetCutAction.Add, CutRouteProbe.otherCut.selector), address(0), ""
+        );
+        assertEq(CutRouteProbe(address(diamond)).otherCut(), 7);
+        bytes4 extra = bytes4(keccak256("anotherCutName()"));
+        IDiamondCut(address(diamond)).diamondCut(
+            _one(address(cutFacet), IDiamondCut.FacetCutAction.Add, extra), address(0), ""
+        );
+        assertEq(ILoupe(address(diamond)).facetAddress(extra), address(cutFacet));
+        assertEq(ILoupe(address(diamond)).facetAddress(IDiamondCut.diamondCut.selector), address(cutFacet));
     }
 
     // ─── facetFunctionSelectors() ─────────────────────────────────────────────

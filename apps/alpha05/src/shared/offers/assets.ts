@@ -11,6 +11,7 @@ import { getDeployment } from '@vaipakam/contracts/deployments';
 import type { SupportedChain } from '../../chain/chains';
 import { faucetAssets } from '../faucet/faucet';
 import { ORACLE } from './reads';
+import { LIQUIDITY_ANSWER, liquidNow } from '@vaipakam/lib/liquidityAnswer';
 
 type Hex = `0x${string}`;
 
@@ -51,7 +52,6 @@ export function parsePasted(text: string): Hex | null {
 }
 
 /** `OracleFacet.PriceStatus`, by enum position. */
-const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
 
 /**
  * An asset's class as the protocol reads it now. `liquid` means priced and
@@ -62,37 +62,29 @@ const PRICE = ['priced', 'unavailable', 'distrusted'] as const;
  */
 export type AssetClass = 'liquid' | 'illiquid' | 'distrusted';
 
+/** Whether a new loan would count `asset` as liquid now: the protocol's own
+ *  answer, or null when a price that answer rests on can't be used now, so
+ *  the token's standing isn't known (`liquidNow`). */
+export async function readLiquidNow(client: Pick<PublicClient, 'readContract'>, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<boolean | null> {
+  return liquidNow(await client.readContract({ address: diamond, abi: ORACLE as Abi, functionName: LIQUIDITY_ANSWER, args: [asset], ...(at ?? {}) }));
+}
+
 /**
  * The one class read in this app. It asks the probe a new loan is judged by
- * (`checkLiquidity`): `LoanFacet` records its answer on the loan, and the
+ * (`liquidityAnswer`): `LoanFacet` records its answer on the loan, and the
  * offer previews, the sale admission and the numeraire value read it too, so
  * what a review states is what a loan opened now would carry. The protocol's
  * other probe (`checkLiquidityOnActiveNetwork`) routes the close-out of a loan
  * that already exists, reads depth differently and can answer `liquid` for an
  * asset a new loan would record as illiquid, so no screen here reads it. A
- * running loan's own class is the one recorded on it.
+ * running loan's own class is the one recorded on it. A price that can't be
+ * used now is `distrusted`, never `illiquid`.
  *
  * A read that fails propagates: the caller says the class is unknown.
  */
 export async function readOpeningClass(client: PublicClient, diamond: Hex, asset: Hex, at?: { blockNumber: bigint }): Promise<AssetClass> {
-  const [status] = (await client.readContract({
-    address: diamond,
-    abi: ORACLE as Abi,
-    functionName: 'getAssetPriceStatus',
-    args: [asset],
-    ...(at ?? {}),
-  })) as readonly [number, bigint, number];
-  if (PRICE[Number(status)] === 'distrusted') return 'distrusted';
-  const s = Number(
-    await client.readContract({
-      address: diamond,
-      abi: ORACLE as Abi,
-      functionName: 'checkLiquidity',
-      args: [asset],
-      ...(at ?? {}),
-    }),
-  );
-  return s === 0 ? 'liquid' : 'illiquid';
+  const liquid = await readLiquidNow(client, diamond, asset, at);
+  return liquid === null ? 'distrusted' : liquid ? 'liquid' : 'illiquid';
 }
 
 /** The pair a Borrow or Lend page last used, kept per network in this

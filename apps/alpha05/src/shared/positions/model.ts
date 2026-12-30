@@ -76,9 +76,9 @@ export interface EndedLoanRow {
 
 export interface LiveLoanRow {
   loan: LoanSummary;
-  /** 0 when the protocol could not price the loan (an unpriced asset, or a
-   *  read that failed inside the view): never a real health factor of 0. */
-  healthFactor: bigint;
+  /** null when it could not be read (an unpriced asset, or a read that
+   *  failed). A 0 is a reading. */
+  healthFactor: bigint | null;
   borrowerSide: boolean;
 }
 
@@ -148,12 +148,17 @@ export function loanStage(row: LiveLoanRow, deadlines: Deadlines | null, nowSec:
   return { kind: 'running', dueAt };
 }
 
+/** Whether a period's interest is paid with the loan: its grace would end on
+ *  or after the due date, so the protocol sells no collateral for it on its
+ *  own (`LibPeriodicInterest.periodHasOwnSale`). */
+export const paidWithLoan = (graceEndsAt: bigint, maturity: bigint): boolean => graceEndsAt >= maturity;
+
 /** The current checkpoint's stage, when it can lead to a sale: periodic
- *  settlement switched on and interest still owed, whatever the checkpoint's
- *  date (one on the due date itself included). */
+ *  settlement switched on, interest still owed, and a period with a sale of
+ *  its own. */
 export function interestStage(deadlines: Deadlines | null, nowSec: number): InterestStage | null {
   const p = deadlines?.periodic;
-  if (!p || !p.enforced || p.shortfall === 0n) return null;
+  if (!p || !p.enforced || p.shortfall === 0n || paidWithLoan(p.graceEndsAt, deadlines.maturity)) return null;
   const at = Number(p.periodEndAt);
   const until = Number(p.graceEndsAt);
   const shortfall = p.shortfall;
@@ -257,7 +262,7 @@ export function groupByOffer(rows: readonly LiveLoanRow[]): LoanEntry[] {
     placed.add(k);
     const principal = group.reduce((s, g) => s + g.loan.principal, 0n);
     const weighted = group.reduce((s, g) => s + g.loan.principal * g.loan.interestRateBps, 0n);
-    const priced = group.filter((g) => g.healthFactor > 0n).map((g) => g.healthFactor);
+    const priced = group.map((g) => g.healthFactor).filter((h) => h !== null);
     out.push({
       kind: 'group',
       group: {

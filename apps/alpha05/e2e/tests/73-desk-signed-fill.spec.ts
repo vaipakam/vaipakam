@@ -25,7 +25,7 @@ import { erc20Abi, parseEther, type Hex } from 'viem';
 import { WETH } from '@vaipakam/anvil-harness/lending';
 import { TOKEN_ABI } from '@vaipakam/anvil-harness/scenarioChain';
 import type { Page } from '@playwright/test';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_PRICE_LIMIT, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
 import { holdBelowBlueChip, scenario } from '../lib/chain';
 import { postSignedOrder } from '../lib/stub';
@@ -86,6 +86,11 @@ async function signedLenderOrder(role: Role, tliq: Hex, diamond: Hex, until: str
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
     ...NO_TAKER_LIST,
+    ...NO_PRICE_LIMIT,
+    // A vault never loosened is at version 0, and both assets are liquid.
+    settingsVersion: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     ...patch,
   };
   const signature = await accountFor(role).signTypedData({
@@ -216,10 +221,13 @@ test('a fill the risk level does not cover: the protocol’s preview names whose
   await sc.write('lender', WETH, TOKEN_ABI, 'approve', [sc.diamond, free]);
   await sc.diamondWrite('lender', 'depositToVault', [0, WETH, 0n, free]);
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
-  const order = await signedLenderOrder('lender', tliq, sc.diamond, until, { nonce: '3101' });
+  // Small enough for the exposure limit of collateral below blue-chip.
+  const pledge = parseEther('1');
+  const small = { collateralAmount: pledge.toString(), collateralAmountMax: pledge.toString() };
+  const order = await signedLenderOrder('lender', tliq, sc.diamond, until, { ...small, nonce: '3101' });
   const hash = orderHashOf(order);
   const borrower = accountFor('borrower').address;
-  await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('250')]);
+  await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, pledge]);
   await sc.write('borrower', tliq, erc20Abi, 'approve', [sc.diamond, 0n]);
 
   const { page, flags } = await launchWallet('borrower', { advanced: true });
@@ -229,24 +237,32 @@ test('a fill the risk level does not cover: the protocol’s preview names whose
   const row = section.locator(`li[data-order-hash="${hash}"]`);
   await expect(row).toHaveAttribute('data-standing', 'open', { timeout: 60_000 });
   await row.getByTestId('desk-signed-book-fill').click();
-  const review = section.locator(`.accept-offer[data-order-hash="${hash}"]`);
+  const refused = section.locator(`.accept-offer[data-order-hash="${hash}"]`);
 
   // The maker's own level refuses first: the review states it before
   // anything is signed, and offers no step of the taker's, since none could
   // clear it.
-  await expect(review).toContainText("The lender's own risk setting no longer covers this pair", { timeout: 60_000 });
-  await expect(review.locator('.receipt')).not.toContainText('so the dry run after you sign makes it');
-  await expect(review.getByTestId('risk-gate')).toHaveCount(0);
-  await expect(review.getByTestId('accept-consent')).toHaveCount(0);
-  await expect(review.getByRole('button', { name: 'Confirm in wallet' })).toBeDisabled();
+  await expect(refused).toContainText("The lender's own risk setting no longer covers this pair", { timeout: 60_000 });
+  await expect(refused.locator('.receipt')).not.toContainText('so the dry run after you sign makes it');
+  await expect(refused.getByTestId('risk-gate')).toHaveCount(0);
+  await expect(refused.getByTestId('accept-consent')).toHaveCount(0);
+  await expect(refused.getByRole('button', { name: 'Confirm in wallet' })).toBeDisabled();
   await fitsWidth(page);
-  await review.getByRole('button', { name: 'Cancel' }).click();
-  await expect(review).toHaveCount(0);
+  await refused.getByRole('button', { name: 'Cancel' }).click();
+  await expect(refused).toHaveCount(0);
 
-  // The maker raises its own level; the taker's is now the only block, and
-  // the review offers the step that clears it, in place.
+  // The maker raises its own level, which ends what it signed before, and
+  // signs a new order; the taker's level is now the only block, and the
+  // review offers the step that clears it, in place.
   await sc.diamondWrite('lender', 'setVaultRiskTier', [1]);
-  await row.getByTestId('desk-signed-book-fill').click();
+  const version = await sc.read<bigint>('settingsVersion', [accountFor('lender').address]);
+  const second = await signedLenderOrder('lender', tliq, sc.diamond, until, { ...small, nonce: '3102', settingsVersion: version.toString() });
+  const secondHash = orderHashOf(second);
+  const secondRow = section.locator(`li[data-order-hash="${secondHash}"]`);
+  await page.reload();
+  await expect(secondRow).toHaveAttribute('data-standing', 'open', { timeout: 60_000 });
+  await secondRow.getByTestId('desk-signed-book-fill').click();
+  const review = section.locator(`.accept-offer[data-order-hash="${secondHash}"]`);
   const gate = review.getByTestId('risk-gate');
   await expect(gate).toHaveAttribute('data-risk-plan', 'raise', { timeout: 60_000 });
   await expect(review.getByTestId('accept-consent')).toHaveCount(0);
@@ -260,13 +276,21 @@ test('a fill the risk level does not cover: the protocol’s preview names whose
   expect(Number(await sc.read('getEffectiveRiskTier', [borrower]))).toBe(1);
   await stepDone.getByTestId('risk-back').click();
 
-  // Back on a fresh review of the same order: the block is gone and the
+  // Back on a fresh review of that order: the block is gone and the
   // fill lands. The raise, the approval and the fill: nothing refused.
   await expect(review.getByTestId('risk-gate')).toHaveCount(0, { timeout: 60_000 });
   await review.getByTestId('accept-consent').check();
   await review.getByRole('button', { name: 'Confirm in wallet' }).click();
+  // The raise loosened the borrower's own vault: the first step that adds to
+  // it is stopped once to say so, and the same step again goes through.
+  await expect(section.getByRole('alert')).toContainText('A setting that protects your vault was loosened', { timeout: 60_000 });
+  expect(flags.sentTransactions).toBe(sent + 1);
+  await section.getByRole('button', { name: 'Close' }).click();
+  await secondRow.getByTestId('desk-signed-book-fill').click();
+  await review.getByTestId('accept-consent').check({ timeout: 60_000 });
+  await review.getByRole('button', { name: 'Confirm in wallet' }).click();
   const finish = review.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   expect(flags.sentTransactions).toBe(sent + 3);
-  expect(await sc.read<bigint>('signedOfferFilledAmount', [hash])).toBe(parseEther('0.05'));
+  expect(await sc.read<bigint>('signedOfferFilledAmount', [secondHash])).toBe(parseEther('0.05'));
 });

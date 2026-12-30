@@ -9,6 +9,7 @@ import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {AccessControlFacet} from "../src/facets/AccessControlFacet.sol";
 import {DiamondCutFacet} from "../src/facets/DiamondCutFacet.sol";
 import {VaipakamDiamond} from "../src/VaipakamDiamond.sol";
+import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {PriceGuard} from "../src/oracle/PriceGuard.sol";
@@ -106,6 +107,17 @@ contract OracleAdminFacetTest is SetupTest {
             )
         );
         OracleAdminFacet(address(diamond)).setTierReferenceAssets(1, assets);
+    }
+
+    function testSetTierReferenceAssets_RefusesADouble() public {
+        address[] memory assets = new address[](3);
+        (assets[0], assets[1], assets[2]) = (address(0x1000), address(0x1001), address(0x1000));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.DuplicateTierReferenceAsset.selector, uint8(2), address(0x1000)
+            )
+        );
+        OracleAdminFacet(address(diamond)).setTierReferenceAssets(2, assets);
     }
 
     // ─── #2685: every chain-level oracle setter announces its change ─────────

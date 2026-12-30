@@ -357,7 +357,11 @@ function jsonSafe(v: unknown): unknown {
  *
  *  `afterClick` runs after each press of the connect control, before the
  *  picker is searched: an app that shows a step of its own first (alpha05
- *  shows the Terms, #3734) passes it to go through that step. */
+ *  shows the Terms, #3734) passes it to go through that step.
+ *
+ *  A pre-authorized wallet reconnects by itself on load. When that finishes
+ *  after the connect control was pressed, the picker stays open on its
+ *  "Connected" screen over the page, so it is closed before returning. */
 export async function connectWallet(page: Page, buttonName: RegExp = /^connect wallet$/i, afterClick?: (page: Page) => Promise<void>): Promise<void> {
   const btn = page.getByRole('button', { name: buttonName }).first();
   const gone = async () => !(await btn.isVisible().catch(() => false));
@@ -372,7 +376,7 @@ export async function connectWallet(page: Page, buttonName: RegExp = /^connect w
       );
   const deadline = Date.now() + 25_000;
   for (let attempt = 0; Date.now() < deadline; attempt++) {
-    if (await gone()) return;
+    if (await gone()) return closeLeftoverPicker(page);
     if (attempt > 0) await page.keyboard.press('Escape').catch(() => {});
     await btn.click({ timeout: 2_000 }).catch(() => {});
     if (afterClick) await afterClick(page);
@@ -391,6 +395,23 @@ export async function connectWallet(page: Page, buttonName: RegExp = /^connect w
     await page.waitForTimeout(1_000);
   }
   if (!(await gone())) throw new Error('wallet never connected (Connect button still present)');
+  await closeLeftoverPicker(page);
+}
+
+/** Close ConnectKit's own dialog if it is still open once connected. A picker
+ *  that made the connection closes itself, so it is given time to; only its
+ *  own Close button is pressed, never Escape, which could dismiss a dialog
+ *  the app opened on connecting. */
+async function closeLeftoverPicker(page: Page): Promise<void> {
+  const picker = page.locator('#__CONNECTKIT__ [role="dialog"]');
+  const closed = (timeout: number) =>
+    picker.waitFor({ state: 'detached', timeout }).then(
+      () => true,
+      () => false,
+    );
+  if (await closed(2_000)) return;
+  await picker.getByRole('button', { name: 'Close' }).click({ timeout: 5_000 }).catch(() => {});
+  if (!(await closed(5_000))) throw new Error('the wallet picker stayed open after connecting');
 }
 
 export interface LaunchOptions {

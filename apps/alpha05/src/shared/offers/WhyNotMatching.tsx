@@ -11,7 +11,7 @@ import { useWorldRail } from '../reads/world/WorldRailContext';
 import { IndexNote, NoneFound } from '../ui/IndexNote';
 import { formatAge, formatBps } from '../ui/format';
 import { useNow } from '../ui/useNow';
-import type { StoredOffer } from './acceptTerms';
+import type { SingleOffer } from './acceptTerms';
 import { useEditOfferHeld, type EditInput } from './EditOffer';
 import { indexReason } from './OfferBook';
 import { MATCH_CODE, readNearestIndex, readWhy, whyOf, type Counterparty, type Gap, type OptionGap, type Why } from './whyNotMatching';
@@ -40,7 +40,7 @@ const OPTION_KEY: Record<OptionGap, CopyKey> = {
  * closes it (#3659); a gap in the term or an option says those stay as
  * posted, so closing it means cancelling and posting again.
  */
-export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chain: SupportedChain; own: OwnStateClient }) {
+export function WhyNotMatching({ offer, chain, own }: { offer: SingleOffer; chain: SupportedChain; own: OwnStateClient }) {
   const { text, format } = useCopy();
   const world = useWorldRail();
   const nowMs = useNow();
@@ -132,7 +132,7 @@ export function WhyNotMatching({ offer, chain, own }: { offer: StoredOffer; chai
   );
 }
 
-function rangeOf(o: StoredOffer): string {
+function rangeOf(o: Pick<SingleOffer, 'interestRateBps' | 'interestRateBpsMax'>): string {
   const max = o.interestRateBpsMax > o.interestRateBps ? o.interestRateBpsMax : o.interestRateBps;
   return max > o.interestRateBps ? `${formatBps(o.interestRateBps)}–${formatBps(max)}` : formatBps(o.interestRateBps);
 }
@@ -145,7 +145,7 @@ function RowVerdict({ c }: { c: Counterparty }) {
   return <>{refusalText(c.code, copy)}</>;
 }
 
-function WhyLine({ why, mine }: { why: Exclude<Why, { kind: 'none' }>; mine: StoredOffer }) {
+function WhyLine({ why, mine }: { why: Exclude<Why, { kind: 'none' }>; mine: SingleOffer }) {
   const copy = useCopy();
   const { text, format } = copy;
   switch (why.kind) {

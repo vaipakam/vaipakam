@@ -1,5 +1,10 @@
 import type { Language } from './language.ts'
 const facts = {
+  "Unknown": {"en": "Unknown", "es": "Desconocido", "fr": "Inconnu", "de": "Unbekannt", "ta": "தெரியவில்லை", "hi": "अज्ञात", "zh": "未知", "ja": "不明", "ko": "알 수 없음", "ar": "غير معروف"},
+  "Apply by": {"en": "Apply by", "es": "Aplicar antes de", "fr": "Appliquer avant le", "de": "Anwenden bis", "ta": "செயல்படுத்த வேண்டிய கடைசி நேரம்", "hi": "इस समय तक लागू करें", "zh": "应用截止时间", "ja": "適用期限", "ko": "적용 기한", "ar": "آخر موعد للتطبيق"},
+  "Review and apply": {"en": "Review and apply", "es": "Revisar y aplicar", "fr": "Vérifier et appliquer", "de": "Prüfen und anwenden", "ta": "சரிபார்த்துச் செயல்படுத்து", "hi": "जाँचें और लागू करें", "zh": "检查并应用", "ja": "確認して適用", "ko": "검토 후 적용", "ar": "مراجعة وتطبيق"},
+  "Recovery claim wait": {"en": "Recovery claim wait", "es": "Espera de recuperación", "fr": "Délai de récupération", "de": "Wartezeit für Wiederherstellung", "ta": "மீட்பு கோரிக்கை காத்திருப்பு", "hi": "रिकवरी अनुरोध की प्रतीक्षा", "zh": "恢复申请等待期", "ja": "復旧申請の待機期間", "ko": "복구 요청 대기 시간", "ar": "مهلة طلب الاسترداد"},
+
   "Refresh access": {
     en: "Refresh access",
     es: "Actualizar acceso",
@@ -553,18 +558,7 @@ const facts = {
     ko: "활성 백업은 이 권한이 있어야 영구 복구를 신청할 수 있습니다. 소유자는 실행 전에 취소할 수 있습니다.",
     ar: "لا يمكن للجهة الاحتياطية النشطة طلب الاسترداد الدائم إلا بهذا الإذن. يمكن للمالك الإلغاء قبل التنفيذ.",
   },
-  "Permission starts after the current withdrawal delay. The claim wait starts separately when the backup requests recovery.": {
-    en: "Permission starts after the current withdrawal delay. The claim wait starts separately when the backup requests recovery.",
-    es: "El permiso se activa tras la demora de retiro. La espera de la solicitud empieza aparte cuando el respaldo pide la recuperación.",
-    fr: "L’autorisation commence après le délai de retrait. Un autre délai commence à la demande de récupération du contact de secours.",
-    de: "Die Erlaubnis gilt nach der Auszahlungsfrist. Die separate Antragsfrist beginnt erst beim Wiederherstellungsantrag.",
-    ta: "பணமெடுப்பு தாமதத்துக்குப் பின் அனுமதி அமலாகும். மீட்பு முகவரி கோரும்போது தனிக் காத்திருப்பு தொடங்கும்.",
-    hi: "निकासी देरी के बाद अनुमति लागू होगी। बैकअप के रिकवरी माँगने पर अलग प्रतीक्षा शुरू होगी।",
-    zh: "当前提现延迟结束后权限生效。备用地址申请恢复时另行开始等待期。",
-    ja: "出金待機期間後に許可が有効になります。予備ウォレットが復旧を申請すると別の待機期間が始まります。",
-    ko: "출금 지연 기간 후 권한이 적용됩니다. 백업이 복구를 요청하면 별도의 대기가 시작됩니다.",
-    ar: "يسري الإذن بعد تأخير السحب الحالي. يبدأ انتظار مستقل عند طلب الجهة الاحتياطية الاسترداد.",
-  },
+  "Apply permission after the withdrawal delay. The claim wait starts when the recovery address requests recovery.": {"en": "Apply permission after the withdrawal delay. The claim wait starts when the recovery address requests recovery.", "es": "Aplica el permiso tras la espera de retiro. El plazo de reclamación empieza cuando la dirección de recuperación solicita la recuperación.", "fr": "Appliquez l’autorisation après le délai de retrait. L’attente commence quand l’adresse de récupération demande la récupération.", "de": "Aktiviere die Berechtigung nach der Auszahlungsfrist. Die Wartezeit beginnt mit dem Antrag der Wiederherstellungsadresse.", "ta": "பணம் எடுக்கும் காத்திருப்புக்குப் பின் அனுமதியைச் செயல்படுத்தவும். மீட்பு முகவரி கோரிக்கை விடுக்கும்போது மீட்புக்கான காத்திருப்பு தொடங்கும்.", "hi": "निकासी की प्रतीक्षा के बाद अनुमति लागू करें। दावे की प्रतीक्षा तब शुरू होती है जब रिकवरी पता अनुरोध करता है।", "zh": "提款延迟结束后请应用权限。恢复地址发起恢复请求时开始计算索赔等待期。", "ja": "出金待機期間後に権限を適用してください。復旧アドレスからの申請時に待機期間が始まります。", "ko": "출금 대기 후 권한을 적용하세요. 복구 주소가 복구를 요청하면 청구 대기가 시작됩니다.", "ar": "طبّق الإذن بعد مهلة السحب. تبدأ مهلة المطالبة عندما يطلب عنوان الاسترداد الاسترداد."},
   "Wait in days": {
     en: "Wait in days",
     es: "Espera en días",

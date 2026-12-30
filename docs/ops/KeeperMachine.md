@@ -646,6 +646,13 @@ the unit with every kit and restarts it when it is running; it never enables
 it. Its state is in the keeper's private database (migration `0022`); it
 writes nothing to the shared database.
 
+**Three passes.** Each minute the unit starts a pass that reads the code and
+who owns it (signal 3), one that reads prices and withdraw room (signals 1 and
+2), and one that reads the vault records (signal 4). They run side by side and
+none waits for another; one still running is not started again. Within a pass
+every network is read at once, and a step that fails is posted while the steps
+after it still run. At most one pause is sent at a time on a network.
+
 **The four signals.**
 
 1. **Price guard distrusted.** An open pair's asset reads Divergent on the
@@ -686,22 +693,51 @@ writes nothing to the shared database.
 4. **A record says more is spoken for than is held.** A vault's liened plus
    held amount of an asset is above its balance, or, where the Diamond is the
    treasury, the treasury record is above the Diamond's balance, at two reads
-   at least 5 minutes apart in different blocks. Each run reads the vaults
-   with open signals, the vaults that moved since the last run, and a slice
-   of every vault; the whole sweep completes within a day, and the operators
-   hear when it does not. The assets read are every ERC-20 a loan, an offer
-   (on the book or signed), an Auto-lend slot or a lending balance names, the
-   network's VPFI, and those listed in `AUTO_PAUSE_LEDGER_EXTRA_ASSETS` (a
-   treasury conversion output, for one). A plain deposit opens no lien and no
-   held amount, so an asset only deposited cannot read short. An asset on
-   `AUTO_PAUSE_ALERT_ONLY_ASSETS` (one that rebases or takes a fee in
-   transfer) alerts only.
+   at least 5 minutes apart in different blocks. Only a shortfall in some
+   assets can pause: those the price guard has a price source for, a stale
+   or distrusted price included, the network's VPFI, and those listed in
+   `AUTO_PAUSE_LEDGER_EXTRA_ASSETS`; never one on
+   `AUTO_PAUSE_ALERT_ONLY_ASSETS`. When the guard cannot be asked, its last
+   answer stands, and an asset it has never answered for cannot pause. A
+   shortfall in any other asset, and any such holding that cannot be read, goes
+   to the operators in one notice a run and opens no signal.
+   A run takes at most four minutes a network. It asks the guard about the
+   assets that can pause, then reads the holdings with an open signal, the one
+   longest untried first, then a part of the treasury record, then in turn the
+   vaults that moved since they were last read (at most 100) and a slice of
+   every vault. The assets on the alert-only list are read with
+   those that can pause, and a shortfall in one has a notice of its own. All
+   other assets are read last, in a share of their own of the time left.
+   One visit to a vault reads at most 100 assets in about 20 seconds; what is
+   left is read at its next visit, and a run cut short is taken up by the next
+   one where it stopped. The whole sweep is sized to complete within a day,
+   and the operators hear when it does not. The assets read in a vault are
+   every ERC-20 its own account has a loan (now or before), an offer (a
+   rental's payment asset among them), an Auto-lend slot or a lending balance
+   in, the network's VPFI, and those listed in `AUTO_PAUSE_LEDGER_EXTRA_ASSETS` (a treasury conversion output,
+   for one); the treasury record is read for all of these. A signed offer
+   opens nothing until it is filled, and the fill writes rows of its own.
+   Holdings that could not be read are posted together, once a run. A plain
+   deposit opens no lien and no held amount, so an asset only deposited cannot
+   read short. List on `AUTO_PAUSE_ALERT_ONLY_ASSETS` an asset that rebases or
+   takes a fee in transfer.
 
-**Two alerts beside the signals**, neither of which pauses: any ownership
+**Four alerts beside the signals**, none of which pauses: any ownership
 transfer, or one started, on a watched contract (the Diamond, the vault
 beacon, the anchor's proxies and the Timelock), including a grant or revoke
-of an owner role; and any gap longer than ten minutes in the watcher's own
-runs on a network. Any notice the watcher could not post (no operator
+of an owner role; collateral that left a vault for a buyer (a discounted
+liquidation, a last sale or a grace-period NFT sale) with no payment for the
+same loan before it in the same transaction, posted as `COLLATERAL WITHOUT
+PAYMENT` with the loan, what left, to whom and the transaction; a payment to a
+wallet that took more of an asset than all vaults together had left of it for
+now, posted as `PAST THE PLATFORM'S ROOM` (the contracts allow it for a payout
+on its last date, an asset whose price source ended and the emergency exit that
+opens in a long platform pause, so an operator checks which it was; one post per
+asset and range read, with the count, the total and the largest); and any gap
+longer than ten minutes between finished runs of one of the three passes on a
+network. The asset pass also logs one line per collateral asset sold: what went
+to buyers and what they paid for it. It reads on from the last block it read;
+blocks it could not read are posted and read again. Any notice the watcher could not post (no operator
 channel, a failed post, a fenced chain) is kept in its outbox and posted again
 at the start of later runs until it goes out.
 
@@ -967,6 +1003,100 @@ A run that is cut off half way leaves `/etc/vaipakam/.<bot>.env.new`, and later
 runs refuse while it is there. That is safe. Remove that one file by hand, and
 only once no run is active; never open it, because it can hold the key.
 
+## 4g. The pause record (#4230)
+
+The vaults read the platform's manual pauses from a small contract of their
+own, `PauseRecord`. The platform tells it of every manual pause and unpause;
+anyone may call `note()` to bring it into step. With `PAUSE_RECORD_ENABLED`
+the keeper compares that record with the platform's pause log once an hour on
+each network that has one, calls `note()` when the record is behind, and
+alerts the ops chat. An alert is repeated once a day while the difference
+lasts, and its state is cleared by the first look that finds it gone.
+
+The keeper does not send `note()` when the platform reports a pause and the
+same look found `notInLog`, `answers` or `platform`: noting a pause that never
+was would open the vaults' escape. The `behind` alert then says it was not
+sent and why. Settle the other alert first, and don't call `note()` before
+that. When the platform reports no pause, `note()` is always sent.
+
+A pause the RECORD holds that the log doesn't have (`heldNotInLog`) does not
+hold `note()` back, since that would only keep owners waiting for their escape
+in a real pause. The note replaces it, so the keeper alerts it first, once for
+each such pause, and never clears that alert: a later look can't see it any
+more. Settle it from the alert's text.
+
+| Alert | What it means | What to do |
+| --- | --- | --- |
+| `behind` | The record did not hold the platform's latest manual pause or unpause. The alert says whether the keeper brought it into step. | If it could not send, call `PauseRecord.note()` from any account. If it did not send on purpose, settle the alert it names first. Then look at why the platform's own note failed (its transaction carries `PauseNotRecorded`). |
+| `pointer` | The vaults read one record, and the platform notifies another or none. | Correct the registry's `pauseRecord` entry or the vault code. Until then only an outside `note()` reaches the vaults' record. |
+| `platform` | The record reads another platform. | Treat as a deployment fault: the vault code names the wrong record. |
+| `answers` | The platform answers the record differently from anybody else, or refuses it. | Treat as an incident: compare the platform's code with the release. |
+| `notInLog` | The platform reports a manual pause its pause log does not have in force, or not with those times. | Treat as an incident, as above. |
+| `heldNotInLog` | The record holds a manual pause the platform's pause log does not have, or not with those times. The alert states what was on record. | Treat as an incident, as above, also after `note()` has replaced it. The record's `PauseNoted` events show when it was told. |
+| `hidden` | The log shows a manual pause in force that the platform does not report. | Treat as an incident, as above. |
+| `excess` | The record holds more paused time than the log can explain. | Compare the record's `PauseNoted` / `PauseEndNoted` events with `getPauseIntervals`. An end noted days late explains it; that time stays in the record, so this alert comes again only when the excess has grown, at most once a day. |
+| `blind` | No comparison has succeeded for three hours. | Read the pass's log line: it names the read that failed. |
+
+## 4h. Price sources that go silent, and the last sale (#3640)
+
+A loan priced at its opening waits past its grace period while one of its
+assets has no price a close-out may use. The price guard ends that wait only
+when the source is gone for good, and only through steps anyone may send. With
+`PRICE_SILENCE_ENABLED` the keeper sends them. None of them moves funds, and
+the keeper is paid nothing.
+
+| Step | When the pass sends it |
+| --- | --- |
+| `PriceGuard.noteSilence` | Every sixth hourly run, tried for each asset in use without sending. Sent when the guard would record the silence. One the guard cannot date (a missing price, a source that states no time) is recorded only for an asset a loan waits on, and must be seen again within 24 hours to go on counting. Also sent to end a record whose price is back. |
+| `PriceGuard.confirmSilence` | As soon as the record's whole wait has counted. A record nobody confirms lapses after twice its wait. |
+| `LastSaleFacet.startLastSale` | When `lastSaleStart(loan)` names no refusal. A buyer then pays from its own wallet; unsold, the ordinary default hands the collateral to the lender's side. |
+
+By default the wait is 30 days for a source that stopped and 180 days for an
+asset the guard vouches for no price of. A network outage or a pause of the
+platform does not count.
+
+**What to do on an alert**
+
+| Alert | What to do |
+| --- | --- |
+| `recorded` | Find out whether the source has only paused or has ended. If it has ended, propose a new one now: the change waits the guard's or the feed registry's own delay (at least 7 days on a main network), and must be in force before the wait ends to prevent last sales. |
+| `confirmed` | Loans that are past grace and need this price may go to a last sale at once. A new source still ends the record and stops a sale that is running. |
+| `cleared` | Nothing. The price is back, and the loans close the ordinary way. |
+| `started` | Nothing is owed by the platform. The alert names the loan and how long the sale runs. |
+
+**A new price source** is a delayed change by the owner (the governance
+multisig), never the keeper's: a feed goes into the feed registry
+(`GovernanceRunbook.md`), and a token priced by a rate gets a new rate source
+through `PriceGuard.proposeRateBinding`. Once its delay has passed anyone may
+execute it. The next `noteSilence` then ends the record.
+
+## 4i. Past price days of a new asset (#3384)
+
+A new loan may read more than the lowest tier for an asset only when the asset
+has 30 finished days on its price record. A newly listed asset has none, so it
+would wait a month. `PriceRecordFacet.fillPriceDay` fills a day before the
+asset's own record from the answers its price source gave then. The contract
+reads the answers from the source itself; the caller only names them. With
+`PRICE_DAY_FILL_ENABLED` the keeper sends it, at most 10 days an hour per
+network, until the asset has its 30 days. It moves no funds and the keeper is
+paid nothing.
+
+Before arming it on a network, check the gas price there: 30 days cost about
+8 to 13 million gas for one asset, once. Until an asset has 30 days of its own
+it is held to the second tier, whatever was filled.
+
+The pass's log line says what it could not fill:
+
+| `cannot-fill` | Meaning |
+| --- | --- |
+| `its price source keeps no past answers` | Nothing to do. The asset waits for its own 30 days. |
+| `its price source has no answer for the whole day` | The source changed its inner contract during or after that day, or began later. The asset waits for its own days. |
+| `a price at N of its 24 full hours, 20 are needed` | The source answered too rarely for the age the price guard accepts. |
+| `the contract refuses it (…)` | The keeper's search and the contract disagree: report it as a fault. |
+
+A day that cannot be filled is looked at again after 24 hours, or at once when
+the asset's feed or its limits change.
+
 ## 5. Start disarmed, validate, then arm
 
 The cutover. Confirm §2 first, because enabling the unit also starts it at
@@ -1021,10 +1151,17 @@ journalctl -u vaipakam-keeper -f
    the same bundle, so they read the same record; a network that differs
    between them points at its RPC, not the configuration.
 3. **Per-pass flags** are each the owner's decision: `GRACE_DEFAULT_ENABLED`
-   (`graceDefault`), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
+   (`graceDefault`; its settlement in kind, a loan no venue would buy, also
+   needs `GRACE_SETTLE_IN_KIND_ENABLED`; arm it only together with the
+   liquidator, `KEEPER_ENABLED`, whose runs time how long a sale is held for a
+   silent venue: with the liquidator not running or not able to read the
+   network, such a hold on an overdue loan does not end), `PERIODIC_SETTLE_ENABLED` (`periodicSettle`, every 15
    minutes from :05), `HELD_RECOMMIT_ENABLED` (the matcher's held-payment
    re-commit step, #3629), `BASKET_MATCH_ENABLED` (the matcher's basket
-   match step, #4537 part D), `BASKET_SLOT_FILL_ENABLED` (the matcher's basket
+   match step, #4537 part D), `BASKET_SERVICING_ENABLED` (the liquidation,
+   default, interest and exit steps on basket loans, #4537 D2; arm it on a
+   network, and see all four `basket …` steps running on `/keeper/steps`,
+   BEFORE new basket loans are switched on there), `BASKET_SLOT_FILL_ENABLED` (the matcher's basket
    slot fill step, #4537 A3d-2), `MATCH_BUNDLE_ENABLED` (the matcher's bundled
    send, several matches to a transaction, #4540), `AUTO_EXTEND_ENABLED` (`autoLifecycle`, the open
    loan extension, #3934 K3), `REWARD_REMIT_ENABLED` (`rewardBudgetRemit`),
@@ -1049,8 +1186,6 @@ journalctl -u vaipakam-keeper -f
    `SANCTIONS_FLAG_REFRESH_ENABLED`, and its pledge record step's alert and
    count `PLEDGE_SHORT_ALERT_ENABLED` and `PLEDGE_COUNT_ENABLED` (#4399), and
    its collection run step `CLAIM_RUN_ENABLED` (#4738); none of them has a cadence of its own),
-   `MATCH_AVAILABILITY_ENABLED` (the liquidator's read-only internal match
-   availability record and its weekly report, #4142, no cadence of its own),
    `PREPAY_AUTO_LIST_ENABLED` (`prepayAutoList`, every 5 minutes),
    `GRACE_SALE_ENABLED` (`graceSale`, every 5 minutes; the agent sends an order
    the book did not take again only while its own switch,
@@ -1058,14 +1193,14 @@ journalctl -u vaipakam-keeper -f
    `PROTECTED_ACCOUNT_ENABLED` (`protectedAccount`, every minute; its
    Telegram LOCK step also needs `PROTECTED_LOCK_ENABLED`, and its owner
    alerts `PROTECTED_ALERTS_ENABLED`. Since #3379 Stage B2 protected mode is
-   held by each account's vault: the pass finalizes a matured change through
-   the vault's own permissionless finalizers, which apply the Diamond's side
-   of an unlock, a switch-off or a replacement in the same transaction (no
-   separate `applyProtection` is sent), and its Telegram LOCK goes through the vault
+   held by each account's vault. The owner applies a waiting change, or the
+   new wallet a replacement; the pass applies none and, with its owner alerts
+   on, tells the owner when one can be applied and until when (#5092). Its
+   Telegram LOCK goes through the vault
    (`lockVaultFor`). The vault announces its own changes, and the indexer
    records them (`/health/ingest`, `vaultEvents`): on a network whose node
-   refuses that read, no change is finalized and no lock or replacement alert
-   goes out),
+   refuses that read, no lock or replacement alert and no notice of a change
+   that can be applied goes out),
    `STANDIN_REFRESH_ENABLED` (`sanctionsStandInRefresh`, hourly at :21; the
    keeper must also be named the stand-in's refresher),
    `POSITION_UPKEEP_ENABLED` (`positionUpkeep`, hourly at :36: the daily
@@ -1088,12 +1223,18 @@ journalctl -u vaipakam-keeper -f
    calls `RateReference.update` for each asset whose series would pass its
    interval before the next run; while it is unarmed every series goes stale
    three intervals after its last update and every rate link is refused,
-   #3337),
+   #3337. When its run line says updates are held: a muted source holds
+   every update of the series that names it. Mute only when the reference
+   should stop. For one bad source, propose a series without it),
    `SEQUENCER_RECORD_ENABLED` (`sequencerRecord`, every minute: on a
-   network whose price guard has a sequencer feed, calls the guard's
-   `recordSequencerState` when the feed has just become unreadable or reads
-   again, so the loan clock knows how long it could not be read; alerts the
-   ops chat while it is unreadable, #4003),
+   network whose price guard has a sequencer feed, calls `record` on the
+   outage record the guard pins when the feed has just become unreadable,
+   reads again or has a new round, and hourly on a quiet feed; late fees and
+   ends of grace are counted from that record. Alerts the ops chat while the
+   feed is unreadable, when a record names time it could not read back (look
+   at the feed: a new phase or missing rounds), and when a readable feed has
+   not been confirmed for over two hours (look at the keeper's sends), #4003,
+   #4455),
    `CROSS_CHECK_READING_ENABLED` (`crossCheckReading`, every minute: for
    each asset of an active loan, calls the price guard's
    `noteCrossCheckWait` when its cross-check source is silent and the
@@ -1103,7 +1244,8 @@ journalctl -u vaipakam-keeper -f
    counting reading waits for one, #4009),
    `EXIT_RUNNER_ENABLED` (`exitRunner`, every minute: runs a borrower's
    exit instruction (`runExit` or `runReduce`) once `previewExit` says it is
-   due with no skip; while it is unarmed an instruction does nothing and the
+   due with no skip, one send a run and up to three tried when one cannot be
+   sent; while it is unarmed an instruction does nothing and the
    loan drifts on to the liquidation it was set to avoid, #3752),
    `STANDING_TOPUP_ENABLED` and `STANDING_PAYMENTS_ENABLED`
    (`standingInstructions`, every minute: runs a borrowing's top-up walk and
@@ -1113,6 +1255,20 @@ journalctl -u vaipakam-keeper -f
    of a loan left in the fallback state its dated end, when it is set, a
    week before and a day before, #3865), with `FALLBACK_FINISH_ENABLED`
    arming its `finishFallbackInKind` sends for loans past that end,
+   `PARKED_RELEASE_ENABLED` (`parkedRelease`, hourly at :36 after
+   `fallbackEnd`: releases each payment a token refused and left waiting in a
+   vault, a lender payment on an open loan, a past lender's share or a
+   treasury share, once its simulation succeeds, #3396),
+   `PAUSE_RECORD_ENABLED` (`pauseRecord`, once an hour per network that has a
+   pause record: compares it with the platform's pause log, brings it into
+   step and alerts the ops chat on a difference; see §4g, #4230),
+   `PRICE_SILENCE_ENABLED` (`priceSilence`, hourly at :36 after
+   `parkedRelease`: records price sources that went silent, confirms a record
+   once its wait has counted and starts the last sale of a loan whose source
+   has ended, #3640, section 4h),
+   `PRICE_DAY_FILL_ENABLED` (`priceDayFill`, hourly at :36 after
+   `priceSilence`: fills the days before an asset's own price record from its
+   price source's past answers, #3384, section 4i),
    `AUTOMATION_NOTICE_ENABLED` (inside `preGraceWatcher`, every 30 minutes:
    tells a borrower once when an automatic step they set has not run as the
    repayment steps open, and once at the due date; read-only, #4425),

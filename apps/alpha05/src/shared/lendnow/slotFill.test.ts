@@ -1,7 +1,7 @@
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { LoanFacetABI } from '@vaipakam/contracts/abis';
 import { describe, expect, it } from 'vitest';
-import { resolveTermAt, type StoredOffer } from '../offers/acceptTerms';
+import { resolveTermAt, type SingleOffer } from '../offers/acceptTerms';
 import type { IntentSummary } from '../offers/intents';
 import type { IntentVerdict } from '../autolend/whyIntent';
 import { lifFeeOf } from '../offers/initiationFee';
@@ -15,9 +15,9 @@ const LEND = '0x00000000000000000000000000000000000000a1' as const;
 const COLL = '0x00000000000000000000000000000000000000c1' as const;
 const BORROWER = '0x00000000000000000000000000000000000000b1' as const;
 
-const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
-  ({ id: 9n, offerType: 1, creator: BORROWER, lendingAsset: LEND, collateralAsset: COLL, amount: 1000n, durationDays: 365n, refinanceTargetLoanId: 0n, useFullTermInterest: false, allowsPartialRepay: false, periodicInterestCadence: 0, allowsPrepayListing: false, allowsParallelSale: false, collateralAssetType: 0, parallelSaleOrderHash: `0x${'0'.repeat(64)}`, ...p }) as unknown as StoredOffer;
-const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, reqCollateral: 0n, spendsPriorityCredit: false, ...p });
+const offer = (p: Partial<SingleOffer> = {}): SingleOffer =>
+  ({ id: 9n, collateralKind: 'single', offerType: 1, creator: BORROWER, lendingAsset: LEND, collateralAsset: COLL, amount: 1000n, durationDays: 365n, refinanceTargetLoanId: 0n, useFullTermInterest: false, allowsPartialRepay: false, periodicInterestCadence: 0, allowsPrepayListing: false, allowsParallelSale: false, collateralAssetType: 0, parallelSaleOrderHash: `0x${'0'.repeat(64)}`, ...p }) as unknown as SingleOffer;
+const ok = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 500n, matchAmount: 1000n, reqCollateral: 0n, spendsPriorityCredit: false, refusal: '0x', ...p });
 const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   identity: 'x',
   offerId: 9n,
@@ -31,6 +31,7 @@ const review = (p: Partial<SlotFillReview> = {}): SlotFillReview => ({
   lif: null,
   classes: null,
   refinanceCover: null,
+  offerListing: 'none',
   block: 5n,
   readAt: 0,
   ...p,
@@ -50,11 +51,11 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review(), review({ fill: 900n }), copy)).toBe('lendNow.changedAmount');
     expect(slotFillChanged(review(), review({ verdict: ok({ matchRateBps: 600n }) }), copy)).toBe('lendNow.changedRate');
     expect(slotFillChanged(review(), review({ verdict: ok({ riskBlock: 2 }) }), copy)).toBe('lendNow.changedVerdict');
-    expect(slotFillChanged(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n } }), copy)).toBe('lendNow.changedFee');
+    expect(slotFillChanged(review(), review({ lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n, yearlyLimitBps: 300n } }), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ block: 6n }), copy)).toBeNull();
   });
   it('reports a move to or from spending a priority credit (Codex #4505 r9)', () => {
-    expect(slotFillChanged(review(), review({ verdict: ok({ spendsPriorityCredit: true }) }), copy)).toBe('lendNow.changedCredit');
+    expect(slotFillChanged(review(), review({ verdict: ok({ spendsPriorityCredit: true, refusal: '0x' }) }), copy)).toBe('lendNow.changedCredit');
   });
   it('reports the collateral the fill locks moving, to or from none named (Codex #4505 r5)', () => {
     const at = (c: bigint) => review({ verdict: ok({ reqCollateral: c }) });
@@ -72,10 +73,11 @@ describe('slotFillChanged', () => {
     expect(slotFillChanged(review({ treasuryFeeBps: null }), review(), copy)).toBe('lendNow.changedFee');
     expect(slotFillChanged(review(), review({ offer: offer({ useFullTermInterest: true }) }), copy)).toBe('lendNow.changedTerms');
     expect(slotFillChanged(review(), review({ offer: offer({ periodicInterestCadence: 1 }) }), copy)).toBe('lendNow.changedTerms');
+    expect(slotFillChanged(review({ offerListing: 'live' }), review({ offerListing: 'ended' }), copy)).toBe('lendNow.changedTerms');
   });
   it("compares a due-by request's term as each review captured it at its block time, never at the device clock (Codex #4884 r6)", () => {
     const T = 1_800_000_000n;
-    const dated = offer({ durationDays: 30n, dueBy: T + 7n * 86_400n + 10n } as Partial<StoredOffer>);
+    const dated = offer({ durationDays: 30n, dueBy: T + 7n * 86_400n + 10n } as Partial<SingleOffer>);
     const at = (t: bigint) => review({ offer: resolveTermAt(dated, t) });
     // Read on either side of the date's next whole day: the terms differ.
     expect(slotFillChanged(at(T), at(T + 20n), copy)).toBe('lendNow.changedTerms');
@@ -116,7 +118,7 @@ describe('slotFillReceipt', () => {
     expect(r.consequences.some((c) => String(c).startsWith('lendAccept.loseCadence'))).toBe(true);
   });
   it('states the opening fee, what the borrower receives, and the collateral the setting locks', () => {
-    const lif = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n };
+    const lif = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n, yearlyLimitBps: 300n };
     const r = slotFillReceipt(review({ fill: 1_000_000n, lif, verdict: ok({ matchAmount: 1_000_000n, reqCollateral: 1_500n }) }), words, copy);
     const fee = lifFeeOf(1_000_000n, lif, 365n);
     expect(fee).toBeGreaterThan(0n);
@@ -127,12 +129,12 @@ describe('slotFillReceipt', () => {
     expect(byLabel('lendNow.rowCollateral').binding).toBe(false);
   });
   it('names the loan a refinance pays off in place of what the borrower receives', () => {
-    const r = slotFillReceipt(review({ offer: offer({ refinanceTargetLoanId: 4n }), lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n } }), words, copy);
+    const r = slotFillReceipt(review({ offer: offer({ refinanceTargetLoanId: 4n }), lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 80n, yearlyLimitBps: 300n } }), words, copy);
     expect(r.rows.some((x) => x.label === 'lendNow.rowPaysOff:4')).toBe(true);
     expect(r.rows.some((x) => x.label === 'lendNow.rowBorrowerGets')).toBe(false);
   });
   it('states a fill that spends a priority credit (Codex #4505 r9)', () => {
-    const rows = slotFillReceipt(review({ verdict: ok({ spendsPriorityCredit: true }) }), words, copy).rows;
+    const rows = slotFillReceipt(review({ verdict: ok({ spendsPriorityCredit: true, refusal: '0x' }) }), words, copy).rows;
     expect(rows.find((r) => r.label === 'lendNow.rowCredit')?.value).toEqual({ kind: 'text', text: 'lendNow.spendsCredit' });
     expect(slotFillReceipt(review(), words, copy).rows.some((r) => r.label === 'lendNow.rowCredit')).toBe(false);
   });
@@ -166,7 +168,7 @@ describe('filledLoan', () => {
   });
   it('measures the fill as a loan opened, or as not done', () => {
     expect(measureSlotFill(review(), [loanLog(BORROWER, 3n, 1000n)], DIAMOND, words, copy)).toEqual([{ status: 'done', label: 'lendNow.legLoan:3|1000' }]);
-    expect(measureSlotFill(review(), [], DIAMOND, words, copy)[0].status).toBe('not-done');
+    expect(measureSlotFill(review(), [], DIAMOND, words, copy)[0].status).toBe('unknown');
   });
 });
 

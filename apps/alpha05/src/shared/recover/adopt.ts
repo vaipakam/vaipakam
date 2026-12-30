@@ -17,20 +17,22 @@
  * answer for that source now: the protocol keeps the record after a
  * de-listing and bars the vault only while the source is flagged), the wallet's own
  * standing with the sanctions screen, whether a replacement retired the
- * wallet (a replaced wallet lost every right over its account, adoption
- * included, while it may still disown), the account's code (the protocol
- * recovers the signer with plain ECDSA, so a contract account cannot sign
- * the acknowledgement; a person's own account, delegated or not, can), the
+ * wallet (a replaced wallet lost every right over its account: adopting and
+ * disowning are the new wallet's; a contract wallet signs the
+ * acknowledgement like a key wallet, and the protocol asks it), the
  * protocol pause (adoption is closed while paused; disowning is not), the
  * sanctions screen itself, and whether the acknowledgement the protocol
  * binds is the text this app shows.
  *
- * The declared source is screened the way the protocol screens it, by the
- * screen's own `isSanctioned`, and fail-closed: no screen set, or a screen
- * that cannot answer, refuses the adoption. A source the screen flags makes
- * the adoption credit nothing and bar the vault until the source is
- * de-listed (the protocol records it rather than reverting, so the bar
- * holds). A dry run therefore passes for a flagged source, so the app asks
+ * The declared source is screened the way the protocol screens it, in two
+ * questions to the sanctions list, and fail-closed: no list set, or one that
+ * cannot answer, refuses the adoption. `listedByOwnList` is the platform's
+ * own list: a source it flags makes the adoption credit nothing and bar the
+ * vault until the source is de-listed (the protocol records it rather than
+ * reverting, so the bar holds). `isSanctioned` adds the second screen where
+ * the network has one: a source only that one flags is refused outright,
+ * with nothing recorded and no bar. A dry run passes for a source the own
+ * list flags, so the app asks
  * the screen itself before the signature and again after it, as the last
  * read before sending, and sends only while it reads clean. A flag that
  * lands after that is the protocol's to find when it confirms, and the
@@ -40,7 +42,6 @@ import { parseAbi, parseEventLogs, type Abi, type Log, type PublicClient } from 
 import { AdminFacetABI, ProfileFacetABI, VaultDepositoryFacetABI, VaultFactoryFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
-import { isEoaStyle } from '../claims/rewards';
 import { ASSET_TYPE } from '../nft/nft';
 import { readProtection, type Protection } from '../protection/payout';
 import { answerOrNull } from '../reads/answer';
@@ -56,12 +57,14 @@ const DEPOSITORY = VaultDepositoryFacetABI as Abi;
 const FACTORY = VaultFactoryFacetABI as Abi;
 const ADMIN = AdminFacetABI as Abi;
 const PROFILE = ProfileFacetABI as Abi;
-const SCREEN = parseAbi(['function isSanctioned(address addr) view returns (bool)']);
+const SCREEN = parseAbi(['function isSanctioned(address addr) view returns (bool)', 'function listedByOwnList(address who) view returns (bool)']);
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-/** How the sanctions screen answers for an address: no screen set, the
- *  screen cannot answer, or its answer; null when unread. */
-export type ScreenRead = 'unset' | 'unavailable' | 'flagged' | 'clean';
+/** How the sanctions screen answers for a source: no screen set, a part of
+ *  it cannot answer, the platform's own list flags it (an adoption would bar
+ *  the vault), only the second screen does (an adoption is refused and
+ *  nothing is recorded), or clean. */
+export type ScreenRead = 'unset' | 'unavailable' | 'flagged' | 'refused' | 'clean';
 
 /** An earlier adoption's flagged source, and the screen's answer for it at
  *  the facts' block. */
@@ -82,7 +85,7 @@ export interface RecoverFacts {
   /** The source an earlier adoption declared from a flagged address, with
    *  the screen's answer for it now; null when no adoption ever did;
    *  'unread' when the view gave no answer. The protocol keeps the record
-   *  after a de-listing and bars the vault only while the screen still
+   *  after a de-listing and bars the vault only while its own list still
    *  flags that source, so the record alone is not the bar. */
   ban: BanRecord | null | 'unread';
   /** Whether the sanctions screen lets this wallet adopt. */
@@ -90,9 +93,6 @@ export interface RecoverFacts {
   /** The account's protected mode (whether a replacement retired it, and
    *  whether the mode is on); null when unread. */
   protection: Protection | null;
-  /** Whether the wallet is a person's own account (no code, or an EIP-7702
-   *  delegation), which can sign the acknowledgement; null when unread. */
-  eoaStyle: boolean | null;
   /** The protocol pause; null when unread. */
   paused: boolean | null;
   /** Whether a sanctions screen is set on this network; null when unread. */
@@ -112,13 +112,12 @@ export async function readRecoverFacts(c: PublicClient, diamond: Hex, account: H
     answerOrNull(c.readContract({ address: diamond, abi, functionName, args, ...at }) as Promise<T>);
   const kind = ASSET_TYPE[subject.standard];
   const id = subjectTokenId(subject);
-  const [vault, untracked, banned, opening, protection, code, paused, oracle, ackHash, nonce] = await Promise.all([
+  const [vault, untracked, banned, opening, protection, paused, oracle, ackHash, nonce] = await Promise.all([
     c.readContract({ address: diamond, abi: FACTORY, functionName: 'getUserVaultAddress', args: [account], ...at }) as Promise<Hex>,
     read<bigint>(DEPOSITORY, 'untrackedHolding', [account, kind, subject.asset, id]),
     read<Hex>(DEPOSITORY, 'vaultBannedSource', [account]),
     readOpeningState(c, diamond, account, block),
     readProtection(c, diamond, account, block),
-    c.getCode({ address: account, blockNumber: block }),
     read<boolean>(ADMIN, 'paused'),
     read<Hex>(PROFILE, 'getSanctionsOracle'),
     read<Hex>(DEPOSITORY, 'adoptionAckTextHash'),
@@ -134,7 +133,6 @@ export async function readRecoverFacts(c: PublicClient, diamond: Hex, account: H
     ban,
     opening,
     protection,
-    eoaStyle: isEoaStyle(code),
     paused,
     screenSet: oracle === null ? null : oracle.toLowerCase() !== ZERO,
     ackMatches: ackHash === null ? null : ackHash.toLowerCase() === ADOPTION_ACK_HASH.toLowerCase(),
@@ -144,20 +142,23 @@ export async function readRecoverFacts(c: PublicClient, diamond: Hex, account: H
 }
 
 /** The screen's answer for `source` at `block`, asked the way the protocol
- *  asks it: the screen's own `isSanctioned`, with no screen set or a screen
- *  that reverts both refusing. A source that fails to answer at all is
+ *  asks it: its own list first, then the whole screen, with no list set and
+ *  a question that reverts both refusing. A source that fails to answer at all is
  *  thrown, so the own rail tries its next one. */
 export async function readSourceScreen(c: PublicClient, diamond: Hex, source: Hex, block?: bigint): Promise<ScreenRead> {
   const at = block === undefined ? {} : { blockNumber: block };
   const oracle = await answerOrNull(c.readContract({ address: diamond, abi: PROFILE, functionName: 'getSanctionsOracle', ...at }) as Promise<Hex>);
   if (oracle === null) return 'unavailable';
   if (oracle.toLowerCase() === ZERO) return 'unset';
-  const flagged = await answerOrNull(c.readContract({ address: oracle, abi: SCREEN, functionName: 'isSanctioned', args: [source], ...at }) as Promise<boolean>);
-  if (flagged === null) return 'unavailable';
-  return flagged ? 'flagged' : 'clean';
+  const ask = (functionName: 'listedByOwnList' | 'isSanctioned') =>
+    answerOrNull(c.readContract({ address: oracle, abi: SCREEN, functionName, args: [source], ...at }) as Promise<boolean>);
+  const [own, whole] = await Promise.all([ask('listedByOwnList'), ask('isSanctioned')]);
+  if (own) return 'flagged';
+  if (own === null || whole === null) return 'unavailable';
+  return whole ? 'refused' : 'clean';
 }
 
-/** The earlier adoption's source while the screen still flags it, which is
+/** The earlier adoption's source while the own list still flags it, which is
  *  when the protocol bars the vault; null otherwise. */
 export const barredBy = (f: Pick<RecoverFacts, 'ban'>): Hex | null =>
   f.ban !== null && f.ban !== 'unread' && f.ban.screen === 'flagged' ? f.ban.source : null;
@@ -172,6 +173,7 @@ export function sourceScreenStop(screen: ScreenRead, copy: Pick<CopyAccess, 'tex
   if (screen === 'unset') return copy.text('recover.screenUnset');
   if (screen === 'unavailable') return copy.text('recover.sourceUnavailable');
   if (screen === 'flagged') return copy.text('recover.sourceFlagged');
+  if (screen === 'refused') return copy.text('recover.sourceRefused');
   return null;
 }
 
@@ -183,10 +185,10 @@ export function adoptStops(f: RecoverFacts, copy: Copy): string[] {
   if (f.vault === null) return [text('recover.noVault')];
   if (f.protection === null) return [text('recover.modeUnread')];
   if (f.protection.retired) return [text('recover.retired')];
-  if (f.eoaStyle === false) return [text('recover.contractAccount')];
   if (f.ban === 'unread') return [text('recover.banUnread')];
   if (barredBy(f) !== null) return [text('recover.barred')];
   if (f.ban !== null && f.ban.screen === 'unavailable') return [text('recover.banScreenUnread')];
+  if (f.ban !== null && f.ban.screen === 'refused') return [text('recover.banSourceRefused')];
   if (f.opening === 'flagged') return [text('recover.flagged')];
   if (f.opening !== null) return [text('recover.selfScreenUnread')];
   if (f.screenSet === false) return [text('recover.screenUnset')];
@@ -202,11 +204,13 @@ export function adoptStops(f: RecoverFacts, copy: Copy): string[] {
 }
 
 /** What stops this wallet disowning this asset (empty when nothing does).
- *  Disowning needs only a vault: a replaced wallet and a barred vault may
- *  still disown. */
+ *  Disowning needs the wallet that manages the account, a vault and an
+ *  uncounted amount; a barred vault may still disown. */
 export function disownStops(f: RecoverFacts, copy: Copy): string[] {
   const { text } = copy;
   if (f.vault === null) return [text('recover.noVault')];
+  if (f.protection === null) return [text('recover.modeUnread')];
+  if (f.protection.retired) return [text('recover.retired')];
   if (f.untracked === null) return [text('recover.untrackedUnread')];
   if (f.untracked === 0n) return [text(f.subject.standard === 'erc721' ? 'recover.nftNotUntracked' : 'recover.nothingUntracked')];
   return [];
@@ -259,17 +263,17 @@ export function adoptChanged(a: AdoptReview, b: AdoptReview, copy: Pick<CopyAcce
 }
 
 /** The call an adoption sends, with the wallet's signature. */
-export function adoptCall(d: AdoptDraft, deadline: bigint, signature: Hex) {
+export function adoptCall(account: Hex, d: AdoptDraft, deadline: bigint, signature: Hex) {
   return {
     abi: DEPOSITORY,
     functionName: 'adoptUntracked' as const,
-    args: [ASSET_TYPE[d.subject.standard], d.subject.asset, subjectTokenId(d.subject), adoptAmount(d), d.source, deadline, signature] as const,
+    args: [account, ASSET_TYPE[d.subject.standard], d.subject.asset, subjectTokenId(d.subject), adoptAmount(d), d.source, deadline, signature] as const,
   };
 }
 
 /** The call a disowning sends. */
-export function disownCall(s: RecoverSubject) {
-  return { abi: DEPOSITORY, functionName: 'disownUntracked' as const, args: [ASSET_TYPE[s.standard], s.asset, subjectTokenId(s)] as const };
+export function disownCall(account: Hex, s: RecoverSubject) {
+  return { abi: DEPOSITORY, functionName: 'disownUntracked' as const, args: [account, ASSET_TYPE[s.standard], s.asset, subjectTokenId(s)] as const };
 }
 
 /** What the transaction's record says an adoption did for `account` and

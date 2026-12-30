@@ -30,7 +30,7 @@ import { answerOrNull } from '../reads/answer';
 import type { Refusal } from '../eligibility/types';
 import type { Receipt } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, recordedOther, type LegOutcome } from '../tx/outcome';
 import { loanSettled } from './claimLog';
 import { ASSET_ERC20, type ClaimSide } from './loanClaim';
 
@@ -322,7 +322,7 @@ export function measureClaimRun(r: ClaimRunReview, logs: readonly Log[], diamond
   const id = r.loanId.toString();
   if (r.action === 'run') {
     const run = runRecorded(logs, diamond, r.loanId, r.side);
-    if (run === null) return [{ status: 'not-done', label: format('claimRun.titleRun', { id, side: sideName }), reason: text('claimRun.notDoneRun') }];
+    if (run === null) return [missing(format('claimRun.titleRun', { id, side: sideName }), text('claimRun.notDoneRun'))];
     const holder = w.short(run.holder);
     const legs: LegOutcome[] = [{ status: 'done', label: format('claimRun.legRun', { holder }) }];
     if (vault === null) {
@@ -347,6 +347,6 @@ export function measureClaimRun(r: ClaimRunReview, logs: readonly Log[], diamond
   }
   const set = consentRecorded(logs, diamond, r.loanId, r.side);
   const title = format(r.action === 'allow' ? 'claimRun.titleAllow' : 'claimRun.titleWithdraw', { id, side: sideName });
-  if (set === null || set.allowed !== (r.action === 'allow')) return [{ status: 'not-done', label: title, reason: text('claimRun.notDoneConsent') }];
+  if (set === null || set.allowed !== (r.action === 'allow')) return [recordedOther(set, title, text('claimRun.notDoneConsent'))];
   return [{ status: 'done', label: text(set.allowed ? 'claimRun.legAllowed' : 'claimRun.legWithdrawn') }];
 }

@@ -1,4 +1,4 @@
-import { VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
+import { VaultListingLockersABI } from '@vaipakam/contracts/abis';
 import { describe, expect, it } from 'vitest';
 import {
   holdingFigures,
@@ -290,7 +290,7 @@ describe('units listed for sale (ERC-1155)', () => {
   it('the ABI the locker is read with has its getter', () => {
     // A contract change moves the getter to another ABI; the read here turns
     // every error into "unknown", so without this it would stay unknown.
-    expect((VaipakamVaultImplementationABI as readonly { name?: string }[]).some((f) => f.name === 'listingEscrowAddress')).toBe(true);
+    expect((VaultListingLockersABI as readonly { name?: string }[]).some((f) => f.name === 'listingEscrowAddress')).toBe(true);
   });
   it('an ERC-721 row reads no locker', async () => {
     const { calls } = await read({ vault: 1n, locker: 0n, standard: 'erc721' });

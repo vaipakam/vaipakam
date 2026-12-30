@@ -46,6 +46,7 @@ import {
   type GraceOrderSending,
   type GraceRelayBlock,
   type GraceSaleOrder,
+  DEFAULT_ROUTE,
 } from '../data/graceSale';
 import { beginFlow, type ReadGeneration } from '../chainOnly/walletReads';
 
@@ -137,7 +138,7 @@ export function ownOrderReceipt(
   const min = exact(o.min, principalMeta);
   return {
     youReceive: o.buyer === null ? r.youReceiveAnyone(end, start, min) : r.youReceiveNamed(o.buyer, end, start, min),
-    youLock: r.youLock(exact(o.lot, collateralMeta)),
+    youLock: r.youLock(exact(o.lot, collateralMeta), formatDateTime(o.end)),
     youMayOwe: r.youMayOwe,
     youCanLose: `${r.youCanLose} ${copy.graceSale.atDefault}`,
     fees: r.fees,
@@ -176,9 +177,10 @@ export function anyoneOrderReceipt(
 }
 
 function routeWord(route: number): string {
-  if (route === 0) return copy.graceSale.routeSale;
-  if (route === 1) return copy.graceSale.routeUnpricedFallback;
-  if (route === 2) return copy.graceSale.routeInKind;
+  if (route === DEFAULT_ROUTE.Sale) return copy.graceSale.routeSale;
+  // After an unsold last sale the collateral moves whole too, as it is.
+  if (route === DEFAULT_ROUTE.InKind || route === DEFAULT_ROUTE.LastResort)
+    return copy.graceSale.routeInKind;
   return copy.graceSale.routeOther(String(route));
 }
 
@@ -261,6 +263,12 @@ export function GraceSaleCard({
   if (!g || !g.supported) return null;
 
   const own = holdsBorrower && ownershipKnown;
+  const ownWait =
+    g.holderOpensAt === 'locked'
+      ? copy.graceSale.ownLocked
+      : g.holderOpensAt > now
+        ? copy.graceSale.ownOpensAt(formatDateTime(g.holderOpensAt))
+        : null;
   const pDec = principalMeta?.decimals;
   const cDec = collateralMeta?.decimals;
   const typed =
@@ -272,7 +280,7 @@ export function GraceSaleCard({
         })
       : null;
   const ownReady =
-    typed !== null && typed.lot !== null && typed.start !== null && typed.end !== null && typed.buyer !== 'invalid';
+    ownWait === null && typed !== null && typed.lot !== null && typed.start !== null && typed.end !== null && typed.buyer !== 'invalid';
   const form: OwnOrderForm = { chainId: readChain.chainId, loanId, lot, start, min, end, buyer };
   const confirmingOwn = confirm === 'own' && reviewStands(reviewed, form);
 
@@ -417,6 +425,7 @@ export function GraceSaleCard({
         <div style={{ marginTop: 16 }} data-testid="grace-sale-own">
           <h4 style={{ margin: '0 0 4px' }}>{copy.graceSale.ownTitle}</h4>
           <p className="muted">{copy.graceSale.ownIntro}</p>
+          {ownWait ? <p className="muted" data-testid="grace-sale-own-waits">{ownWait}</p> : null}
           {relayLine ? <p className="muted" data-testid="grace-sale-own-relay">{relayLine}</p> : null}
           <label className="field">
             <span>{copy.graceSale.lotInput}</span>
@@ -484,9 +493,6 @@ export function GraceSaleCard({
               <p className="muted">
                 {copy.graceSale.planRoute} {routeWord(plan.data.route)}
               </p>
-              {plan.data.route === 1 ? (
-                <p className="muted" data-testid="grace-sale-fallback">{copy.forcedClose.fallbackDivision}</p>
-              ) : null}
               <p className="muted">
                 {copy.graceSale.planLot(exact(plan.data.lot, collateralMeta), sizingWord(plan.data.sizing))}
               </p>
@@ -532,6 +538,8 @@ export function fillBlockLine(block: GraceFillBlock): string {
       return copy.graceSale.pausedOutage;
     case 'locked':
       return copy.graceSale.pausedLocked;
+    case 'priceWaits':
+      return copy.graceSale.pausedPriceWaits;
   }
 }
 
@@ -590,11 +598,13 @@ export function LiveOrder({
           : copy.graceSale.shownUnknown;
   const nextText = sending.retried ? copy.graceSale.shownRetried : relayBlockLine(sending.block);
   const atFloor = order.startPrice === 0n;
-  // What the recorded order means for a repayment or a cure. It holds for as
-  // long as the order is recorded, not only while a buyer can fill it.
+  // What the recorded order means for a repayment or a cure
+  // (`LibLiveOrder.givesWay`): the holder's own order holds them back until
+  // its end time, whether or not a buyer can fill it; after that, or for an
+  // order by anyone, the repayment itself takes the order down.
   const cureLine = (
     <p className="muted" data-testid="grace-sale-cure">
-      {order.byAnyone ? copy.graceSale.clearedByRepay : copy.graceSale.repayHeld}
+      {order.byAnyone || order.endTime <= now ? copy.graceSale.clearedByRepay : copy.graceSale.repayHeld}
     </p>
   );
   // The commit outlives its end time until someone takes it down, so the
@@ -625,7 +635,9 @@ export function LiveOrder({
       {order.fill.unknownChecks.length > 0 ? <p className="muted">{copy.graceSale.fillUnknown}</p> : null}
       <p className="muted">{copy.graceSale.lotLine(exact(order.lot, collateralMeta))}</p>
       <p className="muted">
-        {atFloor
+        {order.fill.blocks.includes('priceWaits')
+          ? copy.graceSale.priceWaitsLine
+          : atFloor
           ? copy.graceSale.priceFloorLine(amt(order.priceNow, principalMeta))
           : copy.graceSale.priceNowLine(
               amt(order.priceNow, principalMeta),

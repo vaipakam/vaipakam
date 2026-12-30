@@ -45,7 +45,7 @@
  * table via the shared D1 binding and only `previewMatch` on-chain.
  */
 
-import { decodeEventLog, zeroAddress, type Abi, type Address, type Hex } from 'viem';
+import { decodeEventLog, parseAbi, zeroAddress, type Abi, type Account, type Address, type Hex, type PublicClient } from 'viem';
 import { sendChecked } from './attempt';
 import { ownReceipt } from './ownReceipt';
 import {
@@ -59,7 +59,6 @@ import {
   AdminFacetABI,
   LenderIntentFacetABI,
   LenderIntentViewFacetABI,
-  ClaimViewFacetABI,
   ConfigFacetABI,
   AggregatorAdapterFactoryFacetABI,
   AggregatorAdapterImplementationABI,
@@ -90,12 +89,14 @@ import {
 } from './keeper';
 import { reportSendError } from './submissionQueue';
 import { knownUnsent, SendBudget } from './sendBudget';
-import { isEntryGateRefusal } from './matchCodes';
+import { MATCH_ERR_NETWORK_CLOSING, isEntryGateRefusal } from './matchCodes';
+import { refusalName } from './refusalBytes';
 import { MATCH_ERR_TERMS_NOT_ACCEPTED, TermsNotCurrent, termsSideOf, type TermsSide } from './termsRefusal';
 import { DUE_BY_MIN_TERM_DAYS, termWindow } from './dueBy';
 import { summarizeFailure, redactedError } from '@vaipakam/lib/errorDescription';
 import { revertErrorName } from '@vaipakam/lib/contractRevert';
 import { reportScan } from './stepStatus';
+import { revertArgs } from './callErrors';
 import { ROLL_MIN_VALUE_TO_GAS, judgeRollValue } from './rollGasFloor';
 import { estimateTxFeeWei, gasPricingReadiness, type GasPricingRefusal } from './txFee';
 import {
@@ -310,8 +311,12 @@ const FILL_MODE_AON = 1;
 //  AggregatorPaused, Inactive, RetiredVpfiLending, KeeperUnauthorized,
 //  BelowMinFill, ExposureExceeded, DurationTooLong, FullTermRequired,
 //  PartialRepayNotAllowed, CollateralUnresolvable, CapitalInsufficient, …,
-//  PairUnpriced = 28, RetiredDailyLimit = 29 (#4137, never returned), TakeoverOffer = 30,
-//  DueByTooClose = 31 (#4734)):
+//  AcceptGateBlocked = 20, …, CapacityExhausted = 22, …, DueByTooClose = 31,
+//  LenderCannotOpen = 32, RequestNotStored = 33, LenderSideRefused = 34,
+//  RequestNotMatchable = 35, BorrowerCannotOpen = 36). The members named
+//  Retired there are never returned. From 32 on, and for AcceptGateBlocked,
+//  the preview's `refusal` carries the refusing step's own error; the numbers
+//  are pinned against the contract's enum by the tests.
 
 /** GLOBAL codes — identical for every intent + borrower this tick, so the whole
  *  pass stops (Codex #748 r2/r3). 3/4 (the master kill-switches) additionally
@@ -332,38 +337,40 @@ const INTENT_ERR_MATCHER_DISABLED = 3;
 
 /** How far a non-ok `previewIntent` verdict reaches — the ONE rule the intent
  *  pass acts on. `pass`: the same verdict for every intent and borrower this
- *  tick. `capacity`: the solver's capacity is spent — the current intent ends,
+ *  tick. `refusal` is the name of the step's own error, when the preview gave
+ *  one. `capacity`: the solver's capacity is spent — the current intent ends,
  *  and only intents a priority credit unlocks are worth previewing after it
  *  (#2564). `intent`: the same for every borrower of this intent. `borrower`:
  *  this pairing only. Pure; pinned by the tests. */
-export function intentRefusalScope(intentError: number): 'pass' | 'capacity' | 'intent' | 'borrower' {
+export function intentRefusalScope(
+  intentError: number,
+  refusal: string | null = '',
+): 'pass' | 'capacity' | 'intent' | 'borrower' {
   if (INTENT_ERR_PASS_TERMINAL.has(intentError)) return 'pass';
   if (intentError === INTENT_ERR_CAPACITY_EXHAUSTED) return 'capacity';
   if (INTENT_ERR_INTENT_TERMINAL.has(intentError)) return 'intent';
+  if (intentError === INTENT_ERR_LENDER_SIDE_REFUSED && refusal !== null && LENDER_SIDE_SLOT_REFUSALS.has(refusal)) {
+    return 'intent';
+  }
   return 'borrower';
 }
 
-/** #3734 — whether a non-ok intent preview is the Terms rule's refusal. The
- *  intent preview has no Terms member of its own: it reports it through
- *  `matchError`, with `intentError` Ok. Pure. */
-export function intentOpeningVerdict(p: { intentError: number; matchError: number }): 'terms' | null {
+/** #3734 / #3864 — whether a non-ok intent preview is the opening rule's
+ *  refusal: the network is closing (the same for every pair of the run), or a
+ *  party is not current on the Terms. The intent preview has no member of its
+ *  own for either: it reports them through `matchError`, with `intentError`
+ *  Ok. Pure. */
+export function intentOpeningVerdict(p: { intentError: number; matchError: number }): 'terms' | 'closing' | null {
   if (p.intentError !== 0) return null;
+  if (p.matchError === MATCH_ERR_NETWORK_CLOSING) return 'closing';
   if (p.matchError === MATCH_ERR_TERMS_NOT_ACCEPTED) return 'terms';
   return null;
 }
 const INTENT_ERR_INTENT_DISABLED = 4;
 
-/** `IntentError.TakeoverOffer` (30): the borrower offer
- *  is a takeover offer, which only its own loan's handover may consume. It is
- *  the BORROWER offer's verdict, not the intent's, so it stays in the default
- *  borrower scope: this pairing is skipped and the intent goes on to its next
- *  borrower. Named here so the scope is pinned by a test rather than left to
- *  the default. */
-export const INTENT_ERR_TAKEOVER_OFFER = 30;
-
 /** `IntentError.DueByTooClose` (31, #4734): the borrower request names a
  *  due-by date with less than one whole day left, so no loan opens from it
- *  any more. Like {@link INTENT_ERR_TAKEOVER_OFFER} it is the BORROWER
+ *  any more. It is the BORROWER
  *  request's verdict, so it stays in the borrower scope: this pairing is
  *  skipped and the slot goes on to its next borrower. */
 export const INTENT_ERR_DUE_BY_TOO_CLOSE = 31;
@@ -383,7 +390,29 @@ const INTENT_ERR_INTENT_TERMINAL = new Set<number>([
   6, // Inactive
   7, // RetiredVpfiLending — never returned since #2914; kept intent-level
   8, // KeeperUnauthorized — this keeper not delegated for a gated intent
+  32, // LenderCannotOpen — the slot owner's account is locked, retired or recovered
 ]);
+
+/** `IntentError.LenderSideRefused` (34): building the slot's lender side was
+ *  refused, and `refusal` says by which rule. */
+export const INTENT_ERR_LENDER_SIDE_REFUSED = 34;
+
+/** The lender-side refusals that read only the slot (its owner and its two
+ *  assets), so every borrower of the slot would meet them. Any other (the
+ *  term cap, the cadence, a size rule, one this build does not know) can
+ *  depend on the request, and ends only the pairing. */
+const LENDER_SIDE_SLOT_REFUSALS = new Set<string>([
+  'AssetPaused',
+  'AccountRetired',
+  'ProtectedVaultLocked',
+  'SelfCollateralizedOffer',
+  'RiskTierTooLow',
+  'IlliquidPairNotConsented',
+  'MidTierPairNotAcknowledged',
+]);
+
+/** The lender-side refusals a fill can meet only because it is too small. */
+const LENDER_SIDE_SIZE_REFUSALS = new Set<string>(['MinCollateralBelowFloor', 'OfferBelowMinimumValue']);
 
 /** `LibOfferMatch.MatchError.CollateralBelowRequired` — index 6. When a non-AON
  *  fill fails on this, the keeper binary-searches `previewIntent.ok` over
@@ -403,15 +432,14 @@ export const INTENT_SIZE_DOWN_MAX_PROBES = 6;
  *  runs before the match core, so at a smaller fill these name a low-end limit:
  *  `IntentError.BelowMinFill` (9, the intent's minimum fill),
  *  `CollateralUnresolvable` (14, which past `hi` can only be the required
- *  collateral rounding to zero), `SliceCollateralBelowFloor` (18, the
- *  create-time collateral floor), `SliceBelowMinOfferValue` (23, the offer
- *  value floor the slice meets as it enters the book, #3242) and
+ *  collateral rounding to zero), `LenderSideRefused` (34) by the collateral
+ *  floor or the offer value floor (#3242), and
  *  `MatchError.AmountNoOverlap` (4, below the borrower's minimum amount, since
  *  `hi` overlapped). Every OTHER refusal is
  *  read as too big: the gates `hi` never reached (the risk gate, the accept
  *  gate's KYC tier, the solver's capacity) refuse larger fills, never only
  *  smaller ones. */
-const INTENT_ERR_LOW_END = new Set<number>([9, 14, 18, 23]);
+const INTENT_ERR_LOW_END = new Set<number>([9, 14]);
 const MATCH_ERR_AMOUNT_NO_OVERLAP = 4;
 
 /** What one `previewIntent` probe says about the fill size it was sent (#2760).
@@ -429,11 +457,14 @@ const MATCH_ERR_AMOUNT_NO_OVERLAP = 4;
 export type IntentProbeVerdict = 'ok' | 'tooBig' | 'belowWindow' | 'unread';
 
 export function intentProbeVerdict(
-  p: Pick<IntentPreview, 'ok' | 'intentError' | 'matchError'> | null,
+  p: Pick<IntentPreview, 'ok' | 'intentError' | 'matchError' | 'refusal'> | null,
 ): IntentProbeVerdict {
   if (!p) return 'unread';
   if (p.ok) return 'ok';
   if (INTENT_ERR_LOW_END.has(p.intentError)) return 'belowWindow';
+  if (p.intentError === INTENT_ERR_LENDER_SIDE_REFUSED && p.refusal !== null && LENDER_SIDE_SIZE_REFUSALS.has(p.refusal)) {
+    return 'belowWindow';
+  }
   if (p.intentError === 0 && p.matchError === MATCH_ERR_AMOUNT_NO_OVERLAP) return 'belowWindow';
   return 'tooBig';
 }
@@ -519,6 +550,9 @@ interface IntentPreview {
   reqCollateral: bigint;
   /** #3811 — the owner's lending balance in the asset. */
   lendingBalance: bigint;
+  /** The name of the refusing step's own error: '' when the preview gave
+   *  none, null when this build cannot name it. */
+  refusal: string | null;
 }
 
 // ═══════════════════════════════════════════════════════════════════════
@@ -1348,6 +1382,7 @@ function toIntentPreview(raw: Record<string, unknown>): IntentPreview {
     matchRateBps: BigInt(raw['matchRateBps'] as bigint | number),
     reqCollateral: BigInt(raw['reqCollateral'] as bigint | number),
     lendingBalance: BigInt(raw['lendingBalance'] as bigint | number),
+    refusal: refusalName((raw['refusal'] as Hex | undefined) ?? '0x'),
   };
 }
 
@@ -1802,6 +1837,8 @@ export async function runIntentFillPass(
     if (!preview.ok) {
       const e = preview.intentError;
       const verdict = intentOpeningVerdict(preview);
+      // #3864 — the network is closing: no intent opens a loan here.
+      if (verdict === 'closing') return;
       // #3734 — a party is not current on the Terms. The intent's owner ends
       // the intent for the run; the borrower's creator is passed over by every
       // intent. A side that cannot be read skips only this pairing.
@@ -1815,7 +1852,7 @@ export async function runIntentFillPass(
         }
         continue;
       }
-      const scope = intentRefusalScope(e);
+      const scope = intentRefusalScope(e, preview.refusal);
       // GLOBAL terminal — same verdict for EVERY intent + borrower this tick,
       // so stop the whole pass; the master kill-switches additionally log
       // once (sharing the matchOffers latch) (Codex #748 r2/r3).
@@ -2009,8 +2046,19 @@ export interface RollRoute {
   functionName: 'rollIntentLoan' | 'recommitHeldToIntent' | 'rollLoan' | 'recommitHeld';
 }
 
+/** Every error a roll-pass step can come back with, whichever way it is sent:
+ *  the Diamond's, and the owner's vault refusing to renew the lending balance
+ *  outside the terms its owner signed (`LibVaultLienRows`, which no exported
+ *  ABI carries). The adapter passes both straight through, so its route needs
+ *  them as much as the Diamond's. */
+const ROLL_ERRORS: Abi = [
+  ...(DIAMOND_ABI_VIEM as Abi).filter((x) => x.type === 'error'),
+  ...parseAbi(['error StandingWidenRefused(bytes32 key, uint8 reason)']),
+];
+const ROLL_ABI: Abi = [...(LenderIntentFacetABI as Abi).filter((x) => x.type === 'function'), ...ROLL_ERRORS];
+
 /** The ABI of an aggregator adapter's keeper forwarders. */
-const ADAPTER_ABI = AggregatorAdapterImplementationABI as Abi;
+const ADAPTER_ABI: Abi = [...(AggregatorAdapterImplementationABI as Abi), ...ROLL_ERRORS];
 
 /**
  * Where a roll-pass step goes, or null when this keeper does not send it.
@@ -2028,7 +2076,7 @@ export function rollRouteFor(
   if (owner === 'wallet') {
     return {
       address: diamond,
-      abi: MATCHER_ABI,
+      abi: ROLL_ABI,
       functionName: step === 'roll' ? 'rollIntentLoan' : 'recommitHeldToIntent',
     };
   }
@@ -2119,13 +2167,51 @@ const ROLL_LEFT_TO_CLAIM = new Set([
   'LenderIntentEnded', // #3618 — the intent's lend-until time leaves no room
 ]);
 
+/** `StandingWidenRefused`'s reason for an amount that is not free in the vault.
+ *  Every other reason is the owner's signed terms (none signed, past their end
+ *  date, over their ceiling, interest not lent again) or their vault's state
+ *  (locked, recovered, changed since they signed). This one is neither: the
+ *  books disagree, so it is reported. */
+const WIDEN_NOT_FREE = 9;
+
 /** The roll pass's verdict on a failed `rollIntentLoan` /
  *  `recommitHeldToIntent` estimate. `relendOff` is the slot's refusal to be
  *  run by anyone but its owner (#3934 K3). Pure; pinned by the tests. */
 export function rollEstimateRefusal(err: unknown): 'relendOff' | 'leftToClaim' | 'failed' {
   const name = revertErrorName(err);
   if (name === 'RelendReturnsOff') return 'relendOff';
+  if (name === 'StandingWidenRefused') return Number(revertArgs(err)[1]) === WIDEN_NOT_FREE ? 'failed' : 'leftToClaim';
   return name !== null && ROLL_LEFT_TO_CLAIM.has(name) ? 'leftToClaim' : 'failed';
+}
+
+/** A roll-pass step's dry run: what it would set aside in the slot to lend
+ *  again, and its whole fee; or why it would not run. */
+export type RollQuote =
+  | { kind: 'quoted'; setAside: bigint; feeWei: bigint }
+  | { kind: 'refused'; refusal: ReturnType<typeof rollEstimateRefusal>; err: unknown };
+
+/**
+ * Run a roll-pass step without sending it, and price it. The contract reports
+ * the amount it sets aside, and that is what the gas floor values: what comes
+ * back can be more, because interest the owner does not lend again is left
+ * free in their vault (#3379). Rebuilding that figure here from the claim and
+ * the owner's settings would be a second copy of the contract's rule.
+ */
+export async function quoteRoll(
+  client: PublicClient,
+  chainId: number,
+  route: RollRoute,
+  loanId: bigint,
+  account: Account,
+): Promise<RollQuote> {
+  const call = { address: route.address, abi: route.abi, functionName: route.functionName, args: [loanId], account };
+  try {
+    const { result } = await client.simulateContract(call);
+    if (typeof result !== 'bigint') throw new Error(`${route.functionName} did not report the amount it sets aside`);
+    return { kind: 'quoted', setAside: result, feeWei: await estimateTxFeeWei(client, chainId, call) };
+  } catch (err) {
+    return { kind: 'refused', refusal: rollEstimateRefusal(err), err };
+  }
 }
 
 /** The key of the slot a registry row's loan returns to: one
@@ -2325,63 +2411,32 @@ async function runIntentRollPass(
         continue;
       }
     }
-    // #2760 item 3 — the keeper pays this roll's whole fee and earns nothing
-    // back, so it rolls only when the amount is worth that fee (see
-    // rollGasFloor.ts). The estimate also catches a slot whose setting changed
-    // since it was read: it reverts `RelendReturnsOff` before anything is
-    // signed.
-    let feeWei: bigint;
-    try {
-      feeWei = await estimateTxFeeWei(ctx.client, ctx.chainId, {
-        address: route.address,
-        abi: route.abi,
-        functionName,
-        args: [loan.loanId],
-        account: ctx.wallet.account,
-      });
-    } catch (err) {
-      const refusal = rollEstimateRefusal(err);
-      if (refusal === 'relendOff') {
+    // #2760 item 3 — the keeper pays this step's whole fee and earns nothing
+    // back, so it runs only when the amount it lends again is worth that fee
+    // (see rollGasFloor.ts). The dry run also catches a slot whose setting
+    // changed since it was read: it reverts `RelendReturnsOff` before
+    // anything is signed.
+    const quote = await quoteRoll(ctx.client, ctx.chainId, route, loan.loanId, ctx.wallet.account);
+    if (quote.kind === 'refused') {
+      if (quote.refusal === 'relendOff') {
         relendBySlot.set(slotKey, false);
         relendOff += 1;
-      } else if (refusal === 'leftToClaim') {
+      } else if (quote.refusal === 'leftToClaim') {
         leftToClaim += 1;
       } else {
         console.log(
-          `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loan.loanId)} not run: fee estimate failed: ${summarizeFailure(err, 200)}`,
+          `[matcher] chain=${ctx.chainId} ${functionName} loan=${Number(loan.loanId)} not run: dry run or fee estimate failed: ${summarizeFailure(quote.err, 200)}`,
         );
       }
       continue;
-    }
-    // The roll re-lends the lender's recorded claim (principal plus interest)
-    // plus anything held for the position (#3629), not the original fill the
-    // registry row reports, so that is what is valued. A re-commit moves only
-    // the held part.
-    let rolledAmount: bigint = loan.held;
-    if (step === 'roll') {
-      try {
-        const [, amount, claimed] = (await ctx.client.readContract({
-          address: ctx.diamond,
-          abi: ClaimViewFacetABI as Abi,
-          functionName: 'getClaimableAmount',
-          args: [loan.loanId, true],
-        })) as readonly [Address, bigint, boolean];
-        if (claimed) continue; // already paid out: nothing left to roll
-        rolledAmount = amount + loan.held;
-      } catch (err) {
-        console.log(
-          `[matcher] chain=${ctx.chainId} rollIntentLoan loan=${Number(loan.loanId)} not rolled: claim read failed: ${summarizeFailure(err, 200)}`,
-        );
-        continue;
-      }
     }
     const verdict = await judgeRollValue(
       ctx.client,
       ctx.diamond,
       ctx.chainId,
       loan.lendingAsset,
-      rolledAmount,
-      feeWei,
+      quote.setAside,
+      quote.feeWei,
     );
     if (verdict.kind === 'gasUnpriced') {
       // The same for every loan on this chain this run: say it once and stop.
@@ -2412,7 +2467,7 @@ async function runIntentRollPass(
   }
   if (rolled > 0 || recommitted > 0 || declinedDust > 0 || leftToClaim > 0 || otherKeeper > 0 || relendOff > 0) {
     console.log(
-      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim, ${otherKeeper} owned by an adapter another keeper runs, ${relendOff} whose slot does not lend again what comes back left for their owners (${rollable.length} candidate(s))`,
+      `[matcher] chain=${ctx.chainId} roll pass: ${rolled} loan(s) rolled, ${recommitted} open loan(s) re-committed their held payments, ${declinedDust} worth less than ${ROLL_MIN_VALUE_TO_GAS}x their gas left for their owners, ${leftToClaim} that settle through their owner's claim or fall outside the terms the owner signed, ${otherKeeper} owned by an adapter another keeper runs, ${relendOff} whose slot does not lend again what comes back left for their owners (${rollable.length} candidate(s))`,
     );
   }
 }

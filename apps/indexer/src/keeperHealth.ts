@@ -151,21 +151,33 @@ export async function handleKeeperSteps(req: Request, db: D1Like, now = Math.flo
   if (chainId === null) return Response.json({ error: 'Invalid chainId' }, { status: 400, headers });
   try {
     const { results } = await db.prepare(
-      `SELECT s.pass, s.step, s.diamond, s.observed_at, s.armed, s.reason
+      // Every column of the step row, so a database one migration behind
+      // still answers (a column it lacks reads as its default below).
+      `SELECT s.*
        FROM keeper_step_status s JOIN indexer_deployment d ON d.chain_id = s.chain_id
        WHERE s.chain_id = ? AND d.reset_pending = 0 AND lower(d.diamond) = s.diamond
          AND ((s.pass = 'matcher' AND s.step IN ('roll', 'recommit'))
            OR (s.pass = 'standingInstructions' AND s.step IN ('topUp', 'payments'))
            OR (s.pass = 'autoLifecycle' AND s.step = 'extend')
-           OR (s.pass = 'protectedAccount' AND s.step = 'owner alerts'))
+           OR (s.pass = 'protectedAccount' AND s.step = 'owner alerts')
+           OR (s.pass = 'liquidator' AND s.step = 'basket liquidation')
+           OR (s.pass = 'graceDefault' AND s.step = 'basket default')
+           OR (s.pass = 'periodicSettle' AND s.step = 'basket interest')
+           OR (s.pass = 'exitRunner' AND s.step = 'basket exit'))
        ORDER BY s.pass, s.step`
-    ).bind(chainId).all<{ pass: string; step: string; diamond: string; observed_at: number; armed: number; reason: unknown }>();
-    const steps = (results ?? []).map(({ pass, step, diamond, observed_at: observedAt, armed, reason }) => ({
-      pass, step, diamond, observedAt, armed: armed === 1,
-      running: armed === 1 && Number.isSafeInteger(observedAt) && observedAt <= now && now - observedAt <= KEEPER_POSTURE_MIN_STALE_SEC,
-      // #4855 — why the step is not running, as a fixed public code, or null.
-      reason: publicStepReason(reason),
-    }));
+    ).bind(chainId).all<{ pass: string; step: string; diamond: string; observed_at: number; armed: number; reason: unknown; interval_sec?: unknown }>();
+    const steps = (results ?? []).map(({ pass, step, diamond, observed_at: observedAt, armed, reason, interval_sec }) => {
+      // #4537 — a step scanned once an hour is late after three hours, not
+      // after fifteen minutes; the same rule the pass rows use.
+      const staleAfter = staleAfterSeconds(interval_sec);
+      return {
+        pass, step, diamond, observedAt, armed: armed === 1,
+        running: armed === 1 && Number.isSafeInteger(observedAt) && observedAt <= now && now - observedAt <= staleAfter,
+        // #4855 — why the step is not running, as a fixed public code, or null.
+        reason: publicStepReason(reason),
+        staleAfterSeconds: staleAfter,
+      };
+    });
     return Response.json({ chainId, staleAfterSeconds: KEEPER_POSTURE_MIN_STALE_SEC, steps }, { headers });
   } catch {
     return Response.json({ error: 'unavailable' }, { status: 503, headers });

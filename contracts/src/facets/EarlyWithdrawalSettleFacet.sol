@@ -2,15 +2,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSalePayment} from "../libraries/LibSalePayment.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
-import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLifecycle} from "../libraries/LibLifecycle.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
@@ -111,11 +112,12 @@ contract EarlyWithdrawalSettleFacet is
 
         LibVaipakam.Offer storage saleOffer = s.offers[saleOfferId];
         if (!saleOffer.accepted) revert SaleOfferNotAccepted();
-        // #3205 — the sale completes only for the lender holder that listed
-        // it: a lender position that moved since (the PositionNFT core's
-        // transfer count) reverts the completion.
-        LibPositionNFT.requireUnmoved(loan.lenderTokenId, LibPositionNFT.RouteReason.EarlyWithdrawalSale);
-
+        // #3205, #3339, #1503 item 4 — everything a fill of this listing needs
+        // to complete, one rule with the buyer's preview: the position unmoved
+        // since the listing, a locked seller's floor, the seller's recorded
+        // bounds and a shortfall the proceeds cover.
+        uint256 proceeds = s.saleProceedsEscrow[loanId];
+        LibRevert.bubble(LibSaleListing.completionRefusal(s, loanId, saleOfferId, proceeds));
 
         // #951 (redesign D2) — `createLoanSaleOffer` consolidated the lender
         // position to its current holder at listing (D1), re-anchoring both
@@ -180,18 +182,8 @@ contract EarlyWithdrawalSettleFacet is
         // its yield fee is taken once, on each interest slice, when paid.
         // #641 / #668 / #935 — the remaining term runs from the interest clock
         // to the pause-moved end ({LibLoanClock.interestTermEnd}).
-        uint256 remainingSecs = LibLoanClock.remainingInterestSeconds(loan, block.timestamp);
-        uint256 originalRemainingInterest =
-            LibEntitlement.proRataInterestSeconds(loan.principal, loan.interestRateBps, remainingSecs);
-        uint256 saleRemainingInterest =
-            LibEntitlement.proRataInterestSeconds(loan.principal, saleOffer.interestRateBps, remainingSecs);
-        uint256 saleShortfall = saleRemainingInterest > originalRemainingInterest
-            ? saleRemainingInterest - originalRemainingInterest
-            : 0;
-        // #3339 — a seller whose positions are under the holder lock sells
-        // only at the loan's own terms: no shortfall, from the escrowed
-        // proceeds or otherwise.
-        LibProtectedAccount.requireLockedSaleFloor(originalLender, saleShortfall);
+        uint256 saleShortfall =
+            LibSaleListing.worstCaseSellerCost(s, loanId, saleOffer.interestRateBps, block.timestamp);
 
         // #1659 — NET SETTLEMENT out of the escrowed proceeds (canonical spec,
         // "Smart Contract Actions": the sale flow prefers net settlement so the
@@ -200,49 +192,28 @@ contract EarlyWithdrawalSettleFacet is
         // principal in Diamond custody on the resting-listing accept, so the
         // fan-out below matches the direct sale (`sellLoanViaBuyOffer`).
         //
-        // The wallet-funded branch further down runs only when no proceeds
-        // were escrowed; the seller funds the shortfall from their wallet.
-        uint256 proceeds = s.saleProceedsEscrow[loanId];
+        // {LibSaleListing.completionRefusal} above has refused a completion
+        // whose proceeds do not cover the shortfall, so the seller's net below
+        // never underflows. The wallet-funded branch further down runs only
+        // when no proceeds were escrowed.
         if (proceeds > 0) {
             delete s.saleProceedsEscrow[loanId];
-            // #1503 item 4 — the seller's FLOOR and held CEILING, enforced only
-            // while the listing's projection still describes the fill. The
-            // floor bounds `proceeds − shortfall`; the shortfall only shrinks as
-            // the remaining term runs down, so ordinary time inside the listing
-            // window cannot trip it — a principal movement the seller never
-            // reviewed can. Past the window the stale projection is not
-            // enforced.
-            if (
-                s.saleListingBoundsRecorded[loanId] &&
-                block.timestamp <= s.saleListingBoundsExpiry[loanId]
-            ) {
-                uint256 sellerNet = proceeds > saleShortfall ? proceeds - saleShortfall : 0;
-                uint256 floorNet = s.saleListingMinSellerNet[loanId];
-                if (sellerNet < floorNet) {
-                    revert SaleBelowSellerFloor(floorNet, sellerNet);
-                }
-                uint256 heldNow = s.heldForLender[loanId];
-                uint256 heldCeiling = s.saleListingMaxHeldTransfer[loanId];
-                if (heldNow > heldCeiling) {
-                    revert SaleAboveHeldCeiling(heldCeiling, heldNow);
-                }
-            }
-            // The shortfall exceeding what the buyer brought cannot net-settle;
-            // fail closed with the named error.
-            if (saleShortfall > proceeds) revert RateShortfallTooHigh();
-
             // #3629 — the seller's net is credited to the seller's OWN vault
-            // as free balance, never paid to a wallet. #2440 — measured there:
-            // while the listing's projection is enforced, the floor the seller
-            // reviewed is checked against what actually arrived.
+            // as free balance, never paid to a wallet. #2440 — measured there
+            // and refused unless the whole net arrived; while the listing's
+            // projection is enforced, the floor the seller reviewed is checked
+            // against what actually arrived too.
             {
                 uint256 credited =
-                    LibFacet.creditOwnVault(loan.principalAsset, originalLender, proceeds - saleShortfall);
+                    LibFacet.creditOwnVaultExact(loan.principalAsset, originalLender, proceeds - saleShortfall);
                 if (
                     s.saleListingBoundsRecorded[loanId] &&
                     block.timestamp <= s.saleListingBoundsExpiry[loanId] &&
                     credited < s.saleListingMinSellerNet[loanId]
                 ) revert SaleBelowSellerFloor(s.saleListingMinSellerNet[loanId], credited);
+                emit LibSalePayment.LenderSalePaymentDivided(
+                    loanId, originalLender, newLender, loan.principalAsset, proceeds, saleShortfall, credited
+                );
             }
             if (saleShortfall > 0) {
                 // #831 — vault-lock the buyer's receive: a buyer flagged AFTER
@@ -256,9 +227,8 @@ contract EarlyWithdrawalSettleFacet is
                     saleShortfall,
                     loanId
                 );
-                LibSanctionedLock.end(
-                    s, newLender, loanId, loan.principalAsset, saleShortfall
-                );
+                LibSanctionedLock.end(s);
+                LibSanctionedLock.noteLocked(newLender, loanId, loan.principalAsset, saleShortfall);
             }
         } else if (saleShortfall > 0) {
             // #831 — same buyer-receive vault-lock as the branch above; the
@@ -271,9 +241,8 @@ contract EarlyWithdrawalSettleFacet is
                 saleShortfall,
                 loanId
             );
-            LibSanctionedLock.end(
-                s, newLender, loanId, loan.principalAsset, saleShortfall
-            );
+            LibSanctionedLock.end(s);
+            LibSanctionedLock.noteLocked(newLender, loanId, loan.principalAsset, saleShortfall);
         }
 
         // NOTE: Principal transfer already happened in acceptOffer().
@@ -281,76 +250,7 @@ contract EarlyWithdrawalSettleFacet is
         // Noah's (lender) vault and sends it to liam (borrower=offer.creator).
         // No second transfer needed here.
 
-        // #998 S10 Class B (Codex fresh-round P2) — migrate the dedicated
-        // active-held reservation off the OLD lender NOW, BEFORE the `priorHeldSale`
-        // withdrawal below (the withdraw's free-balance guard subtracts
-        // `encumbered[oldLender]`, so a still-locked reservation would revert the
-        // sale). `loan.lender` is still the old lender here. No-op when nothing was
-        // parked.
-        LibEncumbrance.migrateActiveHeld(loanId, newLender);
-
-        // Migrate only pre-existing heldForLender from old lender's vault to new lender's
-        {
-            if (priorHeldSale > 0) {
-                _migrateHeldOnCompletion(
-                    s, loan, loanId, originalLender, newLender, priorHeldSale
-                );
-            }
-        }
-
-        // #1123 — fail-closed movement gate before the completion-path migration
-        // (same rationale as `sellLoanViaBuyOffer`). `from` = live lender holder.
-        // #1123 — SALE gate (see the `sellLoanViaBuyOffer` rationale): block a
-        // flagged/registered seller; register a flagged buyer (frozen receive
-        // completes per #831).
-        LibFacet.crossFacetCall(
-            abi.encodeWithSelector(
-                ProfileFacet.enforcePositionSaleMove.selector,
-                LibPositionNFT.ownerOf(loan.lenderTokenId),
-                newLender
-            ),
-            bytes4(0)
-        );
-        // Migrate live-loan lender position in one shot. (#998 S10 Class B —
-        // `migrateLenderPosition` carries the dedicated active-held reservation to
-        // `newLender` internally, before it re-anchors `loan.lender`.)
-        LibLoan.migrateLenderPosition(loanId, newLender, originalLender);
-
-        // #998 S10 (#1006) — the shortfall + migrated held above were parked into
-        // the BUYER's (`newLender`) vault as `heldForLender`, claimed later via
-        // `claimAsLender`. A flagged buyer is blocked at purchase while the oracle
-        // is up; a buy-during-outage would otherwise slip through, so freeze that
-        // held fail-closed keyed to the buyer. Routed through the cross-facet host
-        // (Codex #1122-rework r1 P1) — the now registry-aware `mustFreezeParty` /
-        // `sanctionsStatus` machinery is too heavy to inline into this
-        // EIP-170-tight facet. The migration above made `ownerOf(lenderTokenId)`
-        // == `newLender`, which the host resolves — the same address. No-op for a
-        // clean buyer or when nothing was parked.
-        if (s.heldForLender[loanId] > 0) {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector,
-                    loanId,
-                    true
-                ),
-                bytes4(0)
-            );
-        }
-
-
-        // Old lender forfeits interaction rewards to treasury; new lender
-        // gets a fresh entry covering the residual loan window. #1067 — routed
-        // through the `transferLenderRewardEntry` self-hook so the O(1)
-        // transfer body lives on InteractionRewardsFacet, off this tight
-        // facet. ATOMIC with the settlement since #1503 item 12 — see
-        // `_rewardHook` for why a failure here must not settle silently.
-        _rewardHook(
-            abi.encodeWithSelector(
-                InteractionRewardsFacet.transferLenderRewardEntry.selector,
-                loanId,
-                newLender
-            )
-        );
+        _movePosition(s, loan, newLender, originalLender, priorHeldSale);
 
         // ── Clean up temporary loan created by acceptOffer ──────────────────
         LibVaipakam.Loan storage tempLoan = s.loans[tempLoanId];
@@ -471,48 +371,72 @@ contract EarlyWithdrawalSettleFacet is
         emit LoanSaleCompleted(loanId, originalLender, newLender);
     }
 
-    /// @dev The `priorHeldSale > 0` migration leg of `_completeLoanSaleImpl`,
-    ///      in its OWN frame: the host sits at the viaIR stack ceiling, and
-    ///      the r6 mutation-site checkpoints tipped it over — this leg's
-    ///      temporaries (the pay-asset pick, the withdraw encode, the two
-    ///      stamps) now live here instead.
-    ///
-    ///      #597 Codex #672 P2 — the sanctions exemption around the from-side
-    ///      withdrawal: the departed `originalLender` is LOSING custody, so
-    ///      the Tier-1 vault gate must not brick the sale for the unflagged
-    ///      seller. Address-scoped; the host is `nonReentrant`.
-    ///
-    ///      #1817 (Codex #1819 r6 P1) — the DEPARTED lender is checkpointed
-    ///      at their post-withdraw balance, between the held debit and the
-    ///      buyer-side redeposit: in a self-purchase (originalLender ==
-    ///      newLender) the deposit returns the same vault to positive, and a
-    ///      stamp taken only afterwards would observe positive -> positive
-    ///      across a real zero. The BUYER is stamped after the credit (r6 P2
-    ///      — stamps live where the vault moves, so a completion that moves
-    ///      nothing stays broadcast-free).
-    ///
-    ///      #831 — `depositLocked` vault-locks the buyer-side receive so a
-    ///      buyer flagged after committing cannot brick the completion
-    ///      (T-051 — the Diamond-side transfer ticks the tracked counter).
-    function _migrateHeldOnCompletion(
+    /// @dev The position itself, from `seller` to `newLender`: the money held
+    ///      for it before this sale with its reservation, the movement gate,
+    ///      the new position token, the freeze a flagged buyer's held money
+    ///      needs, and the rewards entry. In its own frame: the completion
+    ///      sits at the compiler's stack limit.
+    function _movePosition(
         LibVaipakam.Storage storage s,
         LibVaipakam.Loan storage loan,
-        uint256 loanId,
-        address originalLender,
         address newLender,
-        uint256 priorHeldSale
+        address seller,
+        uint256 heldBefore
     ) private {
-        address payAsset = loan.assetType == LibVaipakam.AssetType.ERC20
-            ? loan.principalAsset
-            : loan.prepayAsset;
-        // #2440 — a voluntary sale: both hops are refused unless all of the
-        // held amount arrived, so `heldForLender` keeps naming exactly what
-        // the buyer's vault holds and nothing is drawn from the Diamond's
-        // other balance.
-        s.consolidationMoveFromUser = originalLender;
-        LibVaultOutflow.toDiamondExact(originalLender, payAsset, priorHeldSale, loanId, OutflowReason.SALE);
-        s.consolidationMoveFromUser = address(0);
-        LibSanctionedLock.depositLockedInFull(s, newLender, loanId, payAsset, priorHeldSale);
+        // What was held for the position before this sale follows it, with its
+        // reservation. `heldBefore` was read before any shortfall was booked.
+        LibLenderSide.moveHeldAtSale(s, loan, newLender, heldBefore);
+
+        // #1123 — fail-closed movement gate before the completion-path migration
+        // (same rationale as `sellLoanViaBuyOffer`). `from` = live lender holder.
+        // #1123 — SALE gate (see the `sellLoanViaBuyOffer` rationale): block a
+        // flagged/registered seller; register a flagged buyer (frozen receive
+        // completes per #831).
+        LibFacet.crossFacetCall(
+            abi.encodeWithSelector(
+                ProfileFacet.enforcePositionSaleMove.selector,
+                LibPositionNFT.ownerOf(loan.lenderTokenId),
+                newLender
+            ),
+            bytes4(0)
+        );
+        // Migrate live-loan lender position in one shot.
+        LibLoan.migrateLenderPosition(loan.id, newLender, seller);
+
+        // #998 S10 (#1006) — the shortfall + migrated held above were parked into
+        // the BUYER's (`newLender`) vault as `heldForLender`, claimed later via
+        // `claimAsLender`. A flagged buyer is blocked at purchase while the oracle
+        // is up; a buy-during-outage would otherwise slip through, so freeze that
+        // held fail-closed keyed to the buyer. Routed through the cross-facet host
+        // (Codex #1122-rework r1 P1) — the now registry-aware `mustFreezeParty` /
+        // `sanctionsStatus` machinery is too heavy to inline into this
+        // EIP-170-tight facet. The migration above made `ownerOf(lenderTokenId)`
+        // == `newLender`, which the host resolves — the same address. No-op for a
+        // clean buyer or when nothing was parked.
+        if (s.heldForLender[loan.id] > 0) {
+            LibFacet.crossFacetCall(
+                abi.encodeWithSelector(
+                    EncumbranceMutateFacet.recordSanctionsFrozenClaimant.selector,
+                    loan.id,
+                    true
+                ),
+                bytes4(0)
+            );
+        }
+
+        // Old lender forfeits interaction rewards to treasury; new lender
+        // gets a fresh entry covering the residual loan window. #1067 — routed
+        // through the `transferLenderRewardEntry` self-hook so the O(1)
+        // transfer body lives on InteractionRewardsFacet, off this tight
+        // facet. ATOMIC with the settlement since #1503 item 12 — see
+        // `_rewardHook` for why a failure here must not settle silently.
+        _rewardHook(
+            abi.encodeWithSelector(
+                InteractionRewardsFacet.transferLenderRewardEntry.selector,
+                loan.id,
+                newLender
+            )
+        );
     }
 
     function _rewardHook(bytes memory data) private {

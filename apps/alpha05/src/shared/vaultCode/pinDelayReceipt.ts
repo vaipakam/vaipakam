@@ -86,7 +86,7 @@ export function outcomeLabel(o: DelayOutcome, copy: Copy): LegOutcome {
     case 'withdrawn':
       return { status: 'done', label: format('vaultCode.legDelayWithdrawn', { delay: delayWords(o.delay, copy) }) };
     case 'notDone':
-      return { status: 'not-done', label: text('vaultCode.legDelayChange'), reason: text('vaultCode.legDelayNone') };
+      return { status: 'not-done', label: text('vaultCode.legDelayChange'), reason: text('vaultCode.legDelayNone'), proof: 'read-back' };
     default:
       return { status: 'unknown', label: text('vaultCode.legDelayChange'), reason: text('vaultCode.legDelayUnread') };
   }

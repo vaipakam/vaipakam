@@ -473,7 +473,7 @@ export interface IndexedLoan {
    *  what was lent or borrowed. */
   initPrincipal?: string | null;
   /** #2467 — the rate and duration the loan EXECUTED at, as opposed to the
-   *  live `interestRateBps` / `durationDays` that `LoanExtended` rewrites.
+   *  live `interestRateBps` / `durationDays` that `LoanTermsChanged` rewrites.
    *  `null` unless the indexer can back both against the chain's own
    *  initiation event; optional because older workers omit them. Read
    *  through `initiatedTerms`. */
@@ -1266,6 +1266,8 @@ export interface LoanStats {
    *  exists to report honestly. */
   volumeByAsset?: Record<string, string>;
   loansByAsset?: Record<string, number>;
+  /** Loans in `loansByAsset` whose opening principal is not confirmed: not in the volume. */
+  unrecordedPrincipalLoansByAsset?: Record<string, number>;
   /** Ingest cursor, mirroring `/offers/stats`. `/loans/stats` has
    *  always returned this and the type simply omitted it — which
    *  mattered once the transparency page began requiring a cursor
@@ -1389,11 +1391,6 @@ export interface ProtocolKnobValues {
   // #2680 — settings read as one part of a multi-part answer
   // (`LABELLED_KNOB_GETTERS`), each published only when the code that
   // answered is the code this build's ABI describes.
-  /** Graduated partial-liquidation sizing (#395): HF-scale bps (10000 =
-   *  an HF of 1.0), and the dust floor in 1e18 numeraire units. */
-  partialLiqTargetHfCeilingBps?: string;
-  partialLiqDeepUnderwaterHfBps?: string;
-  partialLiqDustFloorNumeraire?: string;
   /** The liquidator discount per VPFI tier, effective values in bps. */
   tier1LiqDiscountBps?: string;
   tier2LiqDiscountBps?: string;
@@ -1403,6 +1400,11 @@ export interface ProtocolKnobValues {
    *  point in days, the yearly rate in bps, effective values. */
   lifFirstPeriodDays?: string;
   lifYearlyBps?: string;
+  /** The most the opening fee may come to for each year of the term. */
+  lifYearlyLimitBps?: string;
+  /** Every announced fee rise that has not applied yet, one record per
+   *  figure of the fee; an empty list means none waits. */
+  waitingFeeRises?: { fee: string; part: string; inForce: string; announced: string; effectiveAt: string }[];
   /** #3606 — the full fee tariff. `feeEntitlementActive` is the switch as
    *  it acts: on only while the stored switch is on and this is the
    *  canonical VPFI chain. `tariffKPerLifYear` is 1e18-scaled. */
@@ -1412,7 +1414,6 @@ export interface ProtocolKnobValues {
   /** #3606 — internal-match liquidation; `internalMatchIncentiveSet` is
    *  false while the per-leg incentive is the default. */
   internalMatchEnabled?: boolean;
-  externalLiquidationPriorityWindowBps?: string;
   internalMatchIncentivePerLegBps?: string;
   internalMatchIncentiveSet?: boolean;
   /** #3606 — the depth-tiered loan-to-value rule. Trade sizes in PAD
@@ -1428,10 +1429,21 @@ export interface ProtocolKnobValues {
   tier1MaxInitLtvBps?: string;
   tier2MaxInitLtvBps?: string;
   tier3MaxInitLtvBps?: string;
-  /** #3606 — the fee discount's VPFI price (wei per VPFI) and the asset
-   *  its ETH price is read from. */
-  vpfiDiscountWeiPerVpfi?: string;
-  vpfiDiscountEthPriceAsset?: string;
+  /** Each tier's liquidation line; an open loan keeps the one it recorded. */
+  tier1LiquidationLtvBps?: string;
+  tier2LiquidationLtvBps?: string;
+  tier3LiquidationLtvBps?: string;
+  /** The least margin between a cap and its line, the least cap, the most
+   *  open priced loans may owe in one asset (hundredths of a multiple of its
+   *  depth size), and how a liquidation closes a loan opened now: its closing
+   *  line and part-sale target (basis points of a health factor of 1) and the
+   *  very small debt (1e18 numeraire). */
+  capLineMarginBps?: string;
+  leastCapBps?: string;
+  lendingLimitX100?: string;
+  closingLineBps?: string;
+  closingTargetBps?: string;
+  verySmallDebt?: string;
   /** #3606 — the cross-chain reward reporter. */
   rewardMessenger?: string;
   rewardBaseChainId?: string;

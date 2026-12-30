@@ -1,0 +1,28 @@
+# more-memory — add a swap file before a whole-tree Solidity build.
+#
+# `forge build --skip test` compiles src/ and script/ in one solc unit. On the
+# 16 GB runner its peak now lands at the limit: in run 52508363958 four of
+# sixteen identical shards lost their runner five to six minutes into that
+# step, and the others passed it. The build itself can't be cut into chunks,
+# because the step's purpose is to compile the whole tree as a deploy does.
+# The peak is short, so letting it reach the disk costs little time.
+name: More memory for the build
+description: Add a swap file on the filesystem with the most room.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        dir=/
+        if mountpoint -q /mnt \
+          && [ "$(df --output=avail /mnt | tail -1)" -gt "$(df --output=avail / | tail -1)" ]; then
+          dir=/mnt
+        fi
+        file="$dir/build.swap"
+        sudo fallocate -l 12G "$file"
+        sudo chmod 600 "$file"
+        sudo mkswap "$file" > /dev/null
+        sudo swapon "$file"
+        free -h
+        df -h "$dir"

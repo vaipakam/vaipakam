@@ -212,8 +212,14 @@ contract ConfigureSanctionsClearanceTest is Test {
         script.setReplace(other, 0);
         vm.expectRevert(bytes("ConfigureSanctionsClearance: another contract handles the clearance channel here - rotating it needs a drain (CcipMessenger.registerChannel); clear it deliberately first"));
         script.ensureHandler(address(m), newA);
-        // Naming the current handler re-points it, and frees the old one.
+        // Naming the current handler is not enough while the messenger runs:
+        // a message on its way would land on the new one.
         script.setReplace(oldA, 0);
+        vm.expectRevert(abi.encodeWithSelector(CcipMessenger.HandlerChangeWhileOpen.selector, CH, oldA));
+        script.ensureHandler(address(m), newA);
+        // Stopped, it re-points the channel and frees the old handler.
+        vm.prank(address(script));
+        m.pause();
         script.ensureHandler(address(m), newA);
         assertEq(m.handlerOf(CH), newA);
         assertEq(m.channelOf(oldA), bytes32(0));

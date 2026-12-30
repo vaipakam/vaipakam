@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { listParams, requestParams, type ListDraft } from './listModel';
 import { requestReceipt } from './requestReceipt';
+import type { NftStake } from '../nft/nftStake';
+import type { Protection } from '../protection/payout';
 import { requestBlockers, requestChangedBetween, requestCost, requestNeedsApproval, requestPromptCount, requestTokenNote, type RequestReview } from './requestReview';
 
 type Hex = `0x${string}`;
@@ -8,7 +10,6 @@ type Hex = `0x${string}`;
 const NFT: Hex = '0x5555555555555555555555555555555555555555';
 const USDC: Hex = '0x6666666666666666666666666666666666666666';
 const ME: Hex = '0x1111111111111111111111111111111111111111';
-const OTHER: Hex = '0x2222222222222222222222222222222222222222';
 const DIAMOND: Hex = '0x3333333333333333333333333333333333333333';
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 
@@ -17,6 +18,27 @@ const copy = {
   text: (k: string) => k,
   format: (k: string) => k,
 } as unknown as Parameters<typeof requestBlockers>[2];
+const VAULT: Hex = '0x7777777777777777777777777777777777777777';
+const OFF: Protection = { enabled: false, locked: false, delaySeconds: 0, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' };
+
+/** Where the NFT stands: in the wallet, which has a vault, unless a test says otherwise. */
+function stake(over: Partial<NftStake> = {}): NftStake {
+  return {
+    asset: NFT,
+    standard: 'erc721',
+    tokenId: 42n,
+    quantity: 1n,
+    account: ME,
+    exists: true,
+    inWallet: 1n,
+    vault: VAULT,
+    inVault: 0n,
+    protection: OFF,
+    blockNumber: 1n,
+    ...over,
+  };
+}
+
 
 /** An ERC-721 token asked for at 2 USDC a day for 10 days, pro-rata, open until cancelled. */
 function draft(over: Partial<ListDraft> = {}): ListDraft {
@@ -31,12 +53,13 @@ function review(over: Partial<RequestReview> = {}): RequestReview {
     diamond: DIAMOND,
     draft: d,
     params: requestParams(d),
-    token: { owner: OTHER, approved: null, approvedForAll: false, blockNumber: 1n },
+    token: stake({ inWallet: 0n }),
     paymentClass: 'liquid',
     bufferBps: 500n,
     graceSeconds: 86_400n,
     maxDurationDays: 365n,
     vault: ZERO,
+    renterRecord: 'kept',
     funds: { balance: 100_000_000n, allowance: 0n },
     approvalSteps: 1,
     verdict: { kind: 'needs-approval' },
@@ -67,8 +90,9 @@ describe('requestBlockers', () => {
     expect(requestBlockers(r, null, copy)).toEqual(['rentRequest.blockShortfall']);
   });
   it('refuses a token this wallet holds, and only notes one that does not exist yet', () => {
-    expect(requestBlockers(review({ token: { owner: ME, approved: null, approvedForAll: false, blockNumber: 1n } }), null, copy)).toEqual(['rentRequest.blockOwnToken']);
-    const missing = review({ token: { owner: null, approved: null, approvedForAll: false, blockNumber: 1n } });
+    expect(requestBlockers(review({ token: stake() }), null, copy)).toEqual(['rentRequest.blockOwnToken']);
+    expect(requestTokenNote(review({ token: stake({ inWallet: 0n, inVault: 1n }) }))).toBe('own-token');
+    const missing = review({ token: stake({ exists: false, inWallet: 0n }) });
     expect(requestTokenNote(missing)).toBe('no-token');
     expect(requestBlockers(missing, null, copy)).toEqual([]);
     expect(requestTokenNote(review({ draft: draft({ standard: 'erc1155', quantity: 3n }), token: null }))).toBe('none');
@@ -85,7 +109,7 @@ describe('requestChangedBetween', () => {
     expect(requestChangedBetween(review(), review(), copy)).toBeNull();
     expect(requestChangedBetween(review(), review({ bufferBps: 700n }), copy)).toBe('rent.changedBuffer');
     expect(requestChangedBetween(review(), review({ verdict: { kind: 'ok' } }), copy)).toBe('rentRequest.changedVerdict');
-    expect(requestChangedBetween(review(), review({ token: { owner: ME, approved: null, approvedForAll: false, blockNumber: 2n } }), copy)).toBe('request.changedToken');
+    expect(requestChangedBetween(review(), review({ token: stake() }), copy)).toBe('request.changedToken');
     expect(requestChangedBetween(review(), review({ funds: { balance: 1n, allowance: 0n } }), copy)).toBe('accept.changedFunds');
   });
 });
@@ -106,8 +130,18 @@ describe('requestReceipt', () => {
     expect(receipt.prompts).toBe(3);
   });
   it('says when the token does not exist yet, and when the request lapses', () => {
-    const receipt = requestReceipt(review({ draft: draft({ expiresAt: 1_900_000_000n }), token: { owner: null, approved: null, approvedForAll: false, blockNumber: 1n } }), null, copy);
+    const receipt = requestReceipt(review({ draft: draft({ expiresAt: 1_900_000_000n }), token: stake({ exists: false, inWallet: 0n }) }), null, copy);
     expect(receipt.rows.find((x) => x.label === 'rentRequest.rowNft')?.value).toMatchObject({ text: 'rentRequest.nftMissing' });
     expect(receipt.consequences).toContain('rentRequest.loseLapse');
+  });
+});
+
+describe('the collection’s record of the renter (#5062)', () => {
+  it('is a line of the review, never a block, and a new answer reads as a change', () => {
+    const seen = review({ renterRecord: 'kept' });
+    const gone = review({ renterRecord: 'none' });
+    expect(requestReceipt(gone, null, copy).rows.find((x) => x.label === 'renterRecord.row')?.value).toMatchObject({ text: 'renterRecord.renterNone' });
+    expect(requestBlockers(gone, null, copy)).toEqual(requestBlockers(seen, null, copy));
+    expect(requestChangedBetween(seen, gone, copy)).toBe('renterRecord.changed');
   });
 });

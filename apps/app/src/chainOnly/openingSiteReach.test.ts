@@ -56,8 +56,8 @@ describe('the opening rule has one home (#4431 rule C)', () => {
     expect(bad).toEqual([]);
   });
 
-  it('a step that asks for an approval or permit before an opening send asks the rule first', () => {
-    const APPROVAL = /\b(ensureAllowance|ensureNftApproval|ensurePermit2Approval|signRefinancePayoffPermit|signOfferPostProof|signOfferPostPermitProof)\(|\bpermit2\.sign\(/;
+  it('a step that asks for an approval, a permit or an NFT send before an opening send asks the rule first', () => {
+    const APPROVAL = /\b(ensureAllowance|sendNftToVault|ensurePermit2Approval|signRefinancePayoffPermit|signOfferPostProof|signOfferPostPermitProof)\(|\bpermit2\.sign\(/;
     const OPENING_SEND = /['"](createOffer|acceptOffer|acceptOfferWithPermit|acceptBasketOffer)['"]/;
     // The accept and create reviews re-screen at submit (assertTokenScreenLive,
     // which refuses in the copy); every other such step asks checkOpening.

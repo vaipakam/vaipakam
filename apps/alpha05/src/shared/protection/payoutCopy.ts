@@ -10,6 +10,7 @@
 import type { CopyAccess } from '../copy/useCopy';
 import { formatSpan, formatUtc, shortAddress } from '../ui/format';
 import type { LegOutcome } from '../tx/outcome';
+import { escapeRecovery, queueWait, type WithdrawExit } from './ownWithdrawal';
 import type { PayoutOutcome, PayoutRoute, Protection } from './payout';
 
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -24,28 +25,40 @@ export function queuedWallet(protection: Protection | null, copy: Copy, to?: Hex
   return copy.format('payout.controllerWallet', { address: shortAddress(to ?? protection.controller) });
 }
 
+/** What the words about a route need beyond the route and the mode. */
+export interface RouteContext {
+  /** The account the reader acts for when the payment is not the reader's
+   *  own: a credit is then named as that account's vault. */
+  managed?: Hex | null;
+  /** What the account's own withdrawal stands on beyond the mode (the
+   *  platform's withdrawal limit, the escape's recovery address); other
+   *  payments pass none. */
+  exit?: WithdrawExit | null;
+  /** How much the limit would let out at once now, in words; null when not
+   *  known. */
+  atOnce?: string | null;
+}
+
 /** Where a payment the mode routes away from the wallet lands, or null for
- *  the plain wallet route (the flow names it), for an unread mode, and for a
- *  recovery address (the flow names the address it read). A
- *  queued release that needs a secondary signer says so. `managed` is the
- *  account the reader acts for when the payment is not the reader's own: a
- *  credit is then named as that account's vault. */
-export function routedDestination(route: PayoutRoute, protection: Protection | null, copy: Copy, managed: Hex | null = null): string | null {
+ *  the plain wallet route (the flow names it) and for an unread mode. A
+ *  queued release that needs a secondary signer says so. */
+export function routedDestination(route: PayoutRoute, protection: Protection | null, copy: Copy, { managed = null, exit = null }: RouteContext = {}): string | null {
   switch (route) {
     case 'queued':
       return copy.format(protection?.requireCosign ? 'payout.toQueuedCosign' : 'payout.toQueued', {
-        delay: formatSpan(protection?.delaySeconds ?? 0),
+        delay: formatSpan(queueWait(protection, exit?.limit)),
         wallet: queuedWallet(protection, copy),
       });
+    case 'limited':
+      return exit?.limit ? copy.format('payout.toLimited', { delay: formatSpan(exit.limit.delaySeconds) }) : copy.text('payout.toLimitedUnread');
+    case 'recovery':
+      return copy.format('payout.toRecovery', { address: exit === null ? '' : (escapeRecovery(exit) ?? '') });
     case 'held':
       return copy.text('payout.toHeld');
     case 'vault':
       return copy.text('payout.toVault');
     case 'credit':
       return managed !== null ? copy.format('payout.toCreditManaged', { address: shortAddress(managed) }) : copy.text('payout.toCredit');
-    case 'closed':
-      return copy.text('payout.toClosed');
-    case 'recovery':
     case 'wallet':
     case 'unknown':
       return null;
@@ -53,13 +66,21 @@ export function routedDestination(route: PayoutRoute, protection: Protection | n
 }
 
 /** The consequences the route adds to a receipt. */
-export function routeNotes(route: PayoutRoute, protection: Protection | null, copy: Copy, managed: Hex | null = null): string[] {
+export function routeNotes(route: PayoutRoute, protection: Protection | null, copy: Copy, { managed = null, exit = null, atOnce = null }: RouteContext = {}): string[] {
   switch (route) {
     case 'queued':
       return [
         protection?.retired === true ? copy.format('payout.queuedControllerNote', { address: protection.controller }) : copy.text('payout.queuedNote'),
         ...(protection?.requireCosign ? [copy.text('payout.cosignNote')] : []),
+        ...limitBesideDelay(protection, exit, copy),
       ];
+    case 'limited':
+      return [
+        copy.text('payout.limitedNote'),
+        ...(atOnce !== null ? [copy.format('payout.limitedAtOnce', { amount: atOnce })] : []),
+      ];
+    case 'recovery':
+      return [copy.text('payout.recoveryNote')];
     case 'held':
       return [copy.text('payout.heldNote')];
     case 'vault':
@@ -73,11 +94,10 @@ export function routeNotes(route: PayoutRoute, protection: Protection | null, co
         ...(protection?.enabled === true ? [copy.format('payout.creditProtectedNote', { delay: formatSpan(protection.delaySeconds) })] : []),
       ];
     case 'unknown':
-      return [copy.text('payout.protectionUnread')];
-    case 'recovery':
-      return [copy.text('payout.recoveryNote')];
-    case 'closed':
-      return [copy.text('payout.closedNote')];
+      // The part that was not read is named: the mode, or, once the mode is
+      // known, what decides a withdrawal without it.
+      if (protection === null || exit === null) return [copy.text('payout.protectionUnread')];
+      return [copy.text(exit.escaping === true ? 'payout.recoveryUnread' : 'payout.limitUnread')];
     case 'wallet':
       return [];
   }
@@ -89,6 +109,16 @@ export function creditLeg(what: string, copy: Copy, managed: Hex | null = null):
   return managed !== null ? copy.format('payout.legCreditManaged', { what, address: shortAddress(managed) }) : copy.format('payout.legCredit', { what });
 }
 
+/** What a queued withdrawal of a protected account says about the platform's
+ *  withdrawal limit: nothing while it cannot lengthen the wait. */
+function limitBesideDelay(protection: Protection | null, exit: WithdrawExit | null, copy: Copy): string[] {
+  if (exit === null) return [];
+  if (exit.limit === null) return [copy.text('payout.limitUnread')];
+  const longer = exit.limit.delaySeconds > (protection?.delaySeconds ?? 0);
+  if (!longer || exit.limit.waits === false) return [];
+  return [copy.format(exit.limit.waits === true ? 'payout.limitLonger' : 'payout.limitMayBeLonger', { delay: formatSpan(exit.limit.delaySeconds) })];
+}
+
 /** A routed payment's finish-card line: `what` (an amount or an NFT, in
  *  words) queued, kept in the vault, or paid into it. */
 export function routedLeg(o: PayoutOutcome, what: string, protection: Protection | null, copy: Copy, managed: Hex | null = null): string {
@@ -98,20 +128,37 @@ export function routedLeg(o: PayoutOutcome, what: string, protection: Protection
       wallet: queuedWallet(protection, copy, o.recipient),
       time: formatUtc(Number(o.releaseAt)),
     });
-  // The protocol keeps a payout in the vault while the account is locked OR
-  // its queue is full (`LibProtectedAccount.gate`); the cause is named only
-  // when the account read as locked, both otherwise.
+  // The cause of a payout kept in the vault is named only when the account
+  // read as locked.
   if (o.kind === 'held') return copy.format(protection?.locked === true ? 'payout.legHeld' : 'payout.legHeldEither', { what });
   if (o.kind === 'credit') return creditLeg(what, copy, managed);
   return copy.format('payout.legVault', { what });
 }
 
 /** Whether a re-read moved anything the review said about the route: the
- *  route itself, or, for a queued payment, the delay, the secondary signer
- *  or the wallet its release goes to. */
-export function routeChanged(a: { route: PayoutRoute; protection: Protection | null }, b: { route: PayoutRoute; protection: Protection | null }): boolean {
+ *  route itself; for a queued payment, how long it waits, the secondary
+ *  signer or the wallet its release goes to; for one the limit holds, how
+ *  long; for one the escape redirects, the address. How much the limit
+ *  would let out at once is not a change: it refills with every block. */
+export function routeChanged(a: Routed, b: Routed): boolean {
   if (a.route !== b.route) return true;
-  return a.route === 'queued' && queueChanged(a.protection, b.protection);
+  const [x, y] = [a.exit ?? null, b.exit ?? null];
+  switch (a.route) {
+    case 'queued':
+      return queueChanged(a.protection, b.protection) || queueWait(a.protection, x?.limit) !== queueWait(b.protection, y?.limit);
+    case 'limited':
+      return x?.limit?.delaySeconds !== y?.limit?.delaySeconds;
+    case 'recovery':
+      return (x && escapeRecovery(x))?.toLowerCase() !== (y && escapeRecovery(y))?.toLowerCase();
+    default:
+      return false;
+  }
+}
+
+interface Routed {
+  route: PayoutRoute;
+  protection: Protection | null;
+  exit?: WithdrawExit | null;
 }
 
 /** Whether the queue a payout would wait in reads differently: its delay,
@@ -154,15 +201,15 @@ export function payoutLegs(
   const reason =
     p.outcomes.length === 0 ? p.walletOther(p.exact(total), p.exact(p.expected)) : copy.format('payout.totalOther', { amount: p.exact(total), expected: p.exact(p.expected) });
   const last = legs.at(-1)!;
-  legs[legs.length - 1] = { status: total === 0n ? 'not-done' : 'unknown', label: last.label, reason };
+  legs[legs.length - 1] = { status: 'unknown', label: last.label, reason };
   return legs;
 }
 
 /** The finish-card leg for an amount the payout rule frees in a vault (an
  *  offer's escrow returned to its holder's vault, Auto-lend capital released
  *  in its own vault), measured from the protocol's own `VaultOutflow` record
- *  (`freedInVault`): done when it records `expected`, not done when it
- *  records nothing, unknown when it records another amount. `label` names
+ *  (`freedInVault`): done when it records `expected`, unknown when it
+ *  records nothing or another amount. `label` names
  *  the line for the measured destination. */
 export function freedLeg(
   p: {
@@ -177,5 +224,5 @@ export function freedLeg(
   const got = p.freed?.amount ?? 0n;
   const label = p.label(p.what(p.freed === null ? p.expected : got), p.freed?.ownVault ?? true);
   if (got === p.expected && p.freed !== null) return { status: 'done', label };
-  return { status: got === 0n ? 'not-done' : 'unknown', label, reason: copy.format('payout.freedOther', { amount: p.exact(got), expected: p.exact(p.expected) }) };
+  return { status: 'unknown', label, reason: copy.format('payout.freedOther', { amount: p.exact(got), expected: p.exact(p.expected) }) };
 }

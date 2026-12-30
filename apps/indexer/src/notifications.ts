@@ -90,6 +90,31 @@ export const NOTIF_KINDS = [
   // like the other delayed changes on a protected account: which loan, which
   // borrowing, when it takes effect, and a cancel while it waits.
   'borrowing_gather',
+  // #4534 step 3b — a refill rule the owner signed for a borrowing's
+  // collateral reserve, each refill it made, and why a due one did not run
+  // (`@vaipakam/lib/reserveRefillNotifications`). Addressed to the owner the
+  // event names; the rows name a borrowing, not a loan.
+  'refill_rule_set',
+  'reserve_refilled',
+  'refill_skipped',
+  // The platform ended the rule; the row says why.
+  'refill_rule_ended',
+  // #4192 — an open loan's terms. Two outcomes to both sides: extended within
+  // the limits each side had set, or changed because both agreed. Two steps
+  // to the OTHER side only: this side agreed to new terms and waits for an
+  // answer, or took its agreement back. Each row states what happened then;
+  // where an agreement stands now is the loan page's to read from the chain.
+  'loan_extended',
+  'loan_terms_agreed',
+  'loan_change_proposed',
+  'loan_change_withdrawn',
+  // #3640 — the last sale of a loan's collateral opened: its price source has
+  // ended and grace is over. To both sides, because the borrower may still
+  // repay in full until a buyer pays, and either side may buy.
+  'last_sale_started',
+  // #3334 — the sale of an overdue loan's NFT collateral started. To both
+  // sides: the borrower may still repay in full until a buyer pays.
+  'nft_sale_started',
 ] as const;
 export type NotifKind = (typeof NOTIF_KINDS)[number];
 
@@ -127,6 +152,9 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // proceeds (Active -> Repaid) and emits only this event: the lender has a
   // claim to make, and the borrower was paid or has a held remainder.
   PrepayCollateralSaleSettled: { kind: 'loan_repaid', recipients: 'both' },
+  // #3334 — the same close, for an NFT bought at the Diamond.
+  NftSaleBought: { kind: 'loan_repaid', recipients: 'both' },
+  NftSaleStarted: { kind: 'nft_sale_started', recipients: 'both' },
   // #3865 — the dated finish of a loan left in the fallback state
   // terminalizes it to Defaulted and emits ONLY `FallbackFinishedInKind` (no
   // `LoanDefaulted` companion). Both holders now have a claim ready: the
@@ -159,6 +187,10 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // indexer projects both to 'defaulted', so the terminal-status gate passes.
   BasketLiquidated: { kind: 'loan_defaulted', recipients: 'both' },
   BasketDefaulted: { kind: 'loan_defaulted', recipients: 'both' },
+  // #3640 — the last sale of a loan whose price source has ended. Its
+  // purchase terminalizes Active → Defaulted and emits only its own event.
+  LastSaleStarted: { kind: 'last_sale_started', recipients: 'both' },
+  LastSaleBought: { kind: 'loan_defaulted', recipients: 'both' },
   // #4537 C3b — the holder's swap-to-repay on a basket loan. One event for
   // both forms, told apart by `kind` in {@link NOTIF_ARG_VARIANTS}: this entry
   // is the full form (kind 4: the loan closes Active → Repaid with no
@@ -187,6 +219,12 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
   // terminal-status gate suppresses the row for those partial legs so a
   // still-open loan can't get a false "closed" row (Codex #1292 r7).
   InternalMatchExecuted: { kind: 'internal_matched', recipients: 'both' },
+  // #4192 — new terms on an open loan, told apart by `byAgreement` in
+  // {@link NOTIF_ARG_VARIANTS}; one side's step goes to the other side, told
+  // apart by `lenderSide` there.
+  LoanTermsChanged: { kind: 'loan_terms_agreed', recipients: 'both' },
+  LoanChangeAgreed: { kind: 'loan_change_proposed', recipients: 'borrower' },
+  LoanChangeWithdrawn: { kind: 'loan_change_withdrawn', recipients: 'borrower' },
 };
 
 /**
@@ -200,8 +238,14 @@ export const EVENT_NOTIF_MAP: Readonly<Record<string, NotifMapping>> = {
  * `RewardEntryExpiryBegun` is the removal point, after which the owner can no
  * longer claim that entry. The map is defined once, in
  * `@vaipakam/lib/rewardOwnerNotifications`, with the planner below (#3207).
+ *
+ * #4534 step 3b adds the reserve refill's four events, whose owner is named
+ * in `owner`; their map and planner are `@vaipakam/lib/reserveRefillNotifications`.
  */
-export const EVENT_OWNER_NOTIF_MAP: Readonly<Record<string, NotifKind>> = REWARD_OWNER_NOTIF_MAP;
+export const EVENT_OWNER_NOTIF_MAP: Readonly<Record<string, NotifKind>> = {
+  ...REWARD_OWNER_NOTIF_MAP,
+  ...RESERVE_REFILL_NOTIF_MAP,
+};
 
 /**
  * Loan/offer state-change events that deliberately produce NO inbox row
@@ -222,10 +266,11 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   LoanSettled: 'PR2 — folded into the claim-available row precision pass',
   LoanSaleCompleted: 'PR2 — secondary-market sale completed → new/old lender',
   LoanSold: 'PR2 — secondary-market sale → both sides',
+  LastResortInKind: 'nobody bought in the last sale: the same transaction’s LoanDefaulted closes the loan and gives both sides their row (#3640)',
   InstantTakenOver: 'PR2 — an instant-market loan taken over at face value → outgoing and incoming lender, the same rows as LoanSaleCompleted (#3656)',
   LoanSoldToSlot: 'PR2 — a lender position sold to a buying Auto-lend slot at its price → seller and buyer, the same rows as LoanSaleCompleted (#3667 Part B)',
+  LoanFeesLoweredAtSale: "a sale lowered fees the loan carries, in both sides' favour; the sale's own event carries the row",
   LoanObligationTransferred: 'PR2 — obligation transfer → both sides',
-  LoanExtended: 'PR2 — loan extended → both sides',
   PeriodicInterestAutoLiquidated: 'PR2 — periodic-interest auto-liquidation → borrower',
   // ── #3808 borrowings (a group of one owner's loans) ────────────────
   BorrowingOpened: "#3808 — the owner's own grouping of their loans; the app shows it, no inbox row",
@@ -239,6 +284,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   StandingInstructionsSet: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   StandingInstructionsCleared: "#3681 — the owner's own settings change; the app shows them, no inbox row",
   CollateralTopUpRun: "PR2 — a top-up from the collateral reserve → borrower; the keeper's #3681 owner alerts carry it meanwhile",
+  SharedTopUpMoved:
+    "#4534 — the owner's own shared top-up between their loans; the app's borrowing view shows each move, and an inbox row for it follows with PR2's CollateralTopUpRun row",
   BasketLegTopUpRun: "#4537 A4 — the basket form of CollateralTopUpRun (reserve into one leg) → borrower; queued with it, the keeper's #3681 owner alerts carry it meanwhile",
   ReserveLegSet: "#4537 A4 — own action: the owner names the leg a basket borrowing's collateral reserve tops up; the app shows it, no inbox row",
   InterestPaidFromWallet: "#3779 — interest paid from a wallet; the holder's alert for a payment by another address follows with the app work",
@@ -246,7 +293,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   DueRepaymentRun: '#3681 — companion of LoanRepaid in the same transaction, which carries the loan_repaid row',
   RepaymentLegsFromReserve: "#3681 — companion of the reserve repayment's LoanRepaid, which carries the row",
   GraceSaleOrderPosted: "#3334 — the open order is kept in grace_sale_orders and shown on the loan's page; an inbox row telling the holder that someone else posted one is a follow-up",
-  GraceSaleOrderEnded: "#3334 — ends the order row in grace_sale_orders; the repayment, cure or fill that ended it carries its own row where it has one",
+  GraceSaleOrderEnded: "#3334 — ends the order row in grace_sale_orders; the step or fill that ended it carries its own row where it has one",
   RepaidWithVaultAsset: "#4210 — companion of the LoanRepaid or PartialRepaid that RepayFacet emits in the same transaction, which carries the row",
   InterestPaymentBooked:
     'companion of InterestPaidFromReserve, the periodic sale or an internal match (#3819), which carry the user-facing meaning',
@@ -315,7 +362,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   // #3649 — the added initiation fee an extension charges the borrower-position
   // holder; it fires inside the extension itself.
   ExtensionFeeCharged:
-    'companion to the same transaction\'s LoanExtended, which carries the extension\'s row (PR2 entry above); the fee is shown on the payer\'s Activity page',
+    'companion to the same transaction\'s LoanTermsChanged, which carries the row (mapped above); the fee is shown on the payer\'s Activity page',
   // ── Internal / companion / transient — no user-facing notification ─
   OfferCreated: 'own action — the creator initiated it; no inbound notification',
   BasketLegsOffered: "#4537 — a basket offer's legs, recorded in collateral_legs; no LOAN-PARTY row: the creator's own terms row (`offer_terms`) states them (@vaipakam/lib/termsAlertNotifications)",
@@ -330,6 +377,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
     'own action — the intent owner (or its keeper) re-committed held capital to its own intent; the loan keeps running, nothing changes for the borrower',
   OfferModified: "no LOAN-PARTY row: the creator's own terms row (`offer_terms`, edited) comes from @vaipakam/lib/termsAlertNotifications (#3719)",
   OfferCanceled: 'own action — the creator cancelled their own offer',
+  OfferClosedInPause: 'own action — the holder, or their manager, closed their own offer while the platform was paused',
   OfferCanceledDetails: 'companion to OfferCanceled — no row',
   OfferClosed: 'bookkeeping status flip — no distinct user meaning',
   OfferConsumedBySale: 'surfaced via the sale terminal rows (PR2), not the consume marker',
@@ -343,6 +391,8 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   OffsetOfferCreated: 'own action — offset offer creation',
   TakeoverOfferPosted: 'own action — the creator posted an offer for a named loan\'s handover (#3845)',
   LoanSaleOfferLinked: 'internal linkage breadcrumb — no user meaning',
+  BasketCollateralAdded: '#4537 — own action: the borrower added to one asset of their basket collateral',
+  BasketCollateralWithdrawn: '#4537 — own action: the borrower released part of one asset of their basket collateral',
   CollateralAdded: 'own action — the borrower topped up their own collateral',
   CollateralSwapped:
     '#4191 — the borrower swapped the whole collateral for an asset the lender agreed to through their slot; a lender inbox row is a follow-up (the lender\'s consent was given beforehand), and the swap is surfaced through activity_events',
@@ -372,6 +422,7 @@ export const NOTIF_DELIBERATELY_NOT_HANDLED: Readonly<Record<string, string>> = 
   ParallelSaleLockReleased: 'non-destructive unwind — offer stays open, no user meaning',
   SwapToRepayIntentCommitted: 'own action — the borrower committed a swap intent',
   SwapToRepayIntentCancelled: 'own action — the borrower cancelled their swap intent',
+  SwapToRepayIntentEndedByStep: 'a standing swap order gave way to another step on the loan, whose own event carries the row',
   SwapToRepayIntentForceCancelled: 'keeper force-cancel — no distinct user-facing state',
 };
 
@@ -551,7 +602,49 @@ export const NOTIF_ARG_VARIANTS: Readonly<
     if (form === 'partial') return { kind: 'partial_repay', recipients: 'lender' };
     return null;
   },
+  LoanTermsChanged: (args) =>
+    args.byAgreement === true
+      ? EVENT_NOTIF_MAP.LoanTermsChanged
+      : { kind: 'loan_extended', recipients: 'both' },
+  LoanChangeAgreed: (args) => otherSide('loan_change_proposed', args.lenderSide),
+  LoanChangeWithdrawn: (args) => otherSide('loan_change_withdrawn', args.lenderSide),
 };
+
+/** A step by one side of a loan, told to the other; no row when the event
+ *  does not say which side took it. */
+function otherSide(kind: NotifKind, lenderSide: unknown): NotifMapping | null {
+  if (typeof lenderSide !== 'boolean') return null;
+  return { kind, recipients: lenderSide ? 'borrower' : 'lender' };
+}
+
+/** #4192 — the terms a loan-change row states, from its event. */
+export function loanChangeData(eventName: string, args: Record<string, unknown>): Record<string, string> | null {
+  const names = LOAN_CHANGE_FIELDS[eventName];
+  if (names === undefined) return null;
+  const out: Record<string, string> = {};
+  for (const name of names) {
+    const v = decOf(args[name]);
+    if (v !== null) out[name] = v;
+  }
+  return out;
+}
+
+const LOAN_CHANGE_FIELDS: Readonly<Record<string, readonly string[]>> = {
+  LoanTermsChanged: ['oldRateBps', 'newRateBps', 'oldDurationDays', 'newDurationDays', 'oldStartTime', 'newStartTime'],
+  LoanChangeAgreed: ['rateBps', 'addedDays', 'countsFrom', 'until'],
+};
+
+/** The loans whose terms a transaction changed, as `tx:loan`. The second
+ *  side's agreement makes the change in its own transaction, so that
+ *  agreement waits for nobody and the change's row says it all. */
+function changedLoansByTx(logs: NotifSourceLog[]): Set<string> {
+  const out = new Set<string>();
+  for (const log of logs) {
+    if (log.eventName !== 'LoanTermsChanged' || !log.transactionHash) continue;
+    out.add(`${log.transactionHash}:${toLoanId(log.args.loanId)}`);
+  }
+  return out;
+}
 
 /** The row mapping for one log, or undefined/null for no row. */
 function notifMappingOf(log: NotifSourceLog): NotifMapping | null | undefined {
@@ -569,9 +662,16 @@ export function planNotifications(
   const rows: NotifRow[] = [];
   const openedDetails = loanCompanionByLoan(logs, 'LoanInitiatedDetails');
   const openedLegs = loanCompanionByLoan(logs, 'BasketLegsOpened');
+  const changedInTx = changedLoansByTx(logs);
   for (const log of logs) {
     const mapping = notifMappingOf(log);
     if (!mapping) continue;
+    if (
+      log.eventName === 'LoanChangeAgreed' &&
+      log.transactionHash &&
+      changedInTx.has(`${log.transactionHash}:${toLoanId(log.args.loanId)}`)
+    )
+      continue;
     // #3719 — a loan opening carries its true terms, from the chain's own
     // events, so the platform tells both parties what was opened whichever
     // website opened it.
@@ -585,6 +685,8 @@ export function planNotifications(
       );
       dataJson = bag === null ? null : JSON.stringify(bag);
     }
+    const change = loanChangeData(log.eventName, log.args);
+    if (change !== null) dataJson = JSON.stringify(change);
     if (mapping.kind === 'borrowing_gather') dataJson = JSON.stringify(gatherQueuedData(log.args));
     const sides: ('lender' | 'borrower')[] =
       mapping.recipients === 'both'
@@ -869,6 +971,8 @@ export async function materializeNotifications(
   // never depend on the loan path below — a failed party lookup must not cost
   // a reward owner their pre-expiry notice.
   const rows = planOwnerNotifications(chainId, logs, blockTimestamps, nowSec);
+  // #4534 step 3b — the reserve refill's rows name their owner the same way.
+  rows.push(...planReserveRefillNotifications(chainId, logs, blockTimestamps, nowSec));
   // #3719 — the terms and protection rows name their wallet in the event,
   // so they need no lookup either.
   rows.push(
@@ -1267,6 +1371,7 @@ import {
   REWARD_OWNER_NOTIF_MAP,
   planOwnerNotifications as planSharedOwnerNotifications,
 } from '@vaipakam/lib/rewardOwnerNotifications';
+import { RESERVE_REFILL_NOTIF_MAP, planReserveRefillNotifications } from '@vaipakam/lib/reserveRefillNotifications';
 import {
   PROTECTION_STEP_ROW_EVENTS,
   TERMS_ALERT_EVENTS,

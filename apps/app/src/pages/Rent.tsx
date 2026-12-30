@@ -23,7 +23,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Images, KeyRound } from 'lucide-react';
 import { usePublicClient, useWalletClient } from 'wagmi';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { encodeFunctionData, type Address } from 'viem';
+import { encodeFunctionData, type Address, type PublicClient } from 'viem';
 import { copy } from '../content/copy';
 import {
   permit2SendFailed,
@@ -37,10 +37,14 @@ import { getSupportedChain } from '../chain/chains';
 import { DIAMOND_ABI_VIEM, useDiamondWrite } from '../contracts/diamond';
 import {
   PREVIEW_PROOF,
-  creatorVaultAddress,
   offerStake,
+  sendOfferPostCommitment,
   signOfferPostProof,
+  type VaultProof,
 } from '../contracts/offerPostProof';
+import { ensureOwnVault, nftSendCounts, readNftWhere, sendNftToVault, useNftWhere } from '../contracts/nftSend';
+import { TxNotSettledError } from '../contracts/ownReceipt';
+import { failedListingNote } from '../data/failedListing';
 import { acceptLoanStep } from '../data/networkFeeConfirm';
 import { SimulationPreview } from '../components/SimulationPreview';
 import type { TxSimInput } from '../contracts/useTxSimulation';
@@ -68,14 +72,7 @@ import { screenTargets, useTokenScreen } from '../contracts/acceptTokenScreen';
 import { TokenScreenBanner } from '../components/TokenScreenBanner';
 import { flowDisabled } from '../lib/killSwitch';
 import { idleAware } from '../lib/idle';
-import {
-  ensureNftApproval,
-  readNftOwnershipLive,
-  useNftOwnership,
-  useNftRentalSupport,
-  readNftOperatorApproval,
-  useNftOperatorApproval,
-} from '../contracts/nft';
+import { useNftRentalSupport } from '../contracts/nft';
 import { useActiveOffers, useOffer } from '../data/hooks';
 import {
   readRentalBufferBps,
@@ -117,6 +114,53 @@ import { offerTermNow } from '../lib/dueBy';
 
 type Path = 'own' | 'want' | null;
 
+/** A listing whose NFT was sent to the vault but which did not post: the
+ *  send's commitment still authorizes exactly that listing until its
+ *  deadline, so posting again needs no second send. */
+interface SentListing {
+  /** The exact listing and account it names. */
+  key: string;
+  vault: Address;
+  commitment: `0x${string}`;
+  validUntil: bigint;
+  proof: VaultProof;
+}
+
+const listingKeyOf = (chainId: number, owner: string, form: OfferFormState): string =>
+  JSON.stringify([chainId, owner.toLowerCase(), { ...form, riskAndTermsConsent: true }]);
+
+/** `sent` when it still stands for this listing, else null: the same terms,
+ *  time left on it, and the vault still counts the send. An unread answer is
+ *  null, and the ordinary route then decides. */
+async function reusableSend(
+  publicClient: PublicClient,
+  sent: SentListing | null,
+  key: string,
+  contract: Address,
+): Promise<SentListing | null> {
+  if (sent === null || sent.key !== key) return null;
+  try {
+    const { timestamp } = await publicClient.getBlock({ blockTag: 'latest' });
+    if (timestamp + SENT_MARGIN_SECONDS > sent.validUntil) return null;
+    return (await nftSendCounts(publicClient, sent.vault, sent.commitment, contract)) ? sent : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the NFT is somewhere else than in the wallet after a send whose
+ *  result was not read; true when that cannot be read either. */
+async function nftMayHaveLeft(readWhere: () => Promise<{ place: string }>): Promise<boolean> {
+  try {
+    return (await readWhere()).place !== 'wallet';
+  } catch {
+    return true;
+  }
+}
+
+/** Stop reusing a sent commitment this many seconds before it ends. */
+const SENT_MARGIN_SECONDS = 60n;
+
 // ---------------------------------------------------------------- N1
 function ListNftFlow() {
   const { address, walletChain } = useActiveChain();
@@ -143,17 +187,13 @@ function ListNftFlow() {
   const [txHash, setTxHash] = useState<string | null>(null);
 
   const prepayMeta = useTokenMeta(prepayAsset || undefined);
-  // #1037 roadmap input: does the collection-wide operator approval
-  // already stand? true → the listing is a single confirmation.
-  const nftApproval = useNftOperatorApproval({
-    chainId: walletChain?.chainId,
-    contract: isAddressLike(contract) ? (contract as `0x${string}`) : undefined,
-    owner: address as `0x${string}` | undefined,
-    operator: walletChain?.diamondAddress,
-  });
   const standardEnum =
     standard === 'erc721' ? AssetType.ERC721 : AssetType.ERC1155;
-  const ownership = useNftOwnership(contract, standardEnum, tokenId, quantity);
+  // Where the NFT is, and whether the wallet has a vault: both decide which
+  // confirmations the listing takes.
+  const where = useNftWhere(contract, standardEnum, tokenId, standard === 'erc1155' ? quantity : '1');
+  const place = where.isError ? null : where.data?.place;
+  const [sent, setSent] = useState<SentListing | null>(null);
   // ERC-4907 is a heads-up, not a gate: the vault rents non-4907 NFTs
   // via its own renter registry (VaipakamVaultImplementation.setUser
   // only forwards when the collection supports it) — same first-party
@@ -221,14 +261,18 @@ function ListNftFlow() {
 
   const detailsComplete = form !== null && durationValid;
 
+  // The exact listing, as a send that names it is remembered by.
+  const listingKey = form && address && walletChain ? listingKeyOf(walletChain.chainId, address, form) : null;
+  const sentForThis = sent !== null && sent.key === listingKey;
+
   const baseChecks = useEligibility({ consent: consent.given });
   // The contract rejects VPFI as a rental prepay asset
   // (VpfiNotAllowedAsRentalPrepay) — catch it BEFORE the user pays for
-  // setApprovalForAll on the NFT.
+  // sending the NFT.
   const vpfi = useVpfi();
   // Until the VPFI-token read SUCCEEDS we can't rule the prepay asset
   // in or out — a transport error is NOT knowledge (treating it as
-  // known would let a pasted VPFI token pass, spend setApprovalForAll,
+  // known would let a pasted VPFI token pass, pay for the NFT's send,
   // then revert VpfiNotAllowedAsRentalPrepay). react-query keeps the
   // last good snapshot across refetch errors, so `data` present is
   // enough even when `isError` flickers.
@@ -242,14 +286,20 @@ function ListNftFlow() {
       {
         id: 'nft-ownership',
         label:
-          ownership.data === false || ownership.data === null
+          place === null || place === 'none'
             ? copy.rent.checkNotOwner
-            : copy.rent.checkOwnNft,
+            : place === 'vault-protected' && sentForThis
+              ? copy.rent.checkNftSent
+              : place === 'vault-protected'
+                ? copy.rent.checkNftVaultProtected
+                : place === 'vault'
+                  ? copy.rent.checkNftInVault
+                  : copy.rent.checkOwnNft,
         state:
-          ownership.data === true
-            ? 'pass'
-            : ownership.data === undefined
-              ? 'pending'
+          place === undefined
+            ? 'pending'
+            : place === 'wallet' || place === 'vault' || (place === 'vault-protected' && sentForThis)
+              ? 'pass'
               : 'fail',
       },
       {
@@ -281,11 +331,11 @@ function ListNftFlow() {
     ];
     // wallet + network first, then the rental-specific facts, then consent.
     return [...baseChecks.slice(0, 2), ...extra, ...baseChecks.slice(2)];
-  }, [baseChecks, ownership.data, prepayMeta.isError, prepayMeta.data, prepayIsVpfi, vpfiKnown, vpfiCheckFailed, fees.ready]);
+  }, [baseChecks, place, sentForThis, prepayMeta.isError, prepayMeta.data, prepayIsVpfi, vpfiKnown, vpfiCheckFailed, fees.ready]);
 
   // #1028 item 2 — advisory pre-sign dry run of the exact listing
-  // calldata. The submit approves the NFT operator first, so the
-  // missing-approval revert at preview time is the benign case.
+  // calldata. The submit sends the NFT to the vault first, so the vault
+  // not holding it yet is the benign refusal at preview time.
   const simTx = useMemo((): TxSimInput | null => {
     // Consent gate (round 1): same RiskAndTermsConsentRequired
     // cry-wolf guard as the other createOffer previews.
@@ -306,7 +356,7 @@ function ListNftFlow() {
           ],
         }),
         value: 0n,
-        allowNftApprovalRevert: true,
+        allowNftNotSentRevert: place !== 'vault',
         // A stand-in signer at the owner's address answers the placeholder
         // proof, so the dry run reaches every later check.
         standInCreatorSignature: true,
@@ -314,7 +364,7 @@ function ListNftFlow() {
     } catch {
       return null;
     }
-  }, [form, walletChain]);
+  }, [form, walletChain, place]);
 
   const receipt = useMemo((): ReceiptData | null => {
     if (!form || !dailyFeeWei || !prepayMeta.data) return null;
@@ -360,6 +410,18 @@ function ListNftFlow() {
     !killed &&
     !busy;
 
+  // Every wallet prompt, in order: the NFT's place and the vault decide.
+  const prompts =
+    place === 'vault' && !sentForThis
+      ? [copy.signing.signPost, copy.signing.postListing]
+      : place === 'vault' || place === 'vault-protected'
+        ? [copy.signing.postListing]
+        : [
+            ...(where.data?.vault ? [] : [copy.signing.createVault]),
+            copy.signing.sendNft,
+            copy.signing.postListing,
+          ];
+
   async function submit() {
     await withApprovals(
       {
@@ -386,21 +448,21 @@ function ListNftFlow() {
     submitLockRef.current = true;
     setProgress({ kind: 'approve', current: 0, total: 0 });
     setError(null);
-    // Runtime plan: the collection-approval prompt drops out when the
-    // operator approval already stands (an unknown read plans it IN —
-    // over-promising is the honest direction).
-    const alreadyApproved = await readNftOperatorApproval({
-      publicClient,
-      contract: contract as `0x${string}`,
-      owner: address,
-      operator: walletChain.diamondAddress,
-    });
-    // The listing is signed too (the owner's commitment, #3379 B3 part 2c).
-    const stepper = makeStepper(alreadyApproved === true ? 2 : 3, setProgress);
+    const nft = {
+      contract: contract as Address,
+      standard: standardEnum,
+      tokenId: BigInt(tokenId),
+      quantity: standard === 'erc1155' ? BigInt(quantity) : 1n,
+    };
+    const readWhere = () => readNftWhere(publicClient, walletChain.diamondAddress, address, nft);
+    // What happened to the NFT, for the message when the post fails.
+    const progressOfNft: { sent: 'no' | 'asked' | 'yes' } = { sent: 'no' };
+    // Whether the listing's own transaction went out.
+    let listingSent = false;
     try {
       // The receipt quoted the CACHED fee config and the duration was
       // validated against the cached cap — re-read live and force a
-      // re-review on any move, BEFORE the NFT approval can mine.
+      // re-review on any move, BEFORE the NFT can leave the wallet.
       const liveFees = await readLiveProtocolFees(
         publicClient,
         walletChain.diamondAddress,
@@ -415,7 +477,7 @@ function ListNftFlow() {
       // The checklist ruled VPFI out from a CACHED read — re-read the
       // live token (fail closed) so a registration/rotation since
       // review can't let a VPFI prepay through to a wasted
-      // setApprovalForAll (createOffer: VpfiNotAllowedAsRentalPrepay).
+      // NFT send (createOffer: VpfiNotAllowedAsRentalPrepay).
       const liveVpfiToken = await readVpfiTokenLive(
         publicClient,
         walletChain.diamondAddress,
@@ -425,8 +487,8 @@ function ListNftFlow() {
         throw new Error(copy.rent.vpfiPrepayNotAllowed);
       }
       // The wallet's screen, the collection's pause and the NFT's owner were
-      // checked from CACHED reads: read live before the collection-wide
-      // approval can mine, and again before every later prompt.
+      // checked from CACHED reads: read live before the NFT can leave the
+      // wallet, and again before every later prompt.
       await checkOpeningStep(flow, {
         publicClient,
         diamondAddress: walletChain.diamondAddress,
@@ -434,65 +496,111 @@ function ListNftFlow() {
         assets: [contract as `0x${string}`],
         pulls: [],
         also: async () => {
-          const stillOwns = await readNftOwnershipLive({
-            publicClient,
-            contract: contract as `0x${string}`,
-            standard: standardEnum,
-            tokenId,
-            quantity,
-            owner: address,
-          });
-          if (!stillOwns) throw new Error(copy.rent.checkNotOwner);
+          // Once the NFT was sent, the vault decides what it may be used for;
+          // a node behind the send would answer about the time before it.
+          if (progressOfNft.sent !== 'no') return;
+          if ((await readWhere()).place === 'none') throw new Error(copy.rent.checkNotOwner);
         },
       });
-      // #4431 rule C — the opening rule before the collection approval, so
-      // the copy never approves the NFT for a listing it would refuse (a
-      // non-curated prepayment token). The write asks again at send time.
+      // #4431 rule C — the opening rule before the NFT is sent, so the copy
+      // never moves the NFT for a listing it would refuse (a non-curated
+      // prepayment token). The write asks again at send time.
       // #4475 — a rental listing is a lender's offer with no collateral, so
       // it carries no stamp bound.
       const payload = toCreateOfferPayload(form, {}, {}, NO_STAMP_BOUND);
       await checkOpening('createOffer', [payload, 0n]);
-      // The listing's commitment is signed in the owner's vault domain
-      // (#3379 B3 part 2c). A wallet without a vault signs against the
-      // address the listing itself creates it at, in the same transaction.
-      const vault = await creatorVaultAddress(publicClient, walletChain.diamondAddress, address);
-      await ensureNftApproval({ flow,
-        publicClient,
-        walletClient,
-        contract: contract as `0x${string}`,
-        owner: address,
-        operator: walletChain.diamondAddress,
-        onPrompt: () => stepper.next('approve'),
-      });
-      // The transaction deadline (#3412), read from chain time after the
-      // approval mined, immediately before the signature: it is also the
-      // commitment's deadline.
-      const validUntil = await readTxValidUntil(publicClient);
-      // The owner's commitment to exactly this listing: the vault sets
-      // aside the NFT it names, and refuses a listing that differs.
-      stepper.next('sign');
-      const proof = await signOfferPostProof({
-        flow,
-        walletClient,
-        owner: address,
-        chainId: walletChain.chainId,
-        vault,
-        params: payload,
-        stake: offerStake(payload),
-        deadline: validUntil,
-      });
+      const live = await readWhere();
+      const reuse = await reusableSend(publicClient, sent, listingKeyOf(walletChain.chainId, address, form), nft.contract);
+      const stepper = makeStepper(
+        reuse ? 1 : live.place === 'wallet' && live.vault === null ? 3 : 2,
+        setProgress,
+      );
+      let validUntil: bigint;
+      let proof: VaultProof;
+      if (reuse) {
+        // The NFT is in the vault by a send that named exactly this listing.
+        progressOfNft.sent = 'yes';
+        ({ validUntil, proof } = reuse);
+      } else if (live.place === 'wallet') {
+        // The owner's own send brings the NFT in and proves the listing at
+        // once. The vault must exist first, or the NFT would arrive unbooked.
+        const vault = await ensureOwnVault({
+          flow,
+          write,
+          publicClient,
+          diamond: walletChain.diamondAddress,
+          owner: address,
+          onPrompt: () => stepper.next('send'),
+        });
+        // The transaction deadline (#3412), read from chain time immediately
+        // before the send: it is also the commitment's deadline.
+        validUntil = await readTxValidUntil(publicClient);
+        const named = sendOfferPostCommitment(payload, offerStake(payload), validUntil);
+        proof = named.proof;
+        await sendNftToVault({
+          flow,
+          write,
+          publicClient,
+          chainId: walletChain.chainId,
+          diamond: walletChain.diamondAddress,
+          owner: address,
+          vault,
+          nft,
+          commitment: named.commitment,
+          onPrompt: () => {
+            progressOfNft.sent = 'asked';
+            stepper.next('send');
+          },
+        });
+        progressOfNft.sent = 'yes';
+        setSent({
+          key: listingKeyOf(walletChain.chainId, address, form),
+          vault,
+          commitment: named.hash,
+          validUntil,
+          proof,
+        });
+      } else if (live.place === 'vault' && live.vault !== null) {
+        // Already free in the vault: the owner's signature commits it.
+        validUntil = await readTxValidUntil(publicClient);
+        stepper.next('sign');
+        proof = await signOfferPostProof({
+          flow,
+          walletClient,
+          owner: address,
+          chainId: walletChain.chainId,
+          vault: live.vault,
+          params: payload,
+          stake: offerStake(payload),
+          deadline: validUntil,
+        });
+      } else {
+        throw new Error(
+          live.place === 'vault-protected' ? copy.rent.checkNftVaultProtected : copy.rent.checkNotOwner,
+        );
+      }
       stepper.next('send');
-      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof]);
+      const { hash } = await write(flow, 'createOffer', [payload, validUntil, proof], {
+        onSubmitted: () => {
+          listingSent = true;
+        },
+      });
+      setSent(null);
       setTxHash(hash);
       setStep('done');
       void queryClient.invalidateQueries({ queryKey: ['myOffers'] });
       void queryClient.invalidateQueries({ queryKey: ['activeOffers'] });
     } catch (err) {
-      setError(captureTxError(err));
-      // setApprovalForAll may have MINED before createOffer was
-      // rejected — re-read so the roadmap stops promising a prompt
-      // the next submit will skip.
-      void nftApproval.refetch();
+      const message = captureTxError(err);
+      // The send that did not run left the NFT in the wallet, and one that
+      // was refused in the wallet never went out; only an unread result is
+      // unknown.
+      const unread =
+        progressOfNft.sent === 'asked' && !(err instanceof TxNotSettledError) && (await nftMayHaveLeft(readWhere));
+      const note = failedListingNote({ err, nftSent: progressOfNft.sent === 'yes', nftUnread: unread, listingSent });
+      setError(note === null ? message : `${message} ${copy.rent[note]}`);
+      // The NFT may be in the vault now: the plan and the checks follow it.
+      void queryClient.invalidateQueries({ queryKey: ['nftWhere'] });
     } finally {
       submitLockRef.current = false;
       setProgress(null);
@@ -664,13 +772,11 @@ function ListNftFlow() {
             {/* #1037 — every wallet prompt named before the first fires. */}
             <div className="banner banner-info" role="note" style={{ marginTop: 16 }}>
               <span className="banner-body">
-                {nftApproval.data === undefined
-                  ? copy.signing.introUpTo(2 + (nftApproval.data !== true ? 1 : 0))
-                  : copy.signing.intro(2 + (nftApproval.data ? 0 : 1))}
+                {place === undefined ? copy.signing.introUpTo(prompts.length) : copy.signing.intro(prompts.length)}
                 <ol style={{ margin: '6px 0 0 18px', padding: 0 }}>
-                  {nftApproval.data !== true ? <li>{copy.signing.approveNft}</li> : null}
-                  <li>{copy.signing.signPost}</li>
-                  <li>{copy.signing.postListing}</li>
+                  {prompts.map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
                 </ol>
               </span>
             </div>
@@ -1108,6 +1214,7 @@ function RentNftFlow() {
         collateralAmount: BigInt(selected.collateralAmount),
         interestRateBps: BigInt(selected.interestRateBps),
         durationDays: BigInt(offerTermNow(selected)),
+        dueBy: BigInt(selected.dueBy ?? 0),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity || '1'),

@@ -48,6 +48,11 @@
             "internalType": "address"
           },
           {
+            "name": "limit",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
             "name": "priorPriceGuards",
             "type": "address[2]",
             "internalType": "address[2]"
@@ -143,6 +148,32 @@
   },
   {
     "type": "function",
+    "name": "LIMIT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "LISTING_LOCKERS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_CONCURRENT_RENTALS_1155",
     "inputs": [],
     "outputs": [
@@ -150,6 +181,19 @@
         "name": "",
         "type": "uint256",
         "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "NFT_ARRIVAL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "view"
@@ -299,6 +343,19 @@
   },
   {
     "type": "function",
+    "name": "PROTECTION_READS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "SEAPORT",
     "inputs": [],
     "outputs": [
@@ -344,57 +401,6 @@
   },
   {
     "type": "function",
-    "name": "allowEntry",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "e",
-        "type": "tuple",
-        "internalType": "struct LibVaultProtectionStorage.Entry",
-        "components": [
-          {
-            "name": "readyAt",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "epoch",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "active",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "verified",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "gen",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "request",
-            "type": "uint64",
-            "internalType": "uint64"
-          }
-        ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "closeGrant",
     "inputs": [],
     "outputs": [
@@ -408,58 +414,6 @@
   },
   {
     "type": "function",
-    "name": "closeListingEscrow",
-    "inputs": [
-      {
-        "name": "key",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "tokenId",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "returned",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "depositERC1155",
-    "inputs": [
-      {
-        "name": "nftContract",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "tokenId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "depositERC20",
     "inputs": [
       {
@@ -469,24 +423,6 @@
       },
       {
         "name": "amount",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "depositERC721",
-    "inputs": [
-      {
-        "name": "nftContract",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "tokenId",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -566,6 +502,11 @@
             "name": "class_",
             "type": "uint8",
             "internalType": "enum VaultOutflowTypes.GrantClass"
+          },
+          {
+            "name": "lienClass",
+            "type": "uint8",
+            "internalType": "uint8"
           },
           {
             "name": "ref",
@@ -698,22 +639,22 @@
   },
   {
     "type": "function",
-    "name": "listingEscrowAddress",
+    "name": "limit",
     "inputs": [
       {
-        "name": "key",
-        "type": "bytes32",
-        "internalType": "bytes32"
+        "name": "data",
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
     "outputs": [
       {
         "name": "",
-        "type": "address",
-        "internalType": "address"
+        "type": "bytes",
+        "internalType": "bytes"
       }
     ],
-    "stateMutability": "view"
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -741,41 +682,17 @@
         "internalType": "uint256"
       },
       {
+        "name": "lienClass",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
         "name": "ref",
         "type": "uint256",
         "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "openListingEscrow",
-    "inputs": [
-      {
-        "name": "key",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      },
-      {
-        "name": "asset",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "conduit",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "escrow",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -798,18 +715,33 @@
   },
   {
     "type": "function",
-    "name": "pendingAdditions",
+    "name": "positionLockState",
     "inputs": [],
     "outputs": [
       {
-        "name": "allowlist",
-        "type": "address[]",
-        "internalType": "address[]"
+        "name": "servedDiamond",
+        "type": "address",
+        "internalType": "address"
       },
       {
-        "name": "signers",
-        "type": "address[]",
-        "internalType": "address[]"
+        "name": "createdFor",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "decides",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "held",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "lockCount",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -936,39 +868,6 @@
   },
   {
     "type": "function",
-    "name": "protectionPending",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "pendingDelay",
-        "type": "uint32",
-        "internalType": "uint32"
-      },
-      {
-        "name": "pendingDelayAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "pendingUnlockAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "pendingDisableAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "lockedAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "protectionRecovery",
     "inputs": [],
     "outputs": [
@@ -994,59 +893,6 @@
       },
       {
         "name": "recoveredAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "protectionRecoveryClaim",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "allowed",
-        "type": "bool",
-        "internalType": "bool"
-      },
-      {
-        "name": "wait",
-        "type": "uint32",
-        "internalType": "uint32"
-      },
-      {
-        "name": "pendingWait",
-        "type": "uint32",
-        "internalType": "uint32"
-      },
-      {
-        "name": "pendingAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "claimBy",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "requestedAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "runnableAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "lapsesAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "pauseUntil",
         "type": "uint64",
         "internalType": "uint64"
       }
@@ -1312,52 +1158,6 @@
   },
   {
     "type": "function",
-    "name": "replacementProposal",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "nominee",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "proposedBy",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "readyAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      },
-      {
-        "name": "round",
-        "type": "uint32",
-        "internalType": "uint32"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "replacementTally",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "approvals",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "threshold",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "revokeListingOrderHash",
     "inputs": [
       {
@@ -1450,52 +1250,6 @@
   },
   {
     "type": "function",
-    "name": "signerEntry",
-    "inputs": [
-      {
-        "name": "who",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "s",
-        "type": "tuple",
-        "internalType": "struct LibVaultProtectionStorage.Signer",
-        "components": [
-          {
-            "name": "addAt",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "removeAt",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "epoch",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "accepted",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "active",
-            "type": "bool",
-            "internalType": "bool"
-          }
-        ]
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "supportsInterface",
     "inputs": [
       {
@@ -1576,6 +1330,40 @@
         "type": "uint256",
         "internalType": "uint256"
       },
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "takeOutOfLocker",
+    "inputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum VaultOutflowTypes.AssetKind"
+      },
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
       {
         "name": "",
         "type": "uint256",
@@ -1812,6 +1600,11 @@
             "internalType": "address"
           },
           {
+            "name": "limit",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
             "name": "priorPriceGuards",
             "type": "address[2]",
             "internalType": "address[2]"
@@ -1866,62 +1659,6 @@
         "type": "uint64",
         "indexed": false,
         "internalType": "uint64"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ListingEscrowClosed",
-    "inputs": [
-      {
-        "name": "key",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "escrow",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "returned",
-        "type": "uint256",
-        "indexed": false,
-        "internalType": "uint256"
-      }
-    ],
-    "anonymous": false
-  },
-  {
-    "type": "event",
-    "name": "ListingEscrowOpened",
-    "inputs": [
-      {
-        "name": "key",
-        "type": "bytes32",
-        "indexed": true,
-        "internalType": "bytes32"
-      },
-      {
-        "name": "escrow",
-        "type": "address",
-        "indexed": true,
-        "internalType": "address"
-      },
-      {
-        "name": "asset",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
-      },
-      {
-        "name": "conduit",
-        "type": "address",
-        "indexed": false,
-        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -2253,6 +1990,11 @@
   },
   {
     "type": "error",
+    "name": "LimitUnset",
+    "inputs": []
+  },
+  {
+    "type": "error",
     "name": "NotAuthorized",
     "inputs": []
   },
@@ -2391,6 +2133,11 @@
   {
     "type": "error",
     "name": "TransferFailed",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "TreasuryZero",
     "inputs": []
   },
   {

@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { decodeAbiParameters, type Address, type PublicClient } from 'viem';
 import { getDeployment } from '@vaipakam/contracts/deployments';
-import { orchestrateServerQuotes } from '../src/serverQuotes';
+import { orchestrateServerQuotes, unquotedRoute } from '../src/serverQuotes';
 import type { Env } from '../src/env';
 
 const A = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address;
@@ -20,7 +20,7 @@ const BASE_SEPOLIA = 84532;
 const MOCK = getDeployment(BASE_SEPOLIA)!.testnetMocks!.mockSwapAdapter as Address;
 
 /** A Diamond listing `adapters` (address → adapterName), all enabled. */
-function chain(adapters: [Address, string][], targetAllowed = true, mockRestrictedTo: Address = A(0)): PublicClient {
+function chain(adapters: [Address, string][], targetIsVenue = true, mockRestrictedTo: Address = A(0)): PublicClient {
   const names = new Map(adapters.map(([a, n]) => [a.toLowerCase(), n]));
   return {
     readContract: async (args: { address: Address; functionName: string }) => {
@@ -33,8 +33,8 @@ function chain(adapters: [Address, string][], targetAllowed = true, mockRestrict
           return false;
         case 'getLiquidationConfig':
           return [0n, 600n, 0n];
-        case 'swapTargetAllowed':
-          return targetAllowed;
+        case 'VENUE':
+          return targetIsVenue ? SWAP_TARGET : A(0xbad);
         // The testnet mock: live, unrestricted, 1:1, funded.
         case 'shouldRevert':
           return false;
@@ -158,9 +158,9 @@ describe('orchestrateServerQuotes (#2468)', () => {
 
   describe('what a 0x answer that is not a usable quote is called (#2480 r5)', () => {
     const zeroEx = A(0x0e);
-    const ask = async (body: unknown, targetAllowed = true) => {
+    const ask = async (body: unknown, targetIsVenue = true) => {
       vi.stubGlobal('fetch', async () => new Response(JSON.stringify(body), { status: 200 }));
-      return orchestrateServerQuotes({ ZEROEX_API_KEY: 'k' } as Env, chain([[zeroEx, 'ZeroEx']], targetAllowed), {
+      return orchestrateServerQuotes({ ZEROEX_API_KEY: 'k' } as Env, chain([[zeroEx, 'ZeroEx']], targetIsVenue), {
         chainId: BASE_SEPOLIA,
         diamond: DIAMOND,
         txOrigin: KEEPER,
@@ -181,6 +181,8 @@ describe('orchestrateServerQuotes (#2468)', () => {
       expect(out.failed).toEqual(['zeroex:declined']);
       expect(out.noQuote).toBe('declined');
       expect(out.marketDeclined).toBe(true);
+      // Only an aggregator is listed: no venue can be called without a quote.
+      expect(out.bareRoute).toBeNull();
     });
 
     it('a body that is neither is unanswered, not a market fact', async () => {
@@ -188,6 +190,28 @@ describe('orchestrateServerQuotes (#2468)', () => {
       expect(out.failed).toEqual(['zeroex:unanswered']);
       expect(out.noQuote).toBe('unanswered');
       expect(out.marketDeclined).toBe(false);
+    });
+
+    it('beside a silent venue, one that needs no quote still has a real route; not when the list was not read whole (#4960)', async () => {
+      vi.stubGlobal('fetch', async () => new Response('{}', { status: 200 }));
+      const over = async (adapters: [Address, string][], broken?: Address) => {
+        const base = chain(adapters, true, A(0xbad));
+        const client = {
+          ...base,
+          readContract: async (a: { address: Address; functionName: string; args?: readonly unknown[] }) => {
+            if (a.functionName === 'adapterName' && a.address === broken) throw new Error('rpc down');
+            return (base.readContract as (x: unknown) => Promise<unknown>)(a);
+          },
+        } as unknown as PublicClient;
+        return orchestrateServerQuotes({ ZEROEX_API_KEY: 'k' } as Env, client, { chainId: BASE_SEPOLIA, diamond: DIAMOND, txOrigin: KEEPER, ...sale });
+      };
+      const whole = await over([[zeroEx, 'ZeroEx'], [MOCK, 'Mock']]);
+      expect(whole.failed).toContain('zeroex:unanswered');
+      expect(whole.marketDeclined).toBe(false);
+      expect(whole.bareRoute?.adapterIdx).toBe(1n);
+      const part = await over([[zeroEx, 'ZeroEx'], [MOCK, 'Mock'], [A(0xcc), 'x']], A(0xcc));
+      expect(part.failed.some((f) => f.startsWith('roster-'))).toBe(true);
+      expect(part.bareRoute).toBeNull();
     });
   });
 
@@ -228,5 +252,14 @@ describe('orchestrateServerQuotes (#2468)', () => {
     expect(out.failed[0]).toMatch(/^roster-unread:/);
     expect(out.noQuote).toBe('unread');
     expect(out.failed[0]).not.toContain('SECRET_KEY');
+  });
+});
+
+describe('unquotedRoute (#4960)', () => {
+  const slot = (kind: string, idx: number, askability = 'askable') => ({ kind, askability, slot: { idx } }) as never;
+  it('names a venue that needs no quote, at its own index, and never one that cannot be asked', () => {
+    expect(unquotedRoute([slot('zeroex', 0), slot('univ3', 4)])?.adapterIdx).toBe(4n);
+    expect(unquotedRoute([slot('testnetMock', 2)])?.adapterIdx).toBe(2n);
+    expect(unquotedRoute([slot('zeroex', 0), slot('univ3', 4, 'unread')])).toBeNull();
   });
 });

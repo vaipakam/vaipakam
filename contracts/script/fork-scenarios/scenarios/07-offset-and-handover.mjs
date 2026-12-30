@@ -138,7 +138,7 @@ export async function run() {
     const oRemaining = (origLoan.principal * oRate * (oTotal > oElapsed ? oTotal - oElapsed : 0n)) / YEAR_BPS;
     const oNew = (vehicle.amount * BigInt(vehicle.interestRateBps) * BigInt(vehicle.durationDays) * 86_400n) / YEAR_BPS;
     const oShortfall = oRemaining > oNew ? oRemaining - oNew : 0n;
-    const oCut = (oAccrued * BigInt(origLoan.treasuryFeeBpsAtInit)) / 10_000n;
+    const oCut = (oAccrued * BigInt(origLoan.treasuryFeeBps)) / 10_000n;
     // The new position's LIF is charged at the live configured rate it stamps.
     const liveFee = await liveFees();
     // The outsider accepts as the new borrower, a party: no matcher slice.
@@ -172,7 +172,7 @@ export async function run() {
           // The vehicle's terms read back from the chain, the live fee stamps,
           // and the risk stamps the original loan carries on the same
           // collateral under the same configuration.
-          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle.durationDays, vehicle.collateralAsset)),
+          ...termsFromOffer(vehicle), ...(await liveStamps(vehicle)),
           ...(await creationFields(accepted.receipt, offsetOfferId, vehicle.durationDays, outsider.address)),
           liquidationLtvBpsAtInit: origLoan.liquidationLtvBpsAtInit, initLtvCapBpsAtInit: origLoan.initLtvCapBpsAtInit,
           principalLiquidity: 0, collateralLiquidity: 0, prepayAmount: 0n, bufferAmount: 0n,
@@ -293,7 +293,7 @@ export async function run() {
     const origRemaining = (loan.principal * rate * remaining) / YEAR_BPS;
     const newRemaining = (loan.principal * BigInt(standing.interestRateBps) * BigInt(standing.durationDays) * 86_400n) / YEAR_BPS;
     const shortfall = origRemaining > newRemaining ? origRemaining - newRemaining : 0n;
-    const toTreasury = (accrued * BigInt(loan.treasuryFeeBpsAtInit)) / 10_000n;
+    const toTreasury = (accrued * BigInt(loan.treasuryFeeBps)) / 10_000n;
     expectLedger('A7.7b', 'the exiting borrower pays accrued interest plus the lender-protection shortfall, held for the lender; the treasury cut is on the accrued part only',
       before, after, {
         'lending.borrowerEOA': -(accrued + shortfall),

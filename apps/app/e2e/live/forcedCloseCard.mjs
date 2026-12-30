@@ -1087,14 +1087,15 @@ export function cardSettled(snap, unknownCopy) {
 const KNOWN_STATES = new Set([
   'not-yet',
   'blocked-sequencer',
-  'ready-internal-match',
+  'ready-nothing-left',
   'ready-in-kind',
   'ready-needs-route',
   'ready-rental',
   'blocked-no-consent',
-  'ready-unpriced-fallback',
+  'blocked-price-missing',
   'blocked-price-distrusted',
   'value-unread',
+  'blocked-last-sale',
   'blocked-paused',
   'blocked-kyc',
   'unknown',
@@ -3500,9 +3501,7 @@ function forcedCloseVerdictBody(obs, copy) {
   // card disagreeing with the protocol is a defect in the card rather than
   // a state change this drive watched happen. Equality at the two ends is
   // strong evidence of that for an answer that moves one way and no
-  // evidence at all for one that can round-trip: an internal-match
-  // candidate can appear and be consumed inside the observation, leaving
-  // both ends `false` while a render truthfully painted the match route.
+  // evidence at all for one that can round-trip.
   //
   // The drive now READS the interior — `stableAcross`, one probe per block
   // of the span — and reports it here as a tri-state. `false` is a window
@@ -3512,7 +3511,6 @@ function forcedCloseVerdictBody(obs, copy) {
   // behaving as it did.
   const unstable = (stable) => stable === false || stable === null;
   const bracketUnstable = unstable(obs.defaultableStable);
-  const routeUnstable = unstable(obs.internalMatchStable);
   // One sentence for all three sites: the finding is the same one wherever
   // it lands, and three hand-written variants is how they drift.
   const notQuiet = (what) => ({
@@ -3761,194 +3759,6 @@ function forcedCloseVerdictBody(obs, copy) {
         verdict: 'blocked',
         blockedKind: 'incomplete',
         why: `the card withholds the action and states a specific reason ("${unverifiedRefusal.sentence}"); the protocol does refuse the close-out, but a reverting simulation establishes THAT and not WHY, and the reason could not be checked against its own gate: ${unverifiedRefusal.why}`,
-      };
-    }
-  }
-
-  // ROUND 64 P2 — AND WHICH SETTLEMENT IT WOULD PERFORM, not only that
-  // it would succeed.
-  //
-  // `triggerDefault(loanId, [])` simulates cleanly on a defaultable loan
-  // whether the contract dispatches an internal match or takes the
-  // in-kind path, because the match is dispatched FIRST and succeeds. So
-  // a card that has regressed to promising the collateral, on a loan
-  // with a live match candidate, passed everything this module had: the
-  // simulation said yes, and the standard receipt deliberately covers
-  // both outcomes so its six rows were satisfied too. The lender reads
-  // "you receive the collateral" and is repaid the lent asset instead —
-  // a promise about funds that the protocol will not keep, which is the
-  // one class of defect this whole check exists for.
-  //
-  // `inferred`, for the same reason the refusal arm above is: it is a
-  // disagreement between the page and a protocol read, and the most
-  // ordinary cause of that is a deployment on another chain. The chain
-  // gate must go first.
-  //
-  // BOTH ENDS OF THE BRACKET must agree before this is a finding. A
-  // match candidate can appear or be consumed inside the observation
-  // window, and one read cannot distinguish a mis-promising card from an
-  // answer that changed while the drive watched.
-  const matchKnown =
-    obs.internalMatch !== undefined &&
-    obs.internalMatchBefore !== undefined &&
-    obs.internalMatch === obs.internalMatchBefore;
-  // ROUND 68 P2 — AN UNREAD ROUTE IS NOT A PASS.
-  //
-  // When either probe could not answer — an unrecognised view revert, a
-  // transient observer-RPC failure — `matchKnown` is false, the
-  // comparison below is skipped, and the disagreement arm after it also
-  // requires both values. The verdict then returned `pass` carrying only
-  // `routeKnown: false`, which `forcedCloseCoverage` does not treat as a
-  // gap: an exit-0 run certifying in-kind or internal-match copy it
-  // never substantiated.
-  //
-  // Only where the card COMMITS to one of the two routes AND offers the
-  // action — a card painting neither route, or offering nothing, is not
-  // making the promise this probe exists to check, and blocking those
-  // would turn an unread view into a gap in coverage that was never
-  // there.
-  //
-  // UNREAD, not merely "not known". `matchKnown` is also false when both
-  // probes answered and DISAGREED, which is the mid-observation change
-  // the arm below reports in its own words — and the first version of
-  // this condition used `!matchKnown`, shadowed that arm, and gave the
-  // wrong explanation for a race. Caught by its test, which is what that
-  // test is for.
-  //
-  // ROUND 70 P2 — EACH RENDER CARRIES ITS OWN SUBMIT FACTS.
-  //
-  // `actionOffered` describes the SETTLED snapshot only, so gating the
-  // whole traversal on it skipped the entire history whenever the card
-  // ended up withheld — and an earlier render that exposed an ENABLED
-  // submit beside the wrong settlement promise is exactly the case this
-  // arm exists for. The unsafe-control arm does not cover it either: its
-  // copy is a READY state, not a withheld one.
-  //
-  // ROUND 72 P2 — A PROMISE IS A PROMISE WHETHER OR NOT IT CAN BE ACTED
-  // ON.
-  //
-  // The three arms below used to require the render's own control to be
-  // enabled. That gate was mine, not a finding's, and it does not hold
-  // up: what this probe checks is whether the card COMMITTED to a funds
-  // outcome, and pressability is no part of that claim. A card painting
-  // "you receive the collateral" while the wallet client initialises has
-  // already told the lender the wrong thing — and it is not a loading
-  // placeholder, because a readiness the reads have not settled renders
-  // `unknown`, not a route. Painting a route means the app CONCLUDED one,
-  // and a conclusion drawn from incomplete reads is precisely the
-  // unsubstantiated outcome this file exists to catch.
-  //
-  // The release note said this without the qualifier, so the code was the
-  // divergence — which is the direction this project resolves.
-  const routeUnread =
-    obs.internalMatch === undefined || obs.internalMatchBefore === undefined;
-  // SELF-REVIEW OF ROUND 70 — and the same sweep, on the sibling arm.
-  //
-  // Round 70 paired each render with its own submit facts for the
-  // MISMATCH arm and left this one gated on `actionOffered` and reading
-  // only the settled body — so a card that promised a route on an
-  // earlier, pressable render and then withdrew the action reported a
-  // clean pass even though this drive could not read the route that
-  // promise depended on. I fixed one of two arms in the same file, one
-  // round after being told that is the recurring failure, so I checked
-  // for it this time instead of waiting to be told again.
-  if (routeUnread) {
-    const undecided = capturedRenders.some(
-      (r) =>
-        paintedIn(r.visibleText, copy?.internalMatchReadyCopy) !==
-        paintedIn(r.visibleText, copy?.inKindReadyCopy),
-    );
-    if (undecided) {
-      return {
-        verdict: 'blocked',
-        blockedKind: 'incomplete',
-        why: 'the card promises a specific settlement route and this drive could not read which route the protocol would take — the outcome copy the lender is shown was not substantiated',
-      };
-    }
-  }
-  //
-  // ROUND 69 P2 — ON EVERY CAPTURED RENDER, not only the settled one.
-  //
-  // The bracket proves the route did NOT change across the observation,
-  // so a render that painted the in-kind promise before the card settled
-  // on internal-match copy showed the lender the wrong funds outcome at
-  // a moment when the protocol's answer was already fixed. `seenRenders`
-  // preserved that render and this comparison read only the settled one.
-  //
-  // Thirteenth instance of the parallel-site shape, and one I should
-  // have closed myself: I made the HEADING arm per-render two cycles ago
-  // as a proactive sweep, and did not carry the same sweep to its
-  // sibling — applying the lesson to one arm and not the other is the
-  // lesson, restated.
-  //
-  // Same `renders` list the unsafe-control arm uses, so there is one
-  // notion of "what this drive saw" rather than two.
-  if (matchKnown) {
-    const wrongRender = capturedRenders.find((r) => {
-      const m = paintedIn(r.visibleText, copy?.internalMatchReadyCopy);
-      const k = paintedIn(r.visibleText, copy?.inKindReadyCopy);
-      if (m === k) return false;
-      return (obs.internalMatch === true && k) || (obs.internalMatch === false && m);
-    });
-    if (wrongRender) {
-      // ROUND 85 P2 — AND THIS IS THE ARM THE INTERIOR READ WAS ADDED FOR.
-      //
-      // The message below claims the protocol held its candidate, or held
-      // none, "throughout the observation". Two endpoint reads cannot say
-      // that about a value which can appear AND be consumed inside the
-      // window — so on a live round-trip this accused a card that had
-      // painted the truth, in the words of a claim the drive had not
-      // established.
-      if (routeUnstable) {
-        return notQuiet(
-          'a render this drive read promises a settlement route the protocol would not take',
-        );
-      }
-      return {
-        verdict: 'fail',
-        failKind: 'inferred',
-        why:
-          obs.internalMatch === true
-            ? 'a render this drive read promises the collateral in kind, while the protocol held a live internal-match candidate throughout the observation and would dispatch that instead — the lender was shown one outcome and would receive another'
-            : 'a render this drive read promises an internal match, while the protocol held no match candidate throughout the observation and would settle the close-out another way — the lender was shown one outcome and would receive another',
-      };
-    }
-  }
-  // The same window rule as the refusal arm below: a route that changed
-  // while the card was being observed cannot be matched to the render.
-  //
-  // SELF-REVIEW — THE THIRD ARM OF THIS FAMILY, on the same two counts
-  // its siblings were corrected on. Read as a matrix, the three arms
-  // judging a painted route are the bracket agreeing, the bracket going
-  // unread, and the bracket disagreeing; the first two traverse
-  // `capturedRenders` and require a render to have actually COMMITTED to a
-  // route, and this one did neither.
-  //
-  // It read `actionOffered` — the SETTLED snapshot — so a card promising
-  // a route on an earlier pressable render and then withdrawing the
-  // action fell through to a pass with the route unpaired, which is
-  // round 70's finding and its own sweep for the third time in one file.
-  //
-  // And it fired with no promise painted at all, where both siblings
-  // deliberately do not: a card painting neither route is not making the
-  // claim this probe exists to check, and blocking it reports a gap in
-  // coverage that was never there. That is the over-blocking direction,
-  // which is quieter than a false FAIL and still wrong.
-  if (
-    obs.internalMatch !== undefined &&
-    obs.internalMatchBefore !== undefined &&
-    obs.internalMatch !== obs.internalMatchBefore
-  ) {
-    const promised = capturedRenders.some(
-      (r) =>
-        paintedIn(r.visibleText, copy?.internalMatchReadyCopy) !==
-        paintedIn(r.visibleText, copy?.inKindReadyCopy),
-    );
-    if (promised) {
-      return {
-        verdict: 'blocked',
-        blockedKind: 'incomplete',
-        why: 'the settlement route the protocol would take changed while the card was being observed — the route it painted cannot be matched to a chain answer taken at the same moment',
       };
     }
   }
@@ -4256,17 +4066,6 @@ function forcedCloseVerdictBody(obs, copy) {
     // them, because a pass carrying `unrecorded` on a current run would
     // mean the assignment had gone missing.
     confirmClickable: obs.confirmAction?.clickable,
-    // ROUND 64 P2 — WHETHER THE SETTLEMENT-ROUTE CHECK COULD FIRE.
-    //
-    // The route arm is silent when the view could not answer, and a
-    // silent arm passes exactly like a satisfied one. Carried out so the
-    // report can say which happened — the same reason `visibleSubmits`,
-    // `rendersJudged` and `confirmScanned` are carried, each added after
-    // a check turned out to have been vacuous on a green run.
-    routeKnown:
-      obs.internalMatch !== undefined &&
-      obs.internalMatchBefore !== undefined &&
-      obs.internalMatch === obs.internalMatchBefore,
     // ROUND 85 P2 — AND WHETHER THE WINDOW ITSELF WAS ESTABLISHED.
     //
     // Carried for the same reason as everything around it: an arm that
@@ -4280,13 +4079,11 @@ function forcedCloseVerdictBody(obs, copy) {
     // `yes` / `no` / `unknown`, where `unknown` covers both a record
     // predating the fields and a span this drive could not cover.
     spanStable:
-      obs.defaultableStable === undefined && obs.internalMatchStable === undefined
+      obs.defaultableStable === undefined || obs.defaultableStable === null
         ? 'unknown'
-        : obs.defaultableStable === false || obs.internalMatchStable === false
-          ? 'no'
-          : obs.defaultableStable === null || obs.internalMatchStable === null
-            ? 'unknown'
-            : 'yes',
+        : obs.defaultableStable
+          ? 'yes'
+          : 'no',
   };
 }
 

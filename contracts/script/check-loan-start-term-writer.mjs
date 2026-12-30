@@ -40,10 +40,10 @@ export const ALLOWED = [
       'Origination, reached only from initiateLoan, which asks the rule for the offer maker (unless the offer is a lender-sale vehicle) and the acceptor first.',
   },
   {
-    site: 'src/facets/AutoLifecycleFacet.sol:AutoLifecycleFacet.extendLoanInPlace',
+    site: 'src/facets/LoanTermsFacet.sol:LoanTermsFacet.changeTerms',
     writes: 2,
     reason:
-      'The in-place extension asks the rule for the wallets that manage the lender and the borrower positions at that moment, before it writes.',
+      'The one step that gives an open loan new terms, reached only from the in-place extension and a change both sides agreed to (#4192); each asks the rule for the wallets that manage the lender and the borrower positions at that moment first (LibLoanTerms.requireHolders).',
   },
   {
     site: 'src/facets/PrecloseFacet.sol:PrecloseFacet.transferObligationViaOffer',

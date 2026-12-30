@@ -4,7 +4,7 @@ import { isAddress } from 'viem';
 import type { CopyAccess } from '../copy/useCopy';
 import { looksAlike } from '../address/lookalike';
 import { Notice } from '../ui/Notice';
-import { contactFor, useContacts } from './contacts';
+import { contactFor, useContactsRecord } from './contacts';
 
 type Hex = `0x${string}`;
 
@@ -20,7 +20,7 @@ export const CONTACTS_PLACE = '/settings#settings-contacts';
  */
 export function ContactPicker({ value, onPick, copy }: { value: string; onPick: (address: Hex) => void; copy: CopyAccess }) {
   const { text, format } = copy;
-  const list = useContacts();
+  const { value: list, state } = useContactsRecord();
   const id = useId();
   const typed = value.trim();
   const valid = isAddress(typed, { strict: false });
@@ -29,7 +29,13 @@ export function ContactPicker({ value, onPick, copy }: { value: string; onPick: 
 
   return (
     <div className="contact-picker" data-testid="contact-picker">
-      {list.length === 0 ? (
+      {state === 'unreadable' ? (
+        <div data-testid="contact-picker-unread">
+          <Notice tone="warn" tier="A">
+            {text('deviceList.pickUnread')} <Link to={CONTACTS_PLACE}>{text('contacts.pickManage')}</Link>
+          </Notice>
+        </div>
+      ) : list.length === 0 ? (
         <p className="tier-b" data-testid="contact-picker-empty">
           {text('contacts.pickEmpty')} <Link to={CONTACTS_PLACE}>{text('contacts.pickManage')}</Link>
         </p>

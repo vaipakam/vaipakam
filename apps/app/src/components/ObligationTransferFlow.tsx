@@ -15,9 +15,9 @@
  *   - Borrower offer, active, unfilled, not a sale vehicle
  *   - posted for this loan (the indexed `takeoverLoanId`, re-read
  *     live at submit through `getTakeoverOfferLoan`)
- *   - same lending/collateral/prepay assets + collateral asset type
+ *   - same lending and prepay assets
  *   - offer amount range covers the loan's outstanding principal
- *   - offer collateral >= the loan's collateral
+ *   - offer collateral covers the loan's (`pledgeCoversLoan`)
  *   - now + offer duration <= the loan's ORIGINAL maturity
  *   - a different wallet than the exiting borrower
  * Refinance-tagged offers can't be told apart on the indexed row, so
@@ -66,47 +66,7 @@ import { ConfirmReceipt } from './ConfirmReceipt';
 import type { TokenMeta } from '../contracts/erc20';
 import { FailedReadNote } from './ServiceReference';
 import { offerTermNow } from '../lib/dueBy';
-
-/** Mirror of the contract's candidate admission — exported for the
- *  submit-time re-check (same predicate, live values). */
-function offerEligible(
-  o: IndexedOffer,
-  loanId: number,
-  live: LoanLive,
-  chainNow: bigint,
-  myAddress: string,
-): boolean {
-  if (o.offerType !== 1) return false; // Borrower offers only
-  // #3844 — only an offer posted for this loan can take it over. An
-  // indexer that predates the field reports none, so nothing is offered
-  // rather than a pick the contract would refuse.
-  if (o.takeoverLoanId !== loanId) return false;
-  if (o.status !== 'active') return false;
-  if (o.isSaleVehicle) return false;
-  if (o.assetType !== AssetType.ERC20) return false;
-  if (o.lendingAsset.toLowerCase() !== live.principalAsset.toLowerCase())
-    return false;
-  if (o.collateralAsset.toLowerCase() !== live.collateralAsset.toLowerCase())
-    return false;
-  if (o.collateralAssetType !== live.collateralAssetType) return false;
-  if (o.prepayAsset.toLowerCase() !== live.prepayAsset.toLowerCase())
-    return false;
-  if (BigInt(o.amountFilled) !== 0n) return false;
-  const amt = BigInt(o.amount);
-  const amtMax = BigInt(o.amountMax);
-  if (amtMax === 0n) {
-    if (amt !== live.principal) return false;
-  } else if (amt > live.principal || live.principal > amtMax) {
-    return false;
-  }
-  if (BigInt(o.collateralAmount) < live.collateralAmount) return false;
-  if (chainNow + BigInt(offerTermNow(o)) * 86_400n > loanEndTimeOf(live, chainNow))
-    return false;
-  if (o.creator.toLowerCase() === myAddress.toLowerCase()) return false;
-  if (o.expiresAt && BigInt(o.expiresAt) !== 0n && BigInt(o.expiresAt) <= chainNow)
-    return false;
-  return true;
-}
+import { handoverPossible, offerEligible, pledgeCoversLoan } from '../lib/handoverOffer';
 
 export function ObligationTransferFlow({
   preSubmitBlock,
@@ -226,11 +186,9 @@ export function ObligationTransferFlow({
   const fmt = (v: bigint) => `${formatTokenAmount(v, dec)} ${sym}`;
   const fmtExact = (v: bigint) => `${formatTokenAmountExact(v, dec)} ${sym}`;
 
-  // The handover COPIES the offer's collateral identity into the loan,
-  // so for NFT collateral two rows from the same collection can carry
-  // materially different tokens — the token id (and ERC-1155 quantity)
-  // must be visible wherever the row is, or visually identical rows
-  // hide a real difference (Codex #1500 r2 P1).
+  // For ERC-1155 collateral every listed request pledges the loan's own
+  // token id, but may pledge more units, so the id and the units are shown
+  // wherever the row is (Codex #1500 r2 P1).
   //
   // Asset TYPE comes from the offer's own type field, never from
   // metadata presence (Codex #1500 r3): an ERC-20 pledge whose token
@@ -322,7 +280,11 @@ export function ObligationTransferFlow({
           refinanceTargetLoanId: bigint;
           interestRateBps: bigint;
           durationDays: bigint;
+          collateralAsset: string;
+          collateralAssetType: number;
           collateralAmount: bigint;
+          collateralTokenId: bigint;
+          collateralQuantity: bigint;
           expiresAt: bigint;
         }>,
         // A lender-sale VEHICLE is a borrower-style offer linked to an
@@ -392,7 +354,7 @@ export function ObligationTransferFlow({
           ? liveOffer.amount !== liveLoan.principal
           : liveOffer.amount > liveLoan.principal ||
             liveLoan.principal > liveOffer.amountMax) ||
-        liveOffer.collateralAmount < liveLoan.collateralAmount ||
+        !pledgeCoversLoan(liveOffer, liveLoan) ||
         (liveOffer.expiresAt !== 0n &&
           liveOffer.expiresAt <= latestBlock.timestamp) ||
         latestBlock.timestamp + liveOffer.durationDays * 86_400n >
@@ -538,6 +500,9 @@ export function ObligationTransferFlow({
 
   const walletReady =
     onSupportedChain && Boolean(walletClient) && Boolean(publicClient);
+
+  // The chooser card says why (`transferSingleNftUnavailable`).
+  if (!handoverPossible(live.collateralAssetType)) return null;
 
   return (
     <section className="card" id="transfer-card">

@@ -46,6 +46,7 @@ function seed(db: Db) {
       openToAllAt: '0',
       minLiquidationLtvBps: 0,
       maxLiqDiscountBps: 0,
+      settingsVersion: '1',
     }),
   );
   db.prepare(

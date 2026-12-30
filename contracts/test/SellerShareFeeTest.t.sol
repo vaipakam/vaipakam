@@ -11,7 +11,7 @@ contract TakeForSellersHarness {
     function seed(uint256 loanId, uint16 feeBps, address seller, uint256 grossOwed) external {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         s.loans[loanId].id = loanId;
-        s.loans[loanId].treasuryFeeBpsAtInit = feeBps;
+        s.loans[loanId].treasuryFeeBps = feeBps;
         s.sellerInterestClaims[loanId].push(
             LibVaipakam.SellerInterestClaim({seller: seller, grossOwed: grossOwed})
         );
@@ -56,9 +56,18 @@ contract SellerShareFeeTest is Test {
     }
 
     function test_holderDiscountedSlice_stillNetsTheSellerAtTheLoansFee() public {
-        // The slice's fee was discounted on the holder's part only, so it is
-        // below the loan's fee overall; the seller still pays the full rate.
-        (, uint256 net) = h.take(LOAN_ID, 100 ether, 99 ether);
+        // The claim takes 100 of the 150. The fee on the holder's 50 was
+        // discounted to 0.5, so the slice's fee overall (2.5) is below the
+        // loan's rate; the seller still pays the full rate.
+        (uint256 gross, uint256 net) = h.take(LOAN_ID, 150 ether, 147.5 ether);
+        assertEq(gross, 100 ether, "the claim in full");
         assertEq(net, 98 ether, "the holder's discount never reaches the seller");
+    }
+
+    function test_claimTakesTheWholeSlice_takesItsWholeNet() public {
+        // The claim takes all of the interest and the platform's fee gave way
+        // (a short payment): nothing of it is the holder's.
+        (, uint256 net) = h.take(LOAN_ID, 100 ether, 99 ether);
+        assertEq(net, 99 ether, "the whole net is the seller's");
     }
 }

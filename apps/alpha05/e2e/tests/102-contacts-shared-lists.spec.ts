@@ -14,6 +14,9 @@
  * Settings shows the list as signed by the lender, not as theirs. Opening
  * the same link again says the version is already held and offers no import.
  *
+ * A stored contact list that cannot be read is said so and kept, until the
+ * reader starts a new one on a second press.
+ *
  * Runs on the desktop and the phone project; the chain is reverted after
  * each test.
  */
@@ -148,4 +151,23 @@ test('contacts on this device, a signed shared list by link, and its import by a
   await expect(again.getByTestId('list-standing')).toHaveText('You already have this version of the list.');
   await expect(again.getByTestId('list-import')).toHaveCount(0);
   for (const w of await again.getByTestId('list-wallet').all()) await expect(w).toHaveAttribute('data-plan', 'kept');
+});
+
+test('a contact list that cannot be read is kept until a new one is started', async ({ launchWallet }) => {
+  const { page } = await launchWallet('lender', { advanced: true });
+  await page.goto('/settings');
+  const stored = () => page.evaluate(() => localStorage.getItem('alpha05.contacts.v1'));
+  await page.evaluate(() => localStorage.setItem('alpha05.contacts.v1', '{damaged'));
+  await page.reload();
+  await openContacts(page);
+  await expect(page.getByTestId('device-contacts-unread')).toContainText('can’t be read');
+  await expect(page.getByTestId('contacts-none')).toHaveCount(0);
+  await expect(page.getByTestId('contacts-save')).toBeDisabled();
+  expect(await stored()).toBe('{damaged');
+  await page.getByTestId('device-contacts-start').click();
+  expect(await stored()).toBe('{damaged');
+  await page.getByTestId('device-contacts-start-confirm').click();
+  await expect(page.getByTestId('contacts-none')).toBeVisible();
+  await save(page, getAddress(accountFor('borrower').address), 'Asha');
+  await expect(page.getByTestId('contact')).toHaveCount(1);
 });

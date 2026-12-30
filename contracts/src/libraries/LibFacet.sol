@@ -6,9 +6,11 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {ITreasuryParkHost} from "../interfaces/ITreasuryParkHost.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibAssetPause} from "./LibAssetPause.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibLenderSide} from "./LibLenderSide.sol";
 import {LibRevert} from "./LibRevert.sol";
+import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 import {LibDelivery} from "./LibDelivery.sol";
 import {LibVaultArrival} from "./LibVaultArrival.sol";
 import {LibProtectedAccount} from "./LibProtectedAccount.sol";
@@ -27,8 +29,8 @@ library LibFacet {
     using SafeERC20 for IERC20;
 
     /// @dev Reserve-pause guard. Reverts AssetPaused(asset)
-    ///      iff governance has paused this asset through
-    ///      {AdminFacet.pauseAsset}. `address(0)` is treated as "no
+    ///      iff this asset is paused, by {AdminFacet.pauseAsset} or by an
+    ///      open watcher's window ({AdminFacet.autoPauseAsset}). `address(0)` is treated as "no
     ///      asset on this leg" and is always allowed — call sites MUST
     ///      still pass the sentinel through so future invariant-checks
     ///      (e.g. requiring a non-zero address on liquid legs) can be
@@ -40,10 +42,11 @@ library LibFacet {
     }
 
     /// @dev The predicate {requireAssetNotPaused} enforces: true iff `asset` is
-    ///      a real asset governance has paused. Read on its own by the sale-exit
-    ///      verdict (#1841) so the view and the creation paths share one rule.
+    ///      a real asset that is paused. Read on its own by the sale-exit verdict
+    ///      (#1841) and by the previews, so the views and the creation paths
+    ///      share one rule ({LibAssetPause.isPaused}, the record's one reader).
     function isAssetPaused(address asset) internal view returns (bool) {
-        return asset != address(0) && LibVaipakam.storageSlot().assetPaused[asset];
+        return LibAssetPause.isPaused(asset);
     }
 
     /// @dev #3887 — the per-asset pause on an OPEN loan: reverts
@@ -58,57 +61,18 @@ library LibFacet {
     ///      liquidation, claim), which never call this.
     function requireLoanAssetsNotPaused(LibVaipakam.Loan storage loan) internal view {
         requireAssetNotPaused(loan.principalAsset);
-        requireAssetNotPaused(LibLoanCollateral.asset(loan));
+        address[] memory held = LibLoanCollateral.assets(loan);
+        for (uint256 i; i < held.length; ++i) requireAssetNotPaused(held[i]);
     }
 
     /// @dev The predicate {requireLoanAssetsNotPaused} enforces, for views.
     function isLoanAssetPaused(LibVaipakam.Loan storage loan) internal view returns (bool) {
-        return isAssetPaused(loan.principalAsset) || isAssetPaused(LibLoanCollateral.asset(loan));
-    }
-
-    /// @dev Moves `amount` of `asset` the Diamond holds (a treasury share of
-    ///      proceeds) to the configured treasury and records the accrual of
-    ///      what ARRIVED. Uses {recordTreasuryAccrual} so `treasuryBalances`
-    ///      only grows when the funds stay at the Diamond (the current vault
-    ///      code names the Diamond as the treasury, #3569). When treasury is
-    ///      external, the tokens physically leave the Diamond and no IOU
-    ///      should remain.
-    ///      No-op on zero.
-    ///
-    ///      #2440 — hosted on TreasuryFeeFacet (`collectFeeFromDiamond`),
-    ///      which measures the push and refuses one that cost the Diamond more
-    ///      than `amount`. Every Diamond-held treasury share goes through here;
-    ///      a hand-written `safeTransfer(treasury, x)` + accrual of `x` books a
-    ///      fee that may not have arrived. Where the Diamond is the treasury
-    ///      the host moves nothing and accrues all of `amount` (#2623).
-    /// @return accrued What the treasury received and was credited with.
-    function transferToTreasury(address asset, uint256 amount) internal returns (uint256 accrued) {
-        return transferToTreasury(asset, amount, LibFeeFloor.other());
-    }
-
-    /// @dev #3649 stage 3 — {transferToTreasury} for a fee that feeds the
-    ///      reserve: `basis` names it (built with {LibFeeFloor.initiation},
-    ///      {LibFeeFloor.interest} or {LibFeeFloor.extension}). The host
-    ///      splits what arrived between the treasury and the reserve
-    ///      ({LibFeeFloor}).
-    function transferToTreasury(
-        address asset,
-        uint256 amount,
-        ITreasuryFeeHost.FeeBasis memory basis
-    ) internal returns (uint256 accrued) {
-        if (amount == 0) return 0;
-        return abi.decode(
-            crossFacetCallReturn(
-                abi.encodeWithSelector(
-                    ITreasuryFeeHost.collectFeeFromDiamond.selector,
-                    asset,
-                    amount,
-                    basis
-                ),
-                IVaipakamErrors.TreasuryTransferFailed.selector
-            ),
-            (uint256)
-        );
+        if (isAssetPaused(loan.principalAsset)) return true;
+        address[] memory held = LibLoanCollateral.assets(loan);
+        for (uint256 i; i < held.length; ++i) {
+            if (isAssetPaused(held[i])) return true;
+        }
+        return false;
     }
 
     /// @dev Canonical treasury-accrual sink. Use at every fee site — whether
@@ -143,12 +107,12 @@ library LibFacet {
 
     /// @dev Records a timestamped, numeraire-priced fee accrual against the
     ///      analytics log only. Internal to {recordTreasuryAccrual} and
-    ///      {transferToTreasury}; callers that need the full "move + record"
+    ///      {TreasuryFeeFacet}; callers that need the full "move + record"
     ///      behaviour should use one of those instead. The value is the
     ///      shared rule's (#2419), 1e18-scaled and rounded down, read
     ///      best-effort: when the rule cannot value the asset (no or
-    ///      untrusted price, unreadable decimals) the event is logged with
-    ///      `numeraireValue == 0`, but the asset-denominated fee is still
+    ///      untrusted price, unreadable decimals) the event is logged as
+    ///      `unvalued` and counted in `feeLedgerUnvalued`, and the asset-denominated fee is
     ///      captured in `treasuryBalances[asset]` when treasury is the
     ///      Diamond. The log is analytics and never blocks the settlement it
     ///      records: an event value above the field's width is stored at the
@@ -157,15 +121,17 @@ library LibFacet {
     function accrueTreasuryFee(address asset, uint256 amount) private {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 numeraireValue = LibNumeraireValueRead.valueOrZero(asset, amount);
-        // casting to 'uint192' is safe because the comparison takes every
+        (bool valued, uint256 numeraireValue) = LibNumeraireValueRead.tryValue(asset, amount, false);
+        if (!valued) ++s.feeLedgerUnvalued;
+        // casting to 'uint184' is safe because the comparison takes every
         // value that does not fit
         // forge-lint: disable-next-line(unsafe-typecast)
-        uint192 logged = numeraireValue > type(uint192).max ? type(uint192).max : uint192(numeraireValue);
+        uint184 logged = numeraireValue > type(uint184).max ? type(uint184).max : uint184(numeraireValue);
         s.feeLedger.push(
             LibVaipakam.FeeEvent({
                 timestamp: uint64(block.timestamp),
-                numeraireValue: logged
+                numeraireValue: logged,
+                unvalued: !valued
             })
         );
         uint256 cumulative = s.feeLedgerTotal;
@@ -174,10 +140,12 @@ library LibFacet {
             : cumulative + numeraireValue;
     }
 
-    /// @dev Resolves (and lazily deploys) the per-user vault proxy.
-    ///      Wraps the diamond's own `getOrCreateUserVault` selector so
-    ///      failure data is bubbled via LibRevert.
-    function getOrCreateVault(address user) internal returns (address) {
+    /// @dev The vault of `user`. One is made here only when `user` sent the
+    ///      running step itself; for anyone else without one the call reverts
+    ///      {IVaipakamErrors.PayeeHasNoVault}, since a payment never makes the
+    ///      payee's vault (VLT-034). Asks the diamond's own
+    ///      `getOrCreateUserVault`, the one place vaults are made.
+    function vaultOf(address user) internal returns (address) {
         (bool success, bytes memory data) = address(this).call(
             abi.encodeWithSelector(
                 VaultFactoryFacet.getOrCreateUserVault.selector,
@@ -200,30 +168,21 @@ library LibFacet {
         LibRevert.bubbleOnFailureTyped(success, ret, fallbackSelector);
     }
 
-    /// @dev #3539 — pulls an offer's or a loan's NFT leg from `owner` into
-    ///      `owner`'s vault through the vault's own deposit routes,
-    ///      {VaultFactoryFacet.vaultDepositERC721} / {vaultDepositERC1155}.
-    ///      Those measure the arrival (the vault owns the ERC-721; the vault's
-    ///      ERC-1155 balance rose by exactly `quantity`) before recording it,
-    ///      so a caller never books an NFT its vault does not hold. One route
-    ///      for every NFT deposit, as {VaultFactoryFacet.vaultDepositERC20} is
-    ///      for ERC-20s. `kind` must be ERC721 or ERC1155; the callers branch
-    ///      on that before calling.
-    function depositNftToVault(
+    /// @dev An offer's or a loan's NFT leg, given by `owner`: set aside from
+    ///      what of it is the owner's own in its vault. An NFT is never taken
+    ///      from a wallet (VLT-081): the owner sent it to the vault before
+    ///      this step, and the vault checks the owner's authorization of the
+    ///      step and that the token is there and free
+    ///      (`VaultCommitments.openCommitted`). `kind` must be ERC721 or
+    ///      ERC1155; the callers branch on that before calling.
+    function setAsideNft(
         LibVaipakam.AssetType kind,
         address asset,
         address owner,
         uint256 tokenId,
         uint256 quantity
     ) internal {
-        crossFacetCall(
-            kind == LibVaipakam.AssetType.ERC721
-                ? abi.encodeWithSelector(VaultFactoryFacet.vaultDepositERC721.selector, owner, owner, asset, tokenId)
-                : abi.encodeWithSelector(
-                    VaultFactoryFacet.vaultDepositERC1155.selector, owner, owner, asset, tokenId, quantity
-                ),
-            IVaipakamErrors.VaultDepositFailed.selector
-        );
+        LibDepositoryLedger.debit(owner, asset, tokenId, kind == LibVaipakam.AssetType.ERC721 ? 1 : quantity);
     }
 
     /// @dev Mutating variant of {crossFacetCall} that returns the raw
@@ -237,7 +196,14 @@ library LibFacet {
         return ret;
     }
 
-
+    /// @dev Ask another facet's check through the Diamond without raising its
+    ///      refusal: for a rule a step runs and a view reports. `ret` is the
+    ///      result, or the refusing step's own error, byte for byte. A failure
+    ///      that names no reason is not a refusal, so it reverts here.
+    function tryCrossFacetView(bytes memory data) internal view returns (bool ok, bytes memory ret) {
+        (ok, ret) = address(this).staticcall(data);
+        LibRevert.bubbleOnFailureTyped(ok || ret.length != 0, ret, IVaipakamErrors.CrossFacetCallFailed.selector);
+    }
 
     /// @dev #3629 — credits `amount` of `asset`, held by the Diamond, to
     ///      `owner`'s OWN vault as free balance (created if `owner` has none),
@@ -252,11 +218,23 @@ library LibFacet {
         returns (uint256 credited)
     {
         if (amount == 0) return 0;
-        credited = LibDelivery.pushMeasured(asset, getOrCreateVault(owner), amount);
+        credited = LibDelivery.pushMeasured(asset, vaultOf(owner), amount);
         // The one writer for a payment credited to a vault: the tracked
         // holding and the depository holding rise together, so the owner's
         // depository withdraw can take it.
         LibProtectedAccount.creditPayment(owner, asset, 0, amount, credited);
+    }
+
+    /// @dev {creditOwnVault}, refused unless all of `amount` arrived: the
+    ///      credit of a step somebody chose that records `owner` as paid in
+    ///      full. Every sale's net to the seller takes it; the seller's own
+    ///      floor, which may be lower, is asked beside it and never instead.
+    function creditOwnVaultExact(address asset, address owner, uint256 amount)
+        internal
+        returns (uint256 credited)
+    {
+        credited = creditOwnVault(asset, owner, amount);
+        LibDelivery.requireFull(asset, amount, credited);
     }
 
     /// @dev Deposits `amount` of `asset` into the new lender's vault and
@@ -268,7 +246,7 @@ library LibFacet {
         uint256 loanId
     ) internal {
         if (amount == 0) return;
-        address vault = getOrCreateVault(newLender);
+        address vault = vaultOf(newLender);
         // #2440 — outcome 1 of {LibDelivery}: this funds the new lender's held
         // claim inside a voluntary sale, so it is refused unless the vault
         // received all of `amount`, and the claim names `amount`. The
@@ -280,71 +258,20 @@ library LibFacet {
         LibLenderSide.addHeldAtSale(LibVaipakam.storageSlot(), loanId, amount);
     }
 
-    /// @dev T-037 — `safeTransferFrom`-based variant of
-    ///      {transferToTreasury}: pulls `amount` directly from `payer` to
-    ///      the configured treasury, skipping the Diamond as an
-    ///      atomic-transit intermediary. Requires `payer` to have
-    ///      previously approved the Diamond to spend `amount` of `asset`.
-    ///      Records the accrual via {recordTreasuryAccrual} the same way
-    ///      the Diamond-resident variant does, so `treasuryBalances` stays
-    ///      self-consistent on Diamond-as-treasury deployments. No-op on
-    ///      zero. The pull and the accrual run in
-    ///      `TreasuryFeeFacet.collectFeeFromPayer` (#2440).
-    function transferFromPayerToTreasury(
-        address payer,
-        address asset,
-        uint256 amount
-    ) internal {
-        transferFromPayerToTreasury(payer, asset, amount, LibFeeFloor.other());
-    }
-
-    /// @dev #3649 stage 3 — {transferFromPayerToTreasury} for a fee that
-    ///      feeds the reserve (see the four-argument {transferToTreasury}).
-    function transferFromPayerToTreasury(
-        address payer,
-        address asset,
-        uint256 amount,
-        ITreasuryFeeHost.FeeBasis memory basis
-    ) internal {
-        if (amount == 0) return;
-        // #1281-011 / #2440 — hosted on TreasuryFeeFacet, which refuses the pull
-        // unless the treasury received all of it, so the accrual never records
-        // a fee that did not arrive. `payer` approved the Diamond for this
-        // move upstream (every caller is a Diamond facet that gated it, e.g.
-        // repayLoan / precloseDirect), and the recipient is the admin-set
-        // treasury.
-        crossFacetCall(
-            abi.encodeWithSelector(
-                ITreasuryFeeHost.collectFeeFromPayer.selector,
-                payer,
-                asset,
-                amount,
-                basis
-            ),
-            IVaipakamErrors.TreasuryTransferFailed.selector
-        );
-    }
-
     /// @dev #2440 — draw a fee from `user`'s vault into the treasury and
     ///      accrue what the treasury received, which is returned. Hosted on
     ///      `TreasuryFeeFacet.collectFeeFromVault`; never refuses a short
     ///      delivery (the treasury bears a token's own transfer charge, since
     ///      no party is booked as paid by this leg). Returns 0 without a call
-    ///      when `amount` is zero.
-    function vaultFeeToTreasury(
-        address user,
-        address asset,
-        uint256 amount
-    ) internal returns (uint256) {
-        return vaultFeeToTreasury(user, asset, amount, LibFeeFloor.other());
-    }
-
-    /// @dev #3649 stage 3 — {vaultFeeToTreasury} for a fee that feeds the
-    ///      reserve (see the four-argument {transferToTreasury}).
+    ///      when `amount` is zero. `loanId` is the loan the fee is taken on (0
+    ///      where there is none) and `basis` what the fee is and its floor's
+    ///      base ({LibFeeFloor}); the host splits what arrived between the
+    ///      treasury and the reserve (#3649 stage 3).
     function vaultFeeToTreasury(
         address user,
         address asset,
         uint256 amount,
+        uint256 loanId,
         ITreasuryFeeHost.FeeBasis memory basis
     ) internal returns (uint256) {
         if (amount == 0) return 0;
@@ -355,6 +282,7 @@ library LibFacet {
                     user,
                     asset,
                     amount,
+                    loanId,
                     basis
                 ),
                 IVaipakamErrors.TreasuryTransferFailed.selector
@@ -397,27 +325,30 @@ library LibFacet {
     /// @dev #3669 — a forced or terminal settlement's treasury share, through
     ///      `TreasuryParkFacet.treasuryShareOrPark`: moved to the treasury
     ///      through `TreasuryFeeFacet`, or, when the token refuses the move,
-    ///      left in `owner`'s own vault under a lien for the treasury, so a
-    ///      frozen treasury never stops the close-out. `source` is 0 for
+    ///      left in the first of `owner`'s vault and the stored lender's that
+    ///      takes it, under a lien for the treasury, so a frozen treasury
+    ///      never stops the close-out. `loanId` is the loan the share was
+    ///      taken on, 0 only where there is none. `source` is 0 for
     ///      `owner`'s wallet, 1 for `owner`'s vault, 2 for proceeds of
     ///      `owner`'s the Diamond holds. Returns what reached the treasury
     ///      now (0 when parked). Every settlement and open-loan payment uses
     ///      it (#3396 treasury-legs ruling); the plain helpers above remain
     ///      for the treasury's own operations.
-    function treasuryShareOrPark(uint8 source, address owner, address asset, uint256 amount)
+    function treasuryShareOrPark(uint8 source, address owner, uint256 loanId, address asset, uint256 amount)
         internal
         returns (uint256 accrued)
     {
-        return treasuryShareOrPark(source, owner, asset, amount, LibFeeFloor.other());
+        return treasuryShareOrPark(source, owner, loanId, asset, amount, LibFeeFloor.other());
     }
 
     /// @dev #3649 stage 3 — {treasuryShareOrPark} for a share that feeds the
-    ///      reserve (see the four-argument {transferToTreasury}). A parked
+    ///      reserve (see {vaultFeeToTreasury}). A parked
     ///      share keeps its floor, so its release splits as the settlement
     ///      would have.
     function treasuryShareOrPark(
         uint8 source,
         address owner,
+        uint256 loanId,
         address asset,
         uint256 amount,
         ITreasuryFeeHost.FeeBasis memory basis
@@ -425,7 +356,7 @@ library LibFacet {
         if (amount == 0) return 0;
         (accrued, ) = abi.decode(
             crossFacetCallReturn(
-                abi.encodeCall(ITreasuryParkHost.treasuryShareOrPark, (source, owner, asset, amount, basis)),
+                abi.encodeCall(ITreasuryParkHost.treasuryShareOrPark, (source, owner, loanId, asset, amount, basis)),
                 IVaipakamErrors.TreasuryTransferFailed.selector
             ),
             (uint256, bool)

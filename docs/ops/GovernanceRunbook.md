@@ -40,18 +40,38 @@ than the one that operation needs:
   operation by default: every grant, revoke, upgrade, parameter change,
   ownership acceptance and administrator acceptance in this runbook.
 - **The restart wait (48h)** applies only when every call in the operation
-  is on the restart list: the Diamond's `unpause()`, `unpauseAsset(address)`
-  or `unpauseIfPauseEpoch(uint64)`, with no value attached.
+  is on the restart list: the Diamond's `unpauseIfPauseEpoch(uint64)` or
+  `unpauseAssetIfPauseCount(address,uint64,bytes32)`, with no value attached, naming
+  the pause that is in force when the operation is queued. Each such call
+  lifts that one pause and reverts if another has taken its place, so an
+  unpause decided for one incident never clears the next one's pause.
+  The plain `unpause()` and `unpauseAsset(address,bytes32)` name no pause and wait
+  the standard wait.
 - **An urgent fix** may also use the restart wait, but only once the
   urgent route is on (it is off at launch: the Timelock has no urgent
   approver, see AdminKeysAndPause.md) and only when the Pauser
-  Safe has first approved that exact operation id with `approveUrgent(id)`.
+  Safe has first approved that exact operation with `approveUrgent(target,
+  value, data, predecessor, salt)` or `approveUrgentBatch(...)`. The Timelock
+  works out the operation id from the calls, so the approval names what is
+  approved and its events show every call.
   The approval counts for 3 days, only while the approver still holds
   `URGENT_APPROVER_ROLE` under the same grant, and is spent when the
   operation is queued.
 
 Before queuing, read `timelock.requiredDelay(id, targets, values, payloads)`
-and pass at least that value as the delay. In the steps below, "the required
+and pass at least that value as the delay (30 days at most: the Timelock
+refuses to queue a longer wait).
+
+**Every queued operation lapses 14 days after its wait ends.** After that it
+can't run, whoever calls it, and an operation that names it as its
+predecessor can't run either. `lapsesAt(id)` gives the moment and
+`hasLapsed(id)` the answer. A lapsed operation reads as not queued: if it is
+still wanted, queue the same operation again, with a full wait and no cancel
+first. If it is not, cancel it, which takes it off `getPendingProposals`.
+The registry's pointers and sets, the outflow limits, the sanctions
+delistings and the vault code follow the same rule: 14 days to apply a
+change once its wait is over, then it reads as none and is asked for again.
+In the steps below, "the required
 wait" means that value; a bare "48h" appears only where the step is a
 restart.
 
@@ -143,7 +163,7 @@ the admin EOA:
 2. Grants `EMERGENCY_REVOKER_ROLE` to the Governance Safe. Nothing else
    holds it: it is never granted at init.
 3. Grants `ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`,
-   `ORACLE_ADMIN_ROLE`, `RISK_ADMIN_ROLE` and `VAULT_ADMIN_ROLE` to the
+   `RISK_ADMIN_ROLE` and `VAULT_ADMIN_ROLE` to the
    Timelock.
 4. Grants `PAUSER_ROLE` to the Pauser Safe.
 4b. Grants `KEEPER_ROLE` and `WATCHER_ROLE` to the bot keys named by
@@ -181,6 +201,12 @@ reused token, `ConfigureCcip` says so and the token's owner sets it.
 After this the Diamond is fully Timelock-controlled. Any further admin
 action is Governance-Safe-proposed, waits the required wait (7 days for
 anything but a restart), and can be cancelled by either Safe during it.
+
+The Diamond's `diamondCut` function is not in its public list of functions,
+and no change can replace or remove it. That is on purpose: whatever a later
+change of code gets wrong, the way to repair it stays. A repaired cut
+function is added under a new name. To read where it points, ask
+`facetAddress` for its selector.
 
 ### 5. Safe-schedule `acceptOwnership()` on each 2-step contract
 
@@ -315,11 +341,10 @@ Ownable2Step(target).pendingOwner()             == address(0)
 // unfinished one. Requiring a matching Transferred for every request would
 // make a correctly cancelled transfer unpassable.
 
-// guardian() ONLY where the contract carries GuardianPausable.
-// `VpfiPoolRateGovernor` does NOT — it is Ownable2Step alone, and its owner
-// sets every lane's rate limits and authorizes UUPS upgrades, so scoping the
-// ownership assertions to "the GuardianPausable ones" silently exempts it.
-GuardianPausable(target).guardian()             == guardian
+// guardian() on every one of them except `vpfiTokenPool`, which has none.
+// `VpfiPoolRateGovernor` has a guardian but no pause: the guardian may close
+// one token lane at once, and only the owner may open it or set its limits.
+GuardianRole(target).guardian()                 == guardian
 
 // The CCT ADMINISTRATOR, where CCIP_TOKEN_ADMIN_REGISTRY is configured. This is
 // a SEPARATE two-step transfer from any of the above — `transferAdminRole` is
@@ -382,13 +407,12 @@ degraded single-source / single-venue posture.
 **Phase 7a — swap-adapter chain** (`AdminFacet`):
 
 ```solidity
-// Register all four production swap adapters in priority order.
+// Register all three production swap adapters in priority order.
 // A diamond with zero adapters reverts every triggerLiquidation /
 // triggerDefault call, so this MUST land before any loan settles.
 diamond.addSwapAdapter(zeroExAdapter);    // slot 0
 diamond.addSwapAdapter(oneInchAdapter);   // slot 1
 diamond.addSwapAdapter(uniV3Adapter);     // slot 2
-diamond.addSwapAdapter(balancerV2Adapter); // slot 3
 ```
 
 **Phase 7b.1 — multi-venue liquidity** (`AdminFacet`):
@@ -432,80 +456,35 @@ A future `test/OraclePolicyReadback.t.sol` should encode all of these
 as fork-CI gates. Until then, use the deploy script's verification
 log as the artifact.
 
-### 6.2 Aggregator adapter Settler-rotation (added 2026-05-08)
+### 6.2 Replacing an aggregator adapter
 
-The `ZeroExAggregatorAdapter` instance registered in slot 0 of the
-swap-adapter chain (per §6.1) carries an internal allowlist of legal
-0x Settler call destinations. 0x rotates Settler addresses with each
-release and varies them by route type, which means this allowlist
-becomes a recurring governance action — NOT a one-time deploy
-config — for the lifetime of the protocol.
+`ZeroExAggregatorAdapter` and `OneInchAggregatorAdapter` each approve and
+call one fixed contract (Deployment Runbook, "Aggregator adapter
+construction"). They have no owner, no settings and nothing to rotate. A
+new 0x Settler release needs no action: the AllowanceHolder the adapter
+calls passes each sale on to the Settler its quote names.
 
-**Why governance and not direct-EOA**: each adapter inherits OpenZeppelin
-`Ownable2Step`; its owner is the per-chain `<CHAIN>_TIMELOCK_ADDRESS`
-established by §2–4 of this runbook. `DeploySwapAdapters` creates each
-adapter owned by the Diamond's owner (never the deploying key), and the
-handover moves it to the Timelock with every other owned contract; the
-handover gate fails while any registered adapter is owned by anyone else
-(#2743). Rotation calls therefore go through
-the same propose-schedule-execute flow as every other privileged
-diamond mutation, not via an operator hot key.
+**When it is needed.** Only when a venue moves the contract itself: 0x
+moves its AllowanceHolder, or 1inch ships a new router. Then every quote
+names a target the adapter refuses, each attempt on that route reverts
+`SwapTargetNotAllowed(<target>)`, and `LibSwap.swapWithFailover` sells
+through the next adapter. Nothing is lost and nothing needs a pause; the
+route is dead until it is replaced.
 
-**Recurring action — when 0x ships a new Settler:**
-
-1. **Detect.** The keeper bot's swap fetcher will start surfacing a
-   new `transaction.to` value in fresh `/swap/allowance-holder/quote`
-   responses. Until the new address is added to the allowlist, the
-   on-chain `triggerLiquidation` path through 0x reverts with
-   `SwapTargetNotAllowed(<newSettler>)` and `LibSwap.swapWithFailover`
-   falls through to the next adapter (1inch, then UniV3, then
-   Balancer V2). The protocol stays live; only the 0x leg is
-   degraded.
-2. **Propose.** Schedule a Timelock call against the affected
-   adapter (slot 0 of the Diamond's `getSwapAdapters()`, which is the
-   record of the registered adapters; `addresses.json` does not carry
-   them). The call is the
-   adapter's own `addSwapTarget(<newSettler>)`, NOT a diamond
-   selector.
-3. **Wait the required wait** (the standard wait; the adapter is not on
-   the restart list), then execute.
-4. **Verify.** Read `swapTargetAllowed(<newSettler>) == true` and
-   `swapTargetCount > prior` on the adapter. Re-trigger one stale
-   quote through the 0x path on a low-stakes loan to confirm the
-   liquidation now lands on slot 0 instead of falling through.
-5. **(Optional) deprecate the old Settler.** When 0x marks an old
-   Settler as deprecated AND the operator has confirmed no in-flight
-   quotes still reference it (a few minutes of stale-quote tail is
-   normal), schedule `removeSwapTarget(<oldSettler>)`. The adapter
-   refuses to remove the LAST allowlisted entry — deprecation always
-   requires `addSwapTarget` to land first.
-
-**One-time action — initial Settler seed at deploy time:**
-already covered in the Deployment Runbook's "Aggregator adapter
-construction — allowanceTarget split" section. The seed is set in
-the constructor; this Governance section covers what happens
-afterwards.
-
-**1inch adapter rotation**: not currently expected. 1inch v6 uses a
-single AggregationRouterV6 address (`0x111111125421cA6dc452d289314280a0f8842A65`,
-identical on every chain). If 1inch ever ships a v7 with a new
-router, the same `addSwapTarget` / `removeSwapTarget` flow applies
-on the `OneInchAggregatorAdapter` instance.
-
-**`allowanceTarget` rotation: not possible.** That field is immutable
-on each adapter. If 0x ever moves the canonical AllowanceHolder
-address (it hasn't and would be a multi-month telegraphed migration),
-the response is to deploy a fresh `ZeroExAggregatorAdapter` against
-the new AllowanceHolder, register it in the diamond via
-`AdminFacet.addSwapAdapter`, and remove the old slot via
-`AdminFacet.removeSwapAdapter` — i.e. a swap-adapter-chain rotation,
-not a per-adapter mutation.
-
-**Privileged-actions table (delta from §"Model recap"):**
-
-| Role | Path | Delay | Adds |
-|---|---|---|---|
-| Owner (Governance Safe) | via Timelock | 7 days (the standard wait) | `ZeroExAggregatorAdapter.addSwapTarget(...)`, `ZeroExAggregatorAdapter.removeSwapTarget(...)`, equivalent on `OneInchAggregatorAdapter` |
+1. **Confirm.** Run `contracts/script/check-aggregator-targets.mjs`. It
+   names the address the live quote asks for. Confirm that address in the
+   venue's own published documentation before anything else: this contract
+   will be approved for sale proceeds' input, so a quote alone is not
+   enough.
+2. **Deploy** a new adapter with the confirmed address. Anyone may deploy
+   it; it does nothing until the Diamond registers it.
+3. **Schedule** on the Diamond, through the Timelock,
+   `AdminFacet.addSwapAdapter(<new>)` and
+   `AdminFacet.removeSwapAdapter(<old>)`, then wait the required wait and
+   execute. This is the same wait the old per-adapter list needed.
+   To take the old route out of use sooner, disable it with
+   `AdminFacet.setSwapAdapterDisabled(<old>, true)`.
+4. **Verify.** Run the check again: exit 0.
 
 ### 6.3 Internal-liquidation match path bring-up (added 2026-05-15)
 
@@ -515,23 +494,26 @@ every fresh deploy. To enable per chain after audit sign-off:
 
 | Step | Action | Why |
 |---|---|---|
-| 1 | Confirm `getInternalMatchConfigBundle()` returns `(false, 200, 100)` post-deploy — defaults landed. | Sanity check that the new selectors are cut into the diamond and the storage slots zero-resolve to library defaults. |
-| 2 | Confirm `getTierLiquidationLtvBps()` returns `(9000, 8500, 8000)` post-deploy. | Per-tier liquidation thresholds replaced the retired per-asset `liqThresholdBps` in PR2; verify the defaults stuck. |
+| 1 | Confirm `getInternalMatchConfigBundle()` returns `(false, 150, false)` post-deploy — defaults landed. | Sanity check that the new selectors are cut into the diamond and the storage slots zero-resolve to library defaults. |
+| 2 | Confirm `getTierLiquidationLtvBps()` returns `(7500, 8000, 8500)` post-deploy. | Per-tier liquidation thresholds replaced the retired per-asset `liqThresholdBps` in PR2; verify the defaults stuck. |
 | 3 | Ensure keeper-bot deploy (`vaipakam-keeper-bot`) is live on this chain with the `internalMatcher` detector running. | The kill-switch alone enables the path; without a bot, no matches fire. |
 | 4 | Governance Safe schedules `timelock.schedule(diamond, 0, setInternalMatchEnabled(true), 0, salt, <the standard wait>)`. | Same delayed flow as every other tunable post-handover. |
 | 5 | Once that wait has passed: Safe executes. `InternalMatchEnabledSet(true)` event emits. | Bots' next tick picks it up and starts matching eligible pairs. `apps/keeper`'s own matcher picks it up only while that keeper is running on its machine and armed (`KEEPER_ENABLED`; see [`KeeperMachine.md`](KeeperMachine.md) §5). The separate `vaipakam-keeper-bot` deployment from step 3 does not depend on it; if neither is running, enablement produces no matches at all and step 6 will read as a failed rollout rather than a stopped bot. |
-| 6 | Monitor `InternalMatchExecuted` event volume + matcher wallet balances for one week. | Validate the match rate is non-zero and the priority window is producing the expected 1% saving per leg. |
-| 7 | Optional follow-up: tune the priority window or incentive via `timelock.schedule(setInternalMatchConfig(window, incentive))`. | Only after a week of baseline data. Stay inside the `[0,500]` window cap + `[0,300]` incentive cap. |
+| 6 | Monitor `InternalMatchExecuted` event volume + matcher wallet balances for one week. | Validate the match rate is non-zero. |
+| 7 | Optional follow-up: tune the incentive via `timelock.schedule(setInternalMatchConfig(incentive))`. | Only after a week of baseline data. Stay inside the `[0,300]` incentive cap. |
 
-**What stays the same after enablement**: external `triggerLiquidation` still callable at LTV ≥ `loan.liquidationLtvBpsAtInit + window`. The internal path is additive, not a replacement — when no match candidate exists, the loan deteriorates through the priority window and external takes over as before.
+**What stays the same after enablement**: a match happens only when somebody
+names the loans in `triggerInternalMatchLiquidation`. Liquidation, default and
+claim keep their own routes and never look for a match; a matcher bot tries the
+match first and then the loan's normal route.
 
 **Tunable knobs added in PR2 + PR3** (all ADMIN_ROLE, timelock-gated post-handover):
 
 | Setter | Range | Default |
 |---|---|---|
-| `setTierLiquidationLtvBps(t1, t2, t3)` | each `[5000, 9500]`; `t1 ≥ t2 ≥ t3` enforced | 9000 / 8500 / 8000 |
+| `setTierLiquidationLtvBps(t1, t2, t3)` | `[6500, 8000]` / `[7500, 8500]` / `[8000, 8800]`; `t1 ≤ t2 ≤ t3` enforced | 7500 / 8000 / 8500 |
 | `setInternalMatchEnabled(bool)` | — | `false` |
-| `setInternalMatchConfig(windowBps, incentiveBps)` | window `[0, 500]`, incentive `[0, 300]` | 200, 100 |
+| `setInternalMatchConfig(incentiveBps)` | `[0, 300]` | 150 |
 
 ## Day-to-day operations after handover
 
@@ -549,32 +531,43 @@ Users observe every queued admin action via the `CallScheduled` and
 `CallExecuted` events on the Timelock contract. A public subgraph /
 dashboard surfacing these is recommended but not strictly required.
 
-#### Fee retunes apply PROSPECTIVELY (#957)
+#### Fee changes: rises wait, and no open loan is re-priced (#957, #4525)
 
-`ConfigFacet.setTreasuryFeeBps(treasuryFeeBps)` and
-`FeeLevelsFacet.setLoanInitiationFee(firstPeriodBps, firstPeriodDays, yearlyBps)`
-(#4226) — like the
-loan-admission Health-Factor floor — is **snapshotted onto each loan at
-origination**. A retune therefore affects **only loans created after it lands**;
-every already-open loan keeps settling at the treasury-fee and initiation-fee
-rates it was born under (`Loan.treasuryFeeBpsAtInit` /
-`loanInitiationFeeBpsAtInit`, resolved via `LibVaipakam.effectiveTreasuryFeeBps`).
-Operationally this means:
+The rule, the setters and their bounds are in
+`AdminConfigurableKnobsAndSwitches.md`, "When a fee change applies".
+Operationally:
 
-- A treasury-fee change does **not** retroactively re-price the interest
-  split of the open book — do not expect settlement revenue on existing
-  loans to move when the knob changes; the effect ramps in only as new
-  loans originate.
-- There is **no migration or sweep** to apply a new rate to open loans, and
-  none should be attempted — the snapshot is the guarantee to counterparties
-  who reviewed the offer.
-- The snapshot is taken when the *accept transaction executes*, not when the
-  offer is signed, so a retune landing between a counterparty signing and the
-  accept being included still applies to that new loan. Only *post-origination*
-  retunes are neutralised. If a retune must be coordinated with in-flight
-  signings, pause the affected offer surface first.
-- Pre-#957 loans (none on a fresh mainnet deploy) carry a zero snapshot and
-  fall back to the live knob.
+- A rise is announced when the Timelock executes the call and applies 30
+  days later by itself. Nothing has to be sent on the date.
+- A cut applies when the call executes. Send it the ordinary way, never
+  by the urgent route.
+- To withdraw an announced rise, set the figure that is in force again,
+  or any lower one.
+- Every loan records its fees when it opens. A change affects only loans
+  opened after it applies, so do not expect settlement revenue on open
+  loans to move. A sale of the lender's side can lower a loan's figures
+  to the ones in force; nothing raises them.
+- There is no migration or sweep to bring a new rate to open loans, and
+  none should be attempted.
+- What counts is when the *accept transaction executes*, not when the
+  offer was signed. A signed offer carries the most the opening fee may
+  be, so a rise can make a standing signed offer unfillable.
+
+### Changing the sequencer feed (Base, Arbitrum, OP Mainnet)
+
+The price guard's `SequencerFeed` setting changes by `proposeChange`, then
+`executeChange` once the delay is over. It may be changed at any time, also
+during an outage or its recovery hour: the change first takes the outgoing
+feed's rounds into the platform's own outage record, so an outage that feed
+knows of keeps its place in late fees, in ends of grace and in the wait
+before prices are used.
+
+1. Just before `executeChange`, call `record()` on the guard's
+   `SEQUENCER_RECORD()` until it returns `changed = false`. Anyone may call it.
+2. Call `executeChange`, within 14 days of the end of the delay; later the
+   change has lapsed and has to be proposed again. It is refused with `FeedRoundsNotRecorded` while
+   rounds of the outgoing feed are still not taken in; call `record()` again,
+   then retry. A feed that cannot be read holds nothing up.
 
 ### Contract change → public keeper-bot sync (Phase 9.A)
 
@@ -624,6 +617,9 @@ Guardian Safe directly calls `pause()` on the relevant contract:
   `VPFIMirrorToken.pause()` — halts send and receive legs on every
   cross-chain contract carrying `GuardianPausable`.
 
+When only one network or one purpose is the problem, close just that:
+"Shutting one network off" below.
+
 No schedule / delay — the call lands inside one block. Pause event
 emitted on-chain; off-chain alerting should trigger a broader
 incident-response runbook.
@@ -661,7 +657,10 @@ even for the gap between the deploy and the handover.
    - a sanctions oracle that answers `isSanctioned` and `listedByOwnList`;
    - the declared WETH, an 18-decimal token contract, which the Diamond's
      own oracle prices from the ETH reference feed right now;
-   - an enabled swap adapter that answers `adapterName()`;
+   - two enabled swap adapters that answer `adapterName()`, at least one of
+     which sells without a quote from an outside service
+     (`IOnChainVenue.sellsWithoutOutsideQuote`), so one venue can be stopped
+     and sales still run; a testnet needs one enabled adapter of any kind;
    - VPFI routed through the declared pool, governed by the Diamond's
      owner: the chain's CCIP `TokenAdminRegistry`
      (`CCIP_TOKEN_ADMIN_REGISTRY`) must map the VPFI token the Diamond
@@ -845,13 +844,86 @@ The Pauser Safe can cancel the queued launch like any other operation.
 
 ### Incident response — unpause
 
-Unpause goes through the Timelock on the restart wait (48h) when the
-operation holds only the Diamond's restart calls. A batch that also
-unpauses the cross-chain contracts is not on the restart list and waits
-the standard wait, unless the Pauser Safe approves it as urgent first.
+Print the operation with `POST_HANDOVER=1 bash
+contracts/script/pause-all-chains.sh --unpause-calldata` (each chain's RPC
+must be set). It reads the pause in force on every contract and writes one
+operation that names them all, with the wait the Timelock asks for: the
+restart wait (48h) when only the Diamond is paused, the standard wait when a
+cross-chain contract is in it, unless the Pauser Safe approves the operation
+as urgent first. It writes nothing when a pause can't be read.
+
+Queue it once the pause is in place. If any of those contracts is unpaused
+and paused again before it runs, it reverts (`PauseEpochMoved`,
+`PauseCountMoved`): cancel it and print a new one. The Diamond's unpause is
+also refused while the platform has never been launched (`NotLaunched`; the
+named test networks excepted), so the first unpause is always the launch
+step's.
+
 Recovery cannot race the incident team. A surgical fix (facet upgrade,
 parameter change) waits the standard wait, or 48h once the Pauser Safe
 has approved that exact operation as urgent; then unpause.
+
+### Shutting one network off
+
+Use this when one network can't be trusted: its nodes, its sequencer or our
+contracts on it. A call sent to that network may never land, and what it sends
+is what can't be believed, so **the network is closed on every other network**,
+with two calls on each. Both are the Pauser Safe's, with no wait:
+
+| Call | What it stops |
+| --- | --- |
+| `CcipMessenger.closeLane(<chain id>)` | every message and token to and from that network |
+| `VpfiPoolRateGovernor.closeLane(<ccip selector>)` | VPFI moved to and from it by the token pool, which does not pass through the messenger |
+
+Everything else on those networks goes on, with one exception to handle by
+hand: **the daily reward figures.** Base sends them to every network in one
+call (`RewardBroadcastFacet.broadcastGlobal`), and that call is refused while
+one of its networks is closed. Send the day to each other network on its own
+(`broadcastGlobalTo`, open to anyone who pays the message fee) until the lane
+is open again. Nothing is lost meanwhile. A send to a closed network is
+refused by name before a token or a fee is taken. A delivery from it is kept
+by CCIP as failed, and anyone can run it again once the lane is open.
+
+1. Print the calls: `bash contracts/script/close-network.sh <slug>`. It lists
+   both calls for every other network of the same kind (main or test) and
+   sends nothing. Sign them, one Safe per network.
+2. Confirm: `bash contracts/script/close-network.sh <slug> --check`. It fails
+   while one is still open or could not be read, and prints the count of each
+   closing. Keep those counts. A mirror's pool has a lane to Base only, so for
+   another mirror there is no token lane there to close; the check says so.
+3. If the network can still be reached, pause it as well
+   (`pause-all-chains.sh`). That comes second, because it may not work.
+
+**One purpose on every network** is closed with
+`CcipMessenger.closeChannel(<channel id>)`, also the Pauser Safe's: reward
+reports, reward budget, buyback or VPFI returns, each on its own. Close it on
+each network where it must stop.
+
+**Opening is the Timelock's**, with the standard wait, and each call names the
+closing it ends:
+
+- `CcipMessenger.openLane(<chain id>, <count>)`
+- `VpfiPoolRateGovernor.openLane(<selector>, <count>, <outbound limit>, <inbound limit>)`
+- `CcipMessenger.openChannel(<channel id>, <count>)`
+
+If the Pauser Safe closes it once more while the opening waits, the opening
+reverts (`ClosingCountMoved`): cancel it and queue a new one with the new
+count. Closing something already closed is therefore a way to say "not yet".
+Settings (selector, messenger, peer, handler) don't open a closed lane, nor
+does running the wiring step again, and the governor refuses new limits for a
+closed token lane (`TokenLaneClosed`). Two things about the token lane when the
+pool itself changes: a lane taken out of the pool can't be opened; take its
+closing off the list with
+`VpfiPoolRateGovernor.dropLane(<selector>, <count>)`. And a lane added to the
+pool again (`applyChainUpdates`, the Timelock's) starts with the limits named
+in that call, not through the governor: if it must stay shut, close it again
+right after. After the opening, run the failed
+deliveries again in CCIP. Include the failed tier messages: the contract counts
+those lanes as served and does not send them again, so without this step that
+network keeps the old fee tiers.
+
+The launch check reads a closed token lane as a difference, so a network with
+one is not reported as ready.
 
 ### Rotating a Safe signer
 
@@ -931,6 +1003,42 @@ attacker queues in the first window; if it does nothing, those operations run
 after one delay, exactly as they would with no canceller at all. Treat
 any queued `revokeRole(CANCELLER_ROLE, …)` the incident team did not plan as an
 incident.
+
+### Changing the governance wallet (planned)
+
+What the old wallet still has waiting ends with its role: an operation
+counts only under the grant of `PROPOSER_ROLE` it was queued under. Also a
+change waiting in the registry, the withdrawal limit settings, the vault code
+beacon or the position tokens ends when THEIR owner changes; the owner is the
+Timelock, so a change of the wallet in front of it leaves those alone. Order:
+
+1. Queue and run `grantRole(PROPOSER_ROLE, <new>)` and
+   `grantRole(CANCELLER_ROLE, <new>)` on the Timelock from the old wallet.
+2. From the new wallet, queue again everything that is still wanted, with a
+   new salt (the old id stays used until it is cancelled).
+3. Cancel from the old wallet what the new one queued again, and what is not
+   wanted any more.
+4. Queue and run `revokeRole(PROPOSER_ROLE, <old>)` and the revoke of its
+   `CANCELLER_ROLE`. Anything it left is void from then on, also if it is
+   granted the role again; `getPendingProposals` marks such an entry and
+   anyone may remove it from the list with `clearVoid(id)`.
+
+The Timelock refuses to lose its last proposer (`LastRoleHolder`), so step 4
+can't come before step 1.
+
+If the wallet is compromised, the order is different. The Pauser Safe vetoes
+every operation the wallet queues that the team did not plan, each one before
+its wait ends. The replacement is granted `PROPOSER_ROLE` and
+`CANCELLER_ROLE`, and the old wallet loses both, in ONE `scheduleBatch`, so
+there is no moment with both or with neither. A proposer can cancel any
+waiting operation, its own removal included; until the removal runs, the veto
+is what keeps every other operation from running. So a network never has only
+one key with a veto.
+
+### Native coin sent with `execute`
+
+Send exactly the value the operation names. The Timelock keeps anything above
+it, and only a queued operation can take it out again.
 
 ### Bumping the Terms of Service
 
@@ -1208,6 +1316,11 @@ with no end date.
   opening step refuses `NetworkClosing`; the passes that back a close-out
   step keep running. The app stops offering transfers of the platform token
   into the network.
+- **Taking it back:** read `getNetworkClosingCount()` and queue
+  `reopenNetworkIfClosingCount(<count>)` through the timelock (the standard
+  wait). It reopens the network only if nobody has switched it to Closing
+  since. A plain `setNetworkClosing(false)` names no closing, so it would
+  also undo a later one; use it only when that is what is meant.
 - **Readback:** the closing view reads on, and the next launch check prints
   `LAUNCH_CHECK_NETWORK=closing: open loans N, open offers M, earliest closed
   <day>|ok`. The earliest day is the latest grace end among the open loans,
@@ -1409,13 +1522,9 @@ closed 2026-08-26, re-verified in the tree 2026-09-01): recovery resolves
 through `LibLenderYieldFeeHost.resolve(..., ownerOf(lenderTokenId), ...)`
 and `RefinanceFacet` resolves `settlingLender` from `ownerOf`.
 
-**Partial liquidation was worse than the others** and is also fixed: it
-deposited the lender share to `loan.lender` and wrote no claim record, so on
-a transferred position the previous lender kept the proceeds outright. It now
-pays through the #998 S10 Class B host, which resolves `ownerOf` itself and
-freezes fail-closed for a flagged holder — `RiskFacet` records outright that
-paying the stale `loan.lender` "was the original bug". It still writes no
-claim record, which is precisely why the host must pay the holder directly.
+**Partial liquidation is gone.** A liquidation that leaves the loan open is a
+part sale the contract itself decides on; it holds the lender's part for the
+lender position's holder.
 
 **What this step still requires is unchanged, and it is not the card:**
 confirm the DEPLOYED bytecode on THIS Diamond carries those fixes. A closed
@@ -1490,18 +1599,6 @@ What remains is the readback itself, which was always the substantive half:
 confirm the DEPLOYED bytecode of the named facets is the fixed version on THIS
 Diamond. A closed card is evidence about the repository, never about a
 particular deployment.
-
-**One requirement survives ANY supersession, and it is inside the recovery
-family, so it is easy to lose here.** The partial-liquidation PAYOUT re-key is
-not a discount matter — it is misrouted principal and interest, with no claim
-record for the current holder to recover through — so a decision about whether
-recovered interest earns the Full bump has no bearing on it. Even on the
-superseded branch, require `RiskFacet` bytecode in which
-`triggerPartialLiquidation` pays or parks for `ownerOf(lenderTokenId)`. Passing
-this step without it leaves the previous lender holding the proceeds of a
-transferred position. Without this branch a granted supersession
-would leave `feeEntitlementEnabled` blocked forever by a readback that can never
-be satisfied.
 
 ```
 ConfigFacet.setFeeEntitlementEnabled(true)      # ADMIN_ROLE
@@ -1899,6 +1996,7 @@ enumerate it and read all of it back:
 | | reward-BUDGET channel peers | **no — read them** |
 | | `channelOf` / `handlerOf` | yes, above |
 | | `channelOfPeer` (the REVERSE index) | **no — read it** |
+| | `laneClosing(chainId)` / `channelClosing(channelId)`: neither closed | **no — read them** |
 | `vpfiTokenPool` | `getRateLimitAdmin()` | **no — read it** |
 | | `isSupportedChain(selector)` per lane | **no — read it, and see below** |
 | | `getRemotePools(selector)` both ends | **no — read it, and see below** |
@@ -1909,6 +2007,7 @@ enumerate it and read all of it back:
 | | its own `owner()` + event-log rule | **no — see the pair note below** |
 | `VpfiPoolRateGovernor` (cont.) | `owner()`, `pendingOwner()`, implementation | **no — see the pair note below** |
 | `VpfiPoolRateGovernor` | `pool()` | **no — read it, and see below** |
+| | `laneClosing(selector)` per lane: not closed | **no — read it** |
 | `CcipMessenger` (cont.) | `getRouter()` (the ADAPTER's) | **no — read it, and see below** |
 | *all three* | `owner()`, `pendingOwner()` | **no — read them** |
 | | `guardian()` | **no — read it** |
@@ -1983,20 +2082,11 @@ What each of the newly-required ones costs if it is wrong:
   Diamond. "Channel peers" as a single line covered one channel and read as
   covering both.
 - **`channelOfPeer[remoteChainId][peer]` for every forward peer**, and not just
-  the forward `channelPeerOf` entries the topology pass already compared. The
-  reverse index was APPENDED to this contract, so on a proxy upgraded from the
-  earlier implementation it starts EMPTY while the forward map is fully
-  populated — and until `backfillChannelPeerIndex` has run over every pair, the
-  one-peer-to-one-channel invariant `setChannelPeer` advertises does not hold:
-  its duplicate check reads an empty reverse entry and admits an address that is
-  already another channel's live peer. A rotation performed during this ceremony
-  can therefore bind a live peer to a second channel and leave one lane
-  rejecting messages. The contract is explicit that completeness here is the
-  OPERATOR's, because mappings are not enumerable and it cannot discover its own
-  configured pairs: derive the pair list from this proxy's `ChannelPeerSet`
-  event log, not from memory, and confirm
-  `channelOfPeer[remoteChainId][peer] == channelId` for each. Three deployments
-  are already in that state.
+  the forward `channelPeerOf` entries the topology pass already compared.
+  `setChannelPeer` writes both together, so they should always agree; the read
+  proves it. The contract can't list its own pairs: derive the pair list from
+  this proxy's `ChannelPeerSet` event log, not from memory, and confirm
+  `channelOfPeer[remoteChainId][peer] == channelId` for each.
 - **`getRateLimitAdmin()` on the live registry-selected pool**, against the
   verified `VpfiPoolRateGovernor`. `setChainRateLimiterConfig(s)` authorises
   `s_rateLimitAdmin` **or** the owner, and `ConfigureCcip` deliberately points
@@ -2887,7 +2977,9 @@ Two mechanical facts that survive whatever branch is taken:
   `DeployTimelock.s.sol` defaults `TIMELOCK_EXECUTOR` to `address(0)`, so anyone
   may execute once the delay expires. Scheduling late and watching for trouble
   is not a mitigation: cancellation cannot outrun an attacker who executes the
-  ready operation themselves.
+  ready operation themselves. An unpause that names its
+  pause (`unpauseIfPauseCount(uint64)`) stops working only once that pause has
+  been lifted and a new one placed, so it is no mitigation here either.
 
 Whether or not the pause is used:
 
@@ -3398,7 +3490,7 @@ the plan-stage prose above, this subsection governs. Full detail:
 **Conversion — `TreasuryFacet.convertTreasuryAsset(tokenIn, perTargetCalls, minOuts)`.**
 One input asset per call (a keeper loops off-chain). The target
 allocation is the governance-configurable `s.treasuryConvertTargets`
-list — set atomically by `ConfigFacet.setTreasuryConvertTargets`,
+list — set atomically by `TreasuryFacet.setTreasuryConvertTargets`,
 which is the single lever for **add / remove / reweight** a reserve
 asset and validates `Σ bps == 10000` on every write (1–8 entries, no
 zero address, no duplicates). Eligibility (USD-value OR max-interval)

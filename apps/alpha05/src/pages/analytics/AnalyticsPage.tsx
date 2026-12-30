@@ -103,6 +103,13 @@ export function AnalyticsView({
  *  one when the protocol answered with none, or the stated failure when the
  *  name could not be read (never conflated with "not set"). */
 function useUnit(f: ProtocolFigures) {
+  const { format } = useCopy();
+  const { unit, value } = useNamedUnit(f);
+  // A total that leaves out an amount nothing could value is a lower bound.
+  return { unit, value, least: (v: bigint, unvalued: bigint) => (unvalued > 0n ? format('analytics.atLeast', { value: value(v) }) : value(v)) };
+}
+
+function useNamedUnit(f: ProtocolFigures) {
   const { text, format } = useCopy();
   // Significant digits below one, "≈" when any digit was dropped, so a
   // small real amount never reads as zero (RB-FUNDS).
@@ -233,11 +240,11 @@ function Activity({ f }: { f: ProtocolFigures }) {
         <Row label={text('analytics.averageRate')} testId="analytics-average-rate">
           {s ? rate(s.averageRateBps, 'analytics.rate') : unread(f.stats)}
         </Row>
+        <Row label={text('analytics.defaultRate')} testId="analytics-default-rate">
+          {s ? rate(s.defaultRateBps, 'analytics.rate') : unread(f.stats)}
+        </Row>
       </dl>
       <p className="tier-b">{text('analytics.usersWhat')}</p>
-      <p className="tier-a" data-testid="analytics-no-default-rate">
-        {text('analytics.noDefaultRate')}
-      </p>
     </section>
   );
 }
@@ -245,11 +252,12 @@ function Activity({ f }: { f: ProtocolFigures }) {
 function OpenLoans({ f }: { f: ProtocolFigures }) {
   const { text, format } = useCopy();
   const unread = useUnread();
-  const { unit, value } = useUnit(f);
+  const { unit, least } = useUnit(f);
   const l = f.locked.ok ? f.locked.value : null;
   const h = f.health.ok ? f.health.value : null;
   let ratio: string | null = null;
-  if (h) {
+  if (h && h.unvalued > 0n) ratio = text('analytics.utilizationPartial');
+  else if (h) {
     const r = rateOrNone(h.utilizationBps, h.collateral);
     ratio = r.kind === 'none' ? text('analytics.utilizationNone') : format('analytics.rate', { rate: formatBps(r.bps) });
   }
@@ -259,10 +267,10 @@ function OpenLoans({ f }: { f: ProtocolFigures }) {
       <p className="tier-a">{format('analytics.openValuedNow', { unit })}</p>
       <dl className="facts" data-testid="analytics-locked">
         <Row label={text('analytics.lockedTotal')} testId="analytics-locked-total">
-          {l ? value(l.total) : unread(f.locked)}
+          {l ? least(l.total, l.unvalued) : unread(f.locked)}
         </Row>
-        <Row label={text('analytics.lockedPrincipal')}>{l ? value(l.total - l.erc20Collateral) : unread(f.locked)}</Row>
-        <Row label={text('analytics.lockedCollateral')}>{l ? value(l.erc20Collateral) : unread(f.locked)}</Row>
+        <Row label={text('analytics.lockedPrincipal')}>{l ? least(l.total - l.erc20Collateral, l.unvalued) : unread(f.locked)}</Row>
+        <Row label={text('analytics.lockedCollateral')}>{l ? least(l.erc20Collateral, l.unvalued) : unread(f.locked)}</Row>
         <Row label={text('analytics.nftLoans')} testId="analytics-nft-loans">
           {l ? l.nftCollateralLoans.toString() : unread(f.locked)}
         </Row>
@@ -278,7 +286,7 @@ function OpenLoans({ f }: { f: ProtocolFigures }) {
 function Lifetime({ chain, f }: { chain: SupportedChain; f: ProtocolFigures }) {
   const { text, format } = useCopy();
   const unread = useUnread();
-  const { unit, value } = useUnit(f);
+  const { unit, value, least } = useUnit(f);
   const s = f.stats.ok ? f.stats.value : null;
   const a = f.assets.ok ? f.assets.value : null;
   const assetRows = a !== null && a.rows.length > 0 ? (
@@ -296,10 +304,10 @@ function Lifetime({ chain, f }: { chain: SupportedChain; f: ProtocolFigures }) {
         <p className="tier-a">{format('analytics.lifetimeValuedNow', { unit })}</p>
         <dl className="facts" data-testid="analytics-lifetime">
           <Row label={text('analytics.lifetimeLent')} testId="analytics-lifetime-lent">
-            {s ? value(s.volumeLent) : unread(f.stats)}
+            {s ? least(s.volumeLent, s.unvalued) : unread(f.stats)}
           </Row>
           <Row label={text('analytics.lifetimeInterest')} testId="analytics-lifetime-interest">
-            {s ? value(s.interestPaid) : unread(f.stats)}
+            {s ? least(s.interestPaid, s.unvalued) : unread(f.stats)}
           </Row>
         </dl>
         {s && a && <Parts rows={a.rows} meta={a.meta} lent={s.volumeLent} interest={s.interestPaid} />}
@@ -373,7 +381,7 @@ function AssetCard({ explorer, r, meta, value }: { explorer: string; r: AssetLif
 function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigures }) {
   const { text, format } = useCopy();
   const unread = useUnread();
-  const { unit, value } = useUnit(f);
+  const { unit, least } = useUnit(f);
   const rates = f.feeRates.ok ? f.feeRates.value : null;
   const t = f.treasury.ok ? f.treasury.value : null;
   const custody = f.custody.ok ? f.custody.value : null;
@@ -392,6 +400,7 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
                 first: formatBps(rates.loanStartFee.firstPeriodBps),
                 firstDays: rates.loanStartFee.firstPeriodDays.toString(),
                 year: formatBps(rates.loanStartFee.yearlyBps),
+                limit: formatBps(rates.loanStartFee.yearlyLimitBps),
               })
             : unread(f.feeRates)}
         </Row>
@@ -399,10 +408,10 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
       <p className="tier-a">{format('analytics.feesValued', { unit })}</p>
       <dl className="facts" data-testid="analytics-fees-collected">
         <Row label={text('analytics.feesSince')} testId="analytics-fees-since">
-          {t ? value(t.feesSinceStart) : unread(f.treasury)}
+          {t ? least(t.feesSinceStart, t.unvalued.sinceStart) : unread(f.treasury)}
         </Row>
-        <Row label={text('analytics.feesDay')}>{t ? value(t.feesLastDay) : unread(f.treasury)}</Row>
-        <Row label={text('analytics.feesWeek')}>{t ? value(t.feesLastWeek) : unread(f.treasury)}</Row>
+        <Row label={text('analytics.feesDay')}>{t ? least(t.feesLastDay, t.unvalued.lastDay) : unread(f.treasury)}</Row>
+        <Row label={text('analytics.feesWeek')}>{t ? least(t.feesLastWeek, t.unvalued.lastWeek) : unread(f.treasury)}</Row>
       </dl>
       <p className="tier-b">{format('analytics.feesWindowCap', { limit: FEE_WINDOW_SCAN_LIMIT.toLocaleString('en-US') })}</p>
       <WhyLink summaryKey="analytics.feesWhySummary" detailKey="analytics.feesWhy" />
@@ -428,7 +437,7 @@ function FeesAndTreasury({ chain, f }: { chain: SupportedChain; f: ProtocolFigur
       </p>
       <dl className="facts" data-testid="analytics-held">
         <Row label={text('analytics.held')} testId="analytics-held-value">
-          {t ? value(t.heldOnOpenLoanAssets) : unread(f.treasury)}
+          {t ? least(t.heldOnOpenLoanAssets, t.unvalued.held) : unread(f.treasury)}
         </Row>
         <Row label={text('analytics.lastConversion')}>
           {f.convert.ok

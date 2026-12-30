@@ -1,3 +1,4 @@
+import { flowKey, type FlowScope, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect } from 'react';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { SupportedChain } from '../../chain/chains';
@@ -12,7 +13,7 @@ import { Notice } from '../../shared/ui/Notice';
 type Hex = `0x${string}`;
 
 /** The storage key of the borrowing a Repay all flow was opened for, per loan. */
-const openedKey = (loanId: bigint) => `position.repayAll.loan.${loanId.toString()}`;
+const openedKey = (scope: FlowScope, loanId: bigint) => flowKey('position.repayAll.loan', scope, loanId);
 
 /**
  * Whether a Repay all flow was opened from this loan's page: the card stays
@@ -21,7 +22,8 @@ const openedKey = (loanId: bigint) => `position.repayAll.loan.${loanId.toString(
  * are never hidden. Only opening a new flow needs the borrower role.
  */
 export function useRepayAllHeld(loanId: bigint): boolean {
-  const [opened] = useStoredValue<string>(openedKey(loanId));
+  const flowScope = useFlowScope();
+  const [opened] = useStoredValue<string>(openedKey(flowScope, loanId));
   return opened !== null;
 }
 
@@ -38,9 +40,10 @@ export function RepayAllCard({ loanId, chain, own, meta }: { loanId: bigint; cha
   const offer = read.data;
   // The borrowing a flow was opened for is kept per loan: once the parts are
   // repaid the loan counts in no borrowing, and the outcome must still show.
-  const [opened, setOpened] = useStoredValue<string>(openedKey(loanId));
+  const flowScope = useFlowScope();
+  const [opened, setOpened] = useStoredValue<string>(openedKey(flowScope, loanId));
   const borrowingId = opened !== null ? BigInt(opened) : offer !== null && offer.kind === 'borrowing' ? offer.borrowingId : 0n;
-  const key = repayAllKey(borrowingId);
+  const key = repayAllKey(flowScope, borrowingId);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   const inFlow = borrowingId !== 0n && (open === true || holdsFlow(entry.phase));

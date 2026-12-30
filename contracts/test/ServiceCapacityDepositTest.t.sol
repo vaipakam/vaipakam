@@ -6,6 +6,7 @@ import {ERC1967Proxy} from "@openzeppelin/contracts/proxy/ERC1967/ERC1967Proxy.s
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {VPFIToken} from "../src/token/VPFIToken.sol";
 import {VPFITokenFacet} from "../src/facets/VPFITokenFacet.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ServiceCapacityFacet} from "../src/facets/ServiceCapacityFacet.sol";
@@ -35,7 +36,7 @@ contract ServiceCapacityDepositTest is SetupTest {
     event CapacityDepositWithdrawn(
         uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, address token, uint256 amount, uint256 postBalance, uint256 eligibleAfter
     );
-    event CapacityDepositParked(uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, uint256 requested, uint256 parkedRequest);
+    event CapacityDepositParked(uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, uint256 requested, uint256 parkedRequest, uint256 postBalance, uint256 eligibleAfter);
     event CapacityDepositParkReleased(
         uint8 indexed role, address indexed operator, uint64 indexed rotationEpoch, address token, uint256 paid, uint256 postBalance, uint256 eligibleAfter
     );
@@ -235,13 +236,15 @@ contract ServiceCapacityDepositTest is SetupTest {
         _post(SOLVER, 10e18);
         AdminFacet(address(diamond)).pause();
         _approve(1e18);
+        assertEq(_refusal(1e18), LibServiceCapacity.POST_PAUSED, "the preview names the pause");
         vm.prank(op);
-        vm.expectRevert();
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
         _f().postCapacityDeposit(SOLVER, 1e18, _bind());
         vm.prank(op);
         vm.expectRevert();
         _f().withdrawCapacityDeposit(SOLVER, 1e18);
         AdminFacet(address(diamond)).unpause();
+        assertEq(_refusal(1e18), LibServiceCapacity.POST_OK, "and clears with it");
         (, uint256 paid) = _withdraw(SOLVER, 1e18);
         assertEq(paid, 1e18);
     }
@@ -277,10 +280,12 @@ contract ServiceCapacityDepositTest is SetupTest {
         MockSanctionsList m = _oracle();
         m.setSecondFlagged(op, true);
         _approve(1e18);
+        assertEq(_refusal(1e18), LibServiceCapacity.POST_SANCTIONED, "the preview asks the second screen too");
         vm.prank(op);
         vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, op));
         _f().postCapacityDeposit(SOLVER, 1e18, _bind());
         m.setSecondReverts(true);
+        assertEq(_refusal(1e18), LibServiceCapacity.POST_SANCTIONS_UNAVAILABLE, "and says when it cannot be read");
         vm.prank(op);
         vm.expectRevert(IVaipakamErrors.SanctionsOracleUnavailable.selector);
         _f().postCapacityDeposit(SOLVER, 1e18, _bind());
@@ -300,7 +305,7 @@ contract ServiceCapacityDepositTest is SetupTest {
         MockSanctionsList m = _oracle();
         m.setFlagged(op, true);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit CapacityDepositParked(SOLVER, op, 0, 12e18, 10e18);
+        emit CapacityDepositParked(SOLVER, op, 0, 12e18, 10e18, 10e18, 10e18);
         (uint8 status, uint256 paid) = _withdraw(SOLVER, 12e18);
         assertEq(status, LibServiceCapacity.STATUS_PARKED);
         assertEq(paid, 0, "nothing paid");

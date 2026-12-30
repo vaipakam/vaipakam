@@ -37,9 +37,8 @@
  * Response: pass-through of the aggregator's JSON body. Consumers read
  * `tx.to` + `tx.data` (packaged by the on-chain `AggregatorAdapterBase`
  * as `abi.encode(address swapTarget, bytes swapCalldata)`; the adapter
- * approves a separate immutable `allowanceTarget` and validates
- * `swapTarget` against an owner-managed allowlist, see the Deployment
- * Runbook's "Aggregator adapter construction — allowanceTarget split")
+ * approves and calls one fixed venue and refuses any other `swapTarget`,
+ * see the Deployment Runbook's "Aggregator adapter construction")
  * and `dstAmount` / `toAmount` for the expected output used to rank the
  * try-list.
  */

@@ -30,7 +30,9 @@ library LibRateReference {
         address r = LibVaipakam.storageSlot().protocolRegistry;
         if (r == address(0)) return (false, rr);
         address a = IProtocolRegistryReader(r).pointer(RegistryKeys.RATE_REFERENCE);
-        if (a == address(0) || a.code.length == 0) return (false, rr);
+        // Only the zero address is "none": an address without code makes the
+        // caller's read revert, like any other broken reference.
+        if (a == address(0)) return (false, rr);
         return (true, IRateReference(a));
     }
 }

@@ -369,10 +369,22 @@ contract OracleLiquidityORTest is Test {
     // return Illiquid because a price is DISTRUSTED (every responding
     // secondary oracle disagrees with Chainlink); it reverts
     // `OraclePriceDivergence` instead. A MISSING price or pool stays
-    // Illiquid. `checkLiquidity` keeps the Illiquid reading in every case.
+    // Illiquid. `checkLiquidity` refuses the same way, and
+    // `liquidityAnswer` names the distrusted asset without refusing.
 
     function _activeNetwork() internal view returns (LibVaipakam.LiquidityStatus) {
         return OracleFacet(address(diamond)).checkLiquidityOnActiveNetwork(mockAsset);
+    }
+
+    /// @dev An admission read of `asset` refuses, and `liquidityAnswer` says
+    ///      Illiquid with `distrusted` named as the price it rests on.
+    function _refusesAndNames(address asset, address distrusted) internal {
+        (LibVaipakam.LiquidityStatus status, address named) =
+            OracleFacet(address(diamond)).liquidityAnswer(asset);
+        assertEq(uint256(status), uint256(LibVaipakam.LiquidityStatus.Illiquid), "not known reads as illiquid");
+        assertEq(named, distrusted, "the distrusted price is named");
+        vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
+        OracleFacet(address(diamond)).checkLiquidity(asset);
     }
 
     /// @dev The Diamond's `getAssetPrice(asset)` fails with `selector`, as the
@@ -395,11 +407,7 @@ contract OracleLiquidityORTest is Test {
     function testActiveNetwork_assetPriceDistrusted_refuses() public {
         _mockPool(mockUniFactory, mockAsset, 3000, LIQUIDITY_PASSING);
         _priceFails(mockAsset, OracleFacet.OraclePriceDivergence.selector);
-        assertEq(
-            uint256(_checkLiquidity()),
-            uint256(LibVaipakam.LiquidityStatus.Illiquid),
-            "checkLiquidity still reads a distrusted asset as illiquid"
-        );
+        _refusesAndNames(mockAsset, mockAsset);
         vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
         _activeNetwork();
     }
@@ -421,7 +429,7 @@ contract OracleLiquidityORTest is Test {
         // is skipped, so the Illiquid verdict is not evidence.
         _mockPool(mockUniFactory, mockAsset, 3000, LIQUIDITY_PASSING);
         _priceFails(mockWeth, OracleFacet.OraclePriceDivergence.selector);
-        assertEq(uint256(_checkLiquidity()), uint256(LibVaipakam.LiquidityStatus.Illiquid));
+        _refusesAndNames(mockAsset, mockWeth);
         vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
         _activeNetwork();
     }
@@ -505,11 +513,7 @@ contract OracleLiquidityORTest is Test {
     ///         read Liquid on ETH/USD freshness alone.
     function testActiveNetwork_wethPriceDistrusted_refuses() public {
         _priceFails(mockWeth, OracleFacet.OraclePriceDivergence.selector);
-        assertEq(
-            uint256(OracleFacet(address(diamond)).checkLiquidity(mockWeth)),
-            uint256(LibVaipakam.LiquidityStatus.Illiquid),
-            "checkLiquidity reads a distrusted WETH as illiquid"
-        );
+        _refusesAndNames(mockWeth, mockWeth);
         vm.expectRevert(OracleFacet.OraclePriceDivergence.selector);
         OracleFacet(address(diamond)).checkLiquidityOnActiveNetwork(mockWeth);
     }

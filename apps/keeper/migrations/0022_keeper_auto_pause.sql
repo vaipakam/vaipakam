@@ -14,7 +14,7 @@
 --
 -- keeper_auto_pause_mark: named values per chain the watcher carries from
 -- run to run (where the code last matched its record and how far the change
--- scan has read, the vault sweep's place and age, the activity cursor,
+-- scan has read, where the vault reads go on from, the last finished runs,
 -- and the notices not yet posted).
 -- Chain 0 holds the service's own (the settings last posted).
 --

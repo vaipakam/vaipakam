@@ -50,6 +50,7 @@ import {
   OracleFacetABI,
   MetricsFacetABI,
   LoanFacetABI,
+  BasketFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
@@ -98,6 +99,7 @@ import {
   type SourceTally,
 } from './outsideTierSources';
 import { readClient } from './providers';
+import { revertName } from './callErrors';
 
 /** ConfigFacet hosts `getDepthTierConfigBundle` / `getPaaAssets`;
  *  ConfidenceTierFacet the tier's reads and steps; OracleFacet
@@ -324,7 +326,9 @@ async function collectPageAssets(
       })),
       `liq-confidence getLoanDetails ${i}/${ids.length}`,
     );
-    for (const r of results) {
+    // Loans naming no single collateral: a basket's is in its legs (#4537).
+    const unnamed: bigint[] = [];
+    for (const [j, r] of results.entries()) {
       if (out.length >= MAX_ASSETS_PER_TICK) break;
       // Per-loan failure isolation: a loan that does not answer is counted and
       // the rest of the page still read.
@@ -340,8 +344,29 @@ async function collectPageAssets(
         status: number;
       };
       if (loan.status !== LOAN_STATUS_ACTIVE) continue;
-      keep(loan.collateralAsset, loan.collateralAssetType);
+      if (loan.collateralAssetType === ASSET_TYPE_ERC20 && loan.collateralAsset === zeroAddress) unnamed.push(chunk[j]);
+      else keep(loan.collateralAsset, loan.collateralAssetType);
       keep(loan.principalAsset, loan.assetType);
+    }
+    if (unnamed.length === 0 || out.length >= MAX_ASSETS_PER_TICK) continue;
+    if (Date.now() >= stopAtMs) return { cutShort: true, unread };
+    // eslint-disable-next-line no-await-in-loop
+    const legs = await batchedRead(
+      client as never,
+      unnamed.map((id) => ({
+        address: diamond,
+        abi: BasketFacetABI as Abi,
+        functionName: 'getLoanCollateral' as const,
+        args: [id] as const,
+      })),
+      `liq-confidence getLoanCollateral ${i}/${ids.length}`,
+    );
+    for (const r of legs) {
+      if (r?.status !== 'success') {
+        unread += 1;
+        continue;
+      }
+      for (const leg of (r.result as readonly [number, readonly { asset: Address }[]])[1]) keep(leg.asset, ASSET_TYPE_ERC20);
     }
   }
   return { cutShort: false, unread };
@@ -735,7 +760,12 @@ export async function bookAssets(env: Env, chainId: number): Promise<Address[]> 
        WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND collateral_asset_type = 0
      UNION
      SELECT lending_asset AS asset FROM offers
-       WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND asset_type = 0`,
+       WHERE chain_id = ?1 AND status = 'active' AND is_stub = 0 AND asset_type = 0
+     UNION
+     -- A basket offer's collateral is in its legs (#4537).
+     SELECT g.asset AS asset FROM collateral_legs g
+       JOIN offers o ON o.chain_id = g.chain_id AND o.offer_id = g.holder_id
+       WHERE g.chain_id = ?1 AND g.holder_kind = 'offer' AND o.status = 'active' AND o.is_stub = 0`,
   );
   // Amounts are whole-number strings with no leading zero, so the longer is
   // the larger and equal lengths compare as text. A basket slot's own
@@ -971,6 +1001,12 @@ async function runRelayForChain(
       console.log(`${said}; ${fn} tx=${hash}`);
       return true;
     } catch (err) {
+      if (fn === 'recordReading' && revertName(err) === 'NoPoolToRead') {
+        // PRC-549, or a price that cannot be read: nothing to record, and
+        // nothing was sent.
+        console.log(`${said}; not sent: no pool of this asset can be read now (a price is unreadable, or no pool keeps an average record)`);
+        return false;
+      }
       // Not sent, or not known to be: the next run reads the chain again.
       reportSendError(`${said}; ${fn}`, err, `failed: ${redactedError(err, { stack: false }).slice(0, 250)}`);
       return false;
@@ -985,7 +1021,7 @@ async function runRelayForChain(
 
   // #4450: the no-verdict alert, beside the asset loop in the alert queue.
   const noVerdictArmed = flagOn(env.CONFIDENCE_NO_VERDICT_ALERT_ENABLED);
-  const noVerdict = (asset: Address, held: number, heldClearedUntil: number, nowSec: number): void => {
+  const noVerdict = (asset: Address, view: Pick<ConfidenceView, 'held' | 'heldLapseAt' | 'lapsed'>, nowSec: number): void => {
     const settledKey = `${chain.id}:${asset.toLowerCase()}`;
     const lastEnded = Math.floor(nowSec / 3600) - 1;
     if (noVerdictSettled.get(settledKey) === lastEnded) return;
@@ -1017,9 +1053,10 @@ async function runRelayForChain(
         chainName: chain.name,
         chainId: chain.id,
         asset,
-        held,
+        held: view.held,
         lossHours: loss,
-        heldClearedUntil,
+        heldLapseAt: view.heldLapseAt,
+        lapsed: view.lapsed,
         nowSec,
       }, alertStopMs(deadlineMs));
       if (r.settled) noVerdictSettled.set(settledKey, lastEnded);
@@ -1073,7 +1110,7 @@ async function runRelayForChain(
       }
     }
     // The hours with no verdict on the held step (PRC-554), once an hour.
-    if (noVerdictArmed) noVerdict(asset, view.held, view.heldClearedUntil, nowSec);
+    if (noVerdictArmed) noVerdict(asset, view, nowSec);
     // 2. A step the chain says is due (PRC-521, PRC-542).
     if (stepDue(view)) {
       if (readingBlocker !== null) console.log(`${head}: step due (not sent: ${readingBlocker})`);

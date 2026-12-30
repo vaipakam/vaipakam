@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -103,10 +104,17 @@ contract LifetimeLendingTotalsTest is SetupTest {
         }
     }
 
+    /// @dev PRC-663: the priced principal owed in `asset`, as the lending
+    ///      limit counts it.
+    function _owed(address asset) internal view returns (uint256) {
+        return CollateralConcentrationFacet(address(diamond)).getLending(asset).owed;
+    }
+
     function test_open_recordsPrincipalOnce_andTheAsset() public {
         _openLoan();
         (uint256 principalLent, uint256 interestPaid) = _totals();
         assertEq(principalLent, PRINCIPAL, "principal recorded at the figure the loan opened with");
+        assertEq(_owed(mockERC20), PRINCIPAL, "the lending limit counts what is owed");
         assertEq(interestPaid, 0, "nothing paid yet: accruing interest is not paid interest");
         address[] memory assets = MetricsFacet(address(diamond)).getLifetimeLendingAssets();
         assertEq(assets.length, 1, "one lending asset");
@@ -132,6 +140,7 @@ contract LifetimeLendingTotalsTest is SetupTest {
         assertEq(interestPaid, reported, "the counter is what the repay charged");
         assertEq(_statedInterest(logs, loanId), reported, "#3755: the per-loan event states it");
         assertEq(principalLent, PRINCIPAL, "repaying never lowers principal lent");
+        assertEq(_owed(mockERC20), 0, "nothing is owed after the repayment");
     }
 
     /// @notice A partial repay pays interest through the mid-life seam and the
@@ -150,6 +159,7 @@ contract LifetimeLendingTotalsTest is SetupTest {
         // event; the per-loan event does.
         assertEq(_statedInterest(vm.getRecordedLogs(), loanId), accrued, "#3755: the partial's interest is stated");
         assertEq(principalLent, PRINCIPAL, "a partial repay never lowers principal lent");
+        assertEq(_owed(mockERC20), PRINCIPAL - PRINCIPAL / 2, "a partial repay lowers what is owed");
 
         vm.warp(vm.getBlockTimestamp() + 5 days);
         vm.recordLogs();
@@ -191,7 +201,7 @@ contract LifetimeLendingTotalsTest is SetupTest {
         RepayFacet(address(diamond)).repayLoan(loanId);
         (uint256 principalLent, uint256 interestPaid) = _totals();
 
-        (,,,, uint256 volume, uint256 interest,,) = MetricsFacet(address(diamond)).getProtocolStats();
+        (,,,, uint256 volume, uint256 interest,,,) = MetricsFacet(address(diamond)).getProtocolStats();
         assertGt(volume, 0, "fixture: the asset is priced");
         // The test oracle prices the principal token at a flat rate, so each
         // figure scales by the same factor from its raw counter.

@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibWalletPayAuth} from "../libraries/LibWalletPayAuth.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
@@ -90,6 +91,17 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         uint256[] amounts
     );
 
+    /**
+     * @notice A clawback or a sweep left `asset` where it is because what is
+     *         free of it could not be read (its own reads failed). The other
+     *         assets moved, and a later sweep may name it again. An asset
+     *         with nothing free is not named here: its amount is 0.
+     * @param kind    0 = ERC-20, 1 = ERC-721, 2 = ERC-1155.
+     * @param tokenId The NFT, or 0 for an ERC-20.
+     * @custom:event-category informational/vault
+     */
+    event RecoveryAssetUnread(address indexed account, address indexed asset, uint8 kind, uint256 tokenId);
+
     /// @notice Only the account's own vault applies its clawback.
     error NotAccountVault(address account, address caller);
     /// @notice The account has not been clawed back.
@@ -133,11 +145,15 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         if (!recovered) revert AccountNotRecovered(account);
         // #4379 (VLT-621, VLT-623) — a flagged trigger is refused, as the
         // recovery address is in {_move}. While the screen cannot be read,
-        // only a wallet confirmed flagged is refused (PLT-065). The owner
+        // only a wallet confirmed flagged is refused (PLT-065). A recovery
+        // claim's run is the exception: the owner is away, so it is refused
+        // until the screen reads (VLT-644), as a sweep is. The owner
         // wallet in force is screened by {_screenOwner} alone, so an owner
         // trigger is not read twice.
         address owner = LibProtectedAccount.manager(account);
-        _screenOwner(owner, false);
+        bool claim = role == TRIGGER_RECOVERY_CLAIM;
+        _screenOwner(owner, claim);
+        if (claim) _requireScreenClear(recovery);
         if (by != owner) LibVaipakam.assertRecipientNotBarred(by);
         uint256[] memory amounts = _move(account, recovery, assets, OutflowReason.CLAWBACK);
         emit AccountClawedBack(account, recovery, by, role, assets, amounts);
@@ -176,17 +192,22 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
      * @notice What a clawback or a sweep of `account` would move of each of
      *         `assets` now (the depository rule; one for a free ERC-721), the
      *         recovery address in force, and whether the account is
-     *         recovered. A view for the account page and the keeper.
+     *         recovered. `known` says, for each asset, whether its amount
+     *         could be read: where it is false the amount is 0 and says
+     *         nothing, and a clawback or a sweep passes that asset over
+     *         ({RecoveryAssetUnread}). A view for the account page and the
+     *         keeper.
      */
     function recoveryMovable(address account, VaultOutflowTypes.ClawbackAsset[] calldata assets)
         external
         view
-        returns (uint256[] memory amounts, address recovery, bool recovered)
+        returns (uint256[] memory amounts, address recovery, bool recovered, bool[] memory known)
     {
         (recovery, recovered) = _recoveryOf(account);
         amounts = new uint256[](assets.length);
+        known = new bool[](assets.length);
         for (uint256 i; i < assets.length; ++i) {
-            (amounts[i],) = _movable(account, assets[i]);
+            (known[i], amounts[i],) = _movable(account, assets[i]);
         }
     }
 
@@ -213,17 +234,19 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
     }
 
     /// @dev #4379 — the one screen of the account's owner wallet in force in
-    ///      the clawback (`hard` false) and the sweep (`hard` true): its own
+    ///      the owner's or a signer's clawback (`hard` false) and in a
+    ///      recovery claim's run and the sweep (`hard` true): its own
     ///      listing only ({LibVaipakam.assertOwnerOwnListingClear}), as every
     ///      step that pays the recovery address reads it.
     function _screenOwner(address owner, bool hard) private view {
         LibVaipakam.assertOwnerOwnListingClear(owner, hard);
     }
 
-    /// @dev #4379 — the sweep's screen: no screen set refuses nothing; a
+    /// @dev #4379 — the screen of the sweep and of a recovery claim's run: no screen set refuses nothing; a
     ///      flagged wallet is refused by name; a screen that is set and cannot
-    ///      be read refuses every sweep (the glossary's screen-unreadable
-    ///      condition), the opening rule's read. The clawback keeps the payee's softer read
+    ///      be read refuses (the glossary's screen-unreadable
+    ///      condition), the opening rule's read. The owner's and the
+    ///      signers' clawback keeps the payee's softer read
     ///      ({LibVaipakam.assertRecipientNotBarred}), as VLT-621 states.
     function _requireScreenClear(address who) private view {
         LibVaipakam.assertMayOpenScreen(who);
@@ -247,22 +270,28 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
         amounts = new uint256[](assets.length);
         for (uint256 i; i < assets.length; ++i) {
             VaultOutflowTypes.ClawbackAsset calldata a = assets[i];
-            (uint256 amount, uint256 tokenId) = _movable(account, a);
+            (bool known, uint256 amount, uint256 tokenId) = _movable(account, a);
+            // One token that does not answer never holds the others back.
+            if (!known) emit RecoveryAssetUnread(account, a.asset, uint8(a.kind), tokenId);
             if (amount == 0) continue;
             // Debited like an owner withdrawal: the depository holding is
             // what the account may take out, and this is it leaving.
             LibDepositoryLedger.debit(account, a.asset, tokenId, amount);
+            // The limit does not count a clawback or a sweep (VLT-056): it
+            // takes its own permission at the payment host, by name.
+            LibWalletPayAuth.authorizeRecovery(account, uint8(a.kind), a.asset, tokenId, amount);
             amounts[i] = LibVaultOutflow.toRecovery(account, uint8(a.kind), a.asset, tokenId, amount, reason);
         }
     }
 
     /// @dev The depository rule (`VaultDepositoryFacet.withdrawableNow`, read
     ///      by self-call so there is one copy): what the owner could
-    ///      withdraw now. An ERC-20 has token id 0.
+    ///      withdraw now. An ERC-20 has token id 0. `known` is false where
+    ///      that read failed, so a failure is never read as nothing free.
     function _movable(address account, VaultOutflowTypes.ClawbackAsset calldata a)
         private
         view
-        returns (uint256 amount, uint256 tokenId)
+        returns (bool known, uint256 amount, uint256 tokenId)
     {
         tokenId = a.kind == VaultOutflowTypes.AssetKind.ERC20 ? 0 : a.tokenId;
         (bool ok, bytes memory ret) = address(this).staticcall(
@@ -270,7 +299,8 @@ contract RecoveryClawbackFacet is DiamondReentrancyGuard {
                 "withdrawableNow(address,uint8,address,uint256)", account, uint8(a.kind), a.asset, tokenId
             )
         );
-        if (!ok || ret.length < 32) return (0, tokenId);
+        if (!ok || ret.length < 32) return (false, 0, tokenId);
+        known = true;
         amount = abi.decode(ret, (uint256));
     }
 }

@@ -21,7 +21,9 @@
  * settlement reverts) and the protocol pause (`paused`, the settlement is
  * `whenNotPaused`). Either one unread is stated as unread, never assumed,
  * and both are stated in every phase: the warning that a short period may
- * be settled by a sale holds only while settlement runs.
+ * be settled by a sale holds only while settlement runs. It also holds only
+ * for a period whose grace ends before the loan is due; a later one is paid
+ * with the loan and has no sale of its own, which `getLoanDeadlines` tells.
  *
  * ## Why the block and its time come from inside the aggregate
  *
@@ -48,7 +50,7 @@ export const MULTICALL3_TIMESTAMP_ABI = [
   },
 ] as const;
 
-export type PeriodicReadKey = 'block' | 'time' | 'preview' | 'enabled' | 'paused';
+export type PeriodicReadKey = 'block' | 'time' | 'preview' | 'enabled' | 'paused' | 'deadlines';
 
 /** One call in the aggregate, keyed so the mapper reads slots back by key. */
 export interface PeriodicReadEntry {
@@ -84,6 +86,7 @@ export function periodicReadPlan(input: {
     { key: 'preview', contract: { ...d, functionName: 'previewPeriodicSettle', args: [input.loanId] } },
     { key: 'enabled', contract: { ...d, functionName: 'getPeriodicInterestEnabled' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
+    { key: 'deadlines', contract: { ...d, functionName: 'getLoanDeadlines', args: [input.loanId] } },
   ];
 }
 
@@ -101,7 +104,8 @@ export interface PeriodicPreview {
   paid: bigint;
   /** What is still owed for the period (never negative). */
   shortfall: bigint;
-  /** A settlement would clear the contract's "not due" guard now. */
+  /** A settlement by anyone would pass the contract's own opening checks
+   *  now: the pause, the loan, the grace, and a sale to cover what is short. */
   canSettleNow: boolean;
 }
 
@@ -111,6 +115,9 @@ export interface PeriodicFacts {
   /** `block.timestamp` of the same execution. */
   chainTime: number;
   preview: PeriodicPreview;
+  /** The period's grace ends on or after the loan's due date, so what is
+   *  short of it is paid with the loan and no sale is run for it. */
+  paidWithLoan: boolean;
   /** The deployment's periodic-interest switch; `undefined` = unread. */
   enabled: boolean | undefined;
   /** The protocol pause; `undefined` = unread. */
@@ -118,8 +125,8 @@ export interface PeriodicFacts {
 }
 
 /**
- * The aggregate read back. `undefined` when the block, its time or the
- * preview itself did not answer: a phase the app cannot date, or a period
+ * The aggregate read back. `undefined` when the block, its time, the
+ * preview or the loan's due date did not answer: a phase the app cannot date, or a period
  * it cannot describe, is not stated. A slot count that does not match the
  * plan is a programming error and is thrown.
  */
@@ -142,6 +149,8 @@ export function periodicFacts(
   if (typeof block !== 'bigint' || typeof time !== 'bigint') return undefined;
   const preview = previewOf(raw);
   if (preview === undefined) return undefined;
+  const dueAt = (ok.get('deadlines') as readonly unknown[] | undefined)?.[2];
+  if (typeof dueAt !== 'bigint') return undefined;
   const flag = (key: PeriodicReadKey): boolean | undefined => {
     const v = ok.get(key);
     return typeof v === 'boolean' ? v : undefined;
@@ -150,6 +159,7 @@ export function periodicFacts(
     block,
     chainTime: Number(time),
     preview,
+    paidWithLoan: preview.graceEndsAt >= Number(dueAt),
     enabled: flag('enabled'),
     paused: flag('paused'),
   };
@@ -190,8 +200,7 @@ function previewOf(raw: unknown): PeriodicPreview | undefined {
  * - `open`  — before the period's deadline.
  * - `grace` — past the deadline, before the grace ends: still payable, not
  *   yet settleable.
- * - `due`   — the grace is over and the contract would let a settlement
- *   run (`canSettleNow`).
+ * - `due`   — the grace is over.
  */
 export type PeriodicPhase = 'open' | 'grace' | 'due';
 
@@ -203,10 +212,12 @@ export type PeriodicPhase = 'open' | 'grace' | 'due';
  * - `sale`   — something is still owed. Settling sells enough collateral to
  *   cover it, through a swap route the caller supplies; this page cannot
  *   build that route, so it says who can.
+ * - `withLoan` — something is still owed, and it is paid with the loan:
+ *   nobody can settle this period by a sale.
  * - `off` / `paused` / `unknown` — settlement itself is not available
  *   (see `PeriodicSettlement`).
  */
-export type PeriodicSettleRoute = 'record' | 'sale' | Exclude<PeriodicSettlement, 'live'>;
+export type PeriodicSettleRoute = 'record' | 'sale' | 'withLoan' | Exclude<PeriodicSettlement, 'live'>;
 
 /**
  * Whether ANY period of this loan could be settled right now, whatever
@@ -240,6 +251,9 @@ export type PeriodicView =
       shortfall: bigint;
       /** Whether settlement runs at all right now, in every phase. */
       settlement: PeriodicSettlement;
+      /** What is short of this period is paid with the loan, never by a
+       *  sale of its own. */
+      paidWithLoan: boolean;
       /** Present only when `phase === 'due'`. */
       route: PeriodicSettleRoute | undefined;
       block: bigint;
@@ -249,15 +263,13 @@ export type PeriodicView =
 export function periodicView(facts: PeriodicFacts): PeriodicView {
   const p = facts.preview;
   if (p.cadence === 0) return { kind: 'none' };
-  const phase: PeriodicPhase | undefined = p.canSettleNow
-    ? 'due'
-    : facts.chainTime < p.periodEndAt
-      ? 'open'
-      : facts.chainTime < p.graceEndsAt
-        ? 'grace'
-        : undefined;
-  if (phase === undefined) return { kind: 'inactive' };
+  const phase: PeriodicPhase =
+    facts.chainTime < p.periodEndAt ? 'open' : facts.chainTime < p.graceEndsAt ? 'grace' : 'due';
   const settlement = settlementOf(facts);
+  const route = phase === 'due' ? settleRoute(settlement, facts) : undefined;
+  // Settlement runs and the contract still refuses for another reason: the
+  // loan itself is no longer open, so nothing here describes it.
+  if ((route === 'record' || route === 'sale') && !p.canSettleNow) return { kind: 'inactive' };
   return {
     kind: 'period',
     cadence: p.cadence,
@@ -268,7 +280,8 @@ export function periodicView(facts: PeriodicFacts): PeriodicView {
     paid: p.paid,
     shortfall: p.shortfall,
     settlement,
-    route: phase === 'due' ? settleRoute(settlement, p.shortfall) : undefined,
+    paidWithLoan: facts.paidWithLoan,
+    route,
     block: facts.block,
     chainTime: facts.chainTime,
   };
@@ -283,9 +296,10 @@ function settlementOf(facts: PeriodicFacts): PeriodicSettlement {
   return 'live';
 }
 
-/** The route for a due period: the settlement's own state while it does
- *  not run, otherwise recording or a sale by what is still owed. */
-function settleRoute(settlement: PeriodicSettlement, shortfall: bigint): PeriodicSettleRoute {
+/** The route for a due period: with the loan where no sale is ever run for
+ *  it, then the settlement's own state while it does not run, otherwise recording or a sale by what is still owed. */
+function settleRoute(settlement: PeriodicSettlement, facts: PeriodicFacts): PeriodicSettleRoute {
+  if (facts.preview.shortfall !== 0n && facts.paidWithLoan) return 'withLoan';
   if (settlement !== 'live') return settlement;
-  return shortfall === 0n ? 'record' : 'sale';
+  return facts.preview.shortfall === 0n ? 'record' : 'sale';
 }

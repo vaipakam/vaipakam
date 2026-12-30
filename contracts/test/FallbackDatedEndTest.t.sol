@@ -28,6 +28,7 @@ import {LegalFacet} from "../src/facets/LegalFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /**
  * @title  FallbackDatedEndTest
@@ -227,8 +228,10 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         assertEq(w2, w1, "so is the wait");
         assertEq(end2, end1, "so is the date");
 
-        (,, uint256 b) = _slices(id);
+        (uint256 l, uint256 t, uint256 b) = _slices(id);
         vm.warp(end1);
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit FallbackFinishedInKind(id, l, t, b + topUp, stranger);
         vm.prank(stranger);
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
         (address asset, uint256 owed,) = ClaimViewFacet(address(diamond)).getClaimableAmount(id, false);
@@ -552,12 +555,9 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
         FallbackCustodyFacet(address(diamond)).finishFallbackInKind(id);
     }
 
-    /// @dev `parkedLenderLeg[loanId].payer`: the mapping sits at offset 717
-    ///      of the Vaipakam namespace (storage-layout golden file).
-    function _parkedLegSlot(uint256 loanId) internal pure returns (bytes32) {
-        uint256 base = uint256(keccak256(abi.encode(uint256(keccak256("vaipakam.storage")) - 1)))
-            & ~uint256(0xff);
-        return keccak256(abi.encode(loanId, base + 717));
+    /// @dev `parkedLenderLeg[loanId].payer`, its slot read by name.
+    function _parkedLegSlot(uint256 loanId) internal view returns (bytes32) {
+        return LibTestStorageSlots.parkedLenderLeg(loanId);
     }
 
     // =====================================================================
@@ -707,7 +707,7 @@ contract FallbackDatedEndTest is CustodyInvariantBase {
     }
 
     function _slices(uint256 loanId) internal view returns (uint256 l, uint256 t, uint256 b) {
-        (l, t, b,,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (l, t, b,,,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
     }
 
     function _parked(uint256 loanId) internal view returns (LibVaipakam.ParkedLeg memory) {

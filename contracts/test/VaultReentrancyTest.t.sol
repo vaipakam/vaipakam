@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLienTypes} from "../src/vault/LibVaultLienTypes.sol";
+import {VaultNftArrival} from "../src/vault/VaultNftArrival.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {LibTestNftSend} from "./helpers/LibTestNftSend.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
@@ -16,17 +20,24 @@ import {VaultOutflowTypes, OutflowReason} from "../src/vault/VaultOutflowTypes.s
 /// @dev An owner wallet that is a contract and, when its vault pays it an
 ///      NFT, tries to re-enter the Diamond from the receiver hook.
 contract ReenteringOwner is IERC721Receiver {
-    address internal immutable DIAMOND;
     address internal immutable NFT;
     bool internal armed;
+    address internal target_;
+    bytes internal data_;
 
-    constructor(address diamond, address nft) {
-        DIAMOND = diamond;
+    constructor(address nft) {
         NFT = nft;
     }
 
+    /// @dev Send the token straight back to its vault from the hook.
     function arm() external {
         armed = true;
+    }
+
+    /// @dev Make this call from the hook.
+    function armCall(address target, bytes calldata data) external {
+        armed = true;
+        (target_, data_) = (target, data);
     }
 
     function call(address target, bytes calldata data) external returns (bytes memory) {
@@ -39,11 +50,14 @@ contract ReenteringOwner is IERC721Receiver {
         return ret;
     }
 
-    function onERC721Received(address, address, uint256 tokenId, bytes calldata) external returns (bytes4) {
+    function onERC721Received(address, address from, uint256 tokenId, bytes calldata) external returns (bytes4) {
         if (armed) {
             armed = false;
-            // Put the token straight back through the Diamond: a guarded entry.
-            VaultDepositoryFacet(DIAMOND).depositToVault(uint8(LibVaipakam.AssetType.ERC721), NFT, tokenId, 1);
+            if (target_ != address(0)) {
+                this.call(target_, data_);
+                return IERC721Receiver.onERC721Received.selector;
+            }
+            IERC721(NFT).safeTransferFrom(address(this), from, tokenId);
         }
         return IERC721Receiver.onERC721Received.selector;
     }
@@ -72,13 +86,9 @@ contract VaultReentrancyTest is SetupTest {
         setupHelper();
         nft = new MockRentableNFT721();
         token = new ERC20Mock("Guard", "GRD", 18);
-        hookOwner = new ReenteringOwner(address(diamond), address(nft));
+        hookOwner = new ReenteringOwner(address(nft));
         nft.mint(address(hookOwner), 7);
-        hookOwner.call(address(nft), abi.encodeCall(nft.setApprovalForAll, (address(diamond), true)));
-        hookOwner.call(
-            address(diamond),
-            abi.encodeCall(VaultDepositoryFacet.depositToVault, (uint8(LibVaipakam.AssetType.ERC721), address(nft), 7, 1))
-        );
+        LibTestNftSend.send(address(diamond), address(hookOwner), LibVaipakam.AssetType.ERC721, address(nft), 7, 1);
         token.mint(alice, 10 ether);
         vm.startPrank(alice);
         token.approve(address(diamond), 10 ether);
@@ -96,15 +106,28 @@ contract VaultReentrancyTest is SetupTest {
     function test_anNftPayoutHookThatReentersTheDiamondIsRefused() public {
         address v = _vault(address(hookOwner));
         assertEq(nft.ownerOf(7), v, "deposited");
-        hookOwner.arm();
-        vm.expectRevert(LibReentrancyGuard.ReentrancyGuardReentrantCall.selector);
-        hookOwner.call(
-            address(diamond),
-            abi.encodeCall(
-                VaultDepositoryFacet.withdrawFromVault,
-                (address(hookOwner), uint8(LibVaipakam.AssetType.ERC721), address(nft), 7, 1, address(hookOwner))
-            )
+        bytes memory out = abi.encodeCall(
+            VaultDepositoryFacet.withdrawFromVault,
+            (address(hookOwner), uint8(LibVaipakam.AssetType.ERC721), address(nft), 7, 1, address(hookOwner), 1)
         );
+        hookOwner.armCall(address(diamond), out);
+        vm.expectRevert(LibReentrancyGuard.ReentrancyGuardReentrantCall.selector);
+        hookOwner.call(address(diamond), out);
+        assertEq(nft.ownerOf(7), v, "the token never left");
+    }
+
+    /// @notice Sent straight back to its vault from the hook, the NFT is not
+    ///         booked twice: the vault still counts it while it leaves, so the
+    ///         send is refused and the whole withdrawal with it.
+    function test_anNftSentBackFromItsPayoutHookIsRefused() public {
+        address v = _vault(address(hookOwner));
+        hookOwner.arm();
+        bytes memory out = abi.encodeCall(
+            VaultDepositoryFacet.withdrawFromVault,
+            (address(hookOwner), uint8(LibVaipakam.AssetType.ERC721), address(nft), 7, 1, address(hookOwner), 1)
+        );
+        vm.expectRevert(abi.encodeWithSelector(VaultNftArrival.NftArrivalShort.selector, address(nft), 7, 1, 0));
+        hookOwner.call(address(diamond), out);
         assertEq(nft.ownerOf(7), v, "the token never left");
     }
 
@@ -114,7 +137,7 @@ contract VaultReentrancyTest is SetupTest {
             address(diamond),
             abi.encodeCall(
                 VaultDepositoryFacet.withdrawFromVault,
-                (address(hookOwner), uint8(LibVaipakam.AssetType.ERC721), address(nft), 7, 1, address(hookOwner))
+                (address(hookOwner), uint8(LibVaipakam.AssetType.ERC721), address(nft), 7, 1, address(hookOwner), 1)
             )
         );
         assertEq(nft.ownerOf(7), address(hookOwner), "paid");
@@ -141,7 +164,7 @@ contract VaultReentrancyTest is SetupTest {
 
         vm.expectRevert(VaultOutflowFacet.VaultMoveOutsideGuard.selector);
         vm.prank(address(diamond));
-        host.vaultOutflowToOwner(alice, 0, address(token), 0, 1 ether, OutflowReason.WITHDRAW);
+        host.vaultOutflowToOwner(alice, 0, address(token), 0, 1 ether, address(0), 1 ether, OutflowReason.WITHDRAW);
 
         vm.expectRevert(VaultOutflowFacet.VaultMoveOutsideGuard.selector);
         vm.prank(address(diamond));
@@ -160,6 +183,7 @@ contract VaultReentrancyTest is SetupTest {
             amount: 1 ether,
             spender: makeAddr("spender"),
             class_: VaultOutflowTypes.GrantClass.OrderTaker,
+            lienClass: LibVaultLienTypes.COLLATERAL,
             ref: 1
         });
         vm.expectRevert(VaultOutflowFacet.VaultMoveOutsideGuard.selector);
@@ -169,6 +193,10 @@ contract VaultReentrancyTest is SetupTest {
         vm.expectRevert(VaultOutflowFacet.VaultMoveOutsideGuard.selector);
         vm.prank(address(diamond));
         host.vaultCloseGrant(alice);
+
+        vm.expectRevert(VaultOutflowFacet.VaultMoveOutsideGuard.selector);
+        vm.prank(address(diamond));
+        host.vaultBookListedLot(alice, LibVaultLienTypes.COLLATERAL, 1, address(token), 0, 1);
     }
 
     /// @notice The vault trusts only the Diamond: a call from the vault to

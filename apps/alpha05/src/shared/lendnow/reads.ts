@@ -25,15 +25,15 @@ import type { AtBlock } from '../tx/anchored';
 import { roleTerms, ASSET_ERC20, OFFER_LENDER } from '../offers/acceptTerms';
 import { gateBlock, notTakeable, offerFit, refinancePayoff, type OfferFit } from '../offers/model';
 import {
-  OFFER_CANCEL,
   readAcceptGate,
   readCreatorGate,
   readLinkedLoanId,
+  readOffer,
   readOfferState,
   readPreview,
-  storedOfferFrom,
   tokenAcceptsApproval,
 } from '../offers/reads';
+import { isSingle } from '../offers/offerCollateral';
 import { readOpeningClass, type AssetClass } from '../offers/assets';
 import type { IntentSummary } from '../offers/intents';
 import { readChainBook } from '../offers/chainBook';
@@ -151,7 +151,7 @@ const ascending = (ids: bigint[]): bigint[] => ids.sort((a, b) => (a < b ? -1 : 
 async function fromChain(c: PublicClient, diamond: Hex, asset: Hex): Promise<{ ids: bigint[]; whole: boolean }> {
   const book = await readChainBook(c, diamond);
   const ids = book.rows
-    .filter((r) => r.offerType !== OFFER_LENDER && r.assetType === ASSET_ERC20 && r.collateralAssetType === ASSET_ERC20 && r.lendingAsset.toLowerCase() === asset.toLowerCase())
+    .filter((r) => r.offerType !== OFFER_LENDER && r.assetType === ASSET_ERC20 && (r.collateralKind !== 'single' || r.collateralAssetType === ASSET_ERC20) && r.lendingAsset.toLowerCase() === asset.toLowerCase())
     .map((r) => r.id);
   return { ids: ascending(ids), whole: book.notRead === 0n && book.unread === 0 };
 }
@@ -210,10 +210,10 @@ async function readSettings(c: PublicClient, diamond: Hex, account: Hex, asset: 
   };
 }
 
-async function readCap(c: PublicClient, diamond: Hex, collateral: Hex, b: AtBlock): Promise<LtvCapRead> {
+async function readCap(c: PublicClient, diamond: Hex, lending: Hex, collateral: Hex, b: AtBlock): Promise<LtvCapRead> {
   // A zero limit binds: the opening check refuses any loan-to-value above
-  // it, so every loan on this collateral is refused today.
-  const bps = await readOpenLimit(c, diamond, collateral, b.blockNumber);
+  // it, so every loan on this pair is refused today.
+  const bps = await readOpenLimit(c, diamond, lending, collateral, b);
   return bps === null ? { kind: 'unread' } : { kind: 'bps', bps };
 }
 
@@ -230,11 +230,10 @@ async function readRow(
   classOf: (asset: Hex) => Promise<AssetClass>,
 ): Promise<RowOutcome> {
   try {
-    const raw = (await c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [id], blockNumber: b.blockNumber })) as Json;
-    const offer = storedOfferFrom(raw);
+    const offer = await readOffer(c, diamond, id, b);
     if (offer.lendingAsset.toLowerCase() !== asset.toLowerCase()) return { kind: 'skip', why: 'other-asset' };
     const fit = offerFit(offer, account, 'lender');
-    if (fit !== 'fits') return { kind: 'skip', why: fit };
+    if (fit !== 'fits' || !isSingle(offer)) return { kind: 'skip', why: fit === 'fits' ? 'collateral-unread' : fit };
     if ((await readLinkedLoanId(c, diamond, id, b)) !== 0n) return { kind: 'skip', why: 'position-sale' };
     const state = await readOfferState(c, diamond, id, b);
     if (state !== 'open') return { kind: 'skip', why: 'ended' };
@@ -250,7 +249,7 @@ async function readRow(
     const [wallet, price, ltvCap, slots] = await Promise.all([
       readWalletVerdict(c, diamond, account, id, b, state),
       risk(amount, offer.collateralAmount),
-      readCap(c, diamond, offer.collateralAsset, b),
+      readCap(c, diamond, offer.lendingAsset, offer.collateralAsset, b),
       Promise.all(
         mine.map(async (slot): Promise<SlotVerdict> => {
           const fill = fillFor(offer, slot);
@@ -266,8 +265,7 @@ async function readRow(
         }),
       ),
     ]);
-    const createdAt = whole(raw.createdAt) ?? 0n;
-    return { kind: 'row', row: { offer, createdAt, amount, rateBps, refinanceLoanId: refinancePayoff(offer), price, ltvCap, wallet, slots } };
+    return { kind: 'row', row: { offer, createdAt: offer.createdAt, amount, rateBps, refinanceLoanId: refinancePayoff(offer), price, ltvCap, wallet, slots } };
   } catch (e) {
     return { kind: 'unread', reason: reason(e) };
   }
@@ -321,7 +319,7 @@ export async function readLendNow(c: PublicClient, diamond: Hex, account: Hex, a
   ]);
   const running = settingsRead.s?.running ?? [];
   const outcomes = await Promise.all(ids.map((id) => readRow(c, diamond, account, asset, id, b, running, classOf)));
-  const skipped: Record<SkipReason, number> = { own: 0, 'other-side': 0, 'not-erc20': 0, 'position-sale': 0, ended: 0, 'other-asset': 0 };
+  const skipped: Record<SkipReason, number> = { own: 0, 'other-side': 0, 'not-erc20': 0, basket: 0, collection: 0, 'collateral-unread': 0, 'position-sale': 0, ended: 0, 'other-asset': 0 };
   const rows: WaitingRequest[] = [];
   const unread: UnreadRequest[] = [];
   outcomes.forEach((o, k) => {

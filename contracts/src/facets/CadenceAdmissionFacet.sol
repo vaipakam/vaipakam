@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
+import {LibOpeningAssets} from "../libraries/LibOpeningAssets.sol";
 import {LibCadenceAdmission} from "../libraries/LibCadenceAdmission.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
@@ -18,6 +19,8 @@ import {LibNumeraireValueRead} from "../libraries/LibNumeraireValueRead.sol";
  *         accept preview and the origination preview self-call
  *         {requireOriginationCadenceAdmitted}; {previewCadenceAdmission} collects
  *         each cadence's refusal through {requireCadenceAdmitted}.
+ *         Beside it, the one runtime host of the rule for the assets a new
+ *         loan stands on ({requireOpeningAssets}).
  * @dev    Moved off `OfferPreviewFacet` (#4475) as a pure move, selectors and
  *         refusals unchanged, when the borrower's stamp bound left that facet
  *         over EIP-170. **These two entries are NOT on OfferPreviewFacet any
@@ -58,6 +61,31 @@ contract CadenceAdmissionFacet {
     function requireOriginationCadenceAdmitted(LibCarried.CadenceTerms calldata f) external view {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
         LibCadenceAdmission.enforce(LibCadenceAdmission.originationTermsFromFigures(f));
+    }
+
+    /**
+     * @notice The rule for the assets a new loan stands on, beside the rule
+     *         for its cadence: reverts `AssetPaused(asset)` when one of them
+     *         is paused and `AssetLiquidityNotAsAgreed(asset, standing)` when
+     *         one is not what a maker agreed to ({LibOpeningAssets}). A
+     *         price that cannot be trusted now refuses with its own error.
+     *         For a lender-sale vehicle, which opens no loan, it only reads.
+     * @dev Diamond-only: the agreed standings are carried from the offer
+     *      value, which may not be stored. Loan creation self-calls it once
+     *      per loan and records what it returns; the origination previews
+     *      self-call it to report the same refusal.
+     * @param o The loan's assets and what its makers agreed to.
+     * @return lending    The lent asset's standing now.
+     * @return collateral The collateral's; Illiquid where the opening names
+     *                    none (a rental, a basket).
+     */
+    function requireOpeningAssets(LibOpeningAssets.Opening calldata o)
+        external
+        view
+        returns (LibVaipakam.LiquidityStatus lending, LibVaipakam.LiquidityStatus collateral)
+    {
+        if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
+        return LibOpeningAssets.check(o);
     }
 
     // ─── #3009 — periodic-interest cadence admission ─────────────────────
@@ -145,7 +173,7 @@ contract CadenceAdmissionFacet {
         terms.assetType = assetType;
         terms.collateralAssetType = collateralAssetType;
         (terms.principalLiquidity, terms.collateralLiquidity) =
-            LibCadenceAdmission.legLiquidity(lendingAsset, assetType, collateralAsset);
+            LibCadenceAdmission.legLiquidity(lendingAsset, assetType, collateralAsset, true);
 
         preview.periodicInterestEnabled = LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled;
         preview.principalLiquidity = terms.principalLiquidity;

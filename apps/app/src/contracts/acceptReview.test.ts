@@ -63,6 +63,7 @@ function signedTerms(): AcceptTerms {
     minLiquidationLtvBps: 0, // #4475 — no bound on the opening stamp
     maxLiqDiscountBps: 10_000,
     dueBy: 0n,
+    settingsVersion: 0n,
   };
 }
 
@@ -273,10 +274,13 @@ describe('#2725 signed-order review', () => {
     expect(lender.interestRateBps).toBe(300n);
     expect(lender.illiquidLegs).toEqual({ lending: false, collateral: false });
     expect(lender.linkedLoanId).toBe(0n);
+    expect(lender.dueBy, 'an order with no date signs none').toBe(0n);
     expect(lender.parallelSaleOrderHash).toBe(ZERO_HASH);
     const borrower = reviewedTermsFromOrder({ ...order, offerType: '1' } as SignedOrderWire, null);
     expect(borrower.amount).toBe(100n);
     expect(borrower.interestRateBps).toBe(900n);
+    // A rate-linked order is reviewed, and so signed, at the live rate.
+    expect(reviewedTermsFromOrder(order, null, undefined, 710n).interestRateBps).toBe(710n);
   });
 });
 

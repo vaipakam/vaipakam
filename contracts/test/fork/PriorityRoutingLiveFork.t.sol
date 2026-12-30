@@ -60,7 +60,7 @@ interface IDiamondForProof {
         returns (bool, uint256, bool, bool);
     // OfferMatchIntentFacet / OfferCreateFacet / RiskFacet / VPFIDiscountFacet / Admin
     function matchIntent(address, address, address, uint8, uint256, uint256) external returns (uint256);
-    function updateRiskParams(address, uint256, uint256) external;
+    function updateRiskParams(address, uint256) external;
     function depositVPFIToVault(uint256) external;
     function getVPFIToken() external view returns (address);
     function owner() external view returns (address);
@@ -195,11 +195,8 @@ contract PriorityRoutingLiveFork is Test {
         _mockOracle(lendAsset);
         _mockOracle(collAsset);
         vm.startPrank(riskAdmin);
-        // A zero liquidation bonus, so the fixture never depends on the
-        // deployment's incentive cap (Codex #2582 r4); liquidation is not what
-        // this proof is about.
-        d.updateRiskParams(lendAsset, 8000, 0);
-        d.updateRiskParams(collAsset, 8000, 0);
+        d.updateRiskParams(lendAsset, 8000);
+        d.updateRiskParams(collAsset, 8000);
         vm.stopPrank();
         vm.startPrank(admin);
         // The progressive risk-access gate is an onboarding posture orthogonal to

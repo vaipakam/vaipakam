@@ -6,6 +6,7 @@ import {Vm} from "forge-std/Vm.sol";
 import {RepayFacetTest} from "./RepayFacetTest.t.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
 import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {VaultLoanLiens} from "../src/vault/VaultLoanLiens.sol";
 import {LibVaultLienRows} from "../src/vault/LibVaultLienRows.sol";
 import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 import {LibVaultCommitmentTypes as T} from "../src/vault/LibVaultCommitmentTypes.sol";
@@ -260,13 +261,13 @@ contract VaultLienRowsTest is RepayFacetTest {
         vm.prank(address(diamond));
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 1500, true)));
         vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, stated)));
+        v.ledger(abi.encodeCall(VaultLoanLiens.setCollateralTerms, (42, stated)));
     }
 
     function _expectDiffer(uint8 field, uint256 held, uint256 stated) internal {
         vm.expectRevert(
             abi.encodeWithSelector(
-                VaultLedger.CollateralTermsDiffer.selector, LT.key(LT.COLLATERAL, 42), field, held, stated
+                VaultLoanLiens.CollateralTermsDiffer.selector, LT.key(LT.COLLATERAL, 42), field, held, stated
             )
         );
     }
@@ -295,18 +296,19 @@ contract VaultLienRowsTest is RepayFacetTest {
         assertEq(r.earliestTake, uint256(loan.startTime) + 30 days, "not before maturity");
         assertEq(r.amount, 1500, "the terms leave the amount alone");
 
-        uint256 ceiling = abi.decode(v.ledger(abi.encodeCall(VaultLedger.ceilingOf, (uint256(1)))), (uint256));
+        uint256 ceiling = abi.decode(v.ledger(abi.encodeCall(VaultLoanLiens.ceilingOf, (uint256(1)))), (uint256));
         assertEq(ceiling, LT.ceiling(r, block.timestamp), "the view is the one ceiling rule");
         assertGe(ceiling, 1000 + 50, "never below principal and the late-fee cap");
-        assertEq(abi.decode(v.ledger(abi.encodeCall(VaultLedger.ceilingOf, (uint256(99)))), (uint256)), 0, "no lien, no ceiling");
+        assertEq(abi.decode(v.ledger(abi.encodeCall(VaultLoanLiens.ceilingOf, (uint256(99)))), (uint256)), 0, "no lien, no ceiling");
 
         vm.startPrank(address(diamond));
-        vm.expectRevert(abi.encodeWithSelector(VaultLedger.CollateralTermsSetAlready.selector, LT.key(LT.COLLATERAL, 1)));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (1, _statedLoan())));
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.CollateralTermsSetAlready.selector, LT.key(LT.COLLATERAL, 1)));
+        v.ledger(abi.encodeCall(VaultLoanLiens.setCollateralTerms, (1, _statedLoan())));
         vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (99, _statedLoan())));
+        v.ledger(abi.encodeCall(VaultLoanLiens.setCollateralTerms, (99, _statedLoan())));
         vm.stopPrank();
         assertEq(VaultLedger(v.LEDGER()).COLLATERAL_TERMS_RULE(), 1);
+        assertEq(VaultLedger(v.LEDGER()).RENEWAL_TERMS_RULE(), 1);
     }
 
     /// @notice A statement that is not the loan the owner signed is refused,
@@ -351,6 +353,10 @@ contract VaultLienRowsTest is RepayFacetTest {
         t = _statedLoan();
         t.ownToken = 0;
         _expectDiffer(9, 0, 0);
+        this.heldOpenThenState(signed, t);
+        t = _statedLoan();
+        t.interestBound = 1;
+        _expectDiffer(10, 0, 1);
         this.heldOpenThenState(signed, t);
 
         t = _statedLoan();
@@ -403,61 +409,258 @@ contract VaultLienRowsTest is RepayFacetTest {
         LT.Lien memory t = _statedLoan();
         t.lateFeeCap = 51;
         _expectDiffer(5, 50, 51);
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, t)));
+        v.ledger(abi.encodeCall(VaultLoanLiens.setCollateralTerms, (42, t)));
         t = _statedLoan();
         t.highestRateBps = 900;
         t.earliestTake = 0;
+        t.interestBound = 7;
+        t.ltvBps = 6500;
         // Every figure the row records, as the event states them.
         vm.expectEmit(true, false, false, true, address(v));
-        emit VaultLedger.CollateralLienTerms(LT.key(LT.COLLATERAL, 42), 1000, 900, 30 days, false, 50, 0, 0);
-        v.ledger(abi.encodeCall(VaultLedger.setCollateralTerms, (42, t)));
+        emit VaultLoanLiens.CollateralLienTerms(LT.key(LT.COLLATERAL, 42), 1000, 900, 30 days, false, 50, 0, 0, 7, 6500);
+        v.ledger(abi.encodeCall(VaultLoanLiens.setCollateralTerms, (42, t)));
         vm.stopPrank();
         LT.Lien memory r = _row(borrower, LT.COLLATERAL, 42);
         assertEq(r.termsFrom, LT.TERMS_STATED);
         assertEq(r.highestRateBps, 900, "the Diamond's word alone");
+        assertEq(r.interestBound, 7, "interest already owed is carried on an unsigned row");
+        assertEq(r.ltvBps, 6500);
         assertEq(r.commitment, bytes32(0), "a statement never names a commitment");
     }
 
-    function test_principalOwed_movesAndStampsTheBound() public {
+    // ─── #3379 B3 part 3: the lien record rule ───────────────────────────
+
+    function _one(uint256 x) internal pure returns (uint256[] memory a) {
+        a = new uint256[](1);
+        a[0] = x;
+    }
+
+    /// @dev One ledger call as the Diamond.
+    function _asDiamond(VaipakamVaultImplementation v, bytes memory data) internal returns (bytes memory) {
+        vm.prank(address(diamond));
+        return v.ledger(data);
+    }
+
+    /// @notice PAY: the row follows its loan's principal and the lender side's
+    ///         token; a missing row, or one with no terms, is left as it is.
+    function test_lienFollow_principalStampsTheBound_tokenAloneDoesNot() public {
         helperOfferLoan();
         VaipakamVaultImplementation v = _vaultOf(borrower);
-        vm.warp(block.timestamp + 10 days);
         bytes32 k = LT.key(LT.COLLATERAL, 1);
-        vm.expectEmit(true, false, false, false, address(v));
-        emit VaultLedger.LienPrincipalOwed(k, 400, 0);
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.setPrincipalOwed, (1, 400)));
+        LT.Lien memory before = _row(borrower, LT.COLLATERAL, 1);
+        vm.warp(block.timestamp + 10 days);
+
+        vm.expectEmit(true, false, false, true, address(v));
+        emit VaultLoanLiens.LienOtherToken(k, 77);
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.lienFollow, (1, 1000, 77)));
         LT.Lien memory r = _row(borrower, LT.COLLATERAL, 1);
+        assertEq(r.otherToken, 77);
+        assertEq(r.stampedAt, before.stampedAt, "a token change stamps nothing");
+        assertEq(r.interestBound, 0);
+
+        vm.expectEmit(true, false, false, false, address(v));
+        emit VaultLoanLiens.LienPrincipalOwed(k, 400, 0);
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.lienFollow, (1, 400, 77)));
+        r = _row(borrower, LT.COLLATERAL, 1);
         assertEq(r.principalOwed, 400);
         assertEq(r.stampedAt, block.timestamp, "stamped now");
         assertGt(r.interestBound, 0, "ten days of interest at the old principal are kept in the bound");
 
-        vm.prank(address(diamond));
-        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
-        v.ledger(abi.encodeCall(VaultLedger.setPrincipalOwed, (99, 1)));
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.lienFollow, (99, 1, 1)));
+        assertEq(_row(borrower, LT.COLLATERAL, 99).class_, LT.NONE, "no row appears for a loan with no lien");
+        _asDiamond(v, abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 98, mockCollateralERC20, 0, 5, true)));
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.lienFollow, (98, 1, 1)));
+        assertEq(_row(borrower, LT.COLLATERAL, 98).principalOwed, 0, "terms come first");
     }
 
-    function test_lienRekey_movesTheWholeRow() public {
+    /// @notice REPLACE: the amount stands under a new row that carries nothing
+    ///         of the old loan.
+    function test_lienReplace_carriesTheAmountOnly() public {
         helperOfferLoan();
         VaipakamVaultImplementation v = _vaultOf(borrower);
         bytes32 from = LT.key(LT.COLLATERAL, 1);
         bytes32 to = LT.key(LT.COLLATERAL, 7);
-        vm.expectEmit(true, false, false, true, address(v));
-        emit LibVaultLienRows.LienChanged(from, LT.COLLATERAL, 1, mockCollateralERC20, 0, 0);
-        vm.expectEmit(true, false, false, true, address(v));
-        emit LibVaultLienRows.LienChanged(to, LT.COLLATERAL, 7, mockCollateralERC20, 0, 1500);
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRekey, (LT.COLLATERAL, 1, 7)));
-        assertEq(_row(borrower, LT.COLLATERAL, 1).class_, LT.NONE, "the old key is gone");
+        vm.warp(block.timestamp + 3 days);
+        vm.expectEmit(true, true, false, true, address(v));
+        emit VaultLoanLiens.LienReplaced(from, to);
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.lienReplace, (1, 7)));
+        assertEq(_row(borrower, LT.COLLATERAL, 1).class_, LT.NONE, "the old row ended");
         LT.Lien memory r = _row(borrower, LT.COLLATERAL, 7);
+        assertEq(r.class_, LT.COLLATERAL);
+        assertEq(r.asset, mockCollateralERC20);
         assertEq(r.amount, 1500);
-        assertEq(r.principalOwed, 1000, "terms travel with the row");
+        assertEq(r.openedAt, block.timestamp, "opened now");
+        assertEq(r.principalOwed, 0, "no term of the old loan");
+        assertEq(r.ownToken, 0, "nor its token");
+        assertEq(r.commitment, bytes32(0), "nor its authorization");
+        assertEq(r.termsFrom, LT.TERMS_NONE);
         assertEq(_liened(borrower, mockCollateralERC20), 1500, "the liened figure does not move");
+        // The new loan's terms can now be stated.
+        LT.Lien memory t = _statedLoan();
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.setCollateralTerms, (7, t)));
+        assertEq(_row(borrower, LT.COLLATERAL, 7).principalOwed, 1000);
 
         vm.startPrank(address(diamond));
         vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, from));
-        v.ledger(abi.encodeCall(VaultLedger.lienRekey, (LT.COLLATERAL, 1, 8)));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienReplace, (1, 8)));
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 9, mockCollateralERC20, 0, 1, true)));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienExists.selector, LT.key(LT.COLLATERAL, 9)));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienReplace, (7, 9)));
         vm.stopPrank();
+    }
+
+    /// @notice MOVE: the vault's own row stands in the other vault, every
+    ///         field, the interest bound and its time included.
+    function test_lienMove_carriesTheWholeRow() public {
+        helperOfferLoan();
+        VaipakamVaultImplementation a = _vaultOf(borrower);
+        VaipakamVaultImplementation b = _vaultOf(lender);
+        vm.warp(block.timestamp + 4 days);
+        _asDiamond(a, abi.encodeCall(VaultLoanLiens.lienFollow, (1, 600, 5)));
+        LT.Lien memory was = _row(borrower, LT.COLLATERAL, 1);
+        assertGt(was.interestBound, 0);
+        vm.warp(block.timestamp + 2 days);
+
+        bytes memory row = abi.decode(_asDiamond(a, abi.encodeCall(VaultLoanLiens.lienMoveOut, (1))), (bytes));
+        assertEq(_row(borrower, LT.COLLATERAL, 1).class_, LT.NONE, "gone from the first vault");
+        assertEq(_liened(borrower, mockCollateralERC20), 0);
+        vm.expectEmit(true, true, false, true, address(b));
+        emit VaultLoanLiens.LienMovedIn(LT.key(LT.COLLATERAL, 1), address(a));
+        _asDiamond(b, abi.encodeCall(VaultLoanLiens.lienMoveIn, (1, address(a), row)));
+        assertEq(abi.encode(_row(lender, LT.COLLATERAL, 1)), abi.encode(was), "the same row, field for field");
+        assertEq(_liened(lender, mockCollateralERC20), 1500);
+
+        // A vault that already holds a lien for the loan refuses it.
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienExists.selector, LT.key(LT.COLLATERAL, 1)));
+        b.ledger(abi.encodeCall(VaultLoanLiens.lienMoveIn, (1, address(a), row)));
+
+        // Nothing to move is nothing, and only a collateral row moves in.
+        assertEq(abi.decode(_asDiamond(a, abi.encodeCall(VaultLoanLiens.lienMoveOut, (1))), (bytes)).length, 0);
+        LT.Lien memory other;
+        other.class_ = LT.RESERVE;
+        bytes memory bad = abi.encode(other, new LT.Leg[](0));
+        vm.prank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienClassUnknown.selector, LT.RESERVE));
+        b.ledger(abi.encodeCall(VaultLoanLiens.lienMoveIn, (2, address(a), bad)));
+    }
+
+    /// @notice A full draw keeps the row, so collateral that comes back stands
+    ///         under the same terms; END alone deletes it, and only when the
+    ///         Diamond names what is left.
+    function test_fullDrawKeepsTheRow_onlyTheEndDeletesIt() public {
+        helperOfferLoan();
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes32 k = LT.key(LT.COLLATERAL, 1);
+        LT.Lien memory was = _row(borrower, LT.COLLATERAL, 1);
+        _asDiamond(v, abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockCollateralERC20, 0, 1500, false)));
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 1);
+        assertEq(r.class_, LT.COLLATERAL, "the row stands with nothing under it");
+        assertEq(r.amount, 0);
+        assertEq(_liened(borrower, mockCollateralERC20), 0);
+        _asDiamond(v, abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 1, mockCollateralERC20, 0, 1500, true)));
+        assertEq(abi.encode(_row(borrower, LT.COLLATERAL, 1)), abi.encode(was), "back under the same row");
+
+        vm.startPrank(address(diamond));
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.LienEndMismatch.selector, k, 0, 1500, 1499));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (1, _one(1499))));
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.LienEndMismatch.selector, k, 0, 0, 0));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (1, new uint256[](2))));
+        vm.expectEmit(true, false, false, true, address(v));
+        emit VaultLoanLiens.LienEnded(k);
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (1, _one(1500))));
+        // A row that is not there: naming nothing is fine, naming something is not.
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (1, _one(0))));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, k));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (1, _one(1))));
+        vm.stopPrank();
+        assertEq(_row(borrower, LT.COLLATERAL, 1).class_, LT.NONE);
+        assertEq(_liened(borrower, mockCollateralERC20), 0);
+    }
+
+    /// @notice New terms on the same loan: tokens and commitment stay, the
+    ///         principal never rises, and interest owed is the lower figure.
+    function test_restate_keepsTheLoanAndLowersOnly() public {
+        helperOfferLoan();
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes32 k = LT.key(LT.COLLATERAL, 1);
+        LT.Lien memory was = _row(borrower, LT.COLLATERAL, 1);
+        vm.warp(block.timestamp + 10 days);
+        uint256 bound = was.interestBound + LT.segmentInterest(was, block.timestamp);
+        assertGt(bound, 0);
+        LT.Lien memory t = _statedLoan();
+        t.ownToken = was.ownToken;
+        t.otherToken = was.otherToken;
+        t.termSecs = 60 days;
+        t.highestRateBps = 800;
+        t.interestBound = bound + 100;
+
+        vm.startPrank(address(diamond));
+        t.ownToken += 1;
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.CollateralTermsDiffer.selector, k, 9, was.ownToken, t.ownToken));
+        v.ledger(abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (1, t)));
+        t.ownToken = was.ownToken;
+        t.otherToken += 1;
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.CollateralTermsDiffer.selector, k, 11, was.otherToken, t.otherToken));
+        v.ledger(abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (1, t)));
+        t.otherToken = was.otherToken;
+        t.principalOwed = 1001;
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.CollateralTermsDiffer.selector, k, 1, 1000, 1001));
+        v.ledger(abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (1, t)));
+        t.principalOwed = 1000;
+        v.ledger(abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (1, t)));
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 1);
+        assertEq(r.interestBound, bound, "a statement cannot raise what is owed");
+        assertEq(r.highestRateBps, 800);
+        assertEq(r.termSecs, 60 days);
+        assertEq(r.termsFrom, LT.TERMS_STATED);
+        assertEq(r.commitment, was.commitment, "the owner's commitment stays");
+        assertEq(r.amount, 1500);
+        t.interestBound = 0;
+        v.ledger(abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (1, t)));
+        assertEq(_row(borrower, LT.COLLATERAL, 1).interestBound, 0, "it can lower it");
+        vm.expectRevert(abi.encodeWithSelector(LibVaultLienRows.LienMissing.selector, LT.key(LT.COLLATERAL, 99)));
+        v.ledger(abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (99, t)));
+        vm.stopPrank();
+    }
+
+    /// @notice Every step is the vault's Diamond's alone, and the code refuses
+    ///         a call that does not come through a vault.
+    function test_loanLiens_onlyTheDiamondThroughAVault() public {
+        VaipakamVaultImplementation v = _vaultOf(borrower);
+        bytes[7] memory calls = [
+            abi.encodeCall(VaultLoanLiens.lienEnd, (1, _one(0))),
+            abi.encodeCall(VaultLoanLiens.lienMoveOut, (1)),
+            abi.encodeCall(VaultLoanLiens.lienMoveIn, (1, address(v), "")),
+            abi.encodeCall(VaultLoanLiens.lienReplace, (1, 2)),
+            abi.encodeCall(VaultLoanLiens.lienFollow, (1, 1, 1)),
+            abi.encodeCall(VaultLoanLiens.setCollateralTerms, (1, _statedLoan())),
+            abi.encodeCall(VaultLoanLiens.restateCollateralTerms, (1, _statedLoan()))
+        ];
+        address code = VaultLedger(v.LEDGER()).LOAN_LIENS();
+        for (uint256 i; i < calls.length; ++i) {
+            vm.prank(borrower);
+            vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.LedgerNotDiamond.selector, borrower));
+            v.ledger(calls[i]);
+            vm.prank(address(diamond));
+            (bool ok, bytes memory ret) = code.call(calls[i]);
+            assertFalse(ok);
+            assertEq(bytes4(ret), VaultLoanLiens.NotDelegateCall.selector);
+        }
+    }
+
+    /// @notice The row owes what the loan owes, through a real part repayment.
+    function test_partRepaid_rowOwesWhatTheLoanOwes() public {
+        helperOfferLoan();
+        vm.warp(block.timestamp + 5 days);
+        vm.prank(borrower);
+        RepayFacet(address(diamond)).repayPartial(1, 300);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(1);
+        LT.Lien memory r = _row(borrower, LT.COLLATERAL, 1);
+        assertLt(loan.principal, 1000);
+        assertEq(r.principalOwed, loan.principal);
+        assertEq(r.otherToken, loan.lenderTokenId);
+        assertEq(r.stampedAt, block.timestamp);
     }
 
     // ─── #4537 part B: a basket's lien ───────────────────────────────────
@@ -579,7 +782,8 @@ contract VaultLienRowsTest is RepayFacetTest {
     }
 
     /// @notice A leg moves by its asset alone; an asset the lien does not name
-    ///         is refused; the lien ends, row and legs, when every leg is zero.
+    ///         is refused; the lien stands with every leg at zero until it is
+    ///         ended by name, one figure for each leg.
     function test_basketLien_legsMoveByAsset_andEndTogether() public {
         VaipakamVaultImplementation v = _vaultOf(borrower);
         bytes32 k = LT.key(LT.COLLATERAL, 42);
@@ -612,36 +816,45 @@ contract VaultLienRowsTest is RepayFacetTest {
 
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 10, false)));
         v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockCollateralERC20, 0, 380, false)));
+        assertEq(_row(borrower, LT.COLLATERAL, 42).class_, LT.COLLATERAL, "every leg at zero, and the lien stands");
+        v.ledger(abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 42, mockERC20, 0, 4, true)));
+        uint256[] memory left = new uint256[](2);
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.LienEndMismatch.selector, k, 1, 4, 0));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (42, left)));
+        vm.expectRevert(abi.encodeWithSelector(VaultLoanLiens.LienEndMismatch.selector, k, 2, 0, 0));
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (42, _one(4))));
+        left[1] = 4;
+        v.ledger(abi.encodeCall(VaultLoanLiens.lienEnd, (42, left)));
         vm.stopPrank();
-        assertEq(_row(borrower, LT.COLLATERAL, 42).class_, LT.NONE, "every leg at zero ends the lien");
+        assertEq(_row(borrower, LT.COLLATERAL, 42).class_, LT.NONE, "ended by name");
         assertEq(_basketLegs(borrower, LT.COLLATERAL, 42).length, 0, "and its legs");
         assertEq(_liened(borrower, mockCollateralERC20), 0);
         assertEq(_liened(borrower, mockERC20), 0);
     }
 
-    /// @notice A rekey moves the lien with every leg; the figures stay.
-    function test_basketLien_rekeyMovesEveryLeg() public {
+    /// @notice A replacement and a move both carry every leg, its limit too.
+    function test_basketLien_replaceAndMoveCarryEveryLeg() public {
         VaipakamVaultImplementation v = _vaultOf(borrower);
+        VaipakamVaultImplementation w = _vaultOf(lender);
         _openBasket(LT.COLLATERAL, 42, _legs2());
-        bytes32 from = LT.key(LT.COLLATERAL, 42);
-        bytes32 to = LT.key(LT.COLLATERAL, 7);
-        vm.expectEmit(true, false, false, true, address(v));
-        emit LibVaultLienRows.LienChanged(from, LT.COLLATERAL, 42, mockCollateralERC20, 0, 0);
-        vm.expectEmit(true, false, false, true, address(v));
-        emit LibVaultLienRows.LienChanged(to, LT.COLLATERAL, 7, mockCollateralERC20, 0, 500);
-        vm.expectEmit(true, false, false, true, address(v));
-        emit LibVaultLienRows.LienChanged(from, LT.COLLATERAL, 42, mockERC20, 0, 0);
-        vm.expectEmit(true, false, false, true, address(v));
-        emit LibVaultLienRows.LienChanged(to, LT.COLLATERAL, 7, mockERC20, 0, 300);
-        vm.prank(address(diamond));
-        v.ledger(abi.encodeCall(VaultLedger.lienRekey, (LT.COLLATERAL, 42, 7)));
+        _asDiamond(v, abi.encodeCall(VaultLoanLiens.lienReplace, (42, 7)));
         assertEq(_basketLegs(borrower, LT.COLLATERAL, 42).length, 0, "the old key keeps no legs");
-        LT.Leg[] memory got = _basketLegs(borrower, LT.COLLATERAL, 7);
-        assertEq(got.length, 2);
-        assertEq(got[0].amount, 500);
-        assertEq(got[1].ltvBps, 6000, "limits travel with the lien");
+        assertEq(abi.encode(_basketLegs(borrower, LT.COLLATERAL, 7)), abi.encode(_legs2()));
         assertEq(_liened(borrower, mockCollateralERC20), 500, "the liened figures do not move");
         assertEq(_liened(borrower, mockERC20), 300);
+
+        // A leg drawn to zero travels too, still named.
+        _asDiamond(v, abi.encodeCall(VaultLedger.lienAdjust, (LT.COLLATERAL, 7, mockERC20, 0, 300, false)));
+        bytes memory row = abi.decode(_asDiamond(v, abi.encodeCall(VaultLoanLiens.lienMoveOut, (7))), (bytes));
+        _asDiamond(w, abi.encodeCall(VaultLoanLiens.lienMoveIn, (7, address(v), row)));
+        assertEq(_basketLegs(borrower, LT.COLLATERAL, 7).length, 0);
+        assertEq(_liened(borrower, mockCollateralERC20), 0);
+        LT.Leg[] memory got = _basketLegs(lender, LT.COLLATERAL, 7);
+        assertEq(got.length, 2);
+        assertEq(got[0].amount, 500);
+        assertEq(got[1].amount, 0);
+        assertEq(got[1].ltvBps, 6000);
+        assertEq(_liened(lender, mockCollateralERC20), 500);
     }
 
     /// @dev One top-level call, so the hold lives through it: an owner's

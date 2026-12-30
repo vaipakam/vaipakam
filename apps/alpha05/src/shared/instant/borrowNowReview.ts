@@ -154,7 +154,7 @@ async function readOpening(own: OwnStateClient, diamond: Hex, r: Omit<BorrowNowR
     );
   const [ltv, limit] = await Promise.all([
     read((c) => readLtv(c, diamond, t.lending, top.amount, t.collateral, top.collateral)),
-    read((c) => readOpenLimit(c, diamond, t.collateral)),
+    read((c) => readOpenLimit(c, diamond, t.lending, t.collateral)),
   ]);
   if (ltv !== null && ltv.kind !== 'value') return null;
   return openingRisk(ltv === null ? null : ltv.bps, BigInt(stamp.lineBps), limit);
@@ -268,7 +268,7 @@ export function borrowNowKey(r: BorrowNowReview): string {
   const fills = (p: { total: bigint; fills: readonly { amount: bigint; rateBps: bigint }[] }) =>
     `${p.total}:${p.fills.map((f) => `${f.amount}@${f.rateBps}`).join(',')}`;
   const state = s.kind === 'plan' ? `plan:${fills(s.plan)}` : s.kind === 'needs-approval' && s.preview !== null ? `needs-approval:${fills(s.preview.plan)}` : s.kind;
-  const lif = r.lif === null ? 'lif?' : `lif:${r.lif.firstPeriodBps}:${r.lif.firstPeriodDays}:${r.lif.yearlyBps}`;
+  const lif = r.lif === null ? 'lif?' : `lif:${r.lif.firstPeriodBps}:${r.lif.firstPeriodDays}:${r.lif.yearlyBps}:${r.lif.yearlyLimitBps}`;
   const late = r.lateFee === null ? '' : `${r.lateFee.firstDayBps}:${r.lateFee.perDayBps}:${r.lateFee.capBps}`;
   return [state, r.terms.dueBy ?? '', r.terms.fullOnly ? 'full' : 'partial', r.walletPart, walletDrawCeiling(r), r.approvalSteps, r.sources.length, r.searchComplete ? 'all' : 'some', r.risk ?? '', lif, r.graceSeconds ?? '', late, stampBasisKey(r)].join('|');
 }

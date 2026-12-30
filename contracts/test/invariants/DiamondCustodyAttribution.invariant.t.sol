@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {console} from "forge-std/console.sol";
+import {LibTestExposure} from "../helpers/LibTestExposure.sol";
 import {CustodyInvariantBase} from "./CustodyInvariantBase.sol";
 import {CustodyHandler} from "./CustodyHandler.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
@@ -89,6 +90,11 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
     function setUp() public {
         _deployCustodyHarness();
         handler = _deployCustodyHandler();
+        // Custody is the subject here, not how much one asset may back: the
+        // loans of a walk together pass the smallest limit.
+        LibTestExposure.deepAsset(address(diamond), usdc, 3);
+        LibTestExposure.deepAsset(address(diamond), weth, 3);
+        LibTestExposure.deepAsset(address(diamond), vpfi, 3);
         // Fixture-live: the harness itself leaves nothing in the Diamond and no treasury balance,
         // so every unit V1 later attributes was put there by a handler action.
         address[3] memory tokens = _custodyTokens();
@@ -155,7 +161,7 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         );
         address fc = handler.collateralOf(fb[0]);
         (uint256 row, uint256 legacyF) = FallbackCustodyFacet(address(diamond)).getFallbackCustody(fb[0]);
-        (uint256 l, uint256 tr, uint256 b,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(fb[0]);
+        (uint256 l, uint256 tr, uint256 b,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(fb[0]);
         assertTrue(active, "fixture-live: the snapshot is active");
         assertGt(row, 0, "fixture-live: fallback custody exists");
         assertEq(row, l + tr + b, "all of it is the vault-held custody row");
@@ -205,8 +211,12 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         handler.liquidate(31, true);
         assertGt(handler.fallbackViaLiquidation(), 0, _why());
         handler.claimLender(32, 1);
-        assertGt(handler.retryFailed(), 0, _why());
-        assertGt(handler.retryRestored(), 0, _why());
+        assertGt(handler.retryRefused(), 0, _why());
+        // A lender claim takes any claimable loan its seed lands on: walk the
+        // seeds until it lands on the one left in the fallback.
+        for (uint256 seed; seed < handler.loansOpened() && handler.disposed() == 0; ++seed) {
+            handler.claimLender(seed, 0);
+        }
         assertGt(handler.disposed(), 0, _why());
         handler.claimLender(33, 2);
         assertGt(handler.retrySucceeded(), 0, _why());
@@ -249,21 +259,23 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         assertGt(handler.fallbackViaLiquidation(), 0, "V0: fallback entered through the RiskFacet producer");
         assertGt(handler.fallbackViaDefault(), 0, "V0: fallback entered through the DefaultedFacet producer");
         // The retry families are asserted GIVEN AN ATTEMPT. This hook runs after EVERY run, and a
-        // 500-call run holds only a handful of retry-eligible claims (an unretried FallbackPending
+        // 500-call run holds only a handful of eligible claims (a FallbackPending
         // loan met by the right mode), so an unconditional "at least one per run" is a lottery that
         // a hundred-run campaign loses — it did, on the PR 3 cut, with the success path intact.
         // Reachability of each family is pinned deterministically by test_EveryV0FamilyIsReachable;
         // here the campaign asserts what a silent breakage would violate: every working-venue retry
-        // the fuzzer ran resolved the loan at least once, and every failing-venue retry failed and
-        // RESTORED the custody row (S2b).
+        // the fuzzer ran resolved the loan at least once, and a failing-venue claim was refused by
+        // name.
         if (handler.retryAttemptsFailingVenue() > 0) {
-            assertGt(handler.retryFailed(), 0, "V0: claim-time retry failed");
-            assertGt(handler.retryRestored(), 0, "V0: a failed retry restored the custody row (S2b)");
+            assertGt(handler.retryRefused(), 0, "V0: a claim no route filled was refused by name");
         }
         if (handler.retryAttemptsWorkingVenue() > 0) {
             assertGt(handler.retrySucceeded(), 0, "V0: claim-time retry succeeded");
         }
-        assertGt(handler.disposed(), 0, "V0: in-kind fallback distribution (dispose)");
+        // Only a claim without a route pays in kind, so this family too is asserted given an attempt.
+        if (handler.disposeAttempts() > 0) {
+            assertGt(handler.disposed(), 0, "V0: in-kind fallback distribution (dispose)");
+        }
         assertGt(handler.cured(), 0, "V0: cure by top-up");
         assertGt(handler.repayCured(), 0, "V0: cure by full repayment");
         assertGt(handler.fallbackPartialLegs(), 0, "V0: FallbackPending partial internal-match leg");
@@ -280,7 +292,7 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
         console.log("V0 loansOpened", handler.loansOpened());
         console.log("V0 fallbackViaLiquidation", handler.fallbackViaLiquidation());
         console.log("V0 fallbackViaDefault", handler.fallbackViaDefault());
-        console.log("V0 retryFailed", handler.retryFailed());
+        console.log("V0 retryRefused", handler.retryRefused());
         console.log("V0 retrySucceeded", handler.retrySucceeded());
         console.log("V0 disposed", handler.disposed());
         console.log("V0 cured", handler.cured());
@@ -388,7 +400,7 @@ contract DiamondCustodyAttributionInvariant is CustodyInvariantBase {
                 assertEq(row, 0, "V3: a loan outside FallbackPending holds no fallback custody row");
                 continue;
             }
-            (uint256 l, uint256 tr, uint256 b,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(id);
+            (uint256 l, uint256 tr, uint256 b,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(id);
             if (!active) continue;
             assertEq(row, l + tr + b, "V3: the custody row equals its active snapshot's total");
             (uint256 lien,) = TestMutatorFacet(address(diamond)).getLoanCollateralLienAmount(id);

@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { HOME, HOST, storeWriteSites, verdict } from '../../../contracts/script/check-lender-side-writer.mjs';
+import { HOME, HOST, storeWriteSites, verdict, reservationProblems } from '../../../contracts/script/check-lender-side-writer.mjs';
 
 const STORAGE = 'struct LibVaipakam.Storage storage pointer';
 const CLAIM_REF = 'struct LibVaipakam.ClaimInfo storage ref';
@@ -75,4 +75,20 @@ test('the home library and its host are not counted, and an unlisted site fails'
   assert.deepEqual(writes(unit(HOST, [assign(member(store('lenderClaims'), 'amount'))])), {});
   const problems = verdict(storeWriteSites([unit('src/facets/X.sol', [assign(store('heldForLender'), '+=')])]));
   assert.ok(problems.some((p) => p.includes('src/facets/X.sol:X.f') && p.includes('outside LibLenderSide')));
+});
+
+test('a reservation setter is called only by the library and the listed sites', () => {
+  const setter = (name) => ({
+    nodeType: 'FunctionCall',
+    expression: member({ nodeType: 'Identifier', name: 'LibEncumbrance' }, name),
+    arguments: [],
+    src: '0:1:0',
+  });
+  const listed = [{ site: 'src/facets/Listed.sol', setter: 'capActiveHeld', reason: 'test' }];
+  const ok = [unit(HOME, [setter('migrateActiveHeld')]), unit('src/facets/Listed.sol', [setter('capActiveHeld')])];
+  assert.deepEqual(reservationProblems(ok, listed), []);
+  const other = reservationProblems([...ok, unit('src/facets/X.sol', [setter('capActiveHeld')])], listed);
+  assert.equal(other.length, 1);
+  assert.ok(other[0].includes('src/facets/X.sol:X.f'));
+  assert.ok(reservationProblems([unit(HOME, [])], listed)[0].includes('remove the entry'));
 });

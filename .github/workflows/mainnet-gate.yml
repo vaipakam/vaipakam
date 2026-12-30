@@ -146,6 +146,9 @@ jobs:
       # artifact is exactly what a mainnet gate must not trust. Each shard
       # pays a cold compile; that is the price of a verdict on this tree.
 
+      - name: More memory for the build
+        uses: ./.github/actions/more-memory
+
       # The actual hard gate, one shard of it. The same invocation
       # `deploy-mainnet.sh` runs at preflight step [1b], with the regression
       # step cut to this shard's chunks. The manifest records what it ran.

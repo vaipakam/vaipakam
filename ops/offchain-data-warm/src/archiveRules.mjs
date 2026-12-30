@@ -12,7 +12,7 @@
 
 // The indexer's statement of a stored signed offer (#1481), by relative path
 // for the same reason.
-import { parseStoredOrderJson, previousSignedOfferRowProblem, signedOfferRowProblem } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { previousSignedOfferRowProblem, signedOfferRowProblem, storedOrderRelease } from '../../../packages/lib/src/signedOfferWire.mjs';
 import { LOAN_ORPHAN_RELATED_TABLES, loanOrphanRelatedKeysProblem } from '../../../packages/lib/src/loanOrphanRelated.mjs';
 
 // Canonical legal-vault key shape, generated at
@@ -436,12 +436,12 @@ const SET_ASIDE = {
 };
 const orderKey = (row) => JSON.stringify([row.chain_id, row.order_hash]);
 
-/** The columns this release's migrations gave `signed_offers`. */
+/** The columns the withdrawal release's migrations gave `signed_offers`. */
 const UPGRADE_ORDER_COLUMNS = ['public_from', 'publication_signature', 'min_term_days'];
 const UPGRADE_MIGRATION = '0161';
 
 /**
- * Whether `signed_offers` was archived before this release's upgrade (#4944
+ * Whether `signed_offers` was archived before the withdrawal release's upgrade (#4944
  * r4): a real backup, and the only one there is if the database is lost
  * between the upgrade and the first backup after it. Its orders were all
  * signed in an earlier format, so each is set aside, and the rest of the
@@ -451,9 +451,9 @@ const UPGRADE_MIGRATION = '0161';
  * table alone, which a truncated archive lacks too:
  *   - the withdrawal table and all three columns are absent. Some but not
  *     others is no release's schema, and goes on to the checks that refuse it;
- *   - the archive does not say migration 0161 ran. A backup of this release
+ *   - the archive does not say migration 0161 ran. A backup since then
  *     states its applied migrations; one from before never did;
- *   - no order is in the current format. One would mean the schema was cut
+ *   - no order is in a format signed since. One would mean the schema was cut
  *     down after the upgrade, and that its withdrawals are unknown.
  */
 function isPreUpgradeOrders(tables, migrations) {
@@ -467,10 +467,10 @@ function isPreUpgradeOrders(tables, migrations) {
     );
   }
   for (const [i, row] of (Array.isArray(orders.rows) ? orders.rows : []).entries()) {
-    if ('order' in parseStoredOrderJson(row?.order_json)) {
+    if (storedOrderRelease(row?.order_json) !== null) {
       failRow(
         `signed_offers row ${i}`,
-        `table signed_offers row ${i}: an order in the current format, in an archive without signed_offer_withdrawals ` +
+        `table signed_offers row ${i}: an order signed after that upgrade, in an archive without signed_offer_withdrawals ` +
           'and the columns added with it — which orders their makers withdrew is unknown; truncated or hostile archive, refusing',
       );
     }

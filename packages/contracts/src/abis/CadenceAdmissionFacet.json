@@ -159,6 +159,77 @@
   },
   {
     "type": "function",
+    "name": "requireOpeningAssets",
+    "inputs": [
+      {
+        "name": "o",
+        "type": "tuple",
+        "internalType": "struct LibOpeningAssets.Opening",
+        "components": [
+          {
+            "name": "lendingAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "collateralAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "prepayAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "lendingAgreed",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "collateralAgreed",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "matched",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "lenderLendingAgreed",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "lenderCollateralAgreed",
+            "type": "uint8",
+            "internalType": "enum LibVaipakam.LiquidityStatus"
+          },
+          {
+            "name": "opensLoan",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "lending",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.LiquidityStatus"
+      },
+      {
+        "name": "collateral",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.LiquidityStatus"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "requireOriginationCadenceAdmitted",
     "inputs": [
       {

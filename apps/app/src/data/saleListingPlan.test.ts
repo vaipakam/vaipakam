@@ -210,11 +210,20 @@ describe('planSaleListingForBatch', () => {
       kind: 'ready',
       loanId: 7,
       bounds: { minSellerNet: 950n, maxHeld: 10n },
+      heldInterest: 0n,
       settlementNow: 42n,
       notes: [],
     });
     expect(reads.simulated[0]).toMatchObject({
       args: [7n, 1_000, true, 7n * DAY, 950n, 10n, reads.now + BigInt(TX_DEADLINE_SECONDS)],
+    });
+  });
+
+  it('states the kept interest a sale pays the seller, as the loan reports it', async () => {
+    reads.live = { ...reads.live, heldInterestOnSale: 7n };
+    expect(await planSaleListingForBatch(ctx, LOAN, TERMS)).toMatchObject({
+      kind: 'ready',
+      heldInterest: 7n,
     });
   });
 

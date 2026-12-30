@@ -5,7 +5,6 @@ import {
   LOAN_STATUS_FALLBACK_PENDING,
   compareStages,
   loanObligations,
-  mostUrgent,
   exposure,
   groupByOffer,
   isLiveStatus,
@@ -87,16 +86,11 @@ describe('loanObligations', () => {
     expect(ob(dl(far, far + 100, cp(NOW + 60, NOW + 99))).interest?.kind).toBe('interest-soon');
     expect(ob(dl(far, far + 100, cp(NOW + 10 * 86_400, NOW + 11 * 86_400))).interest).toEqual({ kind: 'interest-later', dueAt: NOW + 10 * 86_400, shortfall: 10n });
   });
-  it('keeps both when the due date is in grace and a checkpoint just after it sells first', () => {
-    // Due NOW-100, grace to NOW+3 days; the next checkpoint is tomorrow, its grace a day later.
-    const o = ob(dl(NOW - 100, NOW + 3 * 86_400, cp(NOW + 86_400, NOW + 2 * 86_400)));
-    expect(o.stage.kind).toBe('in-grace');
-    expect(o.interest?.kind).toBe('interest-soon');
-  });
-  it("keeps a checkpoint on the due date, whose shorter grace ends before the loan's", () => {
-    const o = ob(dl(NOW - 100, NOW + 7 * 86_400, cp(NOW - 100, NOW - 1)));
-    expect(o).toMatchObject({ stage: { kind: 'in-grace' }, interest: { kind: 'interest-overdue' } });
-    expect(mostUrgent(o).kind).toBe('interest-overdue');
+  it('leaves a payment whose grace would end on or after the due date to the loan: nothing is sold for it alone', () => {
+    const inside = (graceEndsAt: number) => ob(dl(NOW + 3 * 86_400, NOW + 5 * 86_400, cp(NOW + 86_400, graceEndsAt))).interest;
+    expect(inside(NOW + 3 * 86_400 - 1)?.kind).toBe('interest-soon');
+    expect(inside(NOW + 3 * 86_400)).toBeNull();
+    expect(ob(dl(NOW - 100, NOW + 7 * 86_400, cp(NOW - 100, NOW - 1))).interest).toBeNull();
   });
   it('drops a checkpoint with nothing owed, one switched off, and any on a fallback loan', () => {
     expect(ob(dl(far, far + 100, cp(NOW - 200, NOW - 1, 0n))).interest).toBeNull();
@@ -127,7 +121,7 @@ describe('groupByOffer', () => {
       row(1, { offerId: 7n, principal: 1_000n, interestRateBps: 400n }, { healthFactor: 3n }),
       row(2),
       row(3, { offerId: 7n, principal: 3_000n, interestRateBps: 800n }, { healthFactor: 2n }),
-      row(4, { offerId: 7n, principal: 1_000n, interestRateBps: 400n }, { healthFactor: 0n }),
+      row(4, { offerId: 7n, principal: 1_000n, interestRateBps: 400n }, { healthFactor: null }),
     ];
     const out = groupByOffer(rows);
     expect(out.map((e) => e.kind)).toEqual(['group', 'single']);
@@ -150,7 +144,7 @@ describe('groupByOffer', () => {
     expect(groupByOffer(rows).every((e) => e.kind === 'single')).toBe(true);
   });
   it('reports no lowest health factor when no child is priced', () => {
-    const out = groupByOffer([row(1, { offerId: 7n }, { healthFactor: 0n }), row(2, { offerId: 7n }, { healthFactor: 0n })]);
+    const out = groupByOffer([row(1, { offerId: 7n }, { healthFactor: null }), row(2, { offerId: 7n }, { healthFactor: null })]);
     expect(out[0]!.kind === 'group' && out[0]!.group.minHealthFactor).toBeNull();
   });
 });

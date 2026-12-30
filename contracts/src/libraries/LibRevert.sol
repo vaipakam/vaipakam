@@ -62,4 +62,14 @@ library LibRevert {
             revert(add(returnData, 0x20), mload(returnData))
         }
     }
+
+    /// @notice Revert with `reason`, an ABI-encoded error, exactly as it is;
+    ///         do nothing when it is empty. For a rule that collects its
+    ///         refusal for a view and raises the same one in the step.
+    function bubble(bytes memory reason) internal pure {
+        if (reason.length == 0) return;
+        assembly ("memory-safe") {
+            revert(add(reason, 0x20), mload(reason))
+        }
+    }
 }

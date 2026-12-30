@@ -15,6 +15,7 @@ import {
   readWithdrawLimit,
   sameWithdrawalPlan,
   withdrawalOutcome,
+  withdrawalPayee,
   withdrawalSendable,
   type LimitRead,
   type OwnWithdrawalPlan,
@@ -74,20 +75,35 @@ describe('where the account\'s own withdrawal goes', () => {
     expect(ownWithdrawalPlan(on({ retired: true }), false, CLEAR)).toEqual({ kind: 'retired', controller: CTL });
     expect(ownWithdrawalPlan(on({ retired: true }), false, CLEAR, true).kind).toBe('queued');
   });
-  it('pays a recovery address in force during an emergency exit, whatever the protection, lock or queue', () => {
+  it('pays a recovery address in force during an emergency exit, whatever the protection or queue', () => {
     const open = { escapeOpen: true, recovery: inForce };
     expect(ownWithdrawalPlan(snap(open), false, { kind: 'notAsked' })).toEqual({ kind: 'recovery', to: SAFE, viaEscape: true });
-    const plan = ownWithdrawalPlan(on({ locked: true }, { ...open, rows: MAX_OPEN_ROWS }), false, { kind: 'notAsked' });
+    const plan = ownWithdrawalPlan(on({}, { ...open, rows: MAX_OPEN_ROWS }), false, { kind: 'notAsked' });
     expect(plan).toEqual({ kind: 'recovery', to: SAFE, viaEscape: false });
     expect(withdrawalNotes(plan).join(' ')).toContain(SAFE);
     expect(withdrawalReceives(plan, '5 VPFI')).not.toContain(copy.withdrawal.toWallet('5 VPFI'));
+    // A lock holds in the emergency exit too, protection on or off.
+    for (const s of [on({ locked: true }, open), snap({ ...open, record: { locked: true } }), on({ locked: true }, { escapeOpen: true })])
+      expect(ownWithdrawalPlan(s, false, { kind: 'notAsked' }).kind).toBe('locked');
   });
-  it('without one, pays an unprotected wallet through the exit and queues nothing for a protected account', () => {
+  it('without one, pays an unprotected wallet through the exit and queues for a protected account\'s own delay', () => {
     expect(ownWithdrawalPlan(snap({ escapeOpen: true }), false, { kind: 'notAsked' })).toEqual({ kind: 'wallet', viaEscape: true });
-    expect(ownWithdrawalPlan(on({}, { escapeOpen: true }), false, { kind: 'notAsked' }).kind).toBe('pausedQueue');
+    const queued = { kind: 'queued', delaySeconds: 2 * DAY, by: 'protection', limit: 'none', cosign: false };
+    // Whatever an earlier limit answer said: the exit does not wait for it.
+    for (const l of [{ kind: 'notAsked' }, { kind: 'failed' }, waits(3 * DAY)] as const)
+      expect(ownWithdrawalPlan(on({}, { escapeOpen: true }), false, l)).toEqual(queued);
+    expect(ownWithdrawalPlan(on({}, { escapeOpen: true, rows: MAX_OPEN_ROWS }), false, { kind: 'notAsked' }).kind).toBe('queueFull');
   });
   it('does not name a recovery address outside an emergency exit', () => {
     expect(ownWithdrawalPlan(snap({ recovery: inForce }), false, CLEAR).kind).toBe('wallet');
+  });
+  it('names who is paid: the wallet that signs, or the recovery address, and nobody while it can\'t be sent', () => {
+    const none = { kind: 'notAsked' } as const;
+    expect(withdrawalPayee(ownWithdrawalPlan(snap(), false, CLEAR), ME)).toBe(ME);
+    expect(withdrawalPayee(ownWithdrawalPlan(on(), false, CLEAR), ME)).toBe(ME);
+    expect(withdrawalPayee(ownWithdrawalPlan(snap({ escapeOpen: true, recovery: inForce }), false, none), ME)).toBe(SAFE);
+    expect(withdrawalPayee(ownWithdrawalPlan(snap({ escapeOpen: true, recovery: null }), false, none), ME)).toBeNull();
+    expect(withdrawalPayee(ownWithdrawalPlan(snap(), false, CLEAR), undefined)).toBeNull();
   });
   it('says which part is unread, and never treats it as paid at once', () => {
     const what = (s: ProtectedAccountSnapshot | undefined, failed: boolean, l: LimitRead) => {
@@ -129,13 +145,16 @@ describe('the withdrawal limit read', () => {
       cause: new ContractFunctionRevertedError({ abi: DIAMOND_ABI_VIEM as never, data: raw, functionName: 'wouldWait' }),
     });
   it('takes the wait from the contract\'s own answer', async () => {
-    expect(await readWithdrawLimit(client(() => [0, 5n, 0n]), SAFE, ME, ask)).toEqual({ kind: 'clear' });
-    expect(await readWithdrawLimit(client(() => [2, 5n, 86_400n]), SAFE, ME, ask)).toEqual({ kind: 'waits', delaySeconds: DAY });
+    expect(await readWithdrawLimit(client(() => [0, 5n, 0n]), SAFE, ME, ask, CTL)).toEqual({ kind: 'clear' });
+    let asked: unknown;
+    await readWithdrawLimit({ readContract: async (q: { args: unknown }) => ((asked = q.args), [0, 0n, 0n]) } as never, SAFE, ME, ask, CTL);
+    expect(asked).toEqual([ME, ASSET_KIND.ERC20, TOKEN, 5n, CTL]);
+    expect(await readWithdrawLimit(client(() => [2, 5n, 86_400n]), SAFE, ME, ask, CTL)).toEqual({ kind: 'waits', delaySeconds: DAY });
   });
-  it('holds nothing where the network has no limit, and throws any other failure', async () => {
+  it('throws a failed read, a network that has no such question included', async () => {
     const fail = (e: unknown) => client(() => { throw e; });
-    expect(await readWithdrawLimit(fail(revert('0xa9ad62f8')), SAFE, ME, ask)).toEqual({ kind: 'clear' });
-    await expect(readWithdrawLimit(fail(new Error('timeout')), SAFE, ME, ask)).rejects.toThrow('timeout');
+    await expect(readWithdrawLimit(fail(revert('0xa9ad62f8')), SAFE, ME, ask, CTL)).rejects.toThrow();
+    await expect(readWithdrawLimit(fail(new Error('timeout')), SAFE, ME, ask, CTL)).rejects.toThrow('timeout');
   });
 });
 

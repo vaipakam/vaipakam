@@ -50,6 +50,7 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { multicall3Of, readAggregate } from '../contracts/aggregate';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import type { PairPrice } from './forcedClose';
+import type { LastSalePhase } from './lastSale';
 import { forcedCloseFacts, forcedCloseReadPlan } from './forcedCloseReads';
 
 /** Poll cadence. The interesting transitions here are slow — a grace
@@ -71,15 +72,14 @@ export interface ForcedCloseReads {
   /** The lender passes `triggerDefault`'s KYC gate (#2083). */
   lenderKycAdmitted: boolean | undefined;
   consentFromBoth: boolean | undefined;
-  internalMatchCandidate: boolean | undefined;
-  /** Whether internal matching is switched on for this deployment, from
-   *  the aggregate (#2082). Not a decision input — the card's disclosure
-   *  only; see `ForcedCloseFacts.internalMatchEnabled`. */
-  internalMatchEnabled: boolean | undefined;
+  /** Some collateral is still there, from the loan struct. */
+  collateralLeft: boolean | undefined;
   /** Both legs Liquid at opening, from the loan struct (#4474). */
   liquidAtOpening: boolean | undefined;
   /** The pair's price as the default's route rule reads it (#4474). */
   pairPrice: PairPrice | undefined;
+  /** Where the loan's last sale stands (#3640). */
+  lastSalePhase: LastSalePhase | undefined;
   ltvCollapsed: boolean | undefined;
   /** The block every fact above was evaluated at — `block.number` of
    *  the aggregate's own execution, not a sighting taken beside it.
@@ -94,16 +94,6 @@ export interface ForcedCloseReads {
    *  stamp, so the question it must answer is "has every fact behind
    *  the verdict been rechecked since I submitted?" — not "has any of
    *  them".
-   *
-   *  It was `defaultable` alone, on the reasoning that a composite
-   *  would answer the weaker question. Round 34 P2 showed the argument
-   *  had expired: round 31 made the independently-polled match
-   *  candidate part of actionability, so after a PARTIAL match — which
-   *  leaves the loan Active and consumes the opposing candidate — the
-   *  `defaultable` refetch could land first and release the hold while
-   *  `internalMatch` still served its stale `true`, re-offering an
-   *  empty-route close-out that the live simulation would then refuse.
-   *  It then became the OLDEST settle time across several queries.
    *
    *  With every fact in one aggregate there is one query and one settle
    *  time, which is the strong form of that requirement by construction.
@@ -201,10 +191,10 @@ export function useForcedCloseReads(opts: {
     paused: facts?.paused,
     lenderKycAdmitted: facts?.lenderKycAdmitted,
     consentFromBoth: facts?.consentFromBoth,
-    internalMatchCandidate: facts?.internalMatchCandidate,
-    internalMatchEnabled: facts?.internalMatchEnabled,
+    collateralLeft: facts?.collateralLeft,
     liquidAtOpening: facts?.liquidAtOpening,
     pairPrice: facts?.pairPrice,
+    lastSalePhase: facts?.lastSalePhase,
     ltvCollapsed: facts?.ltvCollapsed,
     block: facts?.block,
     updatedAt: Math.max(reads.dataUpdatedAt, reads.errorUpdatedAt),

@@ -197,8 +197,9 @@ The recovered state never clears, and an unlock of a recovered account is
 refused. The position tokens the account holds can no longer be transferred,
 sold or handed over. The platform's own transfer check refuses the move, and
 each sale and handover refuses at fill, from the account's recovered record.
-This does not rest on the token contract's holder lock, which belongs to the
-holder's key and follows that contract's own delay. Without this rule a
+The token contract asks the account's vault too and refuses the move by itself
+(VaultOutflowPolicyDesign §3.9). Neither rests on the holder's own lock there,
+which belongs to the holder's key and follows that contract's own delay. Without this rule a
 position could be moved to another wallet and its proceeds claimed there
 instead of reaching the recovery address.
 

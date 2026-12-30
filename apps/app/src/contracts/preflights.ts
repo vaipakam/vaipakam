@@ -2,7 +2,7 @@
  * Submit-time preflights — the LIVE reads every write path runs
  * immediately before an approval or signature. The review checklists
  * run on CACHED queries (fine for display); these exist because
- * approve()/setApprovalForAll() succeed regardless of balances,
+ * an approve() or an NFT's own send succeeds regardless of balances,
  * pauses, or ownership, so any stale fact turns into a wasted,
  * user-paid transaction unless it's re-checked at the moment of truth.
  *
@@ -23,13 +23,12 @@ import {
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
 import { acceptBlockReason } from './acceptErrors';
-import {
-  defaultGraceSeconds,
-  graceSecondsFromBuckets,
-  type GraceBucket,
-} from '../lib/grace';
+import { loanGraceSeconds, type GraceBucket } from '@vaipakam/lib/loanClock';
+import { defaultGraceSeconds } from '../lib/grace';
 import { formatTokenAmount } from '../lib/format';
 import { PositionGoneError, readPositionOwnerOn } from './positionNft';
+import { LIQUIDITY_ANSWER, liquidNow } from '@vaipakam/lib/liquidityAnswer';
+import { simulateNamedStep } from './settingsVersion';
 
 export { defaultGraceSeconds };
 
@@ -124,28 +123,51 @@ export async function assertPositionNftHeldLive(opts: {
   }
 }
 
-/** LIVE grace window for a duration — reads governance-configured
- *  buckets (ConfigFacet.getGraceBuckets) and mirrors the contract's
- *  walk (first bucket whose threshold strictly exceeds durationDays
- *  wins; a trailing maxDurationDays==0 entry is the catch-all). An
- *  EMPTY bucket set resolves to the compile-time default schedule —
- *  that IS the live config (the contract's own zero-bucket path). A
- *  FAILED read THROWS: substituting the default there is not
- *  knowledge — it can enable signing against a wrong grace label
- *  (useGraceLabel's `ready` gate) or wrongly refuse a valid repay
- *  when the configured window is longer than the default. Callers
- *  surface a visible retry instead. */
-export async function readGraceSecondsLive(opts: {
+/** The grace a loan of this term opened NOW would record, as the contract
+ *  answers it (`ConfigFacet.getOpeningGrace`). For an offer or a request that
+ *  has not become a loan yet; an open loan keeps the schedule it opened with,
+ *  so read {@link readLoanGraceSecondsLive} for one. A FAILED read THROWS:
+ *  the built-in schedule in its place could enable signing against a wrong
+ *  grace label. Callers show a retry instead. */
+export async function readOpeningGraceSecondsLive(opts: {
   publicClient: PublicClient;
   diamondAddress: `0x${string}`;
   durationDays: number;
 }): Promise<bigint> {
-  const buckets = (await opts.publicClient.readContract({
+  const [, graceSeconds] = (await opts.publicClient.readContract({
     address: opts.diamondAddress,
     abi: DIAMOND_ABI_VIEM,
-    functionName: 'getGraceBuckets',
-  })) as readonly GraceBucket[];
-  return graceSecondsFromBuckets(buckets, opts.durationDays);
+    functionName: 'getOpeningGrace',
+    args: [BigInt(opts.durationDays)],
+  })) as readonly [number, bigint];
+  return graceSeconds;
+}
+
+/** The grace an OPEN loan is held to: the rows of the schedule it recorded
+ *  when it opened (`Loan.graceSchedule`), walked by its live term. A later
+ *  change of the schedule for new loans never reaches it. A FAILED read
+ *  THROWS, for the reason above: a wrong window could also refuse a valid
+ *  repayment. */
+export async function readLoanGraceSecondsLive(opts: {
+  publicClient: PublicClient;
+  diamondAddress: `0x${string}`;
+  /** The live loan's own terms (`LoanLive` carries both). */
+  loan: { durationDays: bigint; graceSchedule: number };
+}): Promise<bigint> {
+  const { durationDays, graceSchedule } = opts.loan;
+  // Number 0 is the built-in schedule, which the contract stores no rows for.
+  const rows =
+    graceSchedule === 0
+      ? []
+      : ((await opts.publicClient.readContract({
+          address: opts.diamondAddress,
+          abi: DIAMOND_ABI_VIEM,
+          functionName: 'getGraceSchedule',
+          args: [graceSchedule],
+        })) as readonly GraceBucket[]);
+  const seconds = loanGraceSeconds(new Map([[graceSchedule, rows]]), graceSchedule, durationDays);
+  if (seconds === null) throw new Error(copy.errors.checkRetry);
+  return seconds;
 }
 
 /** `VaipakamDiamond.FunctionDoesNotExist()` — the Diamond fallback's
@@ -201,7 +223,9 @@ export function isMissingSelectorError(e: unknown): boolean {
 export const LIQUIDITY_LIQUID = 0;
 
 /** Live liquidity read for one asset. Returns true when ILLIQUID.
- *  Zero address (no collateral leg) is never illiquid. Fail-open on
+ *  Zero address (no collateral leg) is never illiquid. An answer that
+ *  rests on a price the protocol cannot use now is not known, the same as
+ *  a failed read, never "illiquid". Fail-open on
  *  read errors for WARNING purposes only — callers that must fail
  *  closed should not use this helper. */
 export async function isAssetIlliquidLive(opts: {
@@ -219,22 +243,19 @@ export async function isAssetIlliquidLive(opts: {
   ) {
     return false;
   }
-  let status: unknown;
+  let liquid: boolean | null;
   try {
-    status = await opts.publicClient.readContract({
+    liquid = liquidNow(await opts.publicClient.readContract({
       address: opts.diamondAddress,
       abi: DIAMOND_ABI_VIEM,
-      functionName: 'checkLiquidity',
+      functionName: LIQUIDITY_ANSWER,
       args: [opts.asset as `0x${string}`],
-    });
-  } catch (err) {
-    if (opts.failClosed) {
-      throw new Error(copy.errors.checkRetry);
-    }
-    status = LIQUIDITY_LIQUID;
-    void err;
+    }));
+  } catch {
+    liquid = null;
   }
-  return Number(status) !== LIQUIDITY_LIQUID;
+  if (liquid === null && opts.failClosed) throw new Error(copy.errors.checkRetry);
+  return liquid === false;
 }
 
 /**
@@ -371,14 +392,14 @@ const RISK_LEVEL_ILLIQUID_CUSTOM = 2;
  * TAKER posture: `assertAcceptorMayTransact` (LibRiskAccess.sol:366)
  * additionally lets the taker's #662 acknowledgement SUBSTITUTE for a
  * standing illiquid-pair consent — but only for legs the gate VERIFIED
- * illiquid via `checkLiquidity` (`_ackCoversIlliquidLegs`'s
+ * illiquid via its own liquidity check (`_ackCoversIlliquidLegs`'s
  * `*AckVerified` flags, LibRiskAccess.sol:445-470). On THIS flow that
  * substitution can never be the deciding factor: the signed-fill
  * signer (useSignedOfferAcceptTermsSigning) hard-aborts on any
- * checkLiquidity-illiquid leg before signing (the compact confirm has
+ * live-illiquid leg before signing (the compact confirm has
  * no in-kind-default disclosure surface), so an `IlliquidCustom`-
  * required pair that would reach the write owes its level to a
- * non-checkLiquidity reason (derived tier-0 asset, rental prepay) —
+ * non-liquidity reason (derived tier-0 asset, rental prepay) —
  * exactly the legs the ack is never verified for and standing consent
  * remains mandatory. Requiring the taker's standing consent here is
  * therefore exact for this flow, not a lossy approximation.
@@ -525,13 +546,16 @@ async function liquidNumeraireValueLive(
   amount: bigint,
 ): Promise<bigint> {
   if (amount === 0n) return 0n;
-  const status = await opts.publicClient.readContract({
-    address: opts.diamondAddress,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'checkLiquidity',
-    args: [asset],
-  });
-  if (Number(status) !== LIQUIDITY_LIQUID) return 0n; // illiquid leg ≡ 0, per the contract
+  const liquid = liquidNow(
+    await opts.publicClient.readContract({
+      address: opts.diamondAddress,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: LIQUIDITY_ANSWER,
+      args: [asset],
+    }),
+  );
+  if (liquid === null) throw new Error(copy.errors.checkRetry); // a price that cannot be used now
+  if (!liquid) return 0n; // illiquid leg ≡ 0, per the contract
   const [[price, feedDecimals], tokenDecimals] = await Promise.all([
     opts.publicClient.readContract({
       address: opts.diamondAddress,
@@ -574,13 +598,11 @@ export async function assertRowActionStillValid(opts: {
   args: readonly unknown[];
 }): Promise<void> {
   try {
-    await opts.publicClient.simulateContract({
-      address: opts.diamond,
-      abi: DIAMOND_ABI_VIEM,
-      functionName: opts.functionName,
-      args: opts.args as unknown[],
-      account: opts.account,
-    });
+    await simulateNamedStep(
+      opts.publicClient,
+      { functionName: opts.functionName, args: opts.args },
+      { diamond: opts.diamond, account: opts.account },
+    );
   } catch (err) {
     // Same revert taxonomy the live-row readers use: only a genuine
     // contract revert blocks; anything transport-shaped passes.

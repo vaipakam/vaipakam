@@ -64,6 +64,11 @@ describe('statement prices: what a block records', () => {
     expect(assets).toEqual([WETH, USDC].sort());
   });
 
+  it('records every asset a list field names', () => {
+    const args = { loanId: 7n, payAsset: USDC, lotAssets: [WETH, PREPAY], lots: [1n, 2n], received: [1n, 2n] };
+    expect(blockPriceAssets([{ eventName: 'LastSaleBought', args }], new Map(), undefined)).toEqual([WETH, PREPAY, USDC].sort());
+  });
+
   it('reads each loan of an internal match by the field that names it', () => {
     const PEPE = '0x' + 'ab'.repeat(20);
     const args = { loanIdA: 7n, loanIdB: 8n, loanIdC: 0n };

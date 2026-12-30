@@ -57,7 +57,9 @@ import {
 import { type ApprovalFlow, withApprovals } from '../../contracts/approvalFlow';
 import {
   assertAssetNotPausedLive,
+  isAssetIlliquidLive,
 } from '../../contracts/preflights';
+import { shownSettingsVersion, type SettingsReader } from '../../contracts/settingsVersion';
 import { assertMayOpenLive } from '../../data/sanctions';
 import { checkOpeningStep } from '../../contracts/openingChecks';
 import { permit2RouteOpen } from '../../lib/submitProgress';
@@ -287,6 +289,7 @@ export function OrderTicket({
   // current ladder. A different pair (custom included) is selected in
   // the header, never here; only the collateral AMOUNT is the ticket's.
   const collateralAsset = pair?.collateralAsset ?? '';
+  const lendingAsset = pair?.lendingAsset ?? '';
 
   const lendingMeta = useTokenMeta(pair?.lendingAsset);
   // #3242 — the offer-book floor the lender's smallest fill must meet.
@@ -420,7 +423,9 @@ export function OrderTicket({
     collateralAsset: isAddress(collateralAsset) ? collateralAsset : ZERO_ADDR,
   });
   const openingStamp = useOpeningStampReview(
-    isAddress(collateralAsset) ? { binds: stampBinds, collateralAsset } : null,
+    isAddress(collateralAsset) && isAddress(lendingAsset)
+      ? { binds: stampBinds, collateralAsset, lendingAsset }
+      : null,
     false,
   );
   /** The bound to post or sign: the figures shown, refused if they moved
@@ -435,7 +440,7 @@ export function OrderTicket({
       binds: stampBinds,
       reviewed: openingStamp.stamp ?? null,
       collateralIlliquidNow: false,
-      readLive: () => readOpeningStamp(client, diamond, collateralAsset as `0x${string}`),
+      readLive: () => readOpeningStamp(client, diamond, collateralAsset as `0x${string}`, lendingAsset as `0x${string}`),
     }).catch((err: unknown) => {
       // Shown again with the current figures.
       void queryClient.invalidateQueries({ queryKey: ['openingStamp'] });
@@ -1117,6 +1122,24 @@ export function OrderTicket({
             allowDowngrade: makerFull.allowDowngrade,
           }
         : undefined;
+      // The order states what held when it was signed: how the protocol
+      // treats each token now, and the settings version of the maker's vault.
+      // The desk shows no token as illiquid, so it signs none as illiquid.
+      for (const token of [payload.lendingAsset, payload.collateralAsset]) {
+        const illiquid = await isAssetIlliquidLive({
+          publicClient,
+          diamondAddress: walletChain.diamondAddress,
+          asset: token,
+          failClosed: true,
+        });
+        if (illiquid) throw new Error(copy.desk.ticket.gaslessIlliquid);
+      }
+      const settingsVersion = await shownSettingsVersion({
+        reader: publicClient as unknown as SettingsReader,
+        diamond: walletChain.diamondAddress,
+        chainId: walletChain.chainId,
+        account: address as `0x${string}`,
+      });
       const order = wireFromCreatePayload(
         payload,
         address,
@@ -1130,6 +1153,7 @@ export function OrderTicket({
           // base rate would refuse every fill of a term past the base term.
           maxLoanInitiationFeeBps: lifRateBpsUp(liveFees.lifTerms, days),
         },
+        { settingsVersion, lendingAssetIlliquid: false, collateralAssetIlliquid: false },
         makerFullIntent,
       );
       const signature = await signedOffer.sign(flow, order);
@@ -1150,7 +1174,9 @@ export function OrderTicket({
                 ? copy.desk.ticket.gaslessBelowCancelFloor
                 : res.error === 'account-not-deployed'
                   ? copy.desk.ticket.gaslessNotSetUpOnNetwork
-                  : copy.desk.ticket.gaslessRejected(res.error),
+                  : res.error === 'settings-changed'
+                    ? copy.desk.ticket.gaslessSettingsChanged
+                    : copy.desk.ticket.gaslessRejected(res.error),
           ),
           res.reference,
         );

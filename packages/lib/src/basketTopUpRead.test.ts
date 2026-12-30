@@ -4,8 +4,9 @@
  * that acted, and says nothing when the receipt does not carry it.
  */
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, type AbiEvent, type Address, type Hex, type Log } from 'viem';
+import { encodeAbiParameters, encodeEventTopics, encodeFunctionData, encodeFunctionResult, toFunctionSelector, type AbiEvent, type Address, type Hex, type Log } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { CLOSE_OUT_ASK } from './closeOutPreview';
 import {
   collateralFunded,
   collateralWithdrawn,
@@ -159,7 +160,7 @@ describe('topUpTarget and topUpCalls', () => {
 });
 
 describe('topUpRunMoved', () => {
-  const base = { loanId: 42n, borrowingId: 7n, holder: ME, amount: 5n, hfBefore: 1n, hfAfter: 2n, reserveLeft: 0n, caller: YOU };
+  const base = { loanId: 42n, borrowingId: 7n, holder: ME, amount: 5n, hfBefore: 1n, hfAfter: 2n, reserveLeft: 0n, caller: YOU, hfAfterRead: true, onePriceSource: false };
   it('reads a single-asset run and a basket leg run by the one rule', () => {
     expect(topUpRunMoved('CollateralTopUpRun', { ...base, newCollateralAmount: 9n })).toEqual({ loanId: 42n, borrowingId: 7n, asset: null, amount: 5n });
     expect(topUpRunMoved('BasketLegTopUpRun', { ...base, asset: WETH, legIndex: 1n, newLegAmount: 9n })).toEqual({
@@ -175,21 +176,27 @@ describe('topUpRunMoved', () => {
 });
 
 describe('readBasketTopUp', () => {
+  const TOP_UP_VIEW = toFunctionSelector('previewCollateralTopUp(uint256)');
   const LOAN = 42n;
-  function ctx(view: Record<string, unknown>) {
+  type Plan = {
+    items?: readonly { loanId: bigint; healthFactor: bigint; amount: bigint }[];
+    skips?: readonly { loanId: bigint; reason: number; missing: bigint; instruction: number }[];
+    refused?: boolean;
+  };
+  /** `plan` is what the top-up plan answers when asked as a close-out. */
+  function ctx(plan: Plan, view: Record<string, unknown> = {}) {
+    const asked: unknown[] = [];
     const answers: Record<string, unknown> = {
       getLoanCollateral: [1, [{ asset: WETH, amount: 10n }]],
       borrowingOf: 7n,
       getStandingInstructionConfig: { triggerMinHf: 1n, triggerMaxHf: 2n, targetMaxHf: 3n, minMarginHf: 0n },
-      checkLiquidity: 0,
+      liquidityAnswer: [0, '0x0000000000000000000000000000000000000000'],
       getBorrowingReserve: {
         owner: ME,
         collateralAsset: WETH,
         collateralReserve: 5n,
         instructions: { topUpTriggerHf: 1n, topUpTargetHf: 2n },
-        topUpsNow: [],
         accountSkipNow: 0,
-        topUpSkipsNow: [],
         ...view,
       },
       getBorrowingLoans: [LOAN],
@@ -197,27 +204,48 @@ describe('readBasketTopUp', () => {
     const client = {
       getBlockNumber: async () => 100n,
       readContract: async ({ functionName }: { functionName: string }) => answers[functionName],
+      simulateContract: async (call: { functionName: string; args: unknown; blockNumber?: bigint }) => {
+        asked.push({ functionName: call.functionName, args: call.args, blockNumber: call.blockNumber });
+        if (plan.refused) return { result: [{ ok: false, view_: TOP_UP_VIEW, data: '0x' }] };
+        const data = encodeFunctionResult({
+          abi: DIAMOND_ABI_VIEM,
+          functionName: 'previewCollateralTopUp',
+          result: [(plan.items ?? []).map((i) => ({ onePriceSource: false, ...i })), plan.skips ?? []],
+        } as never);
+        return { result: [{ ok: true, view_: TOP_UP_VIEW, data }] };
+      },
     };
-    return { client: client as never, diamond: DIAMOND };
+    return { client: client as never, diamond: DIAMOND, asked };
   }
   const subject = { loanId: LOAN, wallet: ME, holdsBorrowerPosition: true, active: true, lendingAsset: OTHER };
   it("states the plan's skip reason for this loan's top-up", async () => {
     const r = await readBasketTopUp(
-      ctx({ topUpSkipsNow: [{ loanId: LOAN, reason: 5, missing: 0n, instruction: 1 }, { loanId: 9n, reason: 2, missing: 0n, instruction: 1 }] }),
+      ctx({ skips: [{ loanId: LOAN, reason: 5, missing: 0n, instruction: 1 }, { loanId: 9n, reason: 2, missing: 0n, instruction: 1 }] }),
       subject,
     );
     expect(r?.topUpNow).toBeNull();
     expect(r?.topUpSkipNow).toEqual({ reason: 5, missing: 0n });
   });
-  it("states the whole borrowing's skip when the account is held", async () => {
-    const r = await readBasketTopUp(ctx({ accountSkipNow: 7 }), subject);
-    expect(r?.topUpSkipNow).toEqual({ reason: 7, missing: 0n });
+  it('names no skip for a held account: a top-up from the reserve goes on', async () => {
+    const r = await readBasketTopUp(ctx({}, { accountSkipNow: 7 }), subject);
+    expect(r?.topUpSkipNow).toBeNull();
   });
   it('names no skip when a run would move collateral, or when the plan names none', async () => {
-    const due = await readBasketTopUp(ctx({ topUpsNow: [{ loanId: LOAN, healthFactor: 1n, amount: 3n }] }), subject);
+    const due = await readBasketTopUp(ctx({ items: [{ loanId: LOAN, healthFactor: 1n, amount: 3n }] }), subject);
     expect(due?.topUpNow).toEqual({ healthFactor: 1n, amount: 3n });
     expect(due?.topUpSkipNow).toBeNull();
     const none = await readBasketTopUp(ctx({}), subject);
     expect(none?.topUpSkipNow).toBeNull();
+  });
+  it('asks the plan as a close-out, for the borrowing, at the block of the other reads', async () => {
+    const c = ctx({});
+    await readBasketTopUp(c, subject);
+    expect(c.asked).toEqual([{ functionName: 'previewAsCloseOut', args: [[{ id: 7n, kind: CLOSE_OUT_ASK.TopUpPlan }]], blockNumber: 100n }]);
+  });
+  it('asks no plan when no top-up is set, and throws when the plan cannot be read', async () => {
+    const off = ctx({ refused: true }, { instructions: { topUpTriggerHf: 0n, topUpTargetHf: 0n } });
+    expect((await readBasketTopUp(off, subject))?.topUpNow).toBeNull();
+    expect(off.asked).toEqual([]);
+    await expect(readBasketTopUp(ctx({ refused: true }), subject)).rejects.toThrow('could not be read');
   });
 });

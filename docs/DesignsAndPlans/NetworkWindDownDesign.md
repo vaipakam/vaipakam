@@ -109,6 +109,15 @@ network-open part of the question alone. Releasing a slot's exposure commits
 nothing and stays open. If the slot facet has no room for the call under its
 size limit, the builder raises it before choosing another host.
 
+**A setting asks what its own run will be asked.** Switching a setting on, or
+changing it while it is on, is refused in Closing when Closing refuses its
+run: a slot's instant-market, buying, advance and lend-again consents, the
+renewal and refinance limits, and a sale instruction. A setting whose run stays
+open is not refused: standing instructions, the exit before liquidation, the
+shared top-up, a reserve's refill and a slot's consent to a collateral swap.
+Editing a standing offer is refused, as posting it is. Switching a setting off
+and cancelling an offer are always open.
+
 **What Closing leaves open.** Repaying, in full or in part. Adding collateral.
 Funding or withdrawing a loan's reserves. Setting or clearing standing
 instructions, and their runs. Withdrawing collateral that is surplus.

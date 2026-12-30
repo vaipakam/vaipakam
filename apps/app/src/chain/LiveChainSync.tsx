@@ -68,6 +68,12 @@ export const LIVE_KEYS: ReadonlySet<string> = new Set([
   // an extension draws the reserve, with no action of this wallet's.
   'autoExtend',
   'extendReserve',
+  // A shared top-up (#4534): the owner's setting, a queued change and every
+  // move a run makes between the owner's loans change it with no action of
+  // this tab's.
+  'sharedTopUp',
+  // The reserve's refill rule and what it did (#4534 step 3b).
+  'reserveRefill',
   'vaultAssets',
   'loanSalePending',
   'refinancePending',

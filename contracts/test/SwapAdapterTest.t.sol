@@ -2,8 +2,11 @@
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
+import {IERC20} from "@openzeppelin/contracts/interfaces/IERC20.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
-import {MockAggregatorRouter, MockUniV3SwapRouter, MockBalancerV2Vault} from "./mocks/MockSwapVenues.sol";
+import {
+    MockAggregatorRouter, MockAllowanceHolder, MockSettler, MockUniV3SwapRouter, MockUniV3SwapRouter02
+} from "./mocks/MockSwapVenues.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {PartialFillSwapAdapter} from "./mocks/PartialFillSwapAdapter.sol";
 import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
@@ -11,9 +14,16 @@ import {SwapFailoverHarness} from "./helpers/SwapFailoverHarness.sol";
 import {ZeroExAggregatorAdapter} from "../src/adapters/ZeroExAggregatorAdapter.sol";
 import {OneInchAggregatorAdapter} from "../src/adapters/OneInchAggregatorAdapter.sol";
 import {UniV3Adapter} from "../src/adapters/UniV3Adapter.sol";
-import {BalancerV2Adapter} from "../src/adapters/BalancerV2Adapter.sol";
+import {DeployUniV3Adapter} from "../script/DeployUniV3Adapter.s.sol";
 import {AggregatorAdapterBase} from "../src/adapters/AggregatorAdapterBase.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+
+/// @dev Opens the deploy script's router check to a test.
+contract RouterKindProbe is DeployUniV3Adapter {
+    function kindOf(address router) external view returns (UniV3Adapter.RouterKind) {
+        return _routerKind(router);
+    }
+}
 
 /**
  * @title SwapAdapterTest — Phase 7a adapter + LibSwap failover coverage.
@@ -68,14 +78,9 @@ contract SwapAdapterTest is Test {
         return abi.encode(swapTarget, inner);
     }
 
-    /// @dev Convenience for tests that deploy a 0x adapter with the
-    ///      router serving as both allowanceTarget AND the singleton
-    ///      seed in the swap-target allowlist (matches today's mock
-    ///      where one address handles both roles).
+    /// @dev A 0x adapter whose venue is the mock `router`.
     function _newZeroExAdapter(address router) internal returns (ZeroExAggregatorAdapter) {
-        address[] memory seed = new address[](1);
-        seed[0] = router;
-        return new ZeroExAggregatorAdapter(address(this), router, seed);
+        return new ZeroExAggregatorAdapter(router);
     }
 
     function testAggregatorAdapterHappyPath() public {
@@ -187,18 +192,17 @@ contract SwapAdapterTest is Test {
         vm.stopPrank();
     }
 
-    /// @dev Adapter rejects a swap target that is NOT in the
-    ///      owner-managed allowlist — even if the keeper points it at
-    ///      a real-looking router address. Defends against a
-    ///      compromised keeper trying to redirect funds.
-    function testAggregatorAdapterRejectsUnallowlistedSwapTarget() public {
+    /// @dev A quote that names any contract but the venue is refused, even a
+    ///      real-looking router. Defends against a compromised keeper trying
+    ///      to redirect funds, and names a quote of the wrong kind.
+    function testAggregatorAdapterRejectsAnyTargetButItsVenue() public {
         MockAggregatorRouter router = new MockAggregatorRouter();
         tokenOut.mint(address(router), 10_000 ether);
         ZeroExAggregatorAdapter adapter = _newZeroExAdapter(address(router));
 
         address rogue = makeAddr("rogue-settler");
         bytes memory data = _zeroExAdapterData(
-            rogue, // not in allowlist
+            rogue,
             address(adapter),
             1000 ether,
             900 ether
@@ -223,185 +227,74 @@ contract SwapAdapterTest is Test {
         vm.stopPrank();
     }
 
-    /// @dev Constructor must reject zero allowance target — an
-    ///      unrecoverable misconfiguration where every approve()
-    ///      would land on address(0).
-    function testZeroExConstructorRejectsZeroAllowanceTarget() public {
-        address[] memory seed = new address[](1);
-        seed[0] = makeAddr("settler");
-        vm.expectRevert(AggregatorAdapterBase.InvalidAllowanceTarget.selector);
-        new ZeroExAggregatorAdapter(address(this), address(0), seed);
+    /// @dev The constructor refuses an address without code, the zero address
+    ///      included: a call to one succeeds and does nothing.
+    function testAggregatorAdaptersRefuseAVenueWithoutCode() public {
+        address none = makeAddr("no-code");
+        vm.expectRevert(abi.encodeWithSelector(AggregatorAdapterBase.VenueHasNoCode.selector, none));
+        new ZeroExAggregatorAdapter(none);
+        vm.expectRevert(abi.encodeWithSelector(AggregatorAdapterBase.VenueHasNoCode.selector, address(0)));
+        new OneInchAggregatorAdapter(address(0));
     }
 
-    /// @dev Constructor must reject empty allowlist — an adapter with
-    ///      no targets is structurally unusable (every execute call
-    ///      reverts), and "no targets" is more often a deploy bug than
-    ///      a real intent.
-    function testZeroExConstructorRejectsEmptySwapTargetSeed() public {
-        address[] memory empty = new address[](0);
-        vm.expectRevert(AggregatorAdapterBase.InvalidInitialSwapTargets.selector);
-        new ZeroExAggregatorAdapter(address(this), makeAddr("ah"), empty);
+    /// @dev A sale shaped as 0x's allowance-holder quotes are: the call goes
+    ///      to the AllowanceHolder, which pulls the input and forwards the
+    ///      swap to the Settler its calldata names. A Settler the adapter has
+    ///      never heard of works, and only the AllowanceHolder is approved.
+    function testZeroExSaleThroughTheAllowanceHolderReachesAnySettler() public {
+        MockAllowanceHolder holder = new MockAllowanceHolder();
+        ZeroExAggregatorAdapter adapter = new ZeroExAggregatorAdapter(address(holder));
+        assertEq(adapter.VENUE(), address(holder));
+        for (uint256 i; i < 2; ++i) {
+            MockSettler settler = new MockSettler();
+            tokenOut.mint(address(settler), 900 ether);
+            bytes memory data = abi.encode(
+                address(holder),
+                abi.encodeCall(
+                    MockAllowanceHolder.exec,
+                    (
+                        address(settler),
+                        address(tokenIn),
+                        1000 ether,
+                        payable(address(settler)),
+                        abi.encodeCall(MockSettler.settle, (holder, IERC20(address(tokenIn)), IERC20(address(tokenOut)), address(adapter), 1000 ether, 900 ether))
+                    )
+                )
+            );
+            uint256 before = tokenOut.balanceOf(recipient);
+            vm.startPrank(trader);
+            tokenIn.approve(address(adapter), 1000 ether);
+            vm.expectCall(address(tokenIn), abi.encodeCall(tokenIn.approve, (address(settler), 1000 ether)), 0);
+            uint256 received = adapter.execute(
+                address(tokenIn), address(tokenOut), 1000 ether, 800 ether, recipient, data
+            );
+            vm.stopPrank();
+            assertEq(received, 900 ether);
+            assertEq(tokenOut.balanceOf(recipient) - before, 900 ether);
+            assertEq(tokenIn.balanceOf(address(settler)), 1000 ether);
+            assertEq(tokenIn.allowance(address(adapter), address(holder)), 0, "allowance cleared");
+        }
     }
 
-    /// @dev Constructor rejects address(0) entries inside the seed —
-    ///      catches a copy-paste deploy mistake.
-    function testZeroExConstructorRejectsZeroEntryInSeed() public {
-        address[] memory seed = new address[](2);
-        seed[0] = makeAddr("settler");
-        seed[1] = address(0);
-        vm.expectRevert(AggregatorAdapterBase.InvalidInitialSwapTargets.selector);
-        new ZeroExAggregatorAdapter(address(this), makeAddr("ah"), seed);
-    }
-
-    /// @dev Owner can add new Settler addresses (0x rotates them per
-    ///      release). Non-owner callers are blocked by Ownable.
-    function testAddSwapTargetGated() public {
-        MockAggregatorRouter router = new MockAggregatorRouter();
-        ZeroExAggregatorAdapter adapter = _newZeroExAdapter(address(router));
-        address newSettler = makeAddr("settler-v2");
-
-        // Owner (= the test contract, passed as initialOwner) can add.
-        adapter.addSwapTarget(newSettler);
-        assertTrue(adapter.swapTargetAllowed(newSettler));
-        assertEq(adapter.swapTargetCount(), 2);
-
-        // Non-owner blocked.
-        vm.prank(trader);
-        vm.expectRevert();
-        adapter.addSwapTarget(makeAddr("settler-v3"));
-
-        // Adding twice reverts.
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                AggregatorAdapterBase.SwapTargetAlreadyAllowed.selector,
-                newSettler
-            )
-        );
-        adapter.addSwapTarget(newSettler);
-    }
-
-    /// @dev #2743: the adapter is owned by the address the deploy names,
-    ///      never by whoever sent the deploy transaction, so the deploying
-    ///      key holds no allowlist authority over it.
-    function testAdapterOwnerIsTheNamedOwnerNotTheDeployer() public {
-        address governance = makeAddr("governance");
-        address[] memory seed = new address[](1);
-        seed[0] = makeAddr("settler");
-        ZeroExAggregatorAdapter zeroEx = new ZeroExAggregatorAdapter(governance, makeAddr("ah"), seed);
-        OneInchAggregatorAdapter oneInch = new OneInchAggregatorAdapter(governance, makeAddr("router"));
-        assertEq(zeroEx.owner(), governance);
-        assertEq(oneInch.owner(), governance);
-
-        vm.expectRevert(abi.encodeWithSignature("OwnableUnauthorizedAccount(address)", address(this)));
-        zeroEx.addSwapTarget(makeAddr("hostile"));
-        vm.prank(governance);
-        zeroEx.addSwapTarget(makeAddr("settler-v2"));
-
-        vm.expectRevert(abi.encodeWithSignature("OwnableInvalidOwner(address)", address(0)));
-        new OneInchAggregatorAdapter(address(0), makeAddr("router"));
-    }
-
-    /// @dev Owner can remove Settlers but the LAST target is sticky —
-    ///      forces the operator to {addSwapTarget} a replacement
-    ///      first if they're rotating, preventing an accidentally
-    ///      bricked adapter.
-    function testRemoveSwapTargetGatedAndProtectsLastEntry() public {
-        MockAggregatorRouter router = new MockAggregatorRouter();
-        ZeroExAggregatorAdapter adapter = _newZeroExAdapter(address(router));
-        address newSettler = makeAddr("settler-v2");
-
-        adapter.addSwapTarget(newSettler);
-        assertEq(adapter.swapTargetCount(), 2);
-
-        // Remove the original — leaves count=1.
-        adapter.removeSwapTarget(address(router));
-        assertFalse(adapter.swapTargetAllowed(address(router)));
-        assertEq(adapter.swapTargetCount(), 1);
-
-        // Try to remove the last one → revert.
-        vm.expectRevert(
-            AggregatorAdapterBase.LastSwapTargetCannotBeRemoved.selector
-        );
-        adapter.removeSwapTarget(newSettler);
-
-        // Removing a never-allowed address reverts with NotAllowed.
-        address ghost = makeAddr("ghost");
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                AggregatorAdapterBase.SwapTargetNotAllowed.selector,
-                ghost
-            )
-        );
-        adapter.removeSwapTarget(ghost);
-
-        // Non-owner blocked.
-        vm.prank(trader);
-        vm.expectRevert();
-        adapter.removeSwapTarget(newSettler);
-    }
-
-    /// @dev Approval lands on `allowanceTarget` (the AllowanceHolder
-    ///      analogue), NOT on the swap target. With the two
-    ///      addresses split, a swap target trying to draw via
-    ///      `transferFrom(adapter, ...)` reverts because the adapter
-    ///      never approved it. This is the structural defence
-    ///      against the 0x footgun.
-    function testApprovalLandsOnAllowanceTargetNotSwapTarget() public {
-        MockAggregatorRouter ah = new MockAggregatorRouter(); // serves as AllowanceHolder
-        MockAggregatorRouter settler = new MockAggregatorRouter(); // call destination
-
-        // Pre-fund the SETTLER (which is what would deliver tokenOut
-        // in a real swap), and let it pull from the ADAPTER on the
-        // call. Since approval will land on `ah`, settler's
-        // transferFrom of tokenIn from the adapter MUST fail.
-        tokenOut.mint(address(settler), 10_000 ether);
-
-        address[] memory seed = new address[](1);
-        seed[0] = address(settler);
-        ZeroExAggregatorAdapter adapter = new ZeroExAggregatorAdapter(
-            address(this),
-            address(ah),
-            seed
-        );
-
-        bytes memory data = _zeroExAdapterData(
-            address(settler),
-            address(adapter),
-            1000 ether,
-            900 ether
-        );
-
+    /// @dev The other kind of 0x quote calls the Settler directly. Refused by
+    ///      name, so nothing is ever approved to or sent to a Settler.
+    function testZeroExQuoteThatCallsTheSettlerDirectlyIsRefused() public {
+        ZeroExAggregatorAdapter adapter = new ZeroExAggregatorAdapter(address(new MockAllowanceHolder()));
+        address settler = address(new MockSettler());
         vm.startPrank(trader);
         tokenIn.approve(address(adapter), 1000 ether);
-        // Settler tries `transferFrom(adapter, settler, 1000)` →
-        // reverts because adapter approved `ah`, not settler.
-        // Adapter wraps that as RouterCallFailed.
-        vm.expectRevert();
+        vm.expectRevert(abi.encodeWithSelector(AggregatorAdapterBase.SwapTargetNotAllowed.selector, settler));
         adapter.execute(
-            address(tokenIn),
-            address(tokenOut),
-            1000 ether,
-            800 ether,
-            recipient,
-            data
+            address(tokenIn), address(tokenOut), 1000 ether, 800 ether, recipient, abi.encode(settler, hex"01")
         );
         vm.stopPrank();
-
-        // Adapter's allowance to `ah` must be zeroed post-call (clear
-        // happens regardless of outcome).
-        assertEq(tokenIn.allowance(address(adapter), address(ah)), 0);
-        // Adapter never approved the settler.
-        assertEq(tokenIn.allowance(address(adapter), address(settler)), 0);
     }
 
     function testOneInchAdapterHappyPath() public {
         // Confirms the OneInch subclass works via the shared base.
-        // OneInch coalesces allowanceTarget + swapTarget into the
-        // single AggregationRouter; the constructor seeds the
-        // singleton allowlist itself.
         MockAggregatorRouter router = new MockAggregatorRouter();
         tokenOut.mint(address(router), 10_000 ether);
-        OneInchAggregatorAdapter adapter = new OneInchAggregatorAdapter(address(this), address(router));
+        OneInchAggregatorAdapter adapter = new OneInchAggregatorAdapter(address(router));
 
         uint256 amountIn = 500 ether;
         uint256 amountOut = 480 ether;
@@ -432,7 +325,7 @@ contract SwapAdapterTest is Test {
     function testUniV3AdapterHappyPath() public {
         MockUniV3SwapRouter router = new MockUniV3SwapRouter();
         tokenOut.mint(address(router), 10_000 ether);
-        UniV3Adapter adapter = new UniV3Adapter(address(router));
+        UniV3Adapter adapter = new UniV3Adapter(address(router), UniV3Adapter.RouterKind.SwapRouter);
 
         uint256 amountIn = 1000 ether;
         bytes memory data = abi.encode(uint24(500));
@@ -455,7 +348,7 @@ contract SwapAdapterTest is Test {
 
     function testUniV3AdapterRejectsEmptyData() public {
         MockUniV3SwapRouter router = new MockUniV3SwapRouter();
-        UniV3Adapter adapter = new UniV3Adapter(address(router));
+        UniV3Adapter adapter = new UniV3Adapter(address(router), UniV3Adapter.RouterKind.SwapRouter);
         vm.startPrank(trader);
         tokenIn.approve(address(adapter), 1 ether);
         vm.expectRevert(UniV3Adapter.AdapterDataRequired.selector);
@@ -470,46 +363,91 @@ contract SwapAdapterTest is Test {
         vm.stopPrank();
     }
 
-    function testBalancerV2AdapterHappyPath() public {
-        MockBalancerV2Vault vault = new MockBalancerV2Vault();
-        tokenOut.mint(address(vault), 10_000 ether);
-        BalancerV2Adapter adapter = new BalancerV2Adapter(address(vault));
-
-        uint256 amountIn = 1000 ether;
-        bytes32 poolId = keccak256("some-pool");
-        bytes memory data = abi.encode(poolId);
+    /// @notice The second router's call has no deadline and so another
+    ///         selector; the adapter makes the one its router has.
+    function testUniV3AdapterSellsThroughTheSecondRouter() public {
+        MockUniV3SwapRouter02 router = new MockUniV3SwapRouter02();
+        tokenOut.mint(address(router), 10_000 ether);
+        UniV3Adapter adapter = new UniV3Adapter(address(router), UniV3Adapter.RouterKind.SwapRouter02);
 
         vm.startPrank(trader);
-        tokenIn.approve(address(adapter), amountIn);
+        tokenIn.approve(address(adapter), 1000 ether);
+        vm.expectCall(address(router), abi.encodeWithSelector(bytes4(0x04e45aaf)));
         uint256 received = adapter.execute(
-            address(tokenIn),
-            address(tokenOut),
-            amountIn,
-            900 ether,
-            recipient,
-            data
+            address(tokenIn), address(tokenOut), 1000 ether, 900 ether, recipient, abi.encode(uint24(500))
         );
         vm.stopPrank();
 
-        assertEq(received, amountIn);
-        assertEq(tokenOut.balanceOf(recipient), amountIn);
+        assertEq(received, 1000 ether);
+        assertEq(tokenOut.balanceOf(recipient), 1000 ether);
+        assertEq(tokenIn.allowance(address(adapter), address(router)), 0, "no allowance left");
     }
 
-    function testBalancerV2AdapterRejectsEmptyData() public {
-        MockBalancerV2Vault vault = new MockBalancerV2Vault();
-        BalancerV2Adapter adapter = new BalancerV2Adapter(address(vault));
+    /// @notice An adapter told the wrong shape sells nothing: the router does
+    ///         not know the call, and the seller keeps what it offered.
+    function testUniV3AdapterWithTheWrongShapeSellsNothing() public {
+        address[2] memory routers = [address(new MockUniV3SwapRouter()), address(new MockUniV3SwapRouter02())];
+        UniV3Adapter.RouterKind[2] memory wrong =
+            [UniV3Adapter.RouterKind.SwapRouter02, UniV3Adapter.RouterKind.SwapRouter];
+        for (uint256 i; i < 2; ++i) {
+            tokenOut.mint(routers[i], 10_000 ether);
+            UniV3Adapter adapter = new UniV3Adapter(routers[i], wrong[i]);
+            uint256 before = tokenIn.balanceOf(trader);
+            vm.startPrank(trader);
+            tokenIn.approve(address(adapter), 1000 ether);
+            vm.expectRevert();
+            adapter.execute(address(tokenIn), address(tokenOut), 1000 ether, 0, recipient, abi.encode(uint24(500)));
+            vm.stopPrank();
+            assertEq(tokenIn.balanceOf(trader), before);
+        }
+    }
+
+    /// @notice A pool that runs out leaves part of the input unspent; the
+    ///         caller gets it back and the router keeps no allowance.
+    function testUniV3AdapterReturnsWhatThePoolDidNotTake() public {
+        MockUniV3SwapRouter02 router = new MockUniV3SwapRouter02();
+        router.setKeep(1_000); // the pool takes 90%
+        tokenOut.mint(address(router), 10_000 ether);
+        UniV3Adapter adapter = new UniV3Adapter(address(router), UniV3Adapter.RouterKind.SwapRouter02);
+        uint256 before = tokenIn.balanceOf(trader);
+
         vm.startPrank(trader);
-        tokenIn.approve(address(adapter), 1 ether);
-        vm.expectRevert(BalancerV2Adapter.AdapterDataRequired.selector);
-        adapter.execute(
-            address(tokenIn),
-            address(tokenOut),
-            1 ether,
-            0,
-            recipient,
-            bytes("")
-        );
+        tokenIn.approve(address(adapter), 1000 ether);
+        adapter.execute(address(tokenIn), address(tokenOut), 1000 ether, 900 ether, recipient, abi.encode(uint24(500)));
         vm.stopPrank();
+
+        assertEq(before - tokenIn.balanceOf(trader), 900 ether, "only what was sold is spent");
+        assertEq(tokenIn.balanceOf(address(adapter)), 0);
+        assertEq(tokenIn.allowance(address(adapter), address(router)), 0);
+    }
+
+    /// @notice `SwapRouter02` reads zero as "sell what I hold", which would pay
+    ///         out tokens nobody offered. The adapter never asks it.
+    function testUniV3AdapterRefusesAZeroSale() public {
+        MockUniV3SwapRouter02 router = new MockUniV3SwapRouter02();
+        tokenIn.mint(address(router), 7 ether);
+        tokenOut.mint(address(router), 7 ether);
+        UniV3Adapter adapter = new UniV3Adapter(address(router), UniV3Adapter.RouterKind.SwapRouter02);
+        vm.expectRevert(UniV3Adapter.NothingToSell.selector);
+        vm.prank(trader);
+        adapter.execute(address(tokenIn), address(tokenOut), 0, 0, recipient, abi.encode(uint24(500)));
+    }
+
+    function testUniV3AdapterRefusesARouterWithoutCode() public {
+        address none = makeAddr("no-code");
+        vm.expectRevert(abi.encodeWithSelector(UniV3Adapter.VenueHasNoCode.selector, none));
+        new UniV3Adapter(none, UniV3Adapter.RouterKind.SwapRouter);
+    }
+
+    /// @notice The deploy script tells the two routers apart by their code and
+    ///         refuses a contract that is neither.
+    function testDeployScriptReadsTheRoutersShape() public {
+        RouterKindProbe probe = new RouterKindProbe();
+        assertTrue(probe.kindOf(address(new MockUniV3SwapRouter())) == UniV3Adapter.RouterKind.SwapRouter);
+        assertTrue(probe.kindOf(address(new MockUniV3SwapRouter02())) == UniV3Adapter.RouterKind.SwapRouter02);
+        address other = address(new MockSettler());
+        vm.expectRevert();
+        probe.kindOf(other);
     }
 
     // ─────────────────────────────────────────────────────────────
@@ -986,29 +924,13 @@ contract SwapAdapterTest is Test {
     function test_UniV3Adapter_DonationIsNotSweptToCaller() public {
         MockUniV3SwapRouter router = new MockUniV3SwapRouter();
         tokenOut.mint(address(router), 10_000 ether);
-        UniV3Adapter adapter = new UniV3Adapter(address(router));
+        UniV3Adapter adapter = new UniV3Adapter(address(router), UniV3Adapter.RouterKind.SwapRouter);
         tokenIn.mint(address(adapter), 5 ether); // donation
 
         uint256 traderBefore = tokenIn.balanceOf(trader);
         vm.startPrank(trader);
         tokenIn.approve(address(adapter), 1000 ether);
         adapter.execute(address(tokenIn), address(tokenOut), 1000 ether, 900 ether, recipient, abi.encode(uint24(3000)));
-        vm.stopPrank();
-
-        assertEq(tokenIn.balanceOf(address(adapter)), 5 ether, "donation stays on the adapter");
-        assertEq(traderBefore - tokenIn.balanceOf(trader), 1000 ether, "caller spent exactly its offer");
-    }
-
-    function test_BalancerV2Adapter_DonationIsNotSweptToCaller() public {
-        MockBalancerV2Vault vault = new MockBalancerV2Vault();
-        tokenOut.mint(address(vault), 10_000 ether);
-        BalancerV2Adapter adapter = new BalancerV2Adapter(address(vault));
-        tokenIn.mint(address(adapter), 5 ether); // donation
-
-        uint256 traderBefore = tokenIn.balanceOf(trader);
-        vm.startPrank(trader);
-        tokenIn.approve(address(adapter), 1000 ether);
-        adapter.execute(address(tokenIn), address(tokenOut), 1000 ether, 900 ether, recipient, abi.encode(bytes32(uint256(1))));
         vm.stopPrank();
 
         assertEq(tokenIn.balanceOf(address(adapter)), 5 ether, "donation stays on the adapter");

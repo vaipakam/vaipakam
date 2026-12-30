@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
-import { ExitInstructionFacetABI } from '@vaipakam/contracts/abis';
-import { EXIT_FORM, exitBlockers, exitCall, exitChanged, exitFunction, exitInstructionSet, exitOffer, exitReceipt, exitStillDue, healthText, measureExit, type ExitPreview, type ExitRead, type ExitReview } from './exit';
+import { encodeAbiParameters, encodeErrorResult, encodeEventTopics, type Abi, type Log } from 'viem';
+import { BasketExitFacetABI, ExitInstructionFacetABI } from '@vaipakam/contracts/abis';
+import { EXIT_FORM, exitBlockers, exitCall, exitChanged, exitFunction, exitInstructionSet, exitOffer, exitReceipt, exitStillDue, healthText, measureExit, toPreview, type ExitPreview, type ExitSale, type ExitRead, type ExitReview } from './exit';
 
 type Hex = `0x${string}`;
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
@@ -13,21 +13,20 @@ const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, st
 const amount = (_a: Hex, v: bigint) => `${v}`;
 const E18 = 10n ** 18n;
 
+const sale = (over: Partial<ExitSale> = {}): ExitSale => ({ collateralToSell: 50n, minProceeds: 40n, debtToPay: 45n, targetUsed: 0n, ...over });
 const preview = (over: Partial<ExitPreview> = {}): ExitPreview => ({
   set: true,
   due: true,
   skip: 0,
   form: EXIT_FORM.Close,
   healthFactor: (11n * E18) / 10n,
-  collateralToSell: 50n,
-  minProceeds: 40n,
-  debtToPay: 45n,
   calm: 0,
   waitOff: false,
-  targetUsed: 0n,
-  targetIsLtvCap: false,
   toleranceBps: 300,
   notBefore: 0n,
+  onePriceSource: false,
+  sale: sale(),
+  refusal: null,
   ...over,
 });
 const read = (over: Partial<ExitRead> = {}): ExitRead => ({
@@ -70,10 +69,27 @@ describe('run it yourself part 3: who is offered the exit, and when', () => {
     expect(exitOffer(read({ inForceForm: EXIT_FORM.None }), me)).toBeNull();
     expect(exitOffer(read({ preview: preview({ set: false }) }), me)).toBeNull();
     expect(exitOffer(read({ active: false }), me)).toBeNull();
-    expect(exitOffer(read({ preview: preview({ collateralToSell: 0n }) }), me)).toBeNull();
+    expect(exitOffer(read({ preview: preview({ sale: sale({ collateralToSell: 0n }) }) }), me)).toBeNull();
   });
   it('says a loan that cannot be sold through a swap cannot run, with no button', () => {
     expect(exitOffer(read({ swappable: false }), me)).toEqual({ step: 'exitNotSwappable' });
+  });
+  it('says a due run on several collateral assets is not sent from here, and why one would be refused', () => {
+    expect(exitOffer(read({ preview: preview({ sale: null }) }), me)).toEqual({ step: 'exitBasket' });
+    const refusal = { code: 'X', reason: 'r', reopensAt: null, remedy: null };
+    expect(exitOffer(read({ preview: preview({ due: false, sale: null, refusal }) }), me)).toEqual({ step: 'exitRefused', refusal });
+    expect(exitStillDue(read({ preview: preview({ sale: null }) }), EXIT_FORM.Close)).toBe(false);
+  });
+  it('reads the preview by the view the loan’s type picked, with no sale figures for a basket', () => {
+    const both = { set: true, due: true, skip: 0, form: 1, healthFactor: E18, calm: 0, waitOff: false, toleranceBps: 300, notBefore: 0n, onePriceSource: true };
+    const one = toPreview({ view: 'previewExit', value: { ...both, ...sale() } });
+    expect(one.sale).toEqual(sale());
+    expect(one.refusal).toBeNull();
+    const plan = { need: 9n, legs: [], covered: true } as never;
+    const basket = { ...both, levelHf: E18, targetHf: 0n, need: 9n, plan };
+    expect(toPreview({ view: 'previewBasketExit', value: { ...basket, refusal: '0x' } })).toEqual({ ...both, sale: null, refusal: null });
+    const refused = encodeErrorResult({ abi: BasketExitFacetABI as Abi, errorName: 'BasketHolderSaleShort', args: [7n, 9n, 8n] });
+    expect(toPreview({ view: 'previewBasketExit', value: { ...basket, due: false, refusal: refused } }).refusal?.code).toBe('BasketHolderSaleShort');
   });
   it('shows a skip as its reason', () => {
     expect(exitOffer(read({ preview: preview({ due: false, skip: 4 }) }), me)).toEqual({ step: 'exitSkipped', reason: 4 });
@@ -119,7 +135,7 @@ describe('run it yourself part 3: before sending', () => {
     expect(close.rows.find((row) => row.label === 'runYourself.rowExitLeast')?.binding).toBe(false);
     expect(close.rows.find((row) => row.label === 'runYourself.rowExitSell')?.binding).toBe(false);
     expect(close.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(false);
-    const reduce = exitReceipt(review({ form: EXIT_FORM.Reduce, read: read({ preview: preview({ form: EXIT_FORM.Reduce, targetUsed: 15n * 10n ** 17n }) }) }), copy);
+    const reduce = exitReceipt(review({ form: EXIT_FORM.Reduce, read: read({ preview: preview({ form: EXIT_FORM.Reduce, sale: sale({ targetUsed: 15n * 10n ** 17n }) }) }) }), copy);
     expect(reduce.rows.some((row) => row.label === 'runYourself.rowTarget')).toBe(true);
     expect(reduce.rows.find((row) => row.label === 'runYourself.rowStep')?.binding).toBe(false);
     expect(close.rows.find((row) => row.label === 'runYourself.rowStep')?.binding).toBe(true);
@@ -160,6 +176,14 @@ describe('run it yourself part 3: what the run did', () => {
       'runYourself.legExitReleased',
     ]);
   });
+  it('says when a run, or the run to come, rests on one price source', () => {
+    const run = (one: boolean) => measureExit(review(), [eventLog('ExitInstructionRun', { loanId: 7n, onePriceSource: one })], DIAMOND, amount, copy).map((l) => l.label.split('{')[0]);
+    expect(run(true)).toContain('runYourself.legOnePriceSource');
+    expect(run(false)).not.toContain('runYourself.legOnePriceSource');
+    const rows = (one: boolean) => exitReceipt(review({ read: read({ preview: preview({ onePriceSource: one }) }) }), copy).rows.map((r) => r.label);
+    expect(rows(true)).toContain('runYourself.rowPriceSource');
+    expect(rows(false)).not.toContain('runYourself.rowPriceSource');
+  });
   it('states a reduction with the health before and after', () => {
     const logs = [eventLog('ExitReductionRun', { loanId: 7n, collateralSold: 20n, proceeds: 19n, principalRetired: 18n, hfBefore: (11n * E18) / 10n, hfAfter: (15n * E18) / 10n })];
     const legs = measureExit(review({ form: EXIT_FORM.Reduce }), logs, DIAMOND, amount, copy);
@@ -170,7 +194,7 @@ describe('run it yourself part 3: what the run did', () => {
     expect(skipped.map((l) => l.status)).toEqual(['not-done']);
     expect(skipped[0]!.label).toContain('runYourself.legSkipped');
     const other = measureExit(review(), [eventLog('ExitInstructionRun', { loanId: 8n })], DIAMOND, amount, copy);
-    expect(other).toEqual([{ status: 'not-done', label: 'runYourself.titleExitClose{"id":"7"}', reason: 'runYourself.notRun' }]);
+    expect(other).toEqual([{ status: 'unknown', label: 'runYourself.titleExitClose{"id":"7"}', reason: 'runYourself.notRun' }]);
   });
 });
 

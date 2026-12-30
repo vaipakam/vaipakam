@@ -111,8 +111,14 @@ interface IVaipakamPrepayCallbacks {
         uint256 amount
     ) external;
 
-    /// @notice T-086 Round-8 (#358) §19.4 Scenario A — diamond-hosted
-    ///         live sanctions recheck during pre-loan fill. Round-3
+    /// @notice The fill's one question about an offer's listing, asked by both
+    ///         hooks: is it live, and who is the seller. Reverts
+    ///         `OfferListingNotLive(offerId)` when the position it was posted
+    ///         for has moved, closed or been replaced.
+    /// @return seller The live holder of the listing's position: the offer
+    ///         token's before a loan opens from it, the borrower token's after.
+    ///         The executor asks the protected-account rule about this wallet.
+    /// @dev    Also the live sanctions recheck of a pre-loan fill. Round-3
     ///         against Raja P1 #3 + Codex round-2 P1 #4 — the executor
     ///         CANNOT call `LibVaipakam._assertNotSanctioned` directly
     ///         because `LibVaipakam.storageSlot()` keys by
@@ -121,17 +127,14 @@ interface IVaipakamPrepayCallbacks {
     ///         oracle configured), silently failing open. This callback
     ///         runs inside the diamond's storage slot so the oracle
     ///         lookup hits the diamond-configured address.
-    /// @dev    While the offer has no loan, reverts `SanctionedAddress(who)`
-    ///         when the seller or the offer's holder is flagged. Once it has
-    ///         become a loan this passes: the settlement screens the current
-    ///         holder of the borrower position (PLT-064).
-    ///
-    ///         Round-3.4 against Codex round-3.2 P2 line 4838 —
-    ///         widened with `offerId` arg (the round-3.2 signature
-    ///         `assertOfferFillNotSanctioned(address)` made the
-    ///         executor-gate read impossible because the gate needs
-    ///         the offerId to resolve which executor slot to read).
-    function assertOfferFillNotSanctioned(uint96 offerId, address borrowerWallet) external;
+    ///         While the offer has no loan, reverts `SanctionedAddress(who)`
+    ///         when the seller is flagged. Once it has become a loan the
+    ///         settlement screens the same wallet (PLT-064).
+    function requireOfferListingLive(uint96 offerId) external view returns (address seller);
+
+    /// @notice Whether the listing on `offerId` is live, without a revert: what
+    ///         the executor's validity read answers from.
+    function isOfferListingLive(uint96 offerId) external view returns (bool);
 
     /// @notice #3205 part 2 — open the just-in-time conduit allowance for a
     ///         listing fill, from the executor's `authorizeOrder` (before

@@ -40,8 +40,10 @@ import {
   permitNeeded,
   permitProblem,
   readPayoffQuote,
+  readPostedShare,
   type RefinancePayoff,
 } from './refinancePayoffPermit';
+import { lifFeeOf } from '../lib/initiationFee';
 import { PERMIT2_ADDRESS } from './usePermit2Signing';
 import { beginFlow } from '../chainOnly/walletReads';
 import type { ApprovalFlow } from './approvalFlow';
@@ -137,7 +139,7 @@ describe('lastFillableMoment', () => {
 });
 
 describe('readPayoffQuote — permit route (#1558, #3042)', () => {
-  const VIEW = [TOKEN, 1_000n, 1_100n, 30n, 130n, HOLDER, 130n, 1n, 2_000n, false] as const;
+  const VIEW = [TOKEN, 1_000n, 1_100n, 30n, 130n, HOLDER, 130n, 1n, 2_000n, false, true] as const;
   const quote = (offerId: bigint, extra: Record<string, unknown> = {}) => {
     const readContract = vi.fn(async (_r: { args: readonly unknown[] }) => VIEW);
     const q = readPayoffQuote({
@@ -146,6 +148,9 @@ describe('readPayoffQuote — permit route (#1558, #3042)', () => {
       live: {} as never,
       loanId: 7n,
       offerId,
+      requestAmount: 1_000n,
+      lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 10_000, yearlyLimitBps: 10_000 },
+      termDays: 365,
       chainNow: 1_000n,
       expiresAt: 5_000n,
       graceSeconds: 3_000n,
@@ -155,9 +160,9 @@ describe('readPayoffQuote — permit route (#1558, #3042)', () => {
     return { q, readContract };
   };
 
-  it('takes every figure from the contract: the wallet share bounds the pull', async () => {
-    const { q, readContract } = quote(0n);
-    await expect(q).resolves.toEqual({
+  it('takes every figure from the contract once the request is posted', async () => {
+    const { q, readContract } = quote(42n);
+    await expect(q).resolves.toMatchObject({
       route: 'permit',
       payoff: 1_000n,
       // Today's share is what the wallet must hold spare; the share at the
@@ -167,9 +172,32 @@ describe('readPayoffQuote — permit route (#1558, #3042)', () => {
       // The payoff's own growth to that moment, as the review states it.
       growth: 100n,
       lastFillable: 4_999n,
+    });
+    expect(readContract.mock.calls[0][0].args).toEqual([7n, 42n, 4_999n]);
+  });
+
+  it('before posting, sizes the share with the fee at the REQUEST’s term', async () => {
+    // The contract sizes an unknown request at the old loan's term (30 and
+    // 130 in VIEW). The request asks for 1,000 for a year.
+    const opts = {
+      requestAmount: 1_000n,
+      lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 10_000, yearlyLimitBps: 10_000 },
+      termDays: 365,
+    };
+    const fee = lifFeeOf(opts.requestAmount, opts.lifTerms, opts.termDays);
+    expect(fee).toBeGreaterThan(130n);
+    await expect(quote(0n).q).resolves.toEqual({
+      route: 'permit',
+      payoff: 1_000n,
+      topUp: fee,
+      bound: 100n + fee,
+      growth: 100n,
+      lastFillable: 4_999n,
       permit: null,
     });
-    expect(readContract.mock.calls[0][0].args).toEqual([7n, 0n, 4_999n]);
+    // A shorter term costs less, so less is signed for.
+    const short = await quote(0n, { termDays: 1 }).q;
+    expect(short.bound).toBeLessThan(130n);
   });
 
   it('reports the attached permit only for a posted request', async () => {
@@ -177,9 +205,40 @@ describe('readPayoffQuote — permit route (#1558, #3042)', () => {
       permit: { signer: HOLDER, maxAmount: 130n, walletShareBy: 130n, deadline: 2_000n },
     });
   });
+});
 
-  it('refuses the approval route without the request amount, fee rule and term', async () => {
-    await expect(quote(0n, { route: 'approval' }).q).rejects.toThrow(/request amount, fee rule and term/);
+describe('readPostedShare: a permit is signed only for a figure the borrower has seen', () => {
+  const read = (walletShareBy: bigint, reviewed: bigint, head = 90n) => {
+    const readContract = vi.fn(async (_r: Record<string, unknown>) => [
+      TOKEN, 1_000n, 1_100n, 30n, walletShareBy, HOLDER, 0n, 0n, 0n, false, true,
+    ]);
+    const r = readPostedShare({
+      publicClient: { readContract, getBlockNumber: async () => head } as never,
+      diamond: DIAMOND,
+      loanId: 7n,
+      offerId: 42n,
+      deadline: 4_999n,
+      postedIn: 90n,
+      reviewed,
+    });
+    return { r, readContract };
+  };
+
+  it('signs the figure of the posted request, also when it is lower', async () => {
+    const { r, readContract } = read(130n, 130n);
+    await expect(r).resolves.toEqual({ kind: 'sign', maxAmount: 130n });
+    expect(readContract.mock.calls[0][0]).toMatchObject({ args: [7n, 42n, 4_999n], blockNumber: 90n });
+    await expect(read(120n, 130n).r).resolves.toEqual({ kind: 'sign', maxAmount: 120n });
+  });
+
+  it('does not sign a figure above the reviewed one', async () => {
+    await expect(read(131n, 130n).r).resolves.toEqual({ kind: 'raised', maxAmount: 131n });
+  });
+
+  it('does not answer from a node that has not reached the request', async () => {
+    const { r, readContract } = read(130n, 130n, 89n);
+    await expect(r).rejects.toThrow();
+    expect(readContract).not.toHaveBeenCalled();
   });
 });
 
@@ -221,6 +280,7 @@ describe('permitProblem', () => {
     expect(check({ signer: '0x0000000000000000000000000000000000000000' })).toBe('missing');
     expect(check({ signer: '0x00000000000000000000000000000000000000c0' })).toBe('missing');
     expect(check({ nonceSpent: true })).toBe('spent');
+    expect(check({ nonceSpent: null })).toBe('unread');
     expect(check({}, 2_001n)).toBe('expired');
     expect(check({ deadline: 1_999n })).toBe('lapsesEarly');
     expect(check({ maxAmount: 119n })).toBe('short');

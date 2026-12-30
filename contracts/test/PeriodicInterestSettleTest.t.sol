@@ -1,12 +1,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {MisbehavingPriceSource} from "./mocks/MisbehavingPriceSource.sol";
+import {PriceGuard} from "../src/oracle/PriceGuard.sol";
+import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -151,6 +156,30 @@ contract PeriodicInterestSettleTest is SetupTest {
         (, , , , , , bool canSettleNow) =
             RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(loanId);
         assertTrue(canSettleNow);
+    }
+
+    /// @dev The preview answers what the settlement would: not while the
+    ///      platform is paused, nor while periodic settlement is switched off.
+    function testPreview_PausedOrSwitchedOff_CannotSettle() public {
+        vm.warp(startTs + 30 days + 1 days + 1);
+        RepayPeriodicFacet f = RepayPeriodicFacet(address(diamond));
+        AdminFacet(address(diamond)).pause();
+        (,,,,,, bool can) = f.previewPeriodicSettle(loanId);
+        assertFalse(can, "paused");
+        vm.expectRevert(LibPausable.EnforcedPause.selector);
+        f.settlePeriodicInterest(loanId, 0, _emptyAdapterCalls());
+        AdminFacet(address(diamond)).unpause();
+
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(false);
+        (,,,,,, can) = f.previewPeriodicSettle(loanId);
+        assertFalse(can, "switched off");
+        vm.expectRevert(IVaipakamErrors.PeriodicInterestDisabled.selector);
+        f.settlePeriodicInterest(loanId, 0, _emptyAdapterCalls());
+
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+        vm.warp(block.timestamp + 1 days);
+        (,,,,,, can) = f.previewPeriodicSettle(loanId);
+        assertTrue(can, "clear again");
     }
 
     function testPreview_NoneCadence() public {
@@ -516,6 +545,51 @@ contract PeriodicInterestSettleTest is SetupTest {
         LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(after_.lastPeriodicInterestSettledAt, SafeCast.toUint64(startTs + 30 days));
         assertEq(after_.interestSettled, l.interestSettled, "a just-stamp moves nothing");
+    }
+
+    /// @dev A settlement that needs no sale reads the sequencer once, before
+    ///      it is known whether one is needed: a good read records the end of
+    ///      an unreadable episode, and a bad one refuses nothing.
+    /// @custom:spec PRC-136 functional
+    function testSettle_CoveredPeriod_RecordsTheRecovery_AndNeedsNoSequencer() public {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.interestSettled = _interest(1000 ether, 60 days);
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        MisbehavingPriceSource seq = new MisbehavingPriceSource(0, startTs, 0);
+        seq.setRound(0, startTs);
+        LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.SequencerFeed, address(seq));
+        PriceGuard g = PriceGuard(LibTestPriceGuard.guardOf(address(diamond)));
+
+        // Unreadable from after the first period's grace.
+        uint256 failed = startTs + 32 days;
+        vm.warp(failed);
+        seq.setModes(
+            MisbehavingPriceSource.Mode.Revert, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good
+        );
+        g.recordSequencerState();
+        vm.warp(failed + 2 hours);
+        RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, 0, _emptyAdapterCalls());
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(loanId).lastPeriodicInterestSettledAt,
+            startTs + 30 days,
+            "closed while the feed cannot be read"
+        );
+        assertEq(g.SEQUENCER_RECORD().state().recoveredAt, 0, "the episode is still open");
+
+        // Readable again when the second period closes.
+        seq.setModes(
+            MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good
+        );
+        uint256 at = startTs + 62 days;
+        vm.warp(at);
+        assertTrue(g.sequencerRecoveryPending());
+        RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(loanId, 0, _emptyAdapterCalls());
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(loanId).lastPeriodicInterestSettledAt, startTs + 60 days
+        );
+        assertEq(g.SEQUENCER_RECORD().state().failedAt, failed);
+        assertEq(g.SEQUENCER_RECORD().state().recoveredAt, at, "the settlement recorded the recovery");
+        assertFalse(g.sequencerHealthy(), "and prices wait the recovery grace out from then");
     }
 
     // ─── repayPartial and the period ─────────────────────────────────────────

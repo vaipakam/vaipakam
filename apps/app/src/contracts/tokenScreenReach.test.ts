@@ -26,6 +26,7 @@ const CHECK_MODULE = /from '(?:\.{1,2}\/)+(?:data\/tokenSecurity|contracts\/acce
 const IMPORTERS: Record<string, string> = {
   'components/AssetPicker.tsx': 'picking a token for a new offer (a hint, not a gate)',
   'components/OfferFlow.tsx': 'posting and accepting an offer (opening)',
+  'components/TokenCheckNote.tsx': 'the results stated where a step hands tokens over (no gate)',
   'components/TokenRiskBadge.tsx': 'a browsing badge on the offer book (no gate)',
   'components/TokenScreenBanner.tsx': 'the gate banner the opening reviews render',
   'components/desk/OrderTicket.tsx': 'a Rate Desk order (opening)',

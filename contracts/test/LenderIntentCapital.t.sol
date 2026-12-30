@@ -33,6 +33,10 @@ import {CollateralLienFacet} from "../src/facets/CollateralLienFacet.sol";
 import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestOutflowLimit} from "./helpers/LibTestOutflowLimit.sol";
+import {OutflowLimitViewFacet} from "../src/facets/OutflowLimitViewFacet.sol";
+import {LibOutflowLimiter} from "../src/libraries/LibOutflowLimiter.sol";
+import {LibOutflowRule} from "../src/libraries/LibOutflowRule.sol";
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -99,7 +103,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _capital() internal view returns (uint256) {
@@ -199,7 +203,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, PRINCIPAL);
         assertEq(_capital(), PRINCIPAL, "capital == funded");
         assertEq(
             ERC20(mockERC20).balanceOf(lender),
@@ -234,7 +238,7 @@ contract LenderIntentCapitalTest is SetupTest {
         _setIntent();
         vm.prank(lender);
         vm.expectRevert(LendingBalanceFacet.LendingBalanceInvalidAmount.selector);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 0);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, 0);
     }
 
     // ─── 3. Withdraw — the owner's own money, through the owner door ──────
@@ -249,7 +253,7 @@ contract LenderIntentCapitalTest is SetupTest {
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
         uint256 freeBefore = _depository(lender);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         assertEq(_capital(), 0, "capital drained");
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "paid to the wallet");
         assertEq(_depository(lender), freeBefore, "no free balance credited");
@@ -269,10 +273,10 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, lender, lender)
         );
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
 
         vm.prank(nominee);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, nominee, PRINCIPAL);
         assertEq(_capital(), 0, "capital withdrawn");
         assertEq(ERC20(mockERC20).balanceOf(nominee), 0, "queued, not paid");
         uint256[] memory ids = VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender);
@@ -297,7 +301,7 @@ contract LenderIntentCapitalTest is SetupTest {
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
 
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         assertEq(_capital(), 0, "left the balance");
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "queued, not paid");
         uint256[] memory ids = VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender);
@@ -323,13 +327,147 @@ contract LenderIntentCapitalTest is SetupTest {
         LibTestProtection.lock(address(diamond), lender, lender);
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
 
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit LibProtectedAccount.PayoutHeldInVault(lender, mockERC20, 0, PRINCIPAL);
+        uint256 freeBefore = _depository(lender);
+
+        assertEq(_payableNow(), 0, "nothing is payable while locked");
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit LendingBalanceFacet.LendingBalanceWithdrawn(
+            lender, mockERC20, lender, PRINCIPAL, 0, LendingBalanceFacet.LendingWithdrawal.KeptInVault, 0
+        );
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        assertEq(_depository(lender), freeBefore + PRINCIPAL, "free for the later Withdraw");
         assertEq(_capital(), 0, "left the balance");
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "held, not paid");
         assertEq(VaultPayoutFacet(address(diamond)).getPendingPayoutIds(lender).length, 0, "nothing queued");
+    }
+
+    function _payableNow() internal view returns (uint256) {
+        return LendingBalanceFacet(address(diamond)).lendingBalancePayableNow(lender, mockERC20);
+    }
+
+    /// @notice The lending balance leaves by the one Withdraw, so an account
+    ///         without protected mode waits for the platform's withdrawal
+    ///         limit like any other withdrawal: the whole amount is queued,
+    ///         and the release pays it.
+    function test_withdraw_pastTheLimit_isQueuedWhole_thenReleased() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestOutflowLimit.set(address(diamond), 600e18, 1_000_000e18, 1_000_000e18);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        uint256 freeBefore = _depository(lender);
+        assertEq(_payableNow(), 600 ether, "what is left under the threshold");
+
+        vm.prank(lender);
+        (LendingBalanceFacet.LendingWithdrawal outcome, uint256 id) =
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        assertEq(uint8(outcome), uint8(LendingBalanceFacet.LendingWithdrawal.Queued), "queued");
+        assertEq(_capital(), 0, "left the balance");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "not paid yet");
+        assertEq(_depository(lender), freeBefore, "held for the payout, not free");
+        LibVaipakam.PendingPayout memory p = VaultPayoutFacet(address(diamond)).getPendingPayout(id);
+        assertEq(p.amount, PRINCIPAL, "the whole amount");
+        assertEq(p.recipient, lender, "to the owner's wallet");
+        assertEq(p.limitReason, LibOutflowRule.REASON_THRESHOLD, "the limit's reason");
+
+        vm.warp(vm.getBlockTimestamp() + 24 hours);
+        VaultPayoutFacet(address(diamond)).releasePayout(id);
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "released to the wallet");
+    }
+
+    /// @notice {lendingBalancePayableNow} is exact: that amount is paid at
+    ///         once and counted, and one more unit would have waited.
+    function test_payableNow_isTheMostThatIsPaidAtOnce() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestOutflowLimit.set(address(diamond), 600e18, 1_000_000e18, 1_000_000e18);
+        uint256 snap = vm.snapshotState();
+        vm.prank(lender);
+        (, uint256 id) = LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 600 ether + 1, lender, 600 ether + 1);
+        assertGt(id, 0, "one unit more waits");
+        vm.revertToState(snap);
+
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        vm.prank(lender);
+        (LendingBalanceFacet.LendingWithdrawal outcome, uint256 none) =
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 600 ether, lender, 600 ether);
+        assertEq(uint8(outcome), uint8(LendingBalanceFacet.LendingWithdrawal.Paid), "paid");
+        assertEq(none, 0, "no payout id");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + 600 ether, "in the wallet");
+        assertEq(_payableNow(), 0, "counted: nothing is left today");
+    }
+
+    /// @notice A queued lending-balance withdrawal the owner cancels is free
+    ///         vault balance, credited once.
+    function test_withdraw_queuedThenCancelled_isFreeOnce() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestOutflowLimit.set(address(diamond), 1e18, 1_000_000e18, 1_000_000e18);
+        uint256 freeBefore = _depository(lender);
+        vm.startPrank(lender);
+        (, uint256 id) = LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        VaultPayoutFacet(address(diamond)).cancelPayout(id);
+        vm.stopPrank();
+        assertEq(_depository(lender), freeBefore + PRINCIPAL, "free again, once");
+        assertEq(_capital(), 0, "not back in the lending balance");
+    }
+
+    /// @notice Money put into the lending balance and taken out again asks
+    ///         the limit as it would from the free balance: also when an
+    ///         earlier waiting withdrawal of it was cancelled first.
+    function test_withdraw_afterACancelledWait_waitsAgain() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestOutflowLimit.set(address(diamond), 1e18, 1_000_000e18, 1_000_000e18);
+        uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+        vm.startPrank(lender);
+        (, uint256 id) = LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        VaultPayoutFacet(address(diamond)).cancelPayout(id);
+        vm.stopPrank();
+        uint256 freed = _depository(lender);
+        _fund(PRINCIPAL);
+        assertEq(_depository(lender), freed - PRINCIPAL, "the cancelled amount is set aside again first");
+        LendingBalanceFacet.LendingWithdrawal outcome;
+        vm.prank(lender);
+        (outcome, id) = LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        assertEq(uint8(outcome), uint8(LendingBalanceFacet.LendingWithdrawal.Queued), "queued again");
+        assertGt(id, 0, "with its own row");
+        assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "only the new money is there: nothing reached the wallet");
+    }
+
+    /// @notice The escape is counted by the limit and never waits for it.
+    function test_withdraw_escape_isCountedAndNeverWaits() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        LibTestOutflowLimit.set(address(diamond), 600e18, 1_000_000e18, 1_000_000e18);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pause();
+        assertEq(_payableNow(), 0, "nothing before the escape opens");
+        vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+        assertEq(_payableNow(), PRINCIPAL, "everything once it is open");
+        vm.prank(lender);
+        (LendingBalanceFacet.LendingWithdrawal outcome,) =
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        assertEq(uint8(outcome), uint8(LendingBalanceFacet.LendingWithdrawal.Paid), "paid");
+        (uint256 used,,,) = OutflowLimitViewFacet(address(diamond)).withdrawWindow(lender);
+        assertEq(used, 1000, "counted");
+    }
+
+    /// @notice Only the account's manager withdraws, and never past the
+    ///         balance.
+    function test_withdraw_refusesAStrangerAndTooMuch() public {
+        _setIntent();
+        _fund(PRINCIPAL);
+        vm.prank(solver);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, lender, solver));
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
+        vm.prank(lender);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibEncumbrance.LendingBalanceInsufficient.selector, lender, mockERC20, PRINCIPAL + 1, PRINCIPAL
+            )
+        );
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL + 1, lender, PRINCIPAL + 1);
     }
 
     /// @dev The gate holds EVERY unbound owner payout to an allowlisted
@@ -375,12 +513,12 @@ contract LenderIntentCapitalTest is SetupTest {
                 LibProtectedAccount.PausedUntilEscape.selector, vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT
             )
         );
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
 
         vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "paid through the escape");
         assertEq(_capital(), 0, "left the balance");
     }
@@ -403,13 +541,13 @@ contract LenderIntentCapitalTest is SetupTest {
                 LibProtectedAccount.PausedUntilEscape.selector, vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT
             )
         );
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender, PRINCIPAL);
 
         vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
         vm.prank(lender);
         uint256 queued =
-            VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender);
+            VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, PRINCIPAL, lender, PRINCIPAL);
         assertEq(queued, 0, "paid at once");
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + PRINCIPAL, "paid through the escape");
     }
@@ -434,16 +572,57 @@ contract LenderIntentCapitalTest is SetupTest {
                 LibProtectedAccount.PausedUntilEscape.selector, vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT
             )
         );
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
 
         vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
         uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
         uint256 recoveryBefore = ERC20(mockERC20).balanceOf(recovery);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, recovery, PRINCIPAL);
         assertEq(ERC20(mockERC20).balanceOf(recovery), recoveryBefore + PRINCIPAL, "recovery address paid");
         assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "owner wallet not paid");
         assertEq(_capital(), 0, "left the balance");
+    }
+
+    /// @dev A locked account's amount only comes free in its own vault while
+    ///      the escape is open too, with a recovery address in force and
+    ///      without one, and the view promises nothing (VLT-422).
+    function test_withdraw_duringEscape_locked_staysInTheVault() public {
+        address recovery = LibTestProtection.recoveryOf(lender);
+        for (uint256 i; i < 2; ++i) {
+            uint256 snap = vm.snapshotState();
+            if (i == 1) {
+                LibTestProtection.requestRecovery(
+                    address(diamond), lender, lender, LibTestProtection.recoveryKey(lender)
+                );
+                vm.warp(vm.getBlockTimestamp() + 2 * 2 days);
+            }
+            // With none in force, the lock ends the one that waits.
+            LibTestProtection.enable(address(diamond), lender, 2 days);
+            _setIntent();
+            _fund(PRINCIPAL);
+            LibTestProtection.lock(address(diamond), lender, lender);
+            vm.prank(owner);
+            AdminFacet(address(diamond)).pause();
+            vm.warp(vm.getBlockTimestamp() + LibPausable.ESCAPE_GRACE_DEFAULT);
+            address inForce = LibTestProtection.namedRecovery(LibTestProtection.vaultOf(address(diamond), lender));
+            assertEq(inForce, i == 1 ? recovery : address(0), "the recovery address");
+            assertEq(_payableNow(), 0, "nothing is payable while locked");
+
+            uint256 freeBefore = _depository(lender);
+            uint256 walletBefore = ERC20(mockERC20).balanceOf(lender);
+            uint256 recoveryBefore = ERC20(mockERC20).balanceOf(recovery);
+            vm.prank(lender);
+            (LendingBalanceFacet.LendingWithdrawal outcome, uint256 payoutId) = LendingBalanceFacet(address(diamond))
+                .withdrawLendingBalance(lender, mockERC20, PRINCIPAL, i == 1 ? recovery : lender, PRINCIPAL);
+            assertEq(uint8(outcome), uint8(LendingBalanceFacet.LendingWithdrawal.KeptInVault), "kept in the vault");
+            assertEq(payoutId, 0, "nothing queued");
+            assertEq(_capital(), 0, "out of the lending balance");
+            assertEq(_depository(lender), freeBefore + PRINCIPAL, "free in the vault");
+            assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore, "no wallet is paid");
+            assertEq(ERC20(mockERC20).balanceOf(recovery), recoveryBefore, "nor the recovery address");
+            vm.revertToState(snap);
+        }
     }
 
     /// @notice The balance is withdrawn under the screen of every other
@@ -459,7 +638,7 @@ contract LenderIntentCapitalTest is SetupTest {
             bool barred = LibTestListCase.put(address(diamond), lender, LibTestListCase.Case(c));
             if (barred) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
             vm.prank(lender);
-            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
             assertEq(ERC20(mockERC20).balanceOf(lender), walletBefore + (barred ? 0 : PRINCIPAL), "the wallet");
             assertEq(_capital(), barred ? PRINCIPAL : 0, "the balance");
             vm.revertToState(snap);
@@ -489,7 +668,7 @@ contract LenderIntentCapitalTest is SetupTest {
             bool refused = LibTestListCase.Case(c) == LibTestListCase.Case.ConfirmedListed;
             if (refused) vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, lender));
             vm.prank(lender);
-            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+            LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, recovery, PRINCIPAL);
             assertEq(
                 ERC20(mockERC20).balanceOf(recovery), recoveryBefore + (refused ? 0 : PRINCIPAL), "the recovery address"
             );
@@ -506,17 +685,17 @@ contract LenderIntentCapitalTest is SetupTest {
         LibTestProtection.propose(address(diamond), lender, signers[0], nominee);
         LibTestProtection.approve(address(diamond), lender, signers[1], nominee);
         vm.warp(vm.getBlockTimestamp() + 2 days);
-        LibTestProtection.finalizeReplacement(address(diamond), lender);
+        LibTestProtection.completeReplacement(address(diamond), lender);
     }
 
     function test_withdraw_partial_thenRemainder() public {
         _setIntent();
         _fund(PRINCIPAL);
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL / 4);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL / 4, lender, PRINCIPAL / 4);
         assertEq(_capital(), 3 * PRINCIPAL / 4, "partial withdraw");
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 3 * PRINCIPAL / 4);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 3 * PRINCIPAL / 4, lender, 3 * PRINCIPAL / 4);
         assertEq(_capital(), 0, "remainder withdrawn");
     }
 
@@ -530,7 +709,7 @@ contract LenderIntentCapitalTest is SetupTest {
                 lender, mockERC20, PRINCIPAL + 1, PRINCIPAL
             )
         );
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL + 1);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL + 1, lender, PRINCIPAL + 1);
     }
 
     function test_withdraw_zeroAmount_reverts() public {
@@ -538,7 +717,7 @@ contract LenderIntentCapitalTest is SetupTest {
         _fund(PRINCIPAL);
         vm.prank(lender);
         vm.expectRevert(LendingBalanceFacet.LendingBalanceInvalidAmount.selector);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 0);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 0, lender, 0);
     }
 
     /// @dev A cancelled intent's residual capital must remain withdrawable so a
@@ -551,7 +730,7 @@ contract LenderIntentCapitalTest is SetupTest {
             mockERC20, mockCollateralERC20, 0
         );
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         assertEq(_capital(), 0, "residual withdrawable after cancel");
     }
 
@@ -560,7 +739,7 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_fund_lendingAssetPaused_reverts() public {
         _setIntent();
         vm.prank(owner);
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         ERC20Mock(mockERC20).mint(lender, PRINCIPAL);
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), PRINCIPAL);
@@ -568,7 +747,7 @@ contract LenderIntentCapitalTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockERC20)
         );
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, PRINCIPAL);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, PRINCIPAL);
     }
 
     /// @dev #3811 — the balance serves every pair, so a collateral asset's
@@ -577,7 +756,7 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_fund_collateralAssetPaused_doesNotBlock() public {
         _setIntent();
         vm.prank(owner);
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         _fund(PRINCIPAL);
         assertEq(_capital(), PRINCIPAL, "added while the collateral is paused");
     }
@@ -588,9 +767,9 @@ contract LenderIntentCapitalTest is SetupTest {
         _setIntent();
         _fund(PRINCIPAL); // fund BEFORE the pause
         vm.prank(owner);
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         assertEq(_capital(), 0, "exit succeeds despite asset pause");
     }
 
@@ -608,7 +787,7 @@ contract LenderIntentCapitalTest is SetupTest {
         assertEq(_tierDayClose(lender), PRINCIPAL, "tier record carries the funded VPFI");
 
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         assertEq(_capital(), 0, "VPFI capital withdrawn");
         // The owner door pays the wallet at once, so the VPFI leaves the
         // vault and the tier record follows it out in the same call.
@@ -708,7 +887,7 @@ contract LenderIntentCapitalTest is SetupTest {
                 lender, mockERC20, uint256(1), uint256(0)
             )
         );
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 1, lender, 1);
 
         // The legitimate exit for the proceeds is the NFT claim → to wallet.
         uint256 walletBefore = _owned(lender, mockERC20);
@@ -1031,7 +1210,7 @@ contract LenderIntentCapitalTest is SetupTest {
     function test_rollIntentLoan_assetPaused_reverts() public {
         uint256 loanId = _fillAndRepay();
         vm.prank(owner);
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.prank(lender);
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -1113,7 +1292,7 @@ contract LenderIntentCapitalTest is SetupTest {
         assertEq(balances[0], PRINCIPAL);
 
         vm.prank(lender);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, PRINCIPAL, lender, PRINCIPAL);
         (,,, n) = LendingBalanceFacet(address(diamond)).getOwnerLendingAssets(lender, 0, 10);
         assertEq(n, 0, "no balance and no slot: the asset leaves the owner's list");
     }
@@ -1182,5 +1361,7 @@ contract LenderIntentCapitalTest is SetupTest {
                 lender, 2, 10
             );
         assertEq(pEnd.length, 0, "offset >= total returns empty");
+        (p1, ) = LenderIntentViewFacet(address(diamond)).getLenderIntentsByOwner(lender, 1, type(uint256).max);
+        assertEq(p1.length, 1, "the largest limit reads the rest");
     }
 }

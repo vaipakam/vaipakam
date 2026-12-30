@@ -42,6 +42,9 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
     /// @notice The holder's settings, as {setExitInstruction} takes them.
     /// @param form            `EXIT_FORM_CLOSE` (1) or `EXIT_FORM_REDUCE` (2).
     /// @param actInFastMarket Switch the calm-market wait off (off by default).
+    ///                        It also covers a sale priced by one source, while
+    ///                        the cross-check source's announced silence is
+    ///                        open.
     /// @param toleranceBps    How far below the oracle value the sale may fill;
     ///                        0 takes the default (1%).
     /// @param levelHf         1e18 health factor below which it runs.
@@ -171,11 +174,12 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
 
         LibStandingInstructions.promoteExit(s, b, br);
         uint64 v = LibBorrowing.bumpVersion(br);
+        bool loosens = LibSettingsLoosening.exitLoosens(br.exitLive, next);
+        // A lock holds the settings where they are; a tightening stays open.
+        if (loosens) LibProtectedAccount.requireRaiseOpen(owner);
         uint32 delay = _delayOf(owner);
-        if (delay != 0 && LibSettingsLoosening.exitLoosens(br.exitLive, next)) {
-            // A loosening waits the delay, and is refused while the owner's
-            // vault is locked (`queueExitChange`): a lock holds the
-            // settings where they are. A tightening applies at once below.
+        if (delay != 0 && loosens) {
+            // A loosening waits the delay. A tightening applies at once below.
             uint64 at = uint64(block.timestamp + delay);
             LibStandingInstructions.queueExitChange(s, b, br, next, at);
             emit ExitInstructionChangeQueued(b, owner, msg.sender, next, at, v);
@@ -219,26 +223,26 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
     function getExitInstructionConfig() external view returns (ExitConfigView memory c) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (c.levelMinHf, c.levelMaxHf) = _levelBounds(s);
-        c.toleranceMinBps = _toleranceMin(s);
-        c.toleranceMaxBps = uint16(LibVaipakam.cfgMaxSwapToRepaySlippageBps());
-        c.toleranceDefaultBps = LibVaipakam.EXIT_TOLERANCE_DEFAULT_BPS;
+        (c.toleranceMinBps, c.toleranceMaxBps, c.toleranceDefaultBps) = LibStandingInstructions.exitToleranceBounds(s);
         c.targetMaxHf = LibStandingInstructions.cfgTargetMax(s);
         c.minMarginHf = LibStandingInstructions.cfgMargin(s);
         c.reduceIntervalSeconds = LibStandingInstructions.cfgInterval(s);
     }
 
     /// @notice Set the governed bounds (0 = default). The level stays above
-    ///         1.0 and at most 2.0, the least tolerance at least 0.1%.
+    ///         1.0 and at most 2.0, the least tolerance at least 0.1% and
+    ///         never above the manual route's cap.
     function setExitInstructionConfig(LibVaipakam.ExitInstructionConfig calldata c)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
         uint64 lo = c.levelMinHf == 0 ? LibVaipakam.EXIT_LEVEL_MIN_HF_DEFAULT : c.levelMinHf;
         uint64 hi = c.levelMaxHf == 0 ? LibVaipakam.EXIT_LEVEL_MAX_HF_DEFAULT : c.levelMaxHf;
-        uint16 tol = c.toleranceMinBps == 0 ? LibVaipakam.EXIT_TOLERANCE_MIN_BPS_DEFAULT : c.toleranceMinBps;
+        uint16 tol = LibStandingInstructions.exitToleranceLeast(c.toleranceMinBps);
         if (
             lo <= LibVaipakam.STANDING_HF_FLOOR || hi > LibVaipakam.EXIT_LEVEL_CEILING || lo > hi
                 || tol < LibVaipakam.EXIT_TOLERANCE_MIN_FLOOR_BPS || tol > LibVaipakam.EXIT_TOLERANCE_DEFAULT_BPS
+                || tol > LibVaipakam.cfgMaxSwapToRepaySlippageBps()
         ) revert ExitInstructionConfigInvalid();
         LibVaipakam.storageSlot().exitInstructionCfg = c;
         emit ExitInstructionConfigSet(c.levelMinHf, c.levelMaxHf, c.toleranceMinBps);
@@ -258,10 +262,9 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
         }
         (uint64 lo, uint64 hi) = _levelBounds(s);
         if (cfg.levelHf < lo || cfg.levelHf > hi) revert ExitLevelOutOfBounds(cfg.levelHf, lo, hi);
-        uint16 cap = uint16(LibVaipakam.cfgMaxSwapToRepaySlippageBps());
+        (uint16 tolMin, uint16 cap, uint16 tolDefault) = LibStandingInstructions.exitToleranceBounds(s);
         uint16 tol = cfg.toleranceBps;
-        if (tol == 0) tol = LibVaipakam.EXIT_TOLERANCE_DEFAULT_BPS < cap ? LibVaipakam.EXIT_TOLERANCE_DEFAULT_BPS : cap;
-        uint16 tolMin = _toleranceMin(s);
+        if (tol == 0) tol = tolDefault;
         if (tol < tolMin || tol > cap) revert ExitToleranceOutOfBounds(tol, tolMin, cap);
         n.form = cfg.form;
         n.actInFastMarket = cfg.actInFastMarket;
@@ -287,10 +290,5 @@ contract ExitInstructionSettingsFacet is DiamondAccessControl, DiamondReentrancy
         if (lo == 0) lo = LibVaipakam.EXIT_LEVEL_MIN_HF_DEFAULT;
         hi = s.exitInstructionCfg.levelMaxHf;
         if (hi == 0) hi = LibVaipakam.EXIT_LEVEL_MAX_HF_DEFAULT;
-    }
-
-    function _toleranceMin(LibVaipakam.Storage storage s) private view returns (uint16 v) {
-        v = s.exitInstructionCfg.toleranceMinBps;
-        if (v == 0) v = LibVaipakam.EXIT_TOLERANCE_MIN_BPS_DEFAULT;
     }
 }

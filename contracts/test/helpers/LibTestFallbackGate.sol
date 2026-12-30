@@ -16,14 +16,15 @@ import {Vm} from "forge-std/Vm.sol";
 ///         test Diamond to route `TestMutatorFacet.setFallbackGate`.
 ///         A test whose clock is still inside the first {MIN_SPAN} after the
 ///         epoch (forge starts near 1) cannot hold a failure that old, so the
-///         clock is moved to the span first; that is the only time it moves.
+///         clock is moved one second past the span first (a failure at time 0
+///         reads as no record); that is the only time it moves.
 library LibTestFallbackGate {
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
     /// @notice Makes the next failed sale of `loanId` open the fallback.
     function open(address diamond, uint256 loanId) internal {
-        if (block.timestamp < LibFallbackGate.MIN_SPAN) VM.warp(LibFallbackGate.MIN_SPAN);
-        uint40 at = uint40(block.timestamp - LibFallbackGate.MIN_SPAN);
+        if (VM.getBlockTimestamp() <= LibFallbackGate.MIN_SPAN) VM.warp(LibFallbackGate.MIN_SPAN + 1);
+        uint40 at = uint40(VM.getBlockTimestamp() - LibFallbackGate.MIN_SPAN);
         TestMutatorFacet(diamond).setFallbackGate(loanId, LibVaipakam.FallbackGate(at, at, 1));
     }
 }

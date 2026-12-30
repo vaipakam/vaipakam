@@ -216,13 +216,14 @@ decision table, so reading the card IS the comparison:
 | Repay in full / Close early | Have the cash; want out today | Principal + full-term interest (or accrued-only on a day-by-day loan) |
 | Repay part | Have some cash; want smaller future interest | Amount + interest accrued so far |
 | Hand over the loan | A matching borrow request exists; want out without repaying principal | Accrued interest + lender rate top-up |
-| Exit by becoming a lender | Have lendable capital; want to flip sides | Fresh principal now + payoff (principal + accrued + top-up) at completion |
+| Exit by becoming a lender | Have lendable capital; want to flip sides | Fresh principal now + payoff at completion: principal and interest, the same as the direct early close pays that day (the full term's interest on a full-term loan) |
 | Refinance | Better rate available; want to stay borrowing | Payoff (always full remaining-term interest) rolled into a new loan |
 
 The subtle but load-bearing teaching moment: on a **full-term-interest
 loan** (the protocol default), "Repay in full" and "Close early" cost
-the whole term's interest no matter how early — while a handover or
-offset costs only accrued + top-up. The chooser's cost lines make that
+the whole term's interest no matter how early, and so does an offset,
+because the lender leaves the loan there too. A handover costs only
+accrued + top-up: its lender stays. The chooser's cost lines make that
 contrast readable without ever showing the formula. On a **pro-rata**
 loan the contrast collapses, and the cost lines switch wording
 accordingly. The interest mode is read live in BOTH interface modes,

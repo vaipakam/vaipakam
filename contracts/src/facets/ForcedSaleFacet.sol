@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanFees} from "../libraries/LibLoanFees.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -15,7 +16,6 @@ import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
-import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
@@ -32,11 +32,12 @@ import {LibForcedSalePlan} from "../libraries/LibForcedSalePlan.sol";
 import {LibForcedSaleSplit} from "../libraries/LibForcedSaleSplit.sol";
 import {LibForcedSaleBook} from "../libraries/LibForcedSaleBook.sol";
 import {LibFallbackGate} from "../libraries/LibFallbackGate.sol";
+import {LibForcedPull} from "../libraries/LibForcedPull.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {SaleFloorFacet} from "./SaleFloorFacet.sol";
-import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.sol";
+import {LiquidationFormFacet} from "./LiquidationFormFacet.sol";
 
 /**
  * @title ForcedSaleFacet
@@ -63,8 +64,7 @@ import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.so
  *      THE RULE, with `D` the debt the sale settles (periodic: the period's
  *      shortfall; terminal: the borrow balance plus the late fee), `f` the
  *      handling-fee rate, `bMax` the largest keeper-bonus rate
- *      (`cfgMaxLiquidatorIncentiveBps`, lowered by the collateral's
- *      per-asset `liqBonusBps`) and `cap` the liquidation slippage cap:
+ *      the loan carries ({LibLoanFees.rewardCapBps}) and `cap` the liquidation slippage cap:
  *      - need `N = D + ⌈f·D⌉ + ⌈bMax·D⌉`;
  *      - the least `x ≤ C` whose floor (oracle value less `cap`) is `≥ N`
  *        ({LibSaleSizing}); when none covers `N`, all of `C` (`covered =
@@ -78,7 +78,7 @@ import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.so
  *        route must deliver is that of what was sold, so a filled covered
  *        sale always pays the lender in full;
  *      - with proceeds `P`: bonus `B = b·min(D, P)` first (`b` is the shared
- *        execution-quality curve, {LibEntitlement.liquidatorIncentiveBps},
+ *        execution-quality curve, {LibLoanFees.rewardBps},
  *        and zero for a sanctions-flagged caller), lender `L = min(D, P − B)`,
  *        handling fee `F = min(f·D, P − B − L)` subordinated to the lender,
  *        borrower extra `X = P − B − L − F`.
@@ -107,7 +107,8 @@ contract ForcedSaleFacet is IVaipakamErrors {
         PeriodicSettlement,
         HealthFactorLiquidation,
         HealthFactorSplitLiquidation,
-        TimeBasedDefault
+        TimeBasedDefault,
+        FallbackRetry
     }
 
     /// @notice How far above the least covering amount a covered sale's
@@ -152,9 +153,9 @@ contract ForcedSaleFacet is IVaipakamErrors {
     /// @param sold              False only when every failover route failed
     ///                          on a terminal sale. With `fallbackDeferred`
     ///                          false the fallback is open: nothing was paid,
-    ///                          the loan's lien is released and its whole
-    ///                          collateral is on the Diamond for the caller's
-    ///                          fallback entry.
+    ///                          and the whole collateral is still in the
+    ///                          borrower's vault under its lien for the
+    ///                          caller's fallback entry.
     /// @param collateralSold    Collateral that reached the Diamond and was sold.
     /// @param proceeds          `P`: lending-asset proceeds that arrived.
     /// @param lenderPaid        What the lender side received (periodic: the
@@ -163,7 +164,8 @@ contract ForcedSaleFacet is IVaipakamErrors {
     ///                          lender's vault received for the claim, after
     ///                          the ordinary treasury cut on interest).
     /// @param handlingFee       `F`, to the treasury.
-    /// @param keeperBonus       `B`, to the caller.
+    /// @param keeperBonus       `B`, to the caller. Always 0 for
+    ///                          `FallbackRetry`.
     /// @param borrowerExtra     `X` as the stored borrower's vault received
     ///                          it, held on the surplus row for the claim.
     /// @param fallbackDeferred  True when every route failed but the
@@ -171,6 +173,9 @@ contract ForcedSaleFacet is IVaipakamErrors {
     ///                          was undone, nothing moved, and only the
     ///                          failure was recorded. The caller returns
     ///                          without entering the fallback.
+    /// @param loanOpen          True for a part sale: it brought the loan back
+    ///                          to its target, and the loan stays open on what
+    ///                          is left. The caller closes nothing.
     struct ForcedSaleOutcome {
         bool sold;
         uint256 collateralSold;
@@ -180,6 +185,8 @@ contract ForcedSaleFacet is IVaipakamErrors {
         uint256 keeperBonus;
         uint256 borrowerExtra;
         bool fallbackDeferred;
+        bool loanOpen;
+        uint256 treasuryInterest;
     }
 
     /// @notice A sale was asked to sell `quoted`, outside the range the plan
@@ -190,9 +197,10 @@ contract ForcedSaleFacet is IVaipakamErrors {
     ///         owed, or the kind's own window is not open).
     error ForcedSaleNotDue(uint256 loanId, uint8 kind);
 
-    /// @notice #3538 — every listed route failed on a terminal sale whose
-    ///         fallback is not open yet. Raised inside {sellOrRefuse} only,
-    ///         and caught by {sellToNeed}, which records the failure.
+    /// @notice #3538 — a full liquidation's or a time-based default's sale did
+    ///         not happen: every listed route failed, or the token refused to
+    ///         leave the vault. Raised inside {sellOrRefuse} only, and caught
+    ///         by {sellToNeed}.
     error ForcedSaleRoutesFailed(uint256 loanId);
 
     /// @notice #3538 — every listed swap route failed on a terminal forced
@@ -200,13 +208,19 @@ contract ForcedSaleFacet is IVaipakamErrors {
     ///         sale was undone and nothing moved. The loan stays as it was;
     ///         anyone with a working route may sell it. A sale that fails at
     ///         or after `fallbackOpensAt` moves the loan into the fallback.
+    ///         One thing is not undone: a repayment order the borrower had
+    ///         running was cancelled before the sale was tried, stated by
+    ///         `SwapToRepayIntentFacet.SwapToRepayIntentForceCancelled` in
+    ///         the same transaction. No collateral moved with it.
     /// @param loanId          The loan.
     /// @param kind            Which forced sale ({ForcedSaleKind}).
     /// @param failedSales     Failed sales in the loan's current record,
     ///                        this one included.
     /// @param fallbackOpensAt The earliest time a failed sale opens the
-    ///                        fallback (the first failure plus the minimum
-    ///                        span, `LibFallbackGate.MIN_SPAN`).
+    ///                        fallback, as known now
+    ///                        (`ForcedSalePreviewFacet.getFallbackGate`).
+    ///                        Zero for a part sale: while a part sale can
+    ///                        bring the loan back, none does.
     /// @param caller          Who submitted the sale.
     /// @custom:event-category informational/liquidation
     event ForcedSaleFallbackDeferred(
@@ -238,6 +252,10 @@ contract ForcedSaleFacet is IVaipakamErrors {
     ///                          vault (with the open loan, or for the claim).
     /// @param covered           Whether the sale's floor covered the need.
     /// @param keeper            Who submitted the sale and received `B`.
+    /// @param treasuryInterest  The treasury's share of the interest the sale
+    ///                          recovered. `proceeds` = lenderPaid +
+    ///                          handlingFee + keeperBonus + borrowerExtra +
+    ///                          treasuryInterest.
     /// @dev    The breakdown only: the loan's own change is carried by the
     ///         kind's state event in the same transaction
     ///         (`PeriodicInterestAutoLiquidated`, `HFLiquidationTriggered`,
@@ -257,7 +275,8 @@ contract ForcedSaleFacet is IVaipakamErrors {
         uint256 borrowerExtra,
         uint256 collateralUnsold,
         bool covered,
-        address indexed keeper
+        address indexed keeper,
+        uint256 treasuryInterest
     );
 
     /// @dev One sale's working figures, kept in memory so no frame carries
@@ -265,8 +284,10 @@ contract ForcedSaleFacet is IVaipakamErrors {
     struct Job {
         uint256 loanId;
         ForcedSaleKind kind;
+        uint256 slice;
         uint256 debt;
         uint256 need;
+        uint256 quoted;
         uint256 unsold;
         uint256 minOut;
         address keeper;
@@ -293,24 +314,34 @@ contract ForcedSaleFacet is IVaipakamErrors {
      *            failover try-list, or for the split kind the caller's legs
      *            (atomic: any failure reverts the whole call).
      *         4. A failover with every route failed: periodic reverts
-     *            {PeriodicSettleSwapFailed} (nothing moves). Terminal, with
-     *            the fallback open ({LibFallbackGate.opensNow}, #3538):
-     *            releases the rest of the lien, brings the rest of the
-     *            collateral to the Diamond and returns `sold = false` for the
-     *            caller's fallback entry, which finds the loan's whole
-     *            collateral there. Terminal, with the fallback not open yet:
-     *            the sale runs in its own frame ({sellOrRefuse}), which
-     *            reverts {ForcedSaleRoutesFailed} and so undoes the pull;
-     *            the failure is recorded, {ForcedSaleFallbackDeferred} is
-     *            emitted and `fallbackDeferred = true` is returned with
-     *            nothing moved.
+     *            {PeriodicSettleSwapFailed} (nothing moves). Terminal: the
+     *            sale runs in its own frame ({sellOrRefuse}), which reverts
+     *            {ForcedSaleRoutesFailed} and so undoes the pull; a token
+     *            that refuses to leave the vault counts as such a failure
+     *            ({LibForcedPull}). The whole collateral is then in the
+     *            borrower's vault under its lien. With the fallback open
+     *            ({LibFallbackGate.opensNow}, #3538) `sold = false` is
+     *            returned for the caller's fallback entry, which takes it
+     *            into custody there. With the fallback not open yet the
+     *            failure is recorded, {ForcedSaleFallbackDeferred} is
+     *            emitted and `fallbackDeferred = true` is returned. A part
+     *            sale is always recorded that way: while a part sale can bring
+     *            the loan back, it is never given up in kind.
      *         5. Otherwise the division (see the contract notes), the kind's
      *            booking and {ForcedSaleSettled}. Each vault movement
      *            refreshes the owner's VPFI tier record at the write (#1820).
+     *            A part sale (`slice` not zero) is booked instead by
+     *            {LiquidationFormFacet.bookPartSale}, which undoes the step
+     *            unless the loan is back at its target, and the loan stays
+     *            open (`loanOpen`).
      *         Leaves the checkpoint (periodic), the terminal transition, the
      *         NFT status and the lifecycle event to the caller.
      * @param loanId       The loan.
      * @param kind         Which forced sale.
+     * @param slice        Zero to sell for the kind's whole debt. A part sale
+     *                     (the two liquidation kinds only) passes the part of
+     *                     the debt the loan's form gives
+     *                     ({ILiquidationForm.liquidationForm}).
      * @param quotedSell   The collateral amount the caller's quote was built
      *                     for (the split kind: the sum of its legs).
      * @param adapterCalls The failover try-list (empty for the split kind).
@@ -320,6 +351,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
     function sellToNeed(
         uint256 loanId,
         ForcedSaleKind kind,
+        uint256 slice,
         uint256 quotedSell,
         LibSwap.AdapterCall[] calldata adapterCalls,
         LibSwap.SplitCall[] calldata splits,
@@ -327,15 +359,13 @@ contract ForcedSaleFacet is IVaipakamErrors {
     ) external onlySelf returns (ForcedSaleOutcome memory out) {
         // Periodic and split sales never enter the fallback (periodic
         // reverts, a split is atomic), so they need no gate.
-        if (kind != ForcedSaleKind.HealthFactorLiquidation && kind != ForcedSaleKind.TimeBasedDefault
-            || LibFallbackGate.opensNow(loanId))
-        {
-            return _sellToNeed(loanId, kind, quotedSell, adapterCalls, splits, keeper, false);
+        if (kind != ForcedSaleKind.HealthFactorLiquidation && kind != ForcedSaleKind.TimeBasedDefault) {
+            return _sellToNeed(loanId, kind, slice, quotedSell, adapterCalls, splits, keeper);
         }
-        // #3538 — the fallback is not open: a sale whose routes all fail must
-        // change nothing but the record, so it runs in its own frame, which
-        // reverts on that outcome and undoes the pull and the lien change.
-        try ForcedSaleFacet(address(this)).sellOrRefuse(loanId, kind, quotedSell, adapterCalls, splits, keeper)
+        // A sale that fails must leave the collateral in the vault, under its
+        // lien, so it runs in its own frame, which reverts on that outcome
+        // and undoes the pull and the lien change.
+        try ForcedSaleFacet(address(this)).sellOrRefuse(loanId, kind, slice, quotedSell, adapterCalls, splits, keeper)
             returns (ForcedSaleOutcome memory o)
         {
             return o;
@@ -346,52 +376,55 @@ contract ForcedSaleFacet is IVaipakamErrors {
                 }
             }
         }
+        // #3538 — the fallback is open: the caller enters it. Never for a
+        // part sale: it waits for a sale that works, a close or the grace end.
+        if (slice == 0 && LibFallbackGate.opensNow(loanId)) return out;
         LibVaipakam.FallbackGate memory g = LibFallbackGate.recordFailure(loanId);
         emit ForcedSaleFallbackDeferred(
-            loanId, uint8(kind), g.fails, uint256(g.firstFailAt) + LibFallbackGate.MIN_SPAN, keeper
+            loanId, uint8(kind), g.fails, slice == 0 ? LibFallbackGate.openTime(g.firstFailAt) : 0, keeper
         );
         out.fallbackDeferred = true;
     }
 
     /**
-     * @notice #3538 — {sellToNeed}'s sale, run in its own frame while the
-     *         loan's fallback is not open: the same sale, except that when
-     *         every route fails it reverts {ForcedSaleRoutesFailed} so the
-     *         pull and the lien change are undone.
+     * @notice #3538 — {sellToNeed}'s sale for a full liquidation or a
+     *         time-based default, run in its own frame: when it fails it
+     *         reverts {ForcedSaleRoutesFailed}, so the pull and the lien
+     *         change are undone.
      * @dev    Self-call from {sellToNeed} only; same parameters.
      */
     function sellOrRefuse(
         uint256 loanId,
         ForcedSaleKind kind,
+        uint256 slice,
         uint256 quotedSell,
         LibSwap.AdapterCall[] calldata adapterCalls,
         LibSwap.SplitCall[] calldata splits,
         address keeper
     ) external onlySelf returns (ForcedSaleOutcome memory) {
-        return _sellToNeed(loanId, kind, quotedSell, adapterCalls, splits, keeper, true);
+        return _sellToNeed(loanId, kind, slice, quotedSell, adapterCalls, splits, keeper);
     }
 
-    /// @dev The sale itself. `refuseOnFail` (the fallback is not open):
-    ///      every route failing reverts instead of gathering for the fallback.
+    /// @dev The sale itself. When every route fails it reverts, naming the
+    ///      kind's outcome, so nothing has moved.
     function _sellToNeed(
         uint256 loanId,
         ForcedSaleKind kind,
+        uint256 slice,
         uint256 quotedSell,
         LibSwap.AdapterCall[] calldata adapterCalls,
         LibSwap.SplitCall[] calldata splits,
-        address keeper,
-        bool refuseOnFail
+        address keeper
     ) private returns (ForcedSaleOutcome memory out) {
         Job memory j;
-        (j, out.collateralSold) = _open(loanId, kind, quotedSell, keeper);
+        (j, out.collateralSold) = _open(loanId, kind, slice, quotedSell, keeper);
         (out.sold, out.proceeds) = _sell(j, out.collateralSold, adapterCalls, splits);
         if (!out.sold) {
             if (kind == ForcedSaleKind.PeriodicSettlement) revert PeriodicSettleSwapFailed(loanId);
-            if (refuseOnFail) revert ForcedSaleRoutesFailed(loanId);
-            _gatherForFallback(j, out.collateralSold);
-            return out;
+            revert ForcedSaleRoutesFailed(loanId);
         }
-        _settle(j, out);
+        if (slice == 0) _settle(j, out);
+        else _settlePart(j, out);
     }
 
     // ─── Internals: sell ────────────────────────────────────────────────
@@ -402,7 +435,7 @@ contract ForcedSaleFacet is IVaipakamErrors {
     /// @return j        The sale's working figures, the floor set from what
     ///                  arrived.
     /// @return received The collateral that reached the Diamond.
-    function _open(uint256 loanId, ForcedSaleKind kind, uint256 quotedSell, address keeper)
+    function _open(uint256 loanId, ForcedSaleKind kind, uint256 slice, uint256 quotedSell, address keeper)
         private
         returns (Job memory j, uint256 received)
     {
@@ -413,14 +446,27 @@ contract ForcedSaleFacet is IVaipakamErrors {
         j.keeper = keeper;
         j.debt = LibForcedSalePlan.debtFor(loan, kind);
         if (j.debt == 0) revert ForcedSaleNotDue(loanId, uint8(kind));
-        (ForcedSalePlan memory plan, LibFallback.Rate memory rate) = LibForcedSalePlan.planFor(loan, j.debt);
+        j.slice = slice;
+        (ForcedSalePlan memory plan, LibFallback.Rate memory rate) =
+            slice == 0 ? LibForcedSalePlan.planFor(loan, j.debt) : LibForcedSalePlan.planPart(loan, slice);
         if (quotedSell < plan.sell || quotedSell > plan.maxSell) {
             revert ForcedSaleQuoteOutOfRange(loanId, quotedSell, plan.sell, plan.maxSell);
         }
         j.need = plan.need;
+        j.quoted = quotedSell;
         j.unsold = LibLoanCollateral.amount(loan) - quotedSell;
         LibEncumbrance.decrementCollateralLien(loanId, quotedSell);
-        received = LibSanctionedLock.pullToDiamond(s, loan.borrower, LibLoanCollateral.asset(loan), quotedSell, loanId, OutflowReason.LIQUIDATION);
+        address asset = LibLoanCollateral.asset(loan);
+        if (kind == ForcedSaleKind.HealthFactorLiquidation || kind == ForcedSaleKind.TimeBasedDefault) {
+            // A token that refuses to leave the vault is a sale that failed.
+            bool ok;
+            (ok, received) = LibForcedPull.tryPull(loanId, asset, quotedSell, OutflowReason.LIQUIDATION);
+            if (!ok) revert ForcedSaleRoutesFailed(loanId);
+        } else {
+            received = LibSanctionedLock.pullToDiamond(
+                s, loan.borrower, asset, quotedSell, loanId, OutflowReason.LIQUIDATION
+            );
+        }
         j.minOut = LibSaleSizing.floorAtRate(rate, received, plan.floorBps);
     }
 
@@ -446,20 +492,6 @@ contract ForcedSaleFacet is IVaipakamErrors {
         }
     }
 
-    /// @dev Every failover route failed on a terminal sale. Release what is
-    ///      left of the lien, bring the unsold collateral to the Diamond too,
-    ///      and make the loan's collateral what is now on the Diamond, so the
-    ///      caller's fallback entry finds the whole of it there.
-    function _gatherForFallback(Job memory j, uint256 alreadyHere) private {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.Loan storage loan = s.loans[j.loanId];
-        LibEncumbrance.releaseCollateralLien(j.loanId);
-        uint256 rest = j.unsold == 0
-            ? 0
-            : LibSanctionedLock.pullToDiamond(s, loan.borrower, LibLoanCollateral.asset(loan), j.unsold, j.loanId, OutflowReason.LIQUIDATION);
-        LibLoanCollateral.set(loan, alreadyHere + rest);
-    }
-
     // ─── Internals: divide and book ─────────────────────────────────────
 
     /// @dev A filled sale: divide the proceeds, pay the keeper, book the kind,
@@ -474,10 +506,12 @@ contract ForcedSaleFacet is IVaipakamErrors {
         if (sp.bonus > 0) LibDelivery.pushOut(loan.principalAsset, j.keeper, sp.bonus);
 
         if (j.kind == ForcedSaleKind.PeriodicSettlement) {
-            (out.lenderPaid, out.borrowerExtra, ) = LibForcedSaleBook.bookPeriodic(s, j.loanId, loan, sp, j.debt);
+            (out.lenderPaid, out.borrowerExtra, out.treasuryInterest) =
+                LibForcedSaleBook.bookPeriodic(s, j.loanId, loan, sp, j.debt);
             LibLoanCollateral.set(loan, j.unsold);
         } else {
-            (out.lenderPaid, out.borrowerExtra, ) = LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
+            (out.lenderPaid, out.borrowerExtra, out.treasuryInterest) =
+                LibForcedSaleBook.bookTerminal(s, j.loanId, loan, sp);
             _recordUnsold(s, j.loanId, loan, j.unsold, out.collateralSold);
         }
 
@@ -494,32 +528,68 @@ contract ForcedSaleFacet is IVaipakamErrors {
             out.borrowerExtra,
             j.unsold,
             j.minOut >= j.need,
-            j.keeper
+            j.keeper,
+            out.treasuryInterest
         );
     }
 
+    /// @dev A filled part sale: the loan's collateral falls by what left the
+    ///      vault, and the one part-sale booking divides the proceeds, pays
+    ///      them out, checks the loan is back at its target and states every
+    ///      figure ({LiquidationFormFacet.PartSaleSettled}).
+    function _settlePart(Job memory j, ForcedSaleOutcome memory out) private {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[j.loanId];
+        uint256 rewardBps = _rewardBps(loan, out.proceeds, out.collateralSold, j.keeper);
+        LibLoanCollateral.set(loan, j.unsold);
+        LiquidationFormFacet.PartSaleOutcome memory p = LiquidationFormFacet(address(this)).bookPartSale(
+            LiquidationFormFacet.PartSale({
+                loanId: j.loanId,
+                slice: j.slice,
+                need: j.need,
+                proceeds: out.proceeds,
+                rewardBps: rewardBps,
+                keeper: j.keeper,
+                sold: j.quoted,
+                pledged: j.unsold + j.quoted
+            })
+        );
+        out.lenderPaid = p.lenderPaid;
+        out.handlingFee = p.handlingFee;
+        out.keeperBonus = p.keeperBonus;
+        out.loanOpen = true;
+    }
+
     /// @dev Resolves the caller's incentive rate, then divides the proceeds
-    ///      by the one waterfall, {LibForcedSaleSplit.split}. `sold` prices the
-    ///      execution-quality bonus against what was actually sold. A
-    ///      sanctions-flagged caller earns no bonus, nor does one confirmed
-    ///      flagged before the screen stopped answering (PLT-063, PLT-065); it
-    ///      stays in the waterfall. Every entry that sells through here refuses
-    ///      such a caller itself, so this is the second check.
+    ///      by the one waterfall, {LibForcedSaleSplit.split}.
     function _split(
         LibVaipakam.Loan storage loan,
         uint256 debt,
         uint256 proceeds,
         uint256 sold,
         address keeper
-    ) private view returns (LibForcedSaleSplit.Split memory sp) {
-        uint256 b;
-        if (!LibRecipientScreen.isRecipientBarred(keeper)) {
-            uint256 expected = LibFallback.expectedSwapOutput(
-                address(this), LibLoanCollateral.asset(loan), loan.principalAsset, sold
-            );
-            b = LibEntitlement.liquidatorIncentiveBps(loan, proceeds, expected);
-        }
-        sp = LibForcedSaleSplit.split(debt, proceeds, b, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan));
+    ) private view returns (LibForcedSaleSplit.Split memory) {
+        return LibForcedSaleSplit.split(
+            debt, proceeds, _rewardBps(loan, proceeds, sold, keeper), loan.liquidationHandlingFeeBps
+        );
+    }
+
+    /// @dev The caller's incentive rate for a sale of `sold` that raised
+    ///      `proceeds`: the execution-quality bonus, priced against what was
+    ///      actually sold. A sanctions-flagged caller earns none, nor does one
+    ///      confirmed flagged before the screen stopped answering (PLT-063,
+    ///      PLT-065); what it would have earned stays in the division. Every
+    ///      entry that sells through here refuses such a caller itself, so
+    ///      this is the second check.
+    function _rewardBps(LibVaipakam.Loan storage loan, uint256 proceeds, uint256 sold, address keeper)
+        private
+        view
+        returns (uint256)
+    {
+        if (LibRecipientScreen.isRecipientBarred(keeper)) return 0;
+        uint256 expected = LibFallback.expectedSwapOutput(
+            address(this), LibLoanCollateral.asset(loan), loan.principalAsset, sold
+        );
+        return LibLoanFees.rewardBps(loan, proceeds, expected);
     }
 
     /// @dev The borrower's collateral claim after a terminal sale: the

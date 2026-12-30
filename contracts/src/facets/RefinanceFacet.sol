@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
@@ -18,7 +20,6 @@ import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {LibFeeFloor} from "../libraries/LibFeeFloor.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
-import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {LibInitRiskGate} from "../libraries/LibInitRiskGate.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
@@ -29,7 +30,6 @@ import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
 import {OracleFacet} from "./OracleFacet.sol";
-import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
@@ -85,12 +85,17 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
     /// @param oldLoanId The ID of the original loan.
     /// @param newLoanId The ID of the new refinanced loan.
     /// @param borrower The borrower's address.
-    /// @param oldLender The original lender's address.
+    /// @param oldLender The holder of the original loan's lender position,
+    ///        who is owed the payoff.
     /// @param newLender The new lender's address.
     /// @param oldLoanNewStatus The original loan's `LoanStatus` after the
     ///        refinance — always `Repaid` (1). Carried explicitly so an
     ///        indexer flips status from the payload rather than inferring
     ///        it from the event name (uniform with `LoanRepaid.newStatus`).
+    /// @param storedOldLender The lender the original loan's record names,
+    ///        whose vault keeps the payoff until the holder collects it. The
+    ///        same address as `oldLender` unless the position changed hands
+    ///        and the record could not follow it.
     /// @custom:event-category state-change/loan-mutation
     event LoanRefinanced(
         uint256 indexed oldLoanId,
@@ -98,7 +103,8 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         address indexed borrower,
         address oldLender,
         address newLender,
-        uint8 oldLoanNewStatus
+        uint8 oldLoanNewStatus,
+        address storedOldLender
     );
 
     /// @notice #3042 — how a refinance's payoff was paid, leg by leg, in the
@@ -268,11 +274,15 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
     function _authorizeRefinance(
         uint256 oldLoanId,
         RefinanceRoute route
-    ) private view {
+    ) private {
         // T-090 v1.1 (#389) §5.8 — refinance withdraws old
         // collateral from `loan.borrower`'s vault before flipping
         // the old loan to Repaid; block while a v1.1 commit is live.
-        LibVaipakam.assertNoLiveIntentCommit(oldLoanId);
+        LibLiveOrder.makeWay(
+            oldLoanId,
+            LibLiveOrder.OrderEnd.Refinanced,
+            LibPositionNFT.ownerOf(LibVaipakam.storageSlot().loans[oldLoanId].borrowerTokenId)
+        );
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage oldLoan = s.loans[oldLoanId];
         if (oldLoan.status != LibVaipakam.LoanStatus.Active)
@@ -346,7 +356,7 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // entry (Tier2 skip-not-block).
         LibFacet.crossFacetCall(
             abi.encodeWithSelector(
-                ConsolidationFacet.eagerConsolidateToHolder.selector,
+                ConsolidationFacet.consolidateSideOrStay.selector,
                 oldLoanId,
                 /* isLenderSide */ true
             ),
@@ -363,18 +373,12 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // Caller resolves by running `settlePeriodicInterest` on the
         // old loan first; that path either just-stamps (no shortfall)
         // or auto-liquidates (covers the shortfall to the lender),
-        // and refinance can then proceed cleanly.
-        if (
-            oldLoan.periodicInterestCadence !=
-            LibVaipakam.PeriodicInterestCadence.None
-        ) {
-            uint256 graceEndsAt = LibPeriodicInterest.settleAllowedFromAt(oldLoan);
-            if (block.timestamp >= graceEndsAt) {
-                revert IVaipakamErrors.RefinanceRequiresPeriodSettle(
-                    oldLoanId,
-                    graceEndsAt
-                );
-            }
+        // and refinance can then proceed cleanly. A period paid with the
+        // loan (row 69a) has no settlement to wait for: the payoff below
+        // carries its interest.
+        {
+            (bool overdue, uint256 graceEndsAt) = LibPeriodicInterest.periodOverdue(oldLoan);
+            if (overdue) revert IVaipakamErrors.RefinanceRequiresPeriodSettle(oldLoanId, graceEndsAt);
         }
 
         // Validate: must be a Borrower offer created by the current
@@ -575,9 +579,13 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             // this branch — carry-over keeps the borrower + re-tags the
             // collateral, so a borrower consolidation there would be a no-op at
             // best and fight the re-tag at worst.)
+            // What the return is measured against is read before that move: it
+            // lowers the loan's record to what arrived, and the refinance
+            // refuses a short return whichever of the two moves fell short.
+            uint256 oldCol = LibLoanCollateral.amount(oldLoan);
             LibFacet.crossFacetCall(
                 abi.encodeWithSelector(
-                    ConsolidationFacet.eagerConsolidateToHolder.selector,
+                    ConsolidationFacet.consolidateSideOrStay.selector,
                     oldLoanId,
                     /* isLenderSide */ false
                 ),
@@ -590,9 +598,17 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             // `currentBorrowerNftOwner` (the rightful current holder).
             _releaseOldLienAtRefinance(oldLoanId);
             if (LibLoanCollateral.assetType(oldLoan) == LibVaipakam.AssetType.ERC20) {
-                uint256 oldCol = LibLoanCollateral.amount(oldLoan);
+                uint256 toReturn = LibLoanCollateral.amount(oldLoan);
                 if (oldCol > 0) {
-                    LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC20, LibLoanCollateral.asset(oldLoan), 0, oldCol, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE);
+                    address oldAsset = LibLoanCollateral.asset(oldLoan);
+                    // The refinance is the holder's own step, so a return that
+                    // arrives short refuses it instead of closing the old loan
+                    // on less than it held.
+                    LibDelivery.requireFull(
+                        oldAsset,
+                        oldCol,
+                        LibVaultOutflow.toPositionHolder(oldLoan.borrower, LibVaultOutflow.ERC20, oldAsset, 0, toReturn, oldLoanId, oldLoan.borrowerTokenId, OutflowReason.COLLATERAL_RELEASE)
+                    );
                     // #1820 — the withdraw refreshes the holder's tier record
                     // at the post-return balance.
                 }
@@ -672,9 +688,10 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             oldLoanId,
             newLoanId,
             currentBorrowerNftOwner,
-            oldLoan.lender,
+            LibPositionNFT.ownerOf(oldLoan.lenderTokenId),
             newLender,
-            uint8(oldLoan.status)
+            uint8(oldLoan.status),
+            oldLoan.lender
         );
     }
 
@@ -764,8 +781,8 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
         // when the treasury refuses it (#3669).
         // #3649 stage 3 — split at the floor on the interest it came from.
         LibFacet.treasuryShareOrPark(
-            2, oldLoan.borrower, asset, treasuryFee,
-            LibFeeFloor.interest(interestBase, LibVaipakam.effectiveTreasuryFeeBps(oldLoan))
+            2, oldLoan.borrower, oldLoanId, asset, treasuryFee,
+            LibFeeFloor.interest(interestBase, oldLoan.treasuryFeeBps)
         );
         emit RefinancePayoffSettled(
             oldLoanId,
@@ -821,17 +838,10 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
 
         // Treasury fee on the interest portion, at the old loan's
         // snapshotted rate.
-        // Lender Yield Fee discount (Tokenomics §6): when the old lender has
-        // platform-level VPFI-discount consent AND holds >= the required VPFI
-        // in vault, the treasury cut is paid in VPFI from the old lender's
-        // vault and the old lender keeps 100% of interestPortion in the
-        // lending asset. tryApplyYieldFee silently falls back on any
-        // precondition failure.
         // Pass-2 A1/D5 (#1189) — a refinance that lands in the grace window
         // charges the same late fee `repayLoan` does (0 within term), split
-        // treasury/lender like the interest. The yield-fee branch below keeps the
-        // whole `interest + lateFee` for the lender (mirrors RepayFacet), so the
-        // penalty is never silently dropped on the discounted path.
+        // treasury/lender like the interest. The lender's
+        // discount below prices the whole `interest + lateFee`, as a repayment does.
         uint256 lateFee = LibVaipakam.calculateLateFee(oldLoanId);
         interestPortion = oldInterest + lateFee;
         // #1832 — terminal seam of the lifetime interest counter.
@@ -841,58 +851,16 @@ contract RefinanceFacet is DiamondPausable, IVaipakamErrors {
             oldLoan,
             interestPortion
         );
-        // #1354 §F2 / #1383 — eligibility is `consent OR lenderMode == Full` (a
-        // Full lender earns the +10% even without hold-discount consent). The
-        // shared resolve helper runs the whole VPFI-payment-then-direct-reduction
-        // delivery, returning the deltas to fold in.
-        //
-        // #1947 — keyed EXPLICITLY on the current position-NFT holder. This used
-        // the `resolveLenderYieldFee(oldLoan, ...)` form, which resolves
-        // `oldLoan.lender` internally, on the stated grounds that the refinance
-        // had consolidated the slot to the current holder earlier. It attempts
-        // that consolidation, but the consolidation is Tier-2 *skip-not-block*:
-        // it declines rather than reverting for a sanctioned holder or an
-        // excluded lender state, so a call to it is NOT proof the field is
-        // fresh. On a transferred position that fell through the skip, the
-        // stale address priced the discount off the PREVIOUS lender's hold tier
-        // and — once the peg is set — debited that party's VPFI vault for a
-        // reduction the buyer receives.
-        // Held in a local because the analytics passthrough below must name the
-        // SAME party: this facet calls the library directly rather than through
-        // `VPFIDiscountFacet`, so unlike every other settlement path it emits
-        // its own `emitYieldFeeDiscountApplied` and has to carry the settling
-        // lender to it. Reporting `oldLoan.lender` there while charging the
-        // holder here would have indexers attribute the VPFI debit to the
-        // previous lender — precisely the transferred-position case this fix is
-        // about (Codex #1953 r1 P2).
-        address settlingLender = LibPositionNFT.ownerOf(oldLoan.lenderTokenId);
-        (uint256 lenderExtra, uint256 newTreasuryFee, uint256 yieldVpfiDeducted) =
-            LibVPFIDiscount.resolveLenderYieldFeeFor(
-                oldLoan,
-                settlingLender,
-                interestPortion,
-                treasuryFee
-            );
-        if (lenderExtra > 0) {
-            lenderInterest += lenderExtra;
-            treasuryFee = newTreasuryFee;
-        }
+        // The lender's discount, by the one host every settlement uses (#1383),
+        // for the CURRENT holder of the old lender position (#1947): the
+        // consolidation before this may decline (a flagged holder, an excluded
+        // lender state), so the stored lender may be the previous one.
+        uint256 lenderExtra;
+        (lenderExtra, treasuryFee) = LibLenderYieldFeeHost.resolve(
+            oldLoanId, LibPositionNFT.ownerOf(oldLoan.lenderTokenId), interestPortion, treasuryFee
+        );
+        lenderInterest += lenderExtra;
         lenderDue = oldLoan.principal + lenderInterest;
-
-        // Passthrough event for lender yield-fee VPFI discount so indexers
-        // subscribe to a single facet for all VPFI-discount analytics.
-        if (yieldVpfiDeducted > 0) {
-            LibFacet.crossFacetCall(
-                abi.encodeWithSelector(
-                    VPFIDiscountFacet.emitYieldFeeDiscountApplied.selector,
-                    oldLoanId,
-                    settlingLender,
-                    oldLoan.principalAsset,
-                    yieldVpfiDeducted
-                ),
-                TreasuryTransferFailed.selector
-            );
-        }
     }
 
     /// @dev #407 PR 4 (T-407-B) — release the OLD loan's collateral lien

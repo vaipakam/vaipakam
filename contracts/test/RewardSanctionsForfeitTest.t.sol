@@ -1329,7 +1329,7 @@ contract RewardSanctionsForfeitTest is RewardSanctionsTestBase {
         LibTestProtection.enable(address(diamond), bob, 2 days);
         LibTestProtection.propose(address(diamond), bob, bob, nominee);
         vm.warp(vm.getBlockTimestamp() + 2 days);
-        LibTestProtection.finalizeReplacement(address(diamond), bob);
+        LibTestProtection.completeReplacement(address(diamond), bob);
         vm.warp(vm.getBlockTimestamp() + 2 days + 1); // past the cool-down
         address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(bob);
         uint256 wallet0 = vpfi.balanceOf(bob);

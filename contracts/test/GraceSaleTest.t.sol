@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLienTypes} from "../src/vault/LibVaultLienTypes.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
@@ -15,10 +16,11 @@ import {CustodyInvariantBase} from "./invariants/CustodyInvariantBase.sol";
 import {CustodyHandler} from "./invariants/CustodyHandler.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
-import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LibDefaultRoute} from "../src/libraries/LibDefaultRoute.sol";
 import {LibGraceSale} from "../src/libraries/LibGraceSale.sol";
+import {LibLiveOrder} from "../src/libraries/LibLiveOrder.sol";
 import {SwapToRepayIntentFacet} from "../src/facets/SwapToRepayIntentFacet.sol";
 import {IntentDispatchFacet} from "../src/facets/IntentDispatchFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
@@ -26,12 +28,15 @@ import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
 import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
@@ -43,6 +48,12 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {OddCallbackERC20} from "./mocks/OddCallbackERC20.sol";
 import {defaultQuote} from "./helpers/ForcedSaleQuote.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
+import {IntentConfigFacet} from "../src/facets/IntentConfigFacet.sol";
+import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {VaultRepayFacet} from "../src/facets/VaultRepayFacet.sol";
 
 /**
  * @title GraceSaleTest
@@ -291,7 +302,7 @@ contract GraceSaleTest is CustodyInvariantBase {
     ///         holder's opt-out refuses it.
     function test_byAnyone_onlyInGrace_andOptOutRefuses() public {
         uint256 loanId = _openAllowed();
-        (uint256 dueAt, uint256 graceEnd,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 dueAt, uint256 graceEnd,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         (uint256 salt, uint256 traits, bytes memory ext) = _anyoneArgs(loanId);
         vm.expectRevert(abi.encodeWithSelector(GraceSaleFacet.GraceSaleNotInGrace.selector, dueAt, graceEnd));
         GraceSaleFacet(address(diamond)).postGraceSaleByAnyone(loanId, salt, traits, ext);
@@ -309,7 +320,7 @@ contract GraceSaleTest is CustodyInvariantBase {
     ///         and closes the loan; a default is refused then.
     function test_byAnyone_lastSecondBeforeGraceEnd_fillsAndDefaultRefused() public {
         uint256 loanId = _openAllowed();
-        (uint256 dueAt, uint256 graceEnd,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 dueAt, uint256 graceEnd,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         vm.warp(dueAt + 1);
         _postByAnyone(loanId);
 
@@ -329,7 +340,7 @@ contract GraceSaleTest is CustodyInvariantBase {
     ///         the default goes ahead, taking the order down.
     function test_byAnyone_afterGraceEnd_fillRefused_defaultTearsDown() public {
         uint256 loanId = _openAllowed();
-        (uint256 dueAt, uint256 graceEnd,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 dueAt, uint256 graceEnd,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         vm.warp(dueAt + 1);
         _postByAnyone(loanId);
 
@@ -403,20 +414,33 @@ contract GraceSaleTest is CustodyInvariantBase {
         _checkpoints();
         _mockStatus(weth, OracleFacet.PriceStatus.Divergent);
         (uint256 salt, uint256 traits, bytes memory ext) = _anyoneArgs(loanId);
-        vm.expectRevert(abi.encodeWithSelector(GraceSaleQuoteFacet.GraceSalePriceDistrusted.selector, loanId));
+        vm.expectRevert(abi.encodeWithSelector(LibGraceSale.GraceSalePriceDistrusted.selector, loanId, weth, false));
         GraceSaleFacet(address(diamond)).postGraceSaleByAnyone(loanId, salt, traits, ext);
     }
 
-    /// @notice No price for the collateral: the default takes the unpriced
-    ///         fallback, so the order is the whole lot at the floor.
+    /// @notice A loan priced at opening whose collateral has no price now: its
+    ///         default waits for one, so anyone's order does too (#5020).
+    function test_byAnyone_pricedLoanMissingPrice_noOrder() public {
+        uint256 loanId = _inGrace();
+        _checkpoints();
+        _mockStatus(weth, OracleFacet.PriceStatus.Unavailable);
+        (uint256 salt, uint256 traits, bytes memory ext) = _anyoneArgs(loanId);
+        vm.expectRevert(abi.encodeWithSelector(LibGraceSale.GraceSalePriceDistrusted.selector, loanId, weth, true));
+        GraceSaleFacet(address(diamond)).postGraceSaleByAnyone(loanId, salt, traits, ext);
+    }
+
+    /// @notice A loan agreed as unpriced, with no price for the collateral:
+    ///         its default moves the collateral in kind, so the order is the
+    ///         whole lot at the floor.
     function test_byAnyone_unpriced_wholeLotAtFloor() public {
         uint256 loanId = _inGrace();
+        _makeInKind(loanId);
         _mockStatus(weth, OracleFacet.PriceStatus.Unavailable);
         (uint256 salt, uint256 traits, bytes memory ext) = _anyoneArgs(loanId);
         vm.prank(makeAddr("anyPoster"));
         GraceSaleFacet(address(diamond)).postGraceSaleByAnyone(loanId, salt, traits, ext);
         GraceSaleQuoteFacet.GraceSaleView memory v = GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId);
-        assertEq(v.route, uint8(LibDefaultRoute.Route.UnpricedFallback), "unpriced fallback read");
+        assertEq(v.route, uint8(LibDefaultRoute.Route.InKind), "in-kind route read");
         assertEq(v.sizing, uint8(LibGraceSale.LotSizing.WholeLotAtFloor), "whole lot at the floor");
         assertEq(v.lot, _collateral(loanId), "the whole lot");
         assertEq(v.guardedBound, 0, "no price vouched, no bound");
@@ -450,11 +474,12 @@ contract GraceSaleTest is CustodyInvariantBase {
         GraceSaleFacet(address(diamond)).requireIntentFillAllowed(loanId, taker, v.guardedBound - 1);
         GraceSaleFacet(address(diamond)).requireIntentFillAllowed(loanId, taker, v.guardedBound);
 
-        // Distrusted at fill: only the debt floor applies.
+        // Distrusted at fill: nothing sells until the price is agreed again.
         _mockStatus(weth, OracleFacet.PriceStatus.Divergent);
         v = GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId);
-        assertEq(v.guardedBound, 0, "distrusted: no bound");
-        assertEq(v.priceNow, v.floorNow, "distrusted: the floor alone");
+        assertTrue(v.priceWaits, "distrusted: the order waits for a price");
+        vm.expectRevert(abi.encodeWithSelector(LibGraceSale.GraceSalePriceDistrusted.selector, loanId, weth, false));
+        GraceSaleFacet(address(diamond)).requireIntentFillAllowed(loanId, taker, v.startPrice);
     }
 
     /// @notice A whole-lot order stops once the loan's default would sell:
@@ -489,21 +514,17 @@ contract GraceSaleTest is CustodyInvariantBase {
     function test_byAnyone_sequencerRecovery_noPostNoFill() public {
         uint256 loanId = _inGraceByAnyone();
         uint256 windowEnd = vm.getBlockTimestamp() + 30 minutes;
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(LoanClockFacet.getSequencerOutageWindow.selector),
-            abi.encode(vm.getBlockTimestamp() - 10 minutes, windowEnd)
-        );
-        (,, uint64 deadline,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        _mockOutage(vm.getBlockTimestamp() - 10 minutes, windowEnd);
+        (,, uint64 deadline,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         vm.expectRevert(abi.encodeWithSelector(GraceSaleQuoteFacet.GraceSaleSequencerRecovering.selector, loanId));
         GraceSaleQuoteFacet(address(diamond)).planGraceSaleByAnyone(loanId, deadline);
 
         SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
-        _fund(r.takerAmount);
-        vm.expectRevert(abi.encodeWithSelector(GraceSaleFacet.GraceSaleFillRefused.selector, loanId, uint8(5)));
+        _fund(r.takerAmount * 2); // the price now is above the order's least
+        vm.expectRevert(abi.encodeWithSelector(GraceSaleFacet.IntentFillDuringOutage.selector, loanId));
         _fillRead(r);
 
-        vm.clearMockedCalls();
+        _mockOutage(0, 0);
         _fillRead(r);
         assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "fills once the window ends");
     }
@@ -552,7 +573,7 @@ contract GraceSaleTest is CustodyInvariantBase {
 
         // Default after the grace end force-cancels the commit.
         uint256 d = _inGraceByAnyone();
-        (, uint256 graceEnd,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(d);
+        (, uint256 graceEnd,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(d);
         vm.warp(graceEnd + 1);
         uint256 sell = defaultQuote(address(diamond), d);
         DefaultedFacet(address(diamond)).triggerDefault(d, sell, _workingRoute());
@@ -563,13 +584,21 @@ contract GraceSaleTest is CustodyInvariantBase {
     ///         holder's own order is a holder step again. Under a lock both the
     ///         fill's pre-hook and the vault guard's grant check refuse it.
     function test_afterForcedOrder_holdersOwnOrder_stillGuarded() public {
+        _afterForcedOrder_holdersOwnOrder_stillGuarded(false);
+    }
+
+    /// @dev The same with the vault locked and the platform side not applied.
+    function test_afterForcedOrder_holdersOwnOrder_stillGuarded_vaultLocked() public {
+        _afterForcedOrder_holdersOwnOrder_stillGuarded(true);
+    }
+
+    function _afterForcedOrder_holdersOwnOrder_stillGuarded(bool vaultLock) internal {
         uint256 loanId = _inGraceByAnyone();
         address borrower = _borrower(loanId);
         vm.prank(borrower);
         GraceSaleFacet(address(diamond)).cancelGraceSale(loanId);
         SwapToRepayIntentFacet.FusionOrderRead memory r = _commitSwap(loanId);
-        vm.prank(borrower);
-        LibTestPositionNFT.core(address(diamond)).lock();
+        LibTestProtection.hold(address(diamond), borrower, vaultLock);
 
         _fund(r.takerAmount);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
@@ -582,12 +611,59 @@ contract GraceSaleTest is CustodyInvariantBase {
             amount: r.makerAmount,
             spender: address(lopFill),
             class_: VaultOutflowTypes.GrantClass.OrderTaker,
+            lienClass: LibVaultLienTypes.COLLATERAL,
             ref: loanId
         });
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
         TestMutatorFacet(address(diamond)).checkGrantRaw(borrower, g);
         // While an order by anyone was live the same grant passed; that is
         // shown by the fill under a lock in test_byAnyone_heldBorrower_stillFills.
+    }
+
+    /// @notice An account whose controller was replaced has its position held
+    ///         for good: its manager can't post the holder's own order.
+    ///         Anyone still posts.
+    function test_managerOfAHeldAccount_postsNoOrder() public {
+        uint256 loanId = _inGrace();
+        address account = _borrower(loanId);
+        address manager = makeAddr("newController");
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(account);
+        GraceSaleFacet.HolderOrder memory p =
+            _holderOrder(loanId, _collateral(loanId), _floor(loanId) * 2, _floor(loanId), address(0));
+        vm.mockCall(
+            vault, abi.encodeWithSignature("protectionCore()"), abi.encode(true, false, uint32(2 days), manager, true)
+        );
+
+        vm.prank(account);
+        vm.expectRevert(IVaipakamErrors.NotNFTOwner.selector);
+        GraceSaleFacet(address(diamond)).postGraceSale(loanId, p);
+        vm.prank(manager);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, account));
+        GraceSaleFacet(address(diamond)).postGraceSale(loanId, p);
+
+        _postByAnyone(loanId);
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "anyone still posts");
+    }
+
+    /// @notice A listing or an order of the holder's side gets no grant over a
+    ///         replaced account's vault, whoever fills it.
+    /// @custom:spec VLT-455 extra
+    function test_replacedAccount_noGrantForAnOrderOrAListing() public {
+        uint256 loanId = _inGrace();
+        address account = _borrower(loanId);
+        VaultOutflowTypes.Grant memory g = VaultOutflowTypes.Grant({
+            kind: VaultOutflowTypes.AssetKind.ERC20,
+            asset: weth,
+            tokenId: 0,
+            amount: 1,
+            spender: address(lopFill),
+            class_: VaultOutflowTypes.GrantClass.OrderTaker,
+            lienClass: LibVaultLienTypes.COLLATERAL,
+            ref: loanId
+        });
+        LibTestProtection.mockReplaced(address(diamond), account, makeAddr("newController"));
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, account));
+        TestMutatorFacet(address(diamond)).checkGrantRaw(account, g);
     }
 
     /// @notice The repayment previews answer as the entries do: an order by
@@ -599,7 +675,7 @@ contract GraceSaleTest is CustodyInvariantBase {
         bytes memory pending = abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId);
         uint256 principal = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
 
-        assertEq(RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, principal / 4).refusal, "",
+        assertEq(RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, principal / 4, address(this)).refusal, "",
             "partial: an order by anyone does not refuse");
         // The vault-asset preview states the caller's own refusals over the
         // loan's; its full-repayment figure is sized only when the loan-level
@@ -610,7 +686,7 @@ contract GraceSaleTest is CustodyInvariantBase {
         vm.prank(holder);
         GraceSaleFacet(address(diamond)).cancelGraceSale(loanId);
         _commitSwap(loanId);
-        assertEq(RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, principal / 4).refusal, pending,
+        assertEq(RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, principal / 4, address(this)).refusal, pending,
             "partial: the holder's own order refuses");
         assertEq(VaultAssetRepayFacet(address(diamond)).previewRepayWithVaultAsset(
             loanId, holder, weth, 1e18, 0, true, 0).needed, 0, "vault-asset full: the holder's own order refuses");
@@ -619,6 +695,50 @@ contract GraceSaleTest is CustodyInvariantBase {
     // ═════════════════════════════════════════════════════════════════════
     //  Every refusal, event and read by name
     // ═════════════════════════════════════════════════════════════════════
+
+    /// @notice The holder's own order is posted only while its fill could take
+    ///         the lot: a newly held side is refused with the time the window
+    ///         read states; an order by anyone never waits.
+    function test_holderOrder_waitsWhileNewlyHeld_anyoneDoesNot() public {
+        uint256 loanId = _inGrace();
+        uint256 floor = _floor(loanId);
+        address holder = makeAddr("newBorrowerSide");
+        vm.prank(holder);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(loanId).borrowerTokenId, holder
+        );
+        uint256 opensAt = vm.getBlockTimestamp() + 1 days;
+        (,,,,,, uint256 stated) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        assertEq(stated, opensAt, "the window states when the holder may post");
+
+        GraceSaleFacet.HolderOrder memory p =
+            _holderOrder(loanId, _collateral(loanId), floor * 2, floor, address(0));
+        vm.prank(holder);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, loanId, opensAt));
+        GraceSaleFacet(address(diamond)).postGraceSale(loanId, p);
+
+        _postByAnyone(loanId);
+        assertGt(
+            SwapToRepayIntentFacet(address(diamond)).getIntentCommit(loanId).makerAmount, 0,
+            "an order by anyone does not wait"
+        );
+    }
+
+    /// @notice A locked holder reads as never open, and its order is refused.
+    function test_holderOrder_refusedWhileLocked() public {
+        uint256 loanId = _inGrace();
+        uint256 floor = _floor(loanId);
+        address holder = _borrower(loanId);
+        GraceSaleFacet.HolderOrder memory p =
+            _holderOrder(loanId, _collateral(loanId), floor * 2, floor, address(0));
+        LibTestProtection.hold(address(diamond), holder, true);
+        (,,,,,, uint256 stated) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        assertEq(stated, type(uint256).max, "locked");
+        vm.prank(holder);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, holder));
+        GraceSaleFacet(address(diamond)).postGraceSale(loanId, p);
+    }
 
     function test_names_holderPostingRefusals() public {
         uint256 loanId = _inGrace();
@@ -638,7 +758,7 @@ contract GraceSaleTest is CustodyInvariantBase {
         GraceSaleFacet(address(diamond)).postGraceSale(loanId, p);
 
         p = _holderOrder(loanId, coll, floor * 2, floor, address(0));
-        (, uint256 graceEnd,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (, uint256 graceEnd,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         p.deadline = uint64(graceEnd);
         vm.prank(holder);
         vm.expectRevert(abi.encodeWithSelector(GraceSaleFacet.GraceSaleWindow.selector, graceEnd, graceEnd));
@@ -669,7 +789,7 @@ contract GraceSaleTest is CustodyInvariantBase {
         GraceSaleQuoteFacet(address(diamond)).getTakingAmount(none, "", bytes32(uint256(1)), taker, 1, 1, "");
 
         _checkpoints();
-        (,, uint64 deadline,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (,, uint64 deadline,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         GraceSaleQuoteFacet.AnyonePlan memory plan =
             GraceSaleQuoteFacet(address(diamond)).planGraceSaleByAnyone(loanId, deadline);
         assertGt(plan.lot, 0, "AnyonePlan: a lot");
@@ -694,7 +814,7 @@ contract GraceSaleTest is CustodyInvariantBase {
         uint256 a = _inGraceByAnyone();
         address holder = _borrower(a);
         vm.expectEmit(true, false, true, true, address(diamond));
-        emit GraceSaleFacet.GraceSaleOrderEnded(a, bytes32(0), GraceSaleFacet.GraceSaleEnd.HolderCancelled, holder);
+        emit GraceSaleFacet.GraceSaleOrderEnded(a, bytes32(0), LibLiveOrder.OrderEnd.CancelledByHolder, holder);
         vm.prank(holder);
         GraceSaleFacet(address(diamond)).cancelGraceSale(a);
 
@@ -703,7 +823,7 @@ contract GraceSaleTest is CustodyInvariantBase {
         ERC20Mock(usdc).mint(holder, 10_000e18);
         uint256 principal = LoanFacet(address(diamond)).getLoanDetails(b).principal;
         vm.expectEmit(true, false, true, true, address(diamond));
-        emit GraceSaleFacet.GraceSaleOrderEnded(b, bytes32(0), GraceSaleFacet.GraceSaleEnd.PaidOrCured, address(diamond));
+        emit GraceSaleFacet.GraceSaleOrderEnded(b, bytes32(0), LibLiveOrder.OrderEnd.RepaidInPart, holder);
         vm.prank(holder);
         RepayFacet(address(diamond)).repayPartial(b, principal / 4);
     }
@@ -855,10 +975,14 @@ contract GraceSaleTest is CustodyInvariantBase {
         l.borrower = makeAddr("earlier borrower");
         VaultFactoryFacet(address(diamond)).getOrCreateUserVault(l.borrower);
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        // While the borrower's own offer is listed for sale the position is
-        // not moved, so the loan stays in the earlier borrower's name.
+        // While a live listing stands on the borrower's own offer the position
+        // is not moved, so the loan stays in the earlier borrower's name.
         bytes32 slot = LibTestStorageSlots.offerPrepayListingOrderHash(uint96(l.offerId));
         vm.store(address(diamond), slot, keccak256("listed"));
+        TestMutatorFacet(address(diamond)).setOfferIdToLoanId(l.offerId, loanId);
+        // The order's own route on the token gives way to the listing's.
+        TestMutatorFacet(address(diamond)).unlockNFTRaw(l.borrowerTokenId);
+        TestMutatorFacet(address(diamond)).lockNFTRaw(l.borrowerTokenId, LibPositionNFT.RouteReason.OfferSaleListing);
         _mockHealth(loanId);
         vm.expectEmit(true, true, false, true, address(diamond));
         emit StandingInstructionFacet.StandingInstructionSkipped(loanId, 1, 8, 0, address(this));
@@ -905,7 +1029,7 @@ contract GraceSaleTest is CustodyInvariantBase {
             )
         );
         vm.stopPrank();
-        (uint256 dueAt,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 dueAt,,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         vm.warp(dueAt + 1);
     }
 
@@ -942,6 +1066,368 @@ contract GraceSaleTest is CustodyInvariantBase {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    //  One rule for a live order and the step that arrives
+    // ═════════════════════════════════════════════════════════════════════
+
+    /// @dev The table written out on its own, so the rule in `LibLiveOrder`
+    ///      is not checked against itself.
+    function _expectGives(uint8 step, bool byAnyone, bool over, bool paused, bool holderSide)
+        internal
+        pure
+        returns (bool)
+    {
+        if (over) return true;
+        // 1 to 4: full repayment, part repayment, interest, added collateral.
+        // 5 to 8: extension, refinance, the two exit runs. The rest: the
+        // holder's own other steps.
+        if (step >= 9) return false;
+        if (byAnyone) return true;
+        if (!paused || step >= 5) return false;
+        return step == 1 || holderSide;
+    }
+
+    /// @notice Every cell of the table, by the step and by the read that
+    ///         answers for it.
+    function test_everyCell_stepAndReadAgree() public {
+        uint256 own = _openAllowed();
+        uint256 floor = _floor(own);
+        _postHolder(own, _collateral(own), floor * 2, floor * 2, address(0));
+        address manager = makeAddr("manager");
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSignature("protectionManagerOf(address)", _borrower(own)),
+            abi.encode(manager)
+        );
+        _cells(own, false, manager);
+
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSignature("protectionManagerOf(address)", _borrower(own)),
+            abi.encode(address(0))
+        );
+        uint256 forced = _inGraceByAnyone();
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSignature("protectionManagerOf(address)", _borrower(forced)),
+            abi.encode(manager)
+        );
+        _cells(forced, true, manager);
+    }
+
+    function _cells(uint256 loanId, bool byAnyone, address manager) internal {
+        address[3] memory by = [_borrower(loanId), manager, makeAddr("stranger")];
+        uint64 deadline = _read(loanId).deadline;
+        for (uint8 when; when < 2; ++when) {
+            for (uint8 paused; paused < 2; ++paused) {
+                uint256 snap = vm.snapshotState();
+                if (paused == 1) AdminFacet(address(diamond)).pause();
+                // The order can still fill at its deadline, so it is over one
+                // second later.
+                vm.warp(uint256(deadline) + when);
+                for (uint8 step = 1; step <= uint8(type(LibLiveOrder.OrderEnd).max); ++step) {
+                    for (uint256 k; k < 3; ++k) {
+                        _cell(loanId, step, by[k], _expectGives(step, byAnyone, when == 1, paused == 1, k < 2));
+                    }
+                }
+                vm.revertToState(snap);
+            }
+        }
+    }
+
+    function _cell(uint256 loanId, uint8 step, address by, bool gives) internal {
+        LibLiveOrder.OrderEnd e = LibLiveOrder.OrderEnd(step);
+        assertEq(GraceSaleFacet(address(diamond)).orderStopsStep(loanId, e, by), !gives, "the read");
+        uint256 snap = vm.snapshotState();
+        if (!gives) vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId));
+        vm.prank(address(diamond));
+        GraceSaleFacet(address(diamond)).endOrderForStep(loanId, e, by);
+        if (gives) {
+            assertFalse(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).live, "the order is gone");
+            assertFalse(GraceSaleFacet(address(diamond)).orderStopsStep(loanId, e, by), "nothing left to stop it");
+        }
+        vm.revertToState(snap);
+    }
+
+    /// @notice The rule's host is for the platform's own steps.
+    function test_endOrderForStep_refusesOutsiders() public {
+        uint256 loanId = _inGraceByAnyone();
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        GraceSaleFacet(address(diamond)).endOrderForStep(loanId, LibLiveOrder.OrderEnd.RepaidInFull, address(this));
+    }
+
+    /// @notice While the platform is paused nothing can take the holder's own
+    ///         order down by hand, so a full repayment by anyone does; the
+    ///         order taken down can't be filled after the pause.
+    function test_paused_holdersOrder_fullRepayByAnyone_takesItDown() public {
+        uint256 loanId = _openAllowed();
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _commitSwap(loanId);
+        bytes32 orderHash = lopFill.hashOrder(_orderOf(r));
+        AdminFacet(address(diamond)).pause();
+        address payer = makeAddr("payer");
+        ERC20Mock(usdc).mint(payer, 10_000e18);
+        vm.startPrank(payer);
+        IERC20(usdc).approve(address(diamond), type(uint256).max);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit GraceSaleFacet.SwapToRepayIntentEndedByStep(loanId, orderHash, LibLiveOrder.OrderEnd.RepaidInFull, payer);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "repaid while paused");
+
+        AdminFacet(address(diamond)).unpause();
+        _fund(r.takerAmount);
+        vm.expectRevert();
+        _fillRead(r);
+        assertEq(IERC20(weth).balanceOf(taker), 0, "nothing was sold");
+    }
+
+    /// @notice In a pause the holder may also pay in part or add collateral
+    ///         over their own order; another payer still waits.
+    function test_paused_holdersOrder_partRepayAndCollateral_holderOnly() public {
+        uint256 loanId = _openAllowed();
+        uint256 floor = _floor(loanId);
+        _postHolder(loanId, _collateral(loanId), floor * 2, floor * 2, address(0));
+        address holder = _borrower(loanId);
+        uint256 part = LoanFacet(address(diamond)).getLoanDetails(loanId).principal / 4;
+        AdminFacet(address(diamond)).pause();
+        address other = makeAddr("payer");
+        ERC20Mock(usdc).mint(other, 10_000e18);
+        ERC20Mock(usdc).mint(holder, 10_000e18);
+        ERC20Mock(weth).mint(holder, 1e18);
+
+        vm.startPrank(other);
+        IERC20(usdc).approve(address(diamond), type(uint256).max);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId));
+        RepayFacet(address(diamond)).repayPartial(loanId, part);
+        vm.stopPrank();
+
+        uint256 snap = vm.snapshotState();
+        vm.prank(holder);
+        RepayFacet(address(diamond)).repayPartial(loanId, part);
+        _assertNoOrder(loanId);
+        vm.revertToState(snap);
+
+        vm.startPrank(holder);
+        IERC20(weth).approve(address(diamond), 1e18);
+        AddCollateralFacet(address(diamond)).addCollateral(loanId, 1e18);
+        vm.stopPrank();
+        _assertNoOrder(loanId);
+    }
+
+    /// @notice The holder's own order holds a repayment back until its
+    ///         deadline, and not one second longer.
+    function test_holdersOrder_repayWaitsForTheDeadlineOnly() public {
+        uint256 loanId = _openAllowed();
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _commitSwap(loanId);
+        address holder = _borrower(loanId);
+        ERC20Mock(usdc).mint(holder, 10_000e18);
+        vm.warp(r.deadline);
+        vm.prank(holder);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId));
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.warp(uint256(r.deadline) + 1);
+        vm.prank(holder);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "repaid once the order is over");
+    }
+
+    /// @notice The record names who paid, not the platform, also when the
+    ///         repayment is made from the holder's vault.
+    function test_vaultPaidRepayment_namesThePayer() public {
+        uint256 loanId = _inGraceByAnyone();
+        address holder = _borrower(loanId);
+        bytes32 orderHash = lopFill.hashOrder(_orderOf(_read(loanId)));
+        ERC20Mock(usdc).mint(holder, 10_000e18);
+        vm.startPrank(holder);
+        IERC20(usdc).approve(address(diamond), type(uint256).max);
+        VaultDepositoryFacet(address(diamond)).depositToVault(0, usdc, 0, 10_000e18);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit GraceSaleFacet.GraceSaleOrderEnded(loanId, orderHash, LibLiveOrder.OrderEnd.RepaidInFull, holder);
+        VaultRepayFacet(address(diamond)).repayLoanFromVault(loanId);
+        vm.stopPrank();
+    }
+
+    /// @notice And a standing payment names the holder whose instruction ran,
+    ///         not the runner.
+    function test_standingPayment_namesTheHolder() public {
+        (uint256 loanId, uint256 b) = _borrowingInGrace(0, true, false);
+        address holder = _borrower(loanId);
+        _fundReserve(holder, b, 0, usdc, 10_000e18);
+        _postByAnyone(loanId);
+        bytes32 orderHash = lopFill.hashOrder(_orderOf(_read(loanId)));
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit GraceSaleFacet.GraceSaleOrderEnded(loanId, orderHash, LibLiveOrder.OrderEnd.InterestPaid, holder);
+        vm.prank(makeAddr("runner"));
+        StandingInstructionFacet(address(diamond)).runPayments(b);
+    }
+
+    /// @notice A repayment that fails leaves the order as it was.
+    function test_failedRepayment_keepsTheOrder() public {
+        uint256 loanId = _inGraceByAnyone();
+        address payer = makeAddr("penniless");
+        vm.prank(payer);
+        vm.expectRevert();
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "the order stands");
+    }
+
+    /// @notice The two coded limits: each at the limit and one above.
+    function test_orderTimeSettings_codedLimits() public {
+        IntentConfigFacet cfg = IntentConfigFacet(address(diamond));
+        cfg.setIntentAuctionSecondsBounds(60, 1 hours);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IntentConfigFacet.IntentAuctionSecondsBoundsInvalid.selector, uint32(60), uint32(1 hours + 1)
+            )
+        );
+        cfg.setIntentAuctionSecondsBounds(60, 1 hours + 1);
+        cfg.setIntentCancelGraceSeconds(24 hours);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IntentConfigFacet.IntentCancelGraceTooLong.selector, uint32(24 hours + 1), uint32(24 hours)
+            )
+        );
+        cfg.setIntentCancelGraceSeconds(24 hours + 1);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    //  One price answer, the pledge's cover, and outages at the fill
+    // ═════════════════════════════════════════════════════════════════════
+
+    function _mockOutage(uint256 from, uint256 windowEnd) internal {
+        vm.mockCall(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(IPriceGuard.sequencerOutageWindow.selector),
+            abi.encode(from, windowEnd)
+        );
+    }
+
+    /// @notice While the sources disagree an order by anyone is not sold: the
+    ///         price read, both amount reads and the fill refuse by name; it
+    ///         fills again once the price is agreed.
+    function test_byAnyone_doubtedPrice_nothingSells_untilAgreed() public {
+        uint256 loanId = _inGraceByAnyone();
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _read(loanId);
+        IOrderMixin.Order memory none;
+        bytes32 orderHash = lopFill.hashOrder(_orderOf(r));
+        GraceSaleQuoteFacet q = GraceSaleQuoteFacet(address(diamond));
+        uint256 ask = q.getGraceSale(loanId).priceNow;
+        _fund(ask * 2);
+
+        _mockStatus(weth, OracleFacet.PriceStatus.Divergent);
+        bytes memory refusal =
+            abi.encodeWithSelector(LibGraceSale.GraceSalePriceDistrusted.selector, loanId, weth, false);
+        assertTrue(q.getGraceSale(loanId).priceWaits, "the view says it waits");
+        vm.expectRevert(refusal);
+        q.graceSalePriceNow(loanId);
+        vm.expectRevert(refusal);
+        q.getTakingAmount(none, "", orderHash, taker, r.makerAmount, r.makerAmount, "");
+        vm.expectRevert(refusal);
+        q.getMakingAmount(none, "", orderHash, taker, ask, r.makerAmount, "");
+        vm.expectRevert(refusal);
+        GraceSaleFacet(address(diamond)).requireIntentFillAllowed(loanId, taker, ask * 2);
+        vm.expectRevert();
+        _fillRead(r);
+
+        // Its sources agree again, at the price they had.
+        (uint256 p, uint8 d) = OracleFacet(address(diamond)).getAssetPrice(weth);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, weth),
+            abi.encode(OracleFacet.PriceStatus.Priced, p, d)
+        );
+        assertFalse(q.getGraceSale(loanId).priceWaits, "agreed again");
+        _fillRead(r);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "it sells again");
+    }
+
+    /// @notice The holder's own order asks the holder's price, whatever the
+    ///         sources say.
+    function test_holdersOrder_doubtedPrice_changesNothing() public {
+        uint256 loanId = _openAllowed();
+        uint256 floor = _floor(loanId);
+        _postHolder(loanId, _collateral(loanId), floor * 2, floor * 2, address(0));
+        _mockStatus(weth, OracleFacet.PriceStatus.Divergent);
+        GraceSaleQuoteFacet.GraceSaleView memory v = GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId);
+        assertFalse(v.priceWaits, "it does not wait");
+        assertEq(v.priceNow, floor * 2, "the holder's price");
+        _fillGrace(loanId, v.priceNow);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "sold");
+    }
+
+    /// @notice A loan agreed without a price sells its whole lot at the debt
+    ///         floor.
+    function test_byAnyone_unpricedByAgreement_sellsAtTheDebtFloor() public {
+        uint256 loanId = _inGrace();
+        _makeInKind(loanId);
+        _checkpoints();
+        _mockStatus(weth, OracleFacet.PriceStatus.Unavailable);
+        _postByAnyoneNoCheckpoint(loanId);
+        GraceSaleQuoteFacet.GraceSaleView memory v = GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId);
+        assertFalse(v.priceWaits, "nothing to wait for");
+        assertEq(v.guardedBound, 0, "no bound");
+        assertEq(v.priceNow, v.floorNow, "the debt floor");
+        _fillGrace(loanId, v.priceNow);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "sold");
+    }
+
+    /// @notice The tolerance an order by anyone gets is the forced sale's: the
+    ///         whole pledge is held against the debt, not the lot on sale.
+    function test_byAnyone_toleranceReadsTheWholePledge() public {
+        // The pledge has close-out depth: a floor below the widest exists.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, weth),
+            abi.encode(uint8(2))
+        );
+        uint256 loanId = _inGraceByAnyone();
+        GraceSaleQuoteFacet.GraceSaleView memory v = GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId);
+        uint256 debt = LoanFacet(address(diamond)).getLoanDetails(loanId).principal;
+        assertLt(v.lot, _collateral(loanId), "fixture-live: part of the pledge is on sale");
+        assertLt(v.lot * 100, debt * 110, "fixture-live: the lot alone covers less than 110%");
+        SaleFloorFacet.SaleFloor memory f = SaleFloorFacet(address(diamond)).saleFloorBps(loanId, debt);
+        assertEq(uint8(f.reason), uint8(SaleFloorFacet.FloorReason.Tight), "fixture-live: a calm, covered loan");
+        // Both assets are worth the same here, so the lot is its own value.
+        uint256 tight = v.lot - (v.lot * f.bps) / 10_000;
+        assertApproxEqAbs(v.guardedBound, tight, 2, "the tier's own tolerance, not the widest");
+    }
+
+    /// @notice No order of any kind fills inside an outage's recovery window,
+    ///         nor while the network's state can't be read; it fills after.
+    function test_everyOrderKind_waitsTheOutageOut() public {
+        uint256 swap = _openKind(++_seed, 0);
+        SwapToRepayIntentFacet.FusionOrderRead memory r = _commitSwap(swap);
+        _fund(r.takerAmount);
+        _outageThenFill(swap, r);
+
+        uint256 own = _openAllowed();
+        uint256 floor = _floor(own);
+        _postHolder(own, _collateral(own), floor * 2, floor * 2, address(0));
+        _fund(floor * 2);
+        _outageThenFill(own, _read(own));
+    }
+
+    function _outageThenFill(uint256 loanId, SwapToRepayIntentFacet.FusionOrderRead memory r) internal {
+        bytes memory refusal = abi.encodeWithSelector(GraceSaleFacet.IntentFillDuringOutage.selector, loanId);
+        uint256 t = vm.getBlockTimestamp();
+        address guard = LibTestPriceGuard.guardOf(address(diamond));
+        _mockOutage(t - 1, t + 1);
+        vm.expectRevert(refusal);
+        _fillRead(r);
+        vm.mockCallRevert(guard, abi.encodeWithSelector(IPriceGuard.sequencerOutageWindow.selector), "unread");
+        vm.expectRevert(refusal);
+        _fillRead(r);
+        _mockOutage(t - 1, t);
+        vm.mockCall(guard, abi.encodeWithSelector(IPriceGuard.sequencerHealthy.selector), abi.encode(false));
+        vm.expectRevert(refusal);
+        _fillRead(r);
+        vm.mockCall(guard, abi.encodeWithSelector(IPriceGuard.sequencerHealthy.selector), abi.encode(true));
+        // The window's end itself is outside it.
+        _fillRead(r);
+        assertEq(uint8(_status(loanId)), uint8(LibVaipakam.LoanStatus.Repaid), "it fills after the window");
+        _mockOutage(0, 0);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     //  Helpers
     // ═════════════════════════════════════════════════════════════════════
 
@@ -955,7 +1441,7 @@ contract GraceSaleTest is CustodyInvariantBase {
 
     function _inGraceByAnyone() internal returns (uint256 loanId) {
         loanId = _openAllowed();
-        (uint256 dueAt,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 dueAt,,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         vm.warp(dueAt + 1);
         _postByAnyone(loanId);
         assertTrue(GraceSaleQuoteFacet(address(diamond)).getGraceSale(loanId).byAnyone, "fixture-live: an order by anyone");
@@ -963,8 +1449,10 @@ contract GraceSaleTest is CustodyInvariantBase {
 
     function _openKind(uint256 seed, uint8 kind) internal returns (uint256 id) {
         uint256 before = handler.loanIds().length;
-        uint256 nowTs = vm.getBlockTimestamp();
-        vm.warp(nowTs - 1 days);
+        // The first loan opens a day back, so its holder's one-day wait is over
+        // at the fixture's own time. A later one opens now: value has already
+        // left a vault, and the counted outflow never runs back in time.
+        if (before == 0) vm.warp(vm.getBlockTimestamp() - 1 days);
         handler.openLoan(seed, 1_000e18 + (seed % 7) * 100e18, kind);
         uint256[] memory ids = handler.loanIds();
         assertEq(ids.length, before + 1, "fixture-live: a loan opened");
@@ -980,9 +1468,9 @@ contract GraceSaleTest is CustodyInvariantBase {
         assets[0] = weth;
         assets[1] = usdc;
         vm.warp(t - 2 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(t - 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(t);
     }
 
@@ -998,7 +1486,7 @@ contract GraceSaleTest is CustodyInvariantBase {
     /// @dev An eligible loan, moved into its grace period.
     function _inGrace() internal returns (uint256 loanId) {
         loanId = _openAllowed();
-        (uint256 dueAt,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 dueAt,,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         vm.warp(dueAt + 1);
     }
 
@@ -1022,7 +1510,7 @@ contract GraceSaleTest is CustodyInvariantBase {
     {
         bytes memory ext = GraceSaleFacet(address(diamond)).graceSaleExtension();
         uint64 deadline = uint64(vm.getBlockTimestamp() + SALE_SECONDS);
-        (, uint256 graceEnd,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (, uint256 graceEnd,,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         if (deadline >= graceEnd) deadline = uint64(graceEnd - 1);
         uint256 nonce = _nextNonce++;
         p = GraceSaleFacet.HolderOrder({
@@ -1051,7 +1539,7 @@ contract GraceSaleTest is CustodyInvariantBase {
 
     function _anyoneArgs(uint256 loanId) internal returns (uint256 salt, uint256 traits, bytes memory ext) {
         ext = GraceSaleFacet(address(diamond)).graceSaleExtension();
-        (,, uint64 deadline,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (,, uint64 deadline,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
         uint256 nonce = _nextNonce++;
         salt = (uint256(keccak256(abi.encode(loanId, nonce))) << 160) | uint256(uint160(uint256(keccak256(ext))));
         traits = TRAIT_FLAGS | (uint256(deadline) << 80) | (nonce << NONCE_SHIFT);
@@ -1144,7 +1632,7 @@ contract GraceSaleTest is CustodyInvariantBase {
     }
 
     function _floor(uint256 loanId) internal view returns (uint256 f) {
-        (,,,,, f) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (,,,,, f,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
     }
 
     function _fund(uint256 amount) internal {
@@ -1165,5 +1653,24 @@ contract GraceSaleTest is CustodyInvariantBase {
 
     function _status(uint256 loanId) internal view returns (LibVaipakam.LoanStatus) {
         return LoanFacet(address(diamond)).getLoanDetails(loanId).status;
+    }
+
+    /// @notice With the collateral all sold, or worth nothing, there is no lot
+    ///         for an order by anyone: the plan and the posting refuse it by
+    ///         name, and the default is left to close the loan.
+    function test_byAnyone_nothingToSell_refusedByName() public {
+        uint256 loanId = _inGrace();
+        _checkpoints();
+        (,, uint64 deadline,,,,) = GraceSaleFacet(address(diamond)).graceSaleWindow(loanId);
+        (uint256 salt, uint256 traits, bytes memory ext) = _anyoneArgs(loanId);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.collateralAmount = 0;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        bytes memory refusal =
+            abi.encodeWithSelector(GraceSaleQuoteFacet.GraceSaleNothingToSell.selector, loanId, uint256(0));
+        vm.expectRevert(refusal);
+        GraceSaleQuoteFacet(address(diamond)).planGraceSaleByAnyone(loanId, deadline);
+        vm.expectRevert(refusal);
+        GraceSaleFacet(address(diamond)).postGraceSaleByAnyone(loanId, salt, traits, ext);
     }
 }

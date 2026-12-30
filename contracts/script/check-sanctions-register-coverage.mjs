@@ -25,7 +25,7 @@
  *     `holdLender{Resident,FromPayer,FromVault}OrPark` (#3396), or a
  *     `recordFrozenClaimant*` / `recordSanctionsFrozenClaimant` /
  *     `_recordFrozenClaimant` call whose side arg is `true`
- *   - a borrower-lane register `holdBorrowerSurplus` or such a call whose
+ *   - a borrower-lane register `holdBorrowerShare` or such a call whose
  *     side arg is `false`
  *
  * Side-match rule:
@@ -81,12 +81,12 @@ const ALLOWLIST = {
     'new-lender shortfall funding on the lender-SALE path; the incoming lender is sanctions-screened Tier-1 at sale entry (EarlyWithdrawalFacet), not a deferred close-out payout to a possibly-flagged holder',
   'LibFacet.sol::depositFromPayerForLender':
     'new-lender cross-payer funding on the lender-SALE path; same Tier-1-screened-at-entry rationale as depositForNewLender',
-  'FallbackCustodyFacet.sol::distributeRetryProceeds':
-    'retry-swap distribution (moved off ClaimFacet, #3760; self-called only by ClaimFacet._distributeRetryProceeds) — writes both lanes but BOTH ClaimFacet callers register both holders in the same tx: _claimViaBackstopImpl terminalizes FallbackPending→Defaulted immediately after this call, and _resolveFallbackIfActive is called by _claimAsLenderImpl which records both holders at its top (recordSanctionsFrozenClaimantBoth) + terminalizes',
+  'FallbackCustodyFacet.sol::_settleRetry':
+    'clears the borrower claim row after the claim-time sale (the lender row is written by LibForcedSaleBook.bookTerminal, which registers the lender holder); reached only from ClaimFacet._claimAsLenderImpl, which records both holders at its top (recordSanctionsFrozenClaimantBoth) and terminalizes in the same tx',
   'ClaimFacet.sol::_resolveFallbackIfActive':
-    '#2440 failed-retry branch resizes the FallbackPending lender claim row to the slice its vault actually received; the row was registered at fallback ENTRY (enterFallback terminalizes Active→FallbackPending, recording both holders) and the only caller, _claimAsLenderImpl, records both holders again at its top (recordSanctionsFrozenClaimantBoth) and terminalizes in the same tx',
-  'FallbackCustodyFacet.sol::_absorbCustodyShortfall':
-    '#2440 failed-retry restore came back short; resizes BOTH FallbackPending claim rows to their shrunken snapshot slices (no new payout). The rows were registered at fallback ENTRY (enterFallback terminalizes), and its only path (retryFallbackSwap) is reached solely via ClaimFacet._retryFallbackSwap, whose two callers register both holders in the same tx (_claimViaBackstopImpl terminalizes; _claimAsLenderImpl records both + terminalizes)',
+    'the branch without routes sets the FallbackPending lender claim row to the slice its vault actually received; the row was registered at fallback ENTRY (enterFallback terminalizes Active→FallbackPending, recording both holders) and the only caller, _claimAsLenderImpl, records both holders again at its top (recordSanctionsFrozenClaimantBoth) and terminalizes in the same tx',
+  'LibBorrowerCollateralClaim.sol::record':
+    'the one rule for the collateral a Defaulted loan still owes its borrower side, inlined in its two callers; each registers both holders in the same tx: _claimAsLenderImpl records both at its top (recordSanctionsFrozenClaimantBoth), and finishFallbackInKind terminalizes to Defaulted just before this call',
   'RiskMatchLiquidationFacet.sol::_retainInternalMatchResidual':
     'internal-match over-collateralized residual helper — its only caller (_settleFallbackOrTransitionPostMatch Active-full branch) terminalizes Active→InternalMatched (registers both holders) BEFORE this borrowerClaims write in the same tx',
   'SettlementLegFacet.sol::releaseParkedLeg':
@@ -135,7 +135,7 @@ const LENDER_HELPERS = [
   'holdLenderFromVaultOrPark',
   'holdActiveLenderShare',
 ];
-const BORROWER_HELPERS = ['holdBorrowerSurplus'];
+const BORROWER_HELPERS = ['holdBorrowerShare'];
 // Side-parameterised registers — the boolean arg selects the lane.
 const SIDED_REGISTERS = [
   'recordFrozenClaimantForLoan',
@@ -339,7 +339,7 @@ function structRhsIsArtifact(rhs) {
 // DEFERRED-claim writes above, S10 also requires that an INLINE "pay
 // `ownerOf(positionTokenId)` now" payout be sanctions-aware: it must route
 // through the fail-closed `LibCloseoutFreeze.freezeOrPayActiveLender*` /
-// `holdBorrowerSurplus` helpers (park-or-pay) or carry an
+// `holdBorrowerShare` helpers (park-or-pay) or carry an
 // `mustFreezeParty` guard — NOT a bare fail-open
 // `_assertNotSanctioned` (which returns false during an oracle outage, the exact
 // gap Invariant B targets).
@@ -400,7 +400,7 @@ const FREEZE_GUARD_TOKENS = [
   'freezeLenderProceeds',
   'payLenderPayoffOrPark',
   'holdLender',
-  'holdBorrowerSurplus',
+  'holdBorrowerShare',
   'freezeOrPayActiveLender',
   'recordFrozenClaimant',
   'recordSanctionsFrozenClaimant',
@@ -646,7 +646,7 @@ if (violations.length > 0 || violationsB.length > 0 || deadAllow.length > 0) {
     console.error(
       '\n  Each function above resolves a position holder via ownerOf and pays it raw.\n' +
         '  Route the payout through LibCloseoutFreeze.freezeOrPayActiveLender* /\n' +
-        '  holdBorrowerSurplus (park-or-pay), or guard it with\n' +
+        '  holdBorrowerShare (park-or-pay), or guard it with\n' +
         '  mustFreezeParty, OR — if it is a deliberate discretionary hard-block or a\n' +
         '  prepay-sale vehicle covered by syncPrepaySale* — add it to ALLOWLIST_B with a\n' +
         '  one-line reason. See docs/DesignsAndPlans/S10CentralEnforcement.md §2 Invariant B.',

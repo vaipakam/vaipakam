@@ -14,7 +14,7 @@ import { Workflow } from './Advanced.tsx'
 import type { Task } from './replaceLoan.ts'
 import { names, exact } from './model.ts'
 import { stamp } from './rules.ts'
-import { security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
+import { lockTarget, emergencyLock, security, setting, signProof, createVault, register, recoverTask, type Security } from './protection.ts'
 const lockEffect =
   'Locking stops withdrawals immediately. Platform processing cancels queued payouts, scheduled payments and pending changes, and resets the Ready balance. Unlocking takes a separate request and wait. Debts still accrue.'
 const switchOffEffect =
@@ -134,10 +134,19 @@ function Center({ account, review }: { account: Address; review: Review }) {
 function RecordView({ account, owner, review }: { account: Address; owner: Address; review: Review }) {
   const text = useVaultText()
   const selectedProvider = useWalletProvider()
+  const [target, setTarget] = useState<Address>()
   const [s, set] = useState<Security | null>(),
     [error, fail] = useState(false)
   useEffect(() => {
     let live = true
+    setTarget(undefined)
+    fail(false)
+    set(undefined)
+    if (owner === account && selectedProvider) {
+      lockTarget(account, selectedProvider).then(vault => {
+        if (live) setTarget(vault)
+      }).catch(() => {})
+    }
     security(owner, account, selectedProvider!)
       .then((x) => {
         if (live) set(x)
@@ -149,13 +158,22 @@ function RecordView({ account, owner, review }: { account: Address; owner: Addre
       live = false
     }
   }, [owner, account, selectedProvider])
+  const lock = target && selectedProvider && owner === account && (
+    <section className="vaultCard">
+      <h3>{text('Emergency lock')}</h3>
+      <p>{text(lockEffect)}</p>
+      <button onClick={() => review(emergencyLock(account, selectedProvider, target, text(lockEffect)))}>
+        {text('Review emergency lock')}
+      </button>
+    </section>
+  )
   if (error)
     return (
-      <p role="alert">
+      <>{lock}<p role="alert">
         {text('Cannot verify this account. Check {network} and the original wallet. Replaced accounts require separate management.')}
-      </p>
+      </p></>
     )
-  if (s === undefined) return <p>{text('Checking vault…')}</p>
+  if (s === undefined) return <>{lock}<p>{text('Checking vault…')}</p></>
   if (!s)
     return owner === account ? (
       <section className="vaultCard">
@@ -183,10 +201,6 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
   const edit = (label: string, name: string, args: unknown[] = []) => review(setting(s, label, name, args))
   const { owner, has, changing, backup, changes } = view
   const manage = owner && !recovered
-  const switchOffPending = changes.some((c) => c.id === 3)
-  const application =
-    'All requests eligible at execution apply together.' +
-    (switchOffPending ? ' Queued payouts can prevent switch-off. ' + switchOffEffect : '')
   return (
     <>
       <section className="vaultCard">
@@ -255,7 +269,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
           )}
         </section>
       )}
-      {manage && enabled && (
+      {manage && (
         <section className="vaultCard">
           <h3>
             <LockKeyhole size={18} />
@@ -267,7 +281,7 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
             <p>{fact(lockEffect)}</p>
           )}
           {!locked ? (
-            <button onClick={() => edit(lockEffect, 'lock')}>{fact('Review emergency lock')}</button>
+            <button onClick={() => review(emergencyLock(s.account, s.provider, s.vault, fact(lockEffect)))}>{fact('Review emergency lock')}</button>
           ) : (
             !s.pending[2] && (
               <button
@@ -307,49 +321,24 @@ export function Settings({ s, review }: { s: Security; review: Review }) {
               )}
             </div>
           )}
-          {!!pendingAt && (
-            <p>
-              {fact('Claim wait of {delay} scheduled to take effect automatically at {time}.').replace('{delay}', days(pendingWait)).replace('{time}', stamp(pendingAt))}
-            </p>
-          )}
-          {changes.map(({ id, label, at, due }) => (
-            <div key={id} className="vaultRow">
-              <strong>
-                {fact(label)}
-                {id === 2 ? ' · ' + days(s.pending[0]) : ''}
-              </strong>
-              <span>
-                {fact(due ? 'Time reached' : 'Earliest application')} · <bdi>{stamp(at)}</bdi>
-              </span>
-              {manage && (
-                <button onClick={() => edit('Cancel pending change · ' + label + '.', 'cancelSetting', [id])}>
-                  {fact('Review cancellation')} · {fact(label)}
-                </button>
-              )}
+          {changes.map(({ id, label, at, until, due }) => {
+            const delay = id === 2 ? days(s.pending[0]) : id === 9 ? days(pendingWait) : ''
+            const summary = fact(label) + (delay ? ' · ' + delay : '')
+            const effect = id === 3 ? fact('Queued payouts can prevent switch-off.') + ' ' + fact(switchOffEffect) : ''
+            return <div key={id} className="vaultRow">
+              <strong>{summary}</strong>
+              <span>{fact('Earliest application')} · <bdi>{stamp(at)}</bdi></span>
+              <span>{fact('Apply by')} · <bdi>{until ? stamp(until) : fact('Unknown')}</bdi></span>
+              {effect && <p>{effect}</p>}
+              {manage && due && <button className="primary" onClick={() => edit(
+                summary + ' · ' + stamp(at) + ' → ' + stamp(until) + ' ' + effect, 'applyChange', [id,zeroAddress],
+              )}>{fact('Review and apply')} · {fact(label)}</button>}
+              {manage && <button onClick={() => edit(fact('Review cancellation') + ' · ' + summary,
+                id === 9 ? 'cancelRecoveryClaimSetting' : 'cancelSetting', id === 9 ? [] : [id])}>
+                {fact('Review cancellation')} · {fact(label)}
+              </button>}
             </div>
-          ))}
-          {changes.length > 0 && <p>{fact('These requests need another transaction. All requests eligible at execution apply together.')}
-            {switchOffPending && ' ' + fact('Queued payouts can prevent switch-off.') + ' ' + fact(switchOffEffect)}</p>}
-          {manage && view.canApply && (
-            <button
-              onClick={() =>
-                edit(
-                  'Pending requests · ' +
-                    changes
-                      .map(
-                        (c) =>
-                          c.label + (c.id === 2 ? ' to ' + days(s.pending[0]) : '') + ' from ' + stamp(c.at),
-                      )
-                      .join(' · ') +
-                    '. ' +
-                    application,
-                  'finalizeSettings',
-                )
-              }
-            >
-              {fact('Review applying ready changes')}
-            </button>
-          )}
+          })}
         </section>
       )}
       {view.canProve && <Proof s={s} />}
@@ -659,7 +648,7 @@ function ClaimForm({ s, review }: FormProps) {
         {protectionView(s).canEnableClaims ? (
           <>
             <p>
-              {text('Permission starts after the current withdrawal delay. The claim wait starts separately when the backup requests recovery.')}
+              {text('Apply permission after the withdrawal delay. The claim wait starts when the recovery address requests recovery.')}
             </p>
             <label className="input">
               {text('Wait in days')}
@@ -674,7 +663,7 @@ function ClaimForm({ s, review }: FormProps) {
                     s,
                     'Allow the recovery address to permanently lock this account and move available assets after a ' +
                       wait +
-                      ' day claim wait. Permission starts after the withdrawal delay.',
+                      ' day claim wait. Apply permission after the withdrawal delay.',
                     'setRecoveryClaim',
                     [true, seconds],
                   ),
@@ -736,13 +725,13 @@ function RecoveryForm({ s, review }: FormProps) {
               {names.map((n, i) => (
                 <div key={n}>
                   <dt>{n}</dt>
-                  <dd>{amounts[i] ? exact(amounts[i]) : fact('Zero or unreadable')}</dd>
+                  <dd>{s.movable?.[3][i] ? exact(amounts[i]) : fact('Unknown')}</dd>
                 </div>
               ))}
             </dl>
             <p>{fact("Amounts are estimates. Queued payouts may become available. Pledged assets stay committed. Final amounts can change.")}</p>
             <p className="vaultNotice">{fact(recovered ? "Later releases go to the same address." : "Recovery permanently locks this account and cancels queued payouts and pending changes. This cannot be undone, even if nothing moves. Outstanding loans still need attention.")}</p>
-            {recovered && !amounts.some(Boolean) ? (
+            {recovered && amounts.every((amount,i) => s.movable?.[3][i] && !amount) ? (
               <p>{fact("No amount confirmed for transfer.")}</p>
             ) : (
               <>

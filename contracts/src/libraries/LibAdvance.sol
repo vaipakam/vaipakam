@@ -18,6 +18,12 @@ import {LibVaipakam} from "./LibVaipakam.sol";
  *         that has moved, the position's money is not all the holder's.
  */
 library LibAdvance {
+    /// @notice The largest share of a loan's outstanding principal any slot
+    ///         may advance, interest to the grace end included.
+    uint16 internal constant MAX_SHARE_BPS = 8_500;
+    /// @notice The share a slot advances when its owner names none.
+    uint16 internal constant DEFAULT_SHARE_BPS = 7_000;
+
     /// @notice The loan's lender position carries an open advance (or money
     ///         set aside for one that has not yet reached the slot owner), so
     ///         it cannot be transferred, sold, listed, taken over or have its
@@ -33,6 +39,16 @@ library LibAdvance {
     /// @notice True while `loanId`'s lender position is locked by an advance.
     function locked(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
         return s.advances[loanId].open || hasSetAside(s, loanId);
+    }
+
+    /// @notice True while `loanId`'s advance is still paid first from what
+    ///         arrives for the lender side: while it is open, and after the
+    ///         loan's end closed it short, until its shortfall is paid. A
+    ///         shortfall does not lock the position: no one owes it, and only
+    ///         a payment that was already on its way can lower it.
+    function owed(LibVaipakam.Storage storage s, uint256 loanId) internal view returns (bool) {
+        LibVaipakam.Advance storage a = s.advances[loanId];
+        return a.open || a.shortfall != 0;
     }
 
     /// @notice True while money booked to `loanId`'s advance still waits in

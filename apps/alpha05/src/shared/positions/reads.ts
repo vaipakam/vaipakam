@@ -15,9 +15,8 @@
  *
  * Every walk is the whole inventory up to a stated cap, and a walk the cap
  * stopped is reported incomplete, never shown as all of it. A per-loan figure
- * that could not be read (a deadline, a value, a health reading) is `null`
- * (or 0 for the health factor, which the view's own convention reads as "no
- * reading"), never a made-up figure.
+ * that could not be read (a deadline, a value, a health reading) is `null`,
+ * never a made-up figure.
  */
 import { type Abi, type PublicClient } from 'viem';
 import {
@@ -27,7 +26,6 @@ import {
   NumeraireConfigFacetABI,
   NumeraireValueFacetABI,
   RepayPeriodicFacetABI,
-  RiskFacetABI,
 } from '@vaipakam/contracts/abis';
 import { scanAll } from '../reads/scan';
 import { readOfferDueBys } from '@vaipakam/lib/offerDueByRead';
@@ -36,7 +34,6 @@ import { ASSET_ERC20, LOAN_STATUS_ACTIVE, LOAN_STATUS_DEFAULTED, LOAN_STATUS_SET
 const DASHBOARD = MetricsDashboardFacetABI as Abi;
 const METRICS = MetricsFacetABI as Abi;
 const LOAN_CLOCK = LoanClockFacetABI as Abi;
-const RISK = RiskFacetABI as Abi;
 const PERIODIC = RepayPeriodicFacetABI as Abi;
 const VALUE = NumeraireValueFacetABI as Abi;
 const NUMERAIRE = NumeraireConfigFacetABI as Abi;
@@ -56,6 +53,20 @@ type Hex = `0x${string}`;
  *  not be read never sinks the others, and is never read as zero. */
 async function settled<T>(promises: readonly Promise<T>[]): Promise<(T | null)[]> {
   return (await Promise.allSettled(promises)).map((r) => (r.status === 'fulfilled' ? r.value : null));
+}
+
+/** The running loans' health factors as a close-out would read them. The
+ *  reader is loaded only once a wallet has a running loan: it decodes with
+ *  the whole Diamond ABI, which the first screen does not carry. A reader
+ *  that did not load leaves the figures unread. */
+async function readLiveHealth(client: PublicClient, diamond: Hex, ids: readonly bigint[]): Promise<(bigint | null)[]> {
+  if (ids.length === 0) return [];
+  try {
+    const { readHealthFactors } = await import('../reads/closeOut');
+    return await readHealthFactors(client, diamond, ids);
+  } catch {
+    return ids.map(() => null);
+  }
 }
 
 /** Walks an ERC-721 inventory view taking `(user, offset, limit)` and
@@ -170,7 +181,7 @@ export async function readPositionBook(client: PublicClient, diamond: Hex, accou
   periodicOn.catch(() => undefined);
 
   const [healthList, deadlineList, valueList, payouts] = await Promise.all([
-    settled(live.map(async (h) => (await client.readContract({ address: diamond, abi: RISK, functionName: 'calculateHealthFactor', args: [h.loan.id] })) as bigint)),
+    readLiveHealth(client, diamond, live.map((h) => h.loan.id)),
     settled(
       // Both dates the loan answers to: maturity and, with a periodic-interest
       // cadence, the current checkpoint and whether it is enforced. Any of
@@ -198,7 +209,7 @@ export async function readPositionBook(client: PublicClient, diamond: Hex, accou
     readPayouts(client, diamond, account, held, inventory.complete),
   ]);
 
-  const rows: LiveLoanRow[] = live.map((h, i) => ({ loan: h.loan, borrowerSide: h.borrowerSide, healthFactor: healthList[i] ?? 0n }));
+  const rows: LiveLoanRow[] = live.map((h, i) => ({ loan: h.loan, borrowerSide: h.borrowerSide, healthFactor: healthList[i] ?? null }));
   const deadlines: Record<string, Deadlines | null> = {};
   const values: Record<string, bigint | null> = {};
   rows.forEach((r, i) => {
@@ -231,7 +242,10 @@ async function readPayouts(client: PublicClient, diamond: Hex, account: Hex, hel
       { maxScan: PAGE, maxPages: MAX_PAGES },
     );
   const [lender, borrower] = await Promise.all([side(false), side(true)]);
-  const rows = [...lender.rows, ...borrower.rows]
+  // The view lists one row per part a claim pays, so a loan can repeat; the
+  // page shows one row per position.
+  const parts = new Map([...lender.rows, ...borrower.rows].map((p) => [positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' }), p]));
+  const rows = [...parts.values()]
     .filter((p) => heldKeys.has(positionKey({ loan: { id: p.loanId }, borrowerSide: p.side === 'borrower' })))
     .sort((a, b) => (a.loanId < b.loanId ? -1 : a.loanId > b.loanId ? 1 : 0));
   // Held positions the pending view did not list but that may still have

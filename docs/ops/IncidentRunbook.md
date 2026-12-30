@@ -421,7 +421,11 @@ sudo systemctl try-restart vaipakam-keeper
 
 `triggerDefault` is permissionless, so stopping the pass stops only this
 keeper's submissions; the lender's own close-out button and any third party
-can still default a past-grace loan.
+can still default a past-grace loan. `GRACE_SETTLE_IN_KIND_ENABLED`=false stops only the
+pass's settlements in kind, where the lender takes the collateral itself;
+sales go on, and one that fails on the way after the chain's opening time can
+still settle in kind, so the switch is no guarantee: to rule it out, stop the
+pass. The liquidator's own calls don't read that switch.
 
 **`periodicSettle` has its own switch too, and it also sells collateral.**
 The pass submits `settlePeriodicInterest` for periodic-interest loans whose
@@ -505,13 +509,20 @@ canonical VPFI token (#937) — are frozen with
 Run it alongside the Diamond pause to freeze the Base→mirror reward-budget
 ingress too; the receiver can be kept paused while other CCIP channels resume.
 
+**One network, not all of them.** When the trouble is one other network, close
+it on every network that is still sound, and leave the rest running
+([GovernanceRunbook](GovernanceRunbook.md), "Shutting one network off"). A pause
+sent only to the network in trouble may never land.
+
 ### Decide (post-pause triage)
 1. Is the issue a bad config (oracle/0x proxy/rewardMessenger / CCIP registry)? → Admin fix, unpause.
 2. Is the issue a bug in a facet? → Prepare a diamond-cut replacing the facet (see `UpgradeSafety.md`). Unpause **only after** cut lands and tests pass on a fork. A bug that is not yet public is shipped through §10, so the fix does not announce it.
 3. Is funds movement required (rescue)? → **Do not** unpause. Use `whenNotPaused`-exempt paths only; rescue logic must go through a diamond-cut.
 
 ### Unpause checklist
-Before `AdminFacet.unpause()`:
+Queue an unpause that names the pause it lifts, never the plain `unpause()`
+([GovernanceRunbook](GovernanceRunbook.md), "Incident response — unpause").
+Before it runs:
 - Root cause identified and fix deployed.
 - Fork test reproduces the incident and shows the fix mitigates it.
 - Communication drafted and ready to go out simultaneously with unpause.
@@ -530,8 +541,7 @@ When a problem is scoped to the liquidator-buys-at-discount path
 (`RiskFacet.triggerLiquidationDiscounted` +
 `FlashLoanLiquidator`), use a targeted snap-off instead of a full
 protocol pause. The atomic-swap path (`triggerLiquidation`,
-`triggerLiquidationSplit`, `triggerPartialLiquidation`) keeps
-running.
+`triggerLiquidationSplit`) keeps running.
 
 > **Tiers 1 and 2 act only on our own bot, and only while it is running and
 > armed.** The keeper runs on the always-on machine
@@ -751,12 +761,8 @@ kill-switch
   by the per-leg matched notional. A spike in `InternalMatchExecuted`
   emissions means the path is working as designed. Validate via
   `getInternalMatchConfigBundle()` returning the expected `(true,
-  200, 100)` tuple and the per-tier liquidation thresholds via
+  150, false)` tuple and the per-tier liquidation thresholds via
   `getTierLiquidationLtvBps()`.
-- **LTV oscillation around the priority window.** A loan
-  crossing the floor → above-window → back below as oracle
-  prices move is normal market dynamics; external opens AND
-  closes its callability window per block. No incident.
 
 ### Symptoms that DO warrant a snap-off
 
@@ -766,34 +772,61 @@ kill-switch
   match — bug in the cross-vault transfer.
 - Matcher receiving > the cap'd `internalMatchIncentivePerLegBps`
   in a single match — bug in the incentive math.
-- External `triggerLiquidation` succeeding inside the priority
-  window when the kill-switch is on — bug in the gate.
 
 ---
 
 ## 3.7 Targeted snap-off — feature kill switches (#633, added 2026-06-18)
 
-Four on-chain levers that pause one feature each without a full
-protocol pause. **PAUSE semantics: default `false` = active; set `true`
-to pause** (opposite polarity to the `cfgAuto*Enabled` / `discountPathEnabled`
-flags). Setters on `AdminFacet`; full catalogue in
+Six on-chain levers that stop one feature each without a full
+protocol pause. Four have **PAUSE semantics: default `false` = active; set
+`true` to pause** (opposite polarity to the two `cfgAuto*Enabled` flags,
+where `false` stops). Setters on `AdminFacet`; full catalogue in
 [`AdminConfigurableKnobsAndSwitches.md`](AdminConfigurableKnobsAndSwitches.md)
 §"#633 — Feature kill switches". Reach for the narrowest lever that
 contains the incident before considering the full `AdminFacet.pause()` (§3).
 
 | Incident scope | Lever | Effect |
 | --- | --- | --- |
-| A single DEX/aggregator swap venue compromised or illiquid | `AdminFacet.setSwapAdapterDisabled(adapter, true)` | Failover path **skips** the venue; split path **reverts `SwapVenuePaused`**. Other venues + the rest of the protocol keep running. Re-enable with `false` — no reshuffle. |
+| A single DEX/aggregator swap venue compromised or illiquid | `AdminFacet.setSwapAdapterDisabled(adapter, true)` | Failover path **skips** the venue; split path **reverts `SwapVenuePaused`**. Other venues + the rest of the protocol keep running. A sale never counts a stopped venue as a failed attempt. Read "Stopping a sale venue" below first. |
 | Keeper-key compromise / misbehaving bot fleet | `AdminFacet.setKeepersPaused(true)` | Freezes every keeper authority: delegated third-party keepers (liquidation follow-ups, aggregator keeper path), every `KEEPER_ROLE` entry (liquidity-tier relay, reward commitment report) and the reward remittance keeper (#1638). Owners still act on their own positions; permissionless liquidation and ADMIN's own remittance stay open, and so do the steps open to anyone since #3934: the in-place extension (stop it with `AdminFacet.setAutoExtendEnabled(false)`) and an Auto-lend slot's roll and held-payment re-commit while the slot lends again what comes back. On a key compromise also revoke the key's `KEEPER_ROLE` so the unpause does not hand it back. |
 | A Yearn-style external yield aggregator compromised / mispricing | `AdminFacet.setAggregatorAdaptersPaused(true)` | Blocks onboarding a new aggregator AND filling an existing aggregator's standing intent. Ordinary user intents unaffected. |
-| Peer-protocol on-chain LTV reads look manipulated | `AdminFacet.setPeerLtvReadsPaused(true)` | Depth-tiered limits fall back to the governance-set cap (never the library default). The setter also invalidates the tier-LTV cache, so an unpause can't re-trust a stale reading. |
+| Peer-protocol on-chain LTV reads look manipulated | `AdminFacet.setPeerLtvReadsPaused(true)` | Each tier's limit becomes the lower of its set cap and the last reading, so a pause never raises one. The readings are dropped when the pause ends, so an unpause can't re-trust a stale one. |
+| Automatic extensions misbehave | `AdminFacet.setAutoExtendEnabled(false)` | No extension by anyone but the borrower-position holder. |
+| Automatic refinancing misbehaves | `AdminFacet.setAutoRefinanceEnabled(false)` | The matcher completes no refinance. A lender can still accept a request directly. |
 
-Each is reversible at zero cost beyond gas and touches no user funds or
-per-user consent. Post-handover these move behind the Timelock — confirm
-whether the incident needs an immediate-effect lever before relying on one
-of these. Pre-handover each is immediate. After it, the one immediate lever
+**Who stops, who starts.** The pause wallet stops any of the six at once,
+before and after the handover. Only the admin starts one again, which after
+the handover is the Timelock. To end a stop, read
+`AdminFacet.featureStopState(feature, subject)` and queue
+`AdminFacet.restartFeature(feature, subject, stops)` with the count it
+returned: that waits 48 hours. If the feature is stopped again meanwhile, the
+queued restart fails and changes nothing; queue a new one with the new count.
+The setter's own "on" value also starts a feature, with the standard 7 days.
+A feature or venue that never ran starts only that way.
+
+**Stopping a sale venue.** Run
+`bash contracts/script/stop-sale-venue.sh <network>` to see the venues and
+which are on, then again with the adapter's address: it prints how many would
+be left, and the call for the pause wallet to sign. For the last venue it
+prints the call that stops new loans as well.
+
+- With the best venue off, a large sale may fail on the others and end in
+  kind sooner.
+- A venue stop gives borrowers no extra time. Only the platform pause does.
+- **Never stop the last venue by itself.** With none on, every sale of
+  collateral refuses (`NoEnabledSwapRoute`), so falling loans can't be closed
+  while new ones still open. Decide the last venue's stop and the platform
+  pause (§3) together, as one decision. If the platform must keep running, at
+  least stop new loans in the same decision:
+  `LegalFacet.setNetworkClosing(true)`, also the pause wallet's call. Nothing
+  new opens then, and every open loan can still be repaid and closed.
+- An alert comes when one venue is left on a network, and an urgent one when
+  none is.
+
+None of them touches user funds or per-user consent. Stopping is immediate
+before and after the handover; starting again waits. The immediate lever
 for a single asset is the per-asset pause (`AdminFacet.pauseAsset`), and only
-for the two reasons in §3.8: the asset's own code takes, freezes or blocks
+for the reasons in §3.8: the asset's own code takes, freezes or blocks
 what vaults hold or breaks a close-out, or the platform's own reading of the
 asset (a mispricing aggregator, manipulated peer LTV reads) is shown wrong so
 new positions would open on false numbers, and then only while that reading
@@ -852,7 +885,7 @@ See the Deployment Runbook "Auto-lend keeper address" section.
 
 ## 3.8 The per-asset pause — when it may be used (#3880)
 
-`AdminFacet.pauseAsset(asset)` is the one place the platform acts on a
+`AdminFacet.pauseAsset(asset, ground, notice)` is the one place the platform acts on a
 named asset, so its use is bound by a written rule. Read this before
 reaching for it. The design is
 [`ProjectKitDesign.md`](../DesignsAndPlans/ProjectKitDesign.md) section 8
@@ -866,18 +899,18 @@ stays open: repaying, claiming, withdrawing, defaulting, liquidating,
 cancelling an offer, and taking capital out of a standing intent (or
 cancelling it).
 
-Today it also refuses three steps that add to a position already open:
-adding more of the asset as collateral to an open loan, the collateral
-reserve's top-up from a standing instruction, and funding a loan reserve in
-it. #3887 changes that, so those steps stay open under the pause; until it
-lands, say in the public note that a borrower whose collateral is paused can
-still repay but cannot top up.
+The steps that add backing to a loan already open stay open too (#3887):
+adding more of the asset as collateral, the collateral reserve's top-up from
+a standing instruction, and funding a loan reserve in it.
 
 It is never the lever for stopping a defect in the platform's own code (see
 the corrections in §3.5 and §3.6): that is the global pause (§3) or a
 targeted kill switch (§3.7).
 
-**When it may be used.** For one of two reasons, each shown, not suspected:
+**When it may be used.** For one of three reasons, each shown, not
+suspected. The contract takes the reason as the pause's ground (#3978) and
+refuses a pause that names none: reason 1 is `HostileTokenCode`, reason 2
+`WrongReading`, reason 3 `PosingAsAnother`.
 
 1. **The asset's own code** is shown to take, freeze or block what vaults
    hold (for example a token whose owner can seize or freeze balances held
@@ -889,6 +922,11 @@ targeted kill switch (§3.7).
    sources, its liquidity reading, or a limit taken from an outside reading.
    The pause lasts only while that reading is wrong; lift it once the
    reading is repaired or replaced.
+3. **The token poses as another** (#3978): it presents another token's
+   name or symbol and is not that token's contract on this network, shown
+   by the two addresses (the token's own, and the contract the other token
+   is known by on this network). This reason is new with the grounds list
+   and is waiting for Security's reading.
 
 "Shown" means the behaviour is demonstrated: by the asset's code, a
 transaction on chain, a reproduction against a fork, or a comparison of the
@@ -914,33 +952,82 @@ tool against a price move.
 **Each use is published, in [`AssetPauseLog.md`](AssetPauseLog.md), with
 its reason when the pause is placed.** A notice for the second reason names
 the reading, the discrepancy, and the block or the transaction that shows
-it. A pause for the second reason with no stated discrepancy is outside the
-rule, and it is lifted. Checklist, in this order:
+it. The contract refuses a second-reason pause without its notice hash, so
+the notice is written before the pause. Checklist, in this order:
 
-1. Pause (`pauseAsset`) and confirm the `AssetPauseEnabled` event.
-2. Open the log entry straight away, through a commit to `main`: network,
-   asset address, time and transaction, the reason number (1 or 2 above) and
-   one sentence, and what the pause stops that day. For the second reason,
-   also the reading, what it disagrees with, and the block or transaction
-   that shows it, all in the first entry and never left for later. For the
-   first reason only, if the evidence would help someone exploit a fault
-   that is still open, write "Evidence follows." and add it once safe.
-3. Correct anything later with a new line under the entry; never rewrite
-   one.
+1. Write the notice (the log's "Notice" block: the reason and one sentence;
+   for the second reason also the reading, what it disagrees with, and the
+   block or transaction that shows it). Its hash is the keccak-256 of the
+   block's text exactly as it will be committed, as the log's rules state
+   (`cast keccak "$(cat notice.txt)"`).
+2. Pause (`pauseAsset(asset, ground, noticeHash)`) and confirm the
+   `AssetPauseEnabled` event carries the ground and the hash. For the first
+   or third reason, if the notice cannot be written yet, pass a zero hash;
+   attach it once with `attachAssetPauseNotice(asset, noticeHash)` as soon
+   as it is written (the app shows "notice to follow" until then). For the
+   first reason only, evidence that would help someone exploit a fault that
+   is still open stays out of the notice and is added once safe.
+3. Open the log entry straight away, through a commit to `main`, with the
+   notice block verbatim, the transaction, and what the pause stops that
+   day.
+4. Correct anything later with a new line under the entry; never rewrite
+   one (the notice block itself is never edited: its hash is on chain).
 
-The contract's `AssetPauseEnabled` event carries no reason and is not
-changed; the log is where the reason lives. A pause with no entry is a
-defect in the response, and the daily launch check reports it, as it does
-a second-reason entry with no stated discrepancy.
+A second pause of a paused asset is accepted: it records its own ground and
+its own notice (write one for it, and add it to the entry), moves the asset's
+pause count, and leaves the time the asset was first paused as it is. A lift
+that waits in the Timelock naming the earlier count can then no longer run.
+A pause with no entry is a defect in the response, and the daily launch check
+reports it, as it does a second-reason entry with no stated discrepancy.
 
-**Lifting it.** After handover, `unpauseAsset` needs `ADMIN_ROLE` or
-`UNPAUSER_ROLE`, both held by the Timelock, so a lift waits the standard
-delay and the Pauser Safe can cancel it; the Pauser Safe cannot lift its own
+**Lifting it.** After handover, a lift needs `ADMIN_ROLE` or
+`UNPAUSER_ROLE`, both held by the Timelock. Use
+`unpauseAssetIfPauseCount(asset, count, liftNoticeHash)` with the count from
+`assetPauseState(asset)`: it lifts that one pause and waits the restart
+delay (48h). Read the count last, just before queuing: a further pause and a
+watcher's window (below) each move it. The plain `unpauseAsset` waits the standard delay. The Pauser
+Safe can cancel either; the Pauser Safe cannot lift its own
 pause. Before handover the admin lifts it directly; say so in the lift line
 when that happens. Record the lift as a lift line under the entry, with what
-changed in the asset's code or in the platform's reading.
+changed in the asset's code or in the platform's reading. A lift names no
+ground: it carries the hash of its own notice block, written first
+(`unpauseAsset(asset, liftNoticeHash)`), and its event repeats the ground
+in force and the pause time. A lift of an asset not paused is refused, so
+a Timelock batch that lifts several assets fails whole if any one of them
+is already lifted: before queuing, check each asset's state with
+`getAssetPause(asset)` and leave out any asset no longer paused.
 
 **Who.** The Pauser Safe (`PAUSER_ROLE`) or the admin.
+
+**The watcher's timed pause of one asset (#4498).** The watcher
+(`WATCHER_ROLE`) may open a timed pause of one asset with
+`autoPauseAsset(asset, signal, reason)`. It stops what the pause above stops
+and ends by itself after the auto-pause duration (30 minutes by default). It
+is not one of the three grounds and takes none: it states a signal from its
+own list, `PricesDisagree` (the asset's price sources disagree) or
+`WithdrawalsTooFast` (withdrawals of it run at the speed limit), its figures
+and its end, in `AssetAutoPaused`. `getAssetPause(asset)` shows it beside the
+standing pause.
+
+- The watcher can neither lift a pause nor place a standing one. A repeated
+  signal inside an open window changes nothing.
+- Three windows at most open per cooldown period (`setAssetAutoPauseCeiling`,
+  1 to 10), and one asset's next window waits a full cooldown after its last
+  one's stated end, a lift included.
+- The last place of a period is kept for `PricesDisagree`: a
+  `WithdrawalsTooFast` window opens only while fewer than the ceiling less one
+  have opened, and with a ceiling of 1 never. Past that, use the pause wallet.
+- Under a standing pause of the asset, or a manual pause of the platform, a
+  window is recorded and moves the count, but takes no place in the ceiling
+  and starts no cooldown.
+- **When one opens:** read the figures in the event. If they show one of the
+  three grounds, place the standing pause with its notice before the window
+  ends. If they are a false alarm, let it end; a lift through the Timelock
+  takes longer than the window. No entry in `AssetPauseLog.md` is owed for a
+  window alone.
+- A lift ends both, so one queued before the window opened names an older
+  count and no longer runs. Queue a new one if the standing pause should
+  still be lifted.
 
 ---
 
@@ -1695,126 +1782,44 @@ work (#1568) — never an incident response.
 
 ---
 
-## 6. Aggregator adapter rotation lag (added 2026-05-08)
+## 6. An aggregator route that refuses every quote
 
 ### Context
 
-The Phase 7a swap-adapter chain has 0x in slot 0 because it usually
-delivers the best fill on liquid pairs. The `ZeroExAggregatorAdapter`
-holds an internal allowlist of permitted Settler call destinations,
-because 0x's v2 architecture rotates Settler addresses with each
-release while the AllowanceHolder stays canonical. This is by
-design (per 0x's contracts documentation, "you should NEVER set an
-allowance on the Settler contract") and the adapter splits the two
-roles into immutable allowanceTarget + owner-managed allowlist.
+The 0x and 1inch adapters each approve and call one fixed contract. A
+quote that names another is refused with `SwapTargetNotAllowed(<target>)`,
+and `LibSwap.swapWithFailover` tries the next adapter in the caller's
+list. A new 0x Settler release does not cause this: quotes name the
+AllowanceHolder whichever Settler they use.
 
-When 0x ships a new Settler and the operator hasn't yet rotated the
-allowlist, the on-chain liquidation path through 0x reverts with
-`SwapTargetNotAllowed(<newSettler>)`. `LibSwap.swapWithFailover`
-catches that revert and falls through to the next adapter in the
-chain (1inch, then UniV3, then Balancer V2). The protocol stays
-live; the symptom is a quiet decline in 0x-attributed liquidation
-volume, not a user-facing outage.
+### Severity
 
-### Trigger criteria (rotate allowlist; no pause needed)
-
-This is NOT an emergency-pause class incident. It's a routine
-governance task that becomes due every time 0x publishes a new
-Settler.
+Not an emergency-pause incident. Sales go on through the other adapters;
+the risk is one route fewer, and so possibly a worse price or, if the
+others fail too, `FallbackPending` (then follow §3).
 
 ### Symptom
 
-- HF watcher / keeper-bot logs show repeated `SwapTargetNotAllowed`
-  reverts on attempted 0x liquidations — the next adapter in the
-  chain succeeds, so loans still close, but the slot-0 success rate
-  trends to zero on fresh quotes.
-- Cloudflare quote-proxy access logs show `transaction.to` values
-  that don't match any address ever passed to
-  `ZeroExAggregatorAdapter.addSwapTarget`.
-- 0x's release feed (or `0x-settler` repo's deployment table)
-  publishes a new Settler revision.
-
-### Detect
-
-On the affected chain's diamond:
-
-```
-adapterAt0 = AdminFacet(diamond).getSwapAdapters()[0]
-ZeroExAggregatorAdapter(adapterAt0).swapTargetAllowed(<newSettler>)
-  → false (the symptom)
-ZeroExAggregatorAdapter(adapterAt0).swapTargetCount()
-  → still equal to the prior count (no rotation has landed)
-```
+- The keeper's logs show aggregator quotes dropped as
+  `target-not-allowed`, or `SwapTargetNotAllowed` in a failed attempt.
+- That venue's share of liquidations falls to zero while its API answers.
 
 ### Diagnose
 
-Cross-reference:
+Run `contracts/script/check-aggregator-targets.mjs` against the chain
+(Deployment Runbook, "Aggregator adapter construction"). Exit 1 names the
+address the live quote asks for. Then:
 
-- The `transaction.to` from a fresh
-  `https://api.0x.org/swap/allowance-holder/quote` call against any
-  active asset pair on the chain.
-- The `0x-settler` repo's `deployer.ownerOf(...)` results for the
-  Settler feature IDs the protocol consumes (currently:
-  taker-submitted; metatransaction / intents / bridge are NOT in
-  the keeper-bot's flow today and need not be in the seed).
-- The chain's keeper-bot logs to confirm fresh quotes are still
-  being fetched (rules out an upstream API outage masquerading as a
-  rotation lag).
-
-### Decide
-
-If the new Settler matches what 0x officially published AND the
-keeper-bot log shows `transaction.to` consistently pointing at it,
-proceed with the rotation. If only some quotes use the new Settler
-and others use the old one (parallel rollout), it is safe to add
-the new one without removing the old.
-
-### Execute
-
-Per the Governance Runbook §6.2:
-
-1. Schedule `ZeroExAggregatorAdapter.addSwapTarget(<newSettler>)`
-   via the chain's Timelock (proposed by `GOVERNANCE_SAFE`).
-2. Wait the standard wait (or 48h, if the Pauser Safe approved the
-   operation as urgent first), then execute.
-3. Verify `swapTargetAllowed(<newSettler>) == true` and
-   `swapTargetCount` incremented by exactly 1.
-4. (Later, after 0x deprecates the old Settler and the keeper-bot
-   log shows zero stale-quote tail) schedule
-   `removeSwapTarget(<oldSettler>)`. The adapter refuses to remove
-   the last allowlisted entry, so a deprecation always requires
-   `addSwapTarget` to land first.
-
-### Communicate
-
-Internal-only. This is not a user-affecting incident — fallback
-adapters absorb the disruption transparently. Note in the rotation
-log so the next on-call rotation knows when the most recent
-Settler addition landed.
+- the venue's own documentation publishes that address: the venue moved.
+  Replace the adapter by Governance Runbook §6.2.
+- it does not: treat the API answer as wrong or hostile. The adapter has
+  refused it, as intended. Do **not** deploy an adapter for it. Contact
+  the venue, and rotate our API key if it may be at fault.
 
 ### Post-mortem
 
-Routine action; no post-mortem required unless the rotation lag
-actually caused a fallback-failure cascade (all 4 adapters reverted,
-loan went `FallbackPending`). In that case follow §3 emergency-pause
-triage instead.
-
-### Guard rails
-
-- The Timelock's standard wait applies to every rotation (48h only as an
-  urgent fix the Pauser Safe approves). If a Settler
-  rotation is hitting the protocol so fast that the delay is a
-  problem, the response is NOT to bypass the Timelock; it's to
-  ensure the seed allowlist at deploy time is broad enough to
-  cover the next rotation cycle.
-- Never schedule `removeSwapTarget` on an adapter where
-  `swapTargetCount == 1` — the call reverts with
-  `LastSwapTargetCannotBeRemoved`, but a misfired schedule wastes
-  the Timelock cycle. Always pair removals with a prior add.
-- The same shape exists on `OneInchAggregatorAdapter`. 1inch v6
-  doesn't currently rotate (single AggregationRouterV6 across all
-  chains and the v6 lifecycle), so this section's playbook is
-  primarily about 0x; 1inch rotation only applies if a v7 ships.
+None for a venue's own announced move. One is due if a loan went
+`FallbackPending` because of it, or if the address was never confirmed.
 
 ---
 
@@ -2258,7 +2263,10 @@ still use.
      step 2 closed the path.
    - Vault-code fix, as the beacon works today: `registerVersion(patch)`
      (no clock starts). The beacon holds one pending proposal at a time, and
-     every proposal waits `MIN_CODE_DELAY` from the moment it is made.
+     every proposal waits `MIN_CODE_DELAY` from the moment it is made, then
+     applies for fourteen days and lapses. Read `patchesInto(affected)` before
+     naming a patch: a pin is followed through at most thirty-two, and past
+     that its vault runs the current version.
      - If the affected version is the current one, one
        `proposeRevoke(affected, patch)` does it: after the delay,
        `executeRevoke()` revokes the affected version and makes the patch

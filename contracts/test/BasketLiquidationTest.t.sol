@@ -2,9 +2,11 @@
 pragma solidity ^0.8.29;
 
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
@@ -13,7 +15,10 @@ import {LibFallbackGate} from "../src/libraries/LibFallbackGate.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
+import {RepayFacet} from "../src/facets/RepayFacet.sol";
+import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
+import {BasketReduceSaleFacet} from "../src/facets/BasketReduceSaleFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
@@ -22,6 +27,7 @@ import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
@@ -31,8 +37,12 @@ import {IBasketSaleEvents} from "../src/interfaces/IBasketSaleEvents.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LiquidationFormFacet} from "../src/facets/LiquidationFormFacet.sol";
+import {ILiquidationForm} from "../src/interfaces/ILiquidationForm.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 
@@ -96,7 +106,8 @@ contract BasketLiquidationTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](4);
+        bytes4[] memory sel = new bytes4[](5);
+        sel[4] = BasketSaleTestHost.setLegAmount.selector;
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
         sel[1] = BasketSaleTestHost.restampLegs.selector;
         sel[2] = BasketSaleTestHost.unstampLegs.selector;
@@ -239,7 +250,7 @@ contract BasketLiquidationTest is SetupTest {
     function test_belowLine_closes() public {
         _health(0.85e18);
         vm.expectEmit(true, true, false, false, address(diamond));
-        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, 0.85e18, 0.9e18, 0, false);
+        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, 0.85e18, 0.95e18, 0);
         _liquidate();
 
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
@@ -248,15 +259,17 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(legs[1].amount, 0);
     }
 
-    /// @dev The closing line is the setting in force, not a constant: with
-    ///      the line at 0.80, a health of 0.85 takes the reducing form, which
-    ///      asks for one reduce quote per leg.
-    function test_belowLine_followsTheSetting() public {
-        BasketLiquidationFacet(address(diamond)).setBasketClosingLine(8_000);
-        _health(0.85e18); // below 1, above the new 0.80 line
-        vm.prank(keeper);
-        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketQuoteCount.selector, LOAN, uint256(0), uint256(2)));
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _none(), _none());
+    /// @dev The closing line is the loan's own: with the setting lowered to
+    ///      0.92 after it opened, a health of 0.93 still closes it.
+    function test_belowLine_isTheLoansOwnRecord() public {
+        LoanFiguresFacet(address(diamond)).setClosingFigures(9_200, 0, 0);
+        _health(0.93e18);
+        ILiquidationForm.Verdict memory v = _form();
+        assertEq(uint8(v.form), uint8(ILiquidationForm.Form.Close));
+        assertEq(uint8(v.why), uint8(ILiquidationForm.Why.BelowClosingLine));
+        assertEq(v.closingLine, 0.95e18, "as recorded when it opened");
+        _liquidate();
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted));
     }
 
     // ─── Refusals ─────────────────────────────────────────────────────────
@@ -385,6 +398,53 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing closed");
     }
 
+    /// @dev A basket default asks the lender position's current holder, as the
+    ///      single-asset default does, and the public read agrees with it.
+    function test_default_kycFollowsTheLenderPositionsHolder() public {
+        address holder = makeAddr("lenderPositionHolder");
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(LOAN).lenderTokenId, holder
+        );
+        AdminFacet(address(diamond)).setKYCEnforcement(true);
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
+        uint256[] memory q = _quotes(p);
+        LibSwap.AdapterCall[][] memory c = _calls(p.legs.length);
+
+        (bool admitted, bytes memory refusal) = DefaultedFacet(address(diamond)).defaultKycAdmission(LOAN);
+        assertFalse(admitted, "read: the holder's tier decides");
+        vm.prank(keeper);
+        vm.expectRevert(refusal);
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, q, c);
+
+        ProfileFacet(address(diamond)).updateKYCTier(holder, LibVaipakam.KYCTier.Tier2);
+        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier0);
+        (admitted,) = DefaultedFacet(address(diamond)).defaultKycAdmission(LOAN);
+        assertTrue(admitted, "read: the cleared holder is admitted");
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, q, c);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "the default agrees with the read");
+    }
+
+    /// @dev The value the tiers are compared against counts every leg: the
+    ///      part a leg adds decides between two tiers.
+    function test_default_kycValueCountsEveryLeg() public {
+        AdminFacet(address(diamond)).setKYCEnforcement(true);
+        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier1);
+        // 1,000 tokens at 1 = 1,000; leg A alone keeps the total under the
+        // tier-1 line; leg B takes it over.
+        mockOraclePrice(mockERC20, 1 * 1e8, 8);
+        mockOraclePrice(mockCollateralERC20, 1e6, 8);
+        mockOraclePrice(tokB, 1e6, 8);
+        mockOracleLiquidity(tokB, LibVaipakam.LiquidityStatus.Liquid);
+        (bool admitted,) = DefaultedFacet(address(diamond)).defaultKycAdmission(LOAN);
+        assertTrue(admitted, "under the line with both legs small");
+        mockOraclePrice(tokB, 1_000 * 1e8, 8);
+        (admitted,) = DefaultedFacet(address(diamond)).defaultKycAdmission(LOAN);
+        assertFalse(admitted, "the second leg takes the value over the line");
+    }
+
     /// @dev Codex #4599 r1: with KYC enforcement on, the liquidation checks
     ///      the caller's tier against its reward; a refusal undoes the sale.
     function test_liquidation_callerBelowKycTier_refused() public {
@@ -400,47 +460,39 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing closed");
     }
 
-    // ─── The closing line ─────────────────────────────────────────────────
-
-    function test_closingLine_defaultIsPoint90() public view {
-        assertEq(BasketLiquidationFacet(address(diamond)).basketClosingLine(), 0.9e18);
-    }
-
-    function test_closingLine_bounds() public {
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                BasketLiquidationFacet.BasketClosingLineOutOfRange.selector, uint16(7_999), uint16(8_000), uint16(9_500)
-            )
-        );
-        BasketLiquidationFacet(address(diamond)).setBasketClosingLine(7_999);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                BasketLiquidationFacet.BasketClosingLineOutOfRange.selector, uint16(9_501), uint16(8_000), uint16(9_500)
-            )
-        );
-        BasketLiquidationFacet(address(diamond)).setBasketClosingLine(9_501);
-
-        vm.expectEmit(true, false, false, true, address(diamond));
-        emit BasketLiquidationFacet.BasketClosingLineSet(0, 9_500, address(this));
-        BasketLiquidationFacet(address(diamond)).setBasketClosingLine(9_500);
-        assertEq(BasketLiquidationFacet(address(diamond)).basketClosingLine(), 0.95e18);
-    }
-
-    function test_closingLine_adminOnly() public {
-        vm.prank(keeper);
-        vm.expectRevert();
-        BasketLiquidationFacet(address(diamond)).setBasketClosingLine(8_500);
-    }
-    // ─── The reducing form (C2b) ──────────────────────────────────────────
+    // ─── The part sale that brings a loan back ───────────────────────────
 
     /// @dev Stamp the legs (the basket opening's step) so part A2's one
-    ///      valuation reads real figures, then price the lending asset so the
-    ///      basket's health is `targetHf`.
-    function _realHealth(uint256 targetHf) internal returns (uint256 hf) {
+    ///      valuation reads real figures, then price the lending asset, now at
+    ///      `lendingPrice8`, so the basket's health is `targetHf`.
+    function _realHealth(uint256 targetHf, uint256 lendingPrice8) internal returns (uint256 hf) {
         BasketSaleTestHost(address(diamond)).restampLegs(LOAN);
         (uint256 now_,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
-        _price(mockERC20, (1_000 * 1e8 * now_) / targetHf);
+        _price(mockERC20, (lendingPrice8 * now_) / targetHf);
         (hf,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
+    }
+
+    /// @dev {_realHealth} from the opening prices.
+    function _freshHealth(uint256 targetHf) internal returns (uint256) {
+        _prices();
+        _price(mockERC20, 1_000 * 1e8);
+        return _realHealth(targetHf, 1_000 * 1e8);
+    }
+
+    function _form() internal view returns (ILiquidationForm.Verdict memory) {
+        return ILiquidationForm(address(diamond)).liquidationForm(LOAN);
+    }
+
+    /// @dev The preview, which must name a part sale.
+    function _partSale() internal view returns (BasketReduceFacet.ReducePreview memory v) {
+        v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
+        assertEq(uint8(v.form.form), uint8(ILiquidationForm.Form.BringBack), "fixture: a part sale");
+        assertEq(v.close.legs.length, 0, "no plan for the form it does not take");
+    }
+
+    function _reduce(BasketSaleFacet.LegQuotes memory rq) internal {
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
     }
 
     function _reduceQuotes(LibBasketSale.Plan memory p) internal pure returns (BasketSaleFacet.LegQuotes memory) {
@@ -452,67 +504,59 @@ contract BasketLiquidationTest is SetupTest {
         return (legs[0].amount, legs[1].amount);
     }
 
-    /// @dev Between the closing line and 1, the reduce sells to the close
-    ///      factor's slice, books it once and leaves the loan open with its
-    ///      health at or above 1, as the preview said.
-    function test_reduce_restoresHealth_loanStaysOpen() public {
-        // Lines well under the sale's cost ratio, so selling a leg raises
-        // health (at a 90% line a sale at its floor, with its charges, lowers
-        // it, and the reduce goes on to close: see the escalation tests).
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        uint256 hf = _realHealth(0.95e18);
-        assertLt(hf, 1e18);
-        assertGe(hf, 0.9e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        assertFalse(v.escalates, "the preview says the reduce restores the loan");
-        assertGe(v.hfAfter, 1e18);
+    /// @dev At or above the closing line and below 1, the entry sells what
+    ///      brings the loan back to its target and leaves it open, as the
+    ///      preview said.
+    function test_partSale_bringsTheLoanBack() public {
+        uint256 hf = _freshHealth(0.97e18);
+        BasketReduceFacet.ReducePreview memory v = _partSale();
+        assertGe(v.hfAfter, v.form.target);
         uint256 principalBefore = LoanFacet(address(diamond)).getLoanDetails(LOAN).principal;
         (uint256 a0, uint256 b0) = _legsTotal();
 
         vm.expectEmit(true, true, false, false, address(diamond));
+        emit LiquidationFormFacet.PartSaleSettled(LOAN, keeper, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+        vm.expectEmit(true, true, false, false, address(diamond));
         emit BasketLiquidationFacet.BasketReduced(LOAN, keeper, hf, 0, 0, 0);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _reduceQuotes(v.reduce), _none());
+        _reduce(_reduceQuotes(v.reduce));
 
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
         assertLt(LoanFacet(address(diamond)).getLoanDetails(LOAN).principal, principalBefore, "principal retired");
         (uint256 a1, uint256 b1) = _legsTotal();
         assertLt(a1 + b1, a0 + b0, "collateral sold");
         (uint256 hfAfter,,) = IBasketHealth(address(diamond)).basketHealthFactor(LOAN);
-        assertGe(hfAfter, 1e18, "health restored");
+        assertGe(hfAfter, 1.05e18, "at its target");
     }
 
-    /// @dev The booked reduce states itself once: BasketReduceSettled names
-    ///      the loan and the caller paid the reward, before BasketReduced.
-    function test_reduce_emitsBasketReduceSettled() public {
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        assertFalse(v.escalates);
-
-        vm.expectEmit(true, true, false, false, address(diamond));
-        emit BasketReduceFacet.BasketReduceSettled(LOAN, 0, 0, 0, 0, 0, 0, 0, 0, 0, keeper);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _reduceQuotes(v.reduce), _none());
-    }
-
-    /// @dev The booking refuses by name when the stored health after it is
-    ///      still under 1, whatever the split predicted: here a split that
-    ///      repays nothing while claiming a health of 1.1.
-    function test_reduceBooking_healthStillLow_refusedByName() public {
-        uint256 hf = _realHealth(0.95e18);
-        assertLt(hf, 1e18);
-        BasketReduceFacet.BookArgs memory a = BasketReduceFacet.BookArgs({
-            loanId: LOAN, slice: 0, need: 0, proceeds: 0, interestDue: 0, keeper: keeper
-        });
-        LibBasketSale.ReduceSplit memory sp = LibBasketSale.ReduceSplit({
-            covers: true, repaid: 0, lateFee: 0, bonus: 0, fee: 0, debtAfter: 0, hf: 1.1e18
-        });
+    /// @dev The booking refuses by name when the health after it is below the
+    ///      target, whatever the sale was sized to: here ten units are booked
+    ///      on a loan of a thousand.
+    function test_partSaleBooking_belowTarget_refusedByName() public {
+        _freshHealth(0.97e18);
+        ERC20Mock(mockERC20).mint(address(diamond), 10 ether);
+        LibTestGuard.hold(address(diamond));
         vm.prank(address(diamond));
-        vm.expectPartialRevert(BasketReduceFacet.BasketReduceHealthMismatch.selector);
-        BasketReduceFacet(address(diamond)).bookBasketReduce(a, sp);
+        vm.expectPartialRevert(LiquidationFormFacet.PartSaleBelowTarget.selector);
+        LiquidationFormFacet(address(diamond)).bookPartSale(
+            LiquidationFormFacet.PartSale({
+                loanId: LOAN,
+                slice: 10 ether,
+                need: 10 ether,
+                proceeds: 10 ether,
+                rewardBps: 0,
+                keeper: keeper,
+                sold: 0,
+                pledged: 0
+            })
+        );
+    }
+
+    /// @dev Only the Diamond books a part sale.
+    function test_partSaleBooking_directCallRefused() public {
+        LiquidationFormFacet.PartSale memory p;
+        p.loanId = LOAN;
+        vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
+        LiquidationFormFacet(address(diamond)).bookPartSale(p);
     }
 
     /// @dev A sale of a basket loan that owes nothing on that ground is
@@ -557,131 +601,86 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(seen, 1, "one BasketLegsStamped");
     }
 
-    /// @dev A reduce too small to restore health goes on to close in the same
-    ///      call, counting what the reduce raised, with one reward.
-    function test_reduce_escalatesToClose_whenHealthStaysBelowOne() public {
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(100);
-        uint256 hf = _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        assertTrue(v.escalates, "a 1% slice cannot restore the loan");
-        // Each sale raises (just above) its floor, so the close plan the
-        // preview read is the one the sale meets.
-        adapter.setOutputMultiplierBps(10_000 - v.reduce.legs[0].floorBps + 1);
-        uint256[] memory cq = _quotes(v.close);
-        for (uint256 k; k < cq.length; ++k) {
-            uint256 up = cq[k] + cq[k] / 200;
-            cq[k] = up > v.close.legs[k].maxSell ? v.close.legs[k].maxSell : up;
-        }
-
-        vm.expectEmit(true, true, false, false, address(diamond));
-        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.9e18, 0, true);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
-            LOAN, _reduceQuotes(v.reduce), _set(cq, _calls(cq.length))
-        );
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in the same call");
-        (uint256 a1, uint256 b1) = _legsTotal();
-        assertEq(a1 + b1, 0, "what was left went back in kind");
-    }
-
-    /// @dev Between the closing line and 1 the liquidation follows the same
-    ///      fallback gate (#3538): a first sale with no route leaves the loan
-    ///      open and whole, and only one after the span closes it in kind.
-    function test_reduce_noRoute_followsTheFallbackGate() public {
+    /// @dev A part sale with no route is recorded and nothing moves, however
+    ///      long it goes on: the loan never goes to the lender in kind while
+    ///      it is at or above its closing line. Once its health falls below
+    ///      the line, the failures recorded before count.
+    function test_partSale_noRoute_waits_thenCountsBelowTheLine() public {
         // The in-kind close marks the lien split and releases it.
         BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        _realHealth(0.95e18);
-        vm.mockCallRevert(address(adapter), abi.encodeWithSelector(MockSwapAdapter.execute.selector), "no route");
+        _freshHealth(0.97e18);
+        BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(_partSale().reduce);
+        adapter.setShouldRevert(true);
         (uint256 a0, uint256 b0) = _legsTotal();
-        uint256 opens = vm.getBlockTimestamp() + LibFallbackGate.MIN_SPAN;
+        for (uint256 i = 1; i <= 2; ++i) {
+            vm.expectEmit(true, true, true, true, address(diamond));
+            emit ForcedSaleFacet.ForcedSaleFallbackDeferred(
+                LOAN, uint8(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation), i, 0, keeper
+            );
+            _reduce(rq);
+            assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+            (uint256 a1, uint256 b1) = _legsTotal();
+            assertEq(a1, a0, "leg A whole");
+            assertEq(b1, b0, "leg B whole");
+            vm.warp(vm.getBlockTimestamp() + LibFallbackGate.MIN_SPAN);
+            _freshHealth(0.97e18);
+            rq = _reduceQuotes(_partSale().reduce);
+        }
 
-        BasketSaleFacet.LegQuotes memory rq =
-            _reduceQuotes(BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN).reduce);
-        vm.expectEmit(true, true, true, true, address(diamond));
-        emit ForcedSaleFacet.ForcedSaleFallbackDeferred(
-            LOAN, uint8(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation), 1, opens, keeper
-        );
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
-        (uint256 a1, uint256 b1) = _legsTotal();
-        assertEq(a1, a0, "leg A whole");
-        assertEq(b1, b0, "leg B whole");
-
-        vm.warp(opens);
-        _prices();
-        _realHealth(0.95e18);
-        rq = _reduceQuotes(BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN).reduce);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
+        _freshHealth(0.94e18);
+        _liquidate();
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed in kind");
     }
 
-    /// @dev An escalation with no close quotes reverts by name; nothing moved.
-    function test_reduce_escalation_withoutCloseQuotes_reverts() public {
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(100);
-        _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
-        vm.prank(keeper);
-        vm.expectRevert(abi.encodeWithSelector(BasketSaleFacet.BasketCloseQuotesMissing.selector, LOAN));
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active));
-    }
-
-    /// @dev With the default close factor (no cap) the slice is the whole
-    ///      debt, which no partial can book, so the reduce goes on to close.
-    function test_reduce_defaultCloseFactor_closes() public {
-        uint256 hf = _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        assertTrue(v.escalates, "a whole-debt slice is the close");
-        assertEq(v.reduce.legs.length, 0, "no reduce plan at 100%");
-        // One quote set, the close's; the reduce set stays empty. Each sale
-        // raises just above its floor, so later legs are sized as planned.
-        adapter.setOutputMultiplierBps(10_000 - v.close.legs[0].floorBps + 1);
-        uint256[] memory cq = _quotes(v.close);
-        for (uint256 k; k < cq.length; ++k) {
-            uint256 up = cq[k] + cq[k] / 200;
-            cq[k] = up > v.close.legs[k].maxSell ? v.close.legs[k].maxSell : up;
-        }
-        vm.expectEmit(true, true, false, false, address(diamond));
-        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.9e18, 0, false);
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
-            LOAN, _none(), _set(cq, _calls(cq.length))
+    /// @dev A sale that is undone and only recorded leaves the loan's parties
+    ///      as they were; the one that closes the loan moves them to the
+    ///      positions' current holders.
+    function test_deferredSale_leavesThePartiesAsTheyWere() public {
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
+        address holder = makeAddr("newLenderHolder");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder);
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(LOAN).lenderTokenId, holder
         );
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed, no open loan owing nothing");
+        _health(0.85e18);
+        adapter.setShouldRevert(true);
+        _liquidate();
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "recorded only");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN).lender, lender, "lender side untouched");
+
+        adapter.setShouldRevert(false);
+        _liquidate();
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN).lender, holder, "moved with the sale");
     }
 
-    /// @dev The over-sale guard: once a sold leg brings health to the target
-    ///      (1.20 by default), the reduce sells no further leg.
-    function test_reduce_stopsAtTargetHealth() public {
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(9_999);
-        // Two legs of equal value, so the first sold cannot cover the slice
-        // and only the guard stops the second.
-        _price(mockCollateralERC20, 100 * 1e8);
-        _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        assertFalse(v.escalates);
-        assertGe(v.hfAfter, 1.2e18, "stopped at the target");
-        assertLt(v.raised, v.reduce.need, "stopped before the whole slice");
-        (uint256 a0, uint256 b0) = _legsTotal();
-        vm.prank(keeper);
-        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, _reduceQuotes(v.reduce), _none());
-        (uint256 a1, uint256 b1) = _legsTotal();
-        assertTrue(a1 == a0 || b1 == b0, "one leg left unsold");
-        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active));
+    /// @dev A part sale that could leave a very small amount is a close from
+    ///      the start, and so is any sale of a loan that owes one already.
+    function test_verySmallDebt_closes() public {
+        // The same loan at a five-hundredth of its worth: about 2,000 units.
+        _price(mockCollateralERC20, 0.8e8);
+        _price(tokB, 0.2e8);
+        _price(mockERC20, 2 * 1e8);
+        _realHealth(0.97e18, 2 * 1e8);
+        assertEq(uint8(_form().why), uint8(ILiquidationForm.Why.LeavesVerySmallDebt));
+
+        uint256 snap = vm.snapshotState();
+        LoanFiguresFacet(address(diamond)).setClosingFigures(0, 0, 10_000);
+        assertEq(uint8(_form().why), uint8(ILiquidationForm.Why.VerySmallDebt));
+        vm.revertToState(snap);
+        LoanFiguresFacet(address(diamond)).setClosingFigures(0, 0, 100);
+        assertEq(uint8(_form().form), uint8(ILiquidationForm.Form.BringBack), "a lower amount: a part sale");
+        LoanFiguresFacet(address(diamond)).setClosingFigures(0, 0, 0);
+
+        _liquidate();
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed, nothing small left open");
     }
 
     /// @dev A reduce quote outside the plan's range reverts the whole call by
     ///      name; it never counts as a failed leg.
     function test_reduce_quoteOutOfRange_revertsByName() public {
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
+        _freshHealth(0.97e18);
+        BasketReduceFacet.ReducePreview memory v = _partSale();
         BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
         LibBasketSale.LegPlan memory lp = v.reduce.legs[0];
         rq.quotes[0] = lp.sell - 1;
@@ -698,16 +697,187 @@ contract BasketLiquidationTest is SetupTest {
         assertEq(b1, b0);
     }
 
+    /// @dev A failed partial, then one that works: health is back and the
+    ///      failed-sale record ends. Health below 1 again starts a new
+    ///      one, so one more failure is only recorded.
+    function test_reduceThatRestoresHealth_endsTheFailureRecord() public {
+        _freshHealth(0.97e18);
+        _failingReduce();
+        assertEq(_fails(), 1, "recorded");
+        assertFalse(_runNamedForm(0, 10_000), "reduced");
+        assertEq(_fails(), 0, "the record ended");
+
+        vm.warp(vm.getBlockTimestamp() + LibFallbackGate.MIN_SPAN);
+        _freshHealth(0.97e18);
+        _failingReduce();
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "one failure is only recorded");
+        assertEq(_fails(), 1, "a new record");
+    }
+
+    /// @dev The borrower's own part repayment does not end the record.
+    function test_partRepayment_keepsTheFailureRecord() public {
+        _freshHealth(0.97e18);
+        _failingReduce();
+        (, uint256 first0,) = ForcedSalePreviewFacet(address(diamond)).getFallbackGate(LOAN);
+        ERC20Mock(mockERC20).mint(borrower, 100 ether);
+        vm.startPrank(borrower);
+        IERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayPartial(LOAN, 100 ether);
+        vm.stopPrank();
+        (uint256 fails, uint256 first,) = ForcedSalePreviewFacet(address(diamond)).getFallbackGate(LOAN);
+        assertEq(fails, 1, "the record stays");
+        assertEq(first, first0);
+    }
+
+    function _failingReduce() internal {
+        BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(_partSale().reduce);
+        adapter.setShouldRevert(true);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, _none());
+        adapter.setShouldRevert(false);
+    }
+
+    function _fails() internal view returns (uint256 fails) {
+        (fails,,) = ForcedSalePreviewFacet(address(diamond)).getFallbackGate(LOAN);
+    }
+
+    // ─── The form is decided before anything is sold ──────────────────────
+
+    /// @dev Run the liquidation in the form the preview names, with that
+    ///      form's quotes alone. The first asset is quoted at `pick` within
+    ///      its range and the route pays `route` of the guarded price. The
+    ///      form that ran must be the one named, and a partial's reward stays
+    ///      within the largest rate on what it repaid.
+    function _runNamedForm(uint256 pick, uint256 route) internal returns (bool closed) {
+        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
+        bool close = v.form.form == ILiquidationForm.Form.Close;
+        LibBasketSale.Plan memory p = close ? v.close : v.reduce;
+        uint256[] memory q = _quotes(p);
+        q[0] = bound(pick, p.legs[0].sell, p.legs[0].maxSell);
+        uint256 tighter = 10_000;
+        for (uint256 k; k < p.legs.length; ++k) if (p.legs[k].floorBps < tighter) tighter = p.legs[k].floorBps;
+        adapter.setOutputMultiplierBps(bound(route, 10_000 - tighter + 1, 10_000));
+        BasketSaleFacet.LegQuotes memory set = _set(q, _calls(q.length));
+        uint256 k0 = IERC20(mockERC20).balanceOf(keeper);
+        vm.recordLogs();
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
+            LOAN, close ? _none() : set, close ? set : _none()
+        );
+        closed = _status() == LibVaipakam.LoanStatus.Defaulted;
+        assertEq(closed, close, "the form the preview named");
+        if (closed) return closed;
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "the loan stays open");
+        (uint256 repaid, uint256 bonus, uint256 hfAfter) = _settled(vm.getRecordedLogs());
+        assertGe(hfAfter, v.form.target, "at its target");
+        assertEq(IERC20(mockERC20).balanceOf(keeper) - k0, bonus, "the reward as stated");
+        assertLe(bonus, (repaid * p.bonusCapBps) / 10_000, "at most the largest rate on the part repaid");
+    }
+
+    /// @dev What the one `PartSaleSettled` states: the principal and interest
+    ///      repaid, the caller's reward and the health after. Its parts sum to
+    ///      what the sale raised.
+    function _settled(Vm.Log[] memory logs) internal pure returns (uint256 repaid, uint256 bonus, uint256 hfAfter) {
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics.length == 0 || logs[i].topics[0] != LiquidationFormFacet.PartSaleSettled.selector) {
+                continue;
+            }
+            uint256[12] memory f = abi.decode(logs[i].data, (uint256[12]));
+            repaid = f[3] + f[4];
+            bonus = f[10];
+            hfAfter = f[11];
+            assertEq(repaid + f[5] + f[8] + bonus, f[2], "the parts sum to the proceeds");
+            assertEq(f[6] + f[7], repaid + f[5], "the lender's part and the treasury's");
+            ++seen;
+        }
+        assertEq(seen, 1, "one PartSaleSettled");
+    }
+
+    /// @dev Over prices, amounts in the range and routes above the floor, the
+    ///      form that runs is the one the preview names, and a part sale
+    ///      leaves the loan at its target.
+    function testFuzz_formIsThePreviews(uint256 hf, uint256 pick, uint256 route) public {
+        uint256 got = _freshHealth(bound(hf, 0.94e18, 0.999e18));
+        vm.assume(got < 1e18);
+        _runNamedForm(pick, route);
+    }
+
+    /// @dev A better and a worse route, each above the floor, and the least
+    ///      and the most of the range all end in one form.
+    function test_sameFormWhateverTheRouteAndTheQuote() public {
+        uint256[4] memory healths = [uint256(0.94e18), 0.952e18, 0.97e18, 0.99e18];
+        for (uint256 i; i < healths.length; ++i) {
+            _freshHealth(healths[i]);
+            uint256 start = vm.snapshotState();
+            bool form = _runNamedForm(0, 10_000);
+            for (uint256 k = 1; k < 4; ++k) {
+                vm.revertToState(start);
+                assertEq(
+                    _runNamedForm(k & 1 == 0 ? 0 : type(uint256).max, k & 2 == 0 ? 10_000 : 0),
+                    form,
+                    "one form"
+                );
+            }
+            vm.revertToState(start);
+        }
+    }
+
+    /// @dev Past the due date and inside the grace period the late fee is
+    ///      part of the need: the part sale still stands at the least and at
+    ///      the most of the range.
+    function test_pastDue_partSaleStands() public {
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        vm.warp(uint256(loan.startTime) + loan.durationDays * 1 days + 1 hours);
+        _freshHealth(0.98e18);
+        uint256 snap = vm.snapshotState();
+        assertFalse(_runNamedForm(0, 0), "open");
+        vm.revertToState(snap);
+        assertFalse(_runNamedForm(type(uint256).max, 10_000), "open");
+    }
+
+    /// @dev With the slippage setting far below the base the reward is taken
+    ///      from, every sale pays the most. The form named still is the form
+    ///      run.
+    function test_slippageBelowTheRewardCap_formIsThePreviews() public {
+        SaleFloorFacet(address(diamond)).setSaleFloorConfig(100, 100, 100, 0, 0);
+        ConfigFacet(address(diamond)).setMaxLiquidationSlippageBps(100);
+        _freshHealth(0.97e18);
+        assertFalse(_runNamedForm(type(uint256).max, 10_000), "open");
+    }
+
+    /// @dev A part sale whose first asset arrives 40% short now needs the next
+    ///      asset too, which the preview's quotes sell none of. The step is
+    ///      undone by name and closes nothing: only the decision made before
+    ///      the sale closes a loan whole.
+    function test_partSaleThatFallsShort_isUndone() public {
+        _freshHealth(0.97e18);
+        BasketReduceFacet.ReducePreview memory v = _partSale();
+        assertEq(v.reduce.legs[0].asset, mockCollateralERC20);
+        vm.etch(mockCollateralERC20, address(new FeeOnTransferERC20Mock("Short", "SHT", 18)).code);
+        FeeOnTransferERC20Mock(mockCollateralERC20).setChargedSender(
+            VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower)
+        );
+        FeeOnTransferERC20Mock(mockCollateralERC20).setFeeBps(4_000);
+        (uint256 a0, uint256 b0) = _legsTotal();
+        BasketSaleFacet.LegQuotes memory rq = _reduceQuotes(v.reduce);
+        vm.prank(keeper);
+        vm.expectPartialRevert(IBasketSaleEvents.BasketLegQuoteOutOfRange.selector);
+        BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(LOAN, rq, rq);
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active));
+        (uint256 a1, uint256 b1) = _legsTotal();
+        assertEq(a1, a0);
+        assertEq(b1, b0);
+    }
+
     /// @dev Past the grace period the loan is defaultable, so the entry
     ///      closes even between the closing line and 1.
     function test_reduceRange_pastGrace_closes() public {
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
         vm.warp(vm.getBlockTimestamp() + 200 days);
-        _prices();
-        uint256 hf = _realHealth(0.95e18);
+        uint256 hf = _freshHealth(0.97e18);
         LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);
         vm.expectEmit(true, true, false, false, address(diamond));
-        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.9e18, 0, false);
+        emit BasketLiquidationFacet.BasketLiquidated(LOAN, keeper, hf, 0.95e18, 0);
         vm.prank(keeper);
         BasketLiquidationFacet(address(diamond)).triggerBasketLiquidation(
             LOAN, _none(), _set(_quotes(p), _calls(p.legs.length))
@@ -769,26 +939,114 @@ contract BasketLiquidationTest is SetupTest {
     /// @custom:spec PLT-063 functional
     /// @custom:spec PLT-065 functional
     function test_reduce_rewardConfirmedFlagRemembered() public {
-        ConfigFacet(address(diamond)).setTierLiquidationLtvBps(6_000, 6_500, 7_000);
-        ConfigFacet(address(diamond)).setMaxPartialLiquidationCloseFactorBps(5_000);
-        uint256 hf = _realHealth(0.95e18);
-        BasketReduceFacet.ReducePreview memory v = BasketReduceFacet(address(diamond)).previewBasketReduce(LOAN);
-        assertFalse(v.escalates, "fixture: the reduce restores the loan");
+        _freshHealth(0.97e18);
+        BasketReduceFacet.ReducePreview memory v = _partSale();
         for (uint8 c; c < LibTestListCase.COUNT; ++c) {
             uint256 snap = vm.snapshotState();
             uint256 before = IERC20(mockERC20).balanceOf(keeper);
             bool barred = LibTestListCase.put(address(diamond), keeper, LibTestListCase.Case(c));
             LibTestGuard.hold(address(diamond)); // the guarded liquidation's stand-in (#3432)
             vm.prank(address(diamond));
-            (BasketSaleFacet.ReduceOutcome memory r,) = BasketSaleFacet(address(diamond)).reduceBasketOrClose(
-                LOAN, hf, _reduceQuotes(v.reduce), _none(), keeper
+            (, LiquidationFormFacet.PartSaleOutcome memory r) = BasketReduceSaleFacet(address(diamond)).reduceBasket(
+                LOAN, v.form.slice, v.form.target, _reduceQuotes(v.reduce), keeper
             );
             LibTestGuard.release(address(diamond));
-            assertFalse(r.escalated, "the loan stays open");
             assertGt(r.principalRepaid, 0, "the slice is booked");
             assertEq(r.keeperBonus > 0, !barred, "the reward");
             assertEq(IERC20(mockERC20).balanceOf(keeper) - before, r.keeperBonus, "what reached the keeper");
             vm.revertToState(snap);
         }
+    }
+
+    /// @notice Every leg sold already, or its last unit worth nothing: the
+    ///         default closes the basket with nothing to plan or sell.
+    function test_default_nothingLeftToSell_closes() public {
+        BasketSaleTestHost host = BasketSaleTestHost(address(diamond));
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        _price(tokB, 5e7);
+        for (uint256 left; left < 2; ++left) {
+            uint256 snap = vm.snapshotState();
+            host.setLegAmount(LOAN, 0, 0);
+            host.setLegAmount(LOAN, 1, left);
+            LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
+            vm.prank(keeper);
+            BasketLiquidationFacet(address(diamond)).triggerBasketDefault(
+                LOAN, _quotes(p), _calls(p.legs.length)
+            );
+            assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed");
+            vm.revertToState(snap);
+        }
+    }
+
+    // ─── Whole legs that are worth nothing ───────────────────────────────
+
+    /// @dev Where one leg's token is: every place a close-out may send it.
+    function _spread(address token) private returns (uint256 inPlatform, uint256 total) {
+        VaultFactoryFacet f = VaultFactoryFacet(address(diamond));
+        inPlatform = IERC20(token).balanceOf(address(diamond));
+        total = inPlatform + IERC20(token).balanceOf(f.getOrCreateUserVault(borrower))
+            + IERC20(token).balanceOf(f.getOrCreateUserVault(lender)) + IERC20(token).balanceOf(address(adapter))
+            + IERC20(token).balanceOf(AdminFacet(address(diamond)).getTreasury())
+            + IERC20(token).balanceOf(keeper);
+    }
+
+    /// @dev Default the loan at the prices in force: it closes, every token of
+    ///      both legs is accounted for, and none stays on the platform.
+    function _defaultWorthless() private returns (uint256 raised) {
+        BasketSaleTestHost(address(diamond)).stubBasketLien(LOAN);
+        (uint256 heldA, uint256 totalA) = _spread(mockCollateralERC20);
+        (uint256 heldB, uint256 totalB) = _spread(tokB);
+        uint256 owedBefore = IERC20(mockERC20).balanceOf(address(adapter));
+
+        LibBasketSale.Plan memory p = _plan(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
+        vm.prank(keeper);
+        BasketLiquidationFacet(address(diamond)).triggerBasketDefault(LOAN, _quotes(p), _calls(p.legs.length));
+
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Defaulted), "closed");
+        (uint256 heldA1, uint256 totalA1) = _spread(mockCollateralERC20);
+        (uint256 heldB1, uint256 totalB1) = _spread(tokB);
+        assertEq(totalA1, totalA, "every token of the first leg is accounted for");
+        assertEq(totalB1, totalB, "and of the second");
+        assertEq(heldA1, heldA, "none stays on the platform");
+        assertEq(heldB1, heldB, "of either");
+        raised = owedBefore - IERC20(mockERC20).balanceOf(address(adapter));
+    }
+
+    /// @notice One whole leg fell to almost nothing: the default sells it with
+    ///         the other, and nothing of either is left in the record.
+    function test_default_oneWorthlessLeg_closes() public {
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        _price(tokB, 1);
+        assertGt(_defaultWorthless(), 0, "the other leg pays");
+        (uint256 a, uint256 b) = _legsTotal();
+        assertEq(a + b, 0, "the record is empty");
+    }
+
+    /// @notice Both whole legs fell to almost nothing: the loan still ends,
+    ///         for whatever little they raise.
+    function test_default_allLegsAlmostWorthless_closes() public {
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        _price(mockCollateralERC20, 1);
+        _price(tokB, 1);
+        uint256 raised = _defaultWorthless();
+        assertLt(raised, 1e12, "next to nothing");
+        (uint256 a, uint256 b) = _legsTotal();
+        assertEq(a + b, 0, "the record is empty");
+    }
+
+    /// @notice Both whole legs are worth less than one unit of what is owed:
+    ///         the default sells them for nothing, and the loan still ends.
+    function test_default_allLegsWorthNothing_closes() public {
+        vm.warp(vm.getBlockTimestamp() + 200 days);
+        _prices();
+        _price(mockCollateralERC20, 1);
+        _price(tokB, 1);
+        _price(mockERC20, 1e33);
+        assertEq(_defaultWorthless(), 0, "nothing is raised");
+        (uint256 a, uint256 b) = _legsTotal();
+        assertEq(a + b, 0, "the record is empty");
     }
 }

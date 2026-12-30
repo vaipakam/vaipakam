@@ -195,6 +195,7 @@ contract VaultCommitmentsTest is SetupTest {
     // ─── proof 0: the owner's authorize call, this transaction only ─────
 
     function test_authorizeThenSpend_inOneTransaction() public {
+        _fund(5e18);
         bytes memory terms = _terms(1, address(token), 0, 5e18);
         bytes32 h = driver.authorizeThenSpend(address(vault), acct, address(diamond), T.KIND_SET_ASIDE, terms);
         assertEq(h, T.structHash(T.KIND_SET_ASIDE, terms));
@@ -221,6 +222,7 @@ contract VaultCommitmentsTest is SetupTest {
     // ─── proof 1: the owner's signature ─────────────────────────────────
 
     function test_signature_spendsOnce() public {
+        _fund(1e18);
         bytes memory terms = _terms(3, address(token), 0, 1e18);
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         bytes memory sig = _rsv(OWNER_KEY, address(vault), h);
@@ -291,6 +293,7 @@ contract VaultCommitmentsTest is SetupTest {
     function test_contractWalletOwner_signs() public {
         CommitWallet w = new CommitWallet(vm.addr(0xD00D));
         VaipakamVaultImplementation wv = P.vaultOf(address(diamond), address(w));
+        _fundVault(wv, 1e18);
         bytes memory terms = _terms(11, address(token), 0, 1e18);
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         vm.prank(address(diamond));
@@ -347,9 +350,13 @@ contract VaultCommitmentsTest is SetupTest {
     }
 
     function _fund(uint256 amount) internal {
-        token.mint(address(vault), amount);
+        _fundVault(vault, amount);
+    }
+
+    function _fundVault(VaipakamVaultImplementation v, uint256 amount) internal {
+        token.mint(address(v), amount);
         vm.prank(address(diamond));
-        vault.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(token), 0, amount, true)));
+        v.ledger(abi.encodeCall(VaultLedger.adjust, (0, address(token), 0, amount, true)));
     }
 
     function test_openCommitted_opensTheLienFromTheHeader() public {
@@ -442,6 +449,36 @@ contract VaultCommitmentsTest is SetupTest {
 
     // ─── proof 3 (2 is reserved): the vault's own Permit2 witness pull ──────────────────
 
+    /// @dev The text a wallet signs under (the witness) and the type the vault
+    ///      hashes are the same type, for every kind a pull can prove.
+    function test_witnessText_isTheTypeTheVaultHashes() public {
+        _assertWitness(T.KIND_SET_ASIDE, "SetAside", T.SET_ASIDE_TYPE);
+        _assertWitness(T.KIND_OFFER_POST, "OfferPost", T.OFFER_POST_TYPE);
+        _assertWitness(T.KIND_TAKEOVER_POST, "TakeoverPost", T.TAKEOVER_POST_TYPE);
+        _assertWitness(T.KIND_ACCEPT, "Accept", T.ACCEPT_TYPE);
+        _assertWitness(T.KIND_LENDING_BALANCE, "LendingBalance", T.LENDING_BALANCE_TYPE);
+        _assertWitness(T.KIND_RESERVE, "Reserve", T.RESERVE_TYPE);
+        uint8[3] memory unpulled = [T.KIND_BASKET_ACCEPT, T.KIND_RESERVE_REFILL, T.KIND_LOAN_CHANGE];
+        for (uint256 i; i < unpulled.length; ++i) {
+            vm.expectRevert(abi.encodeWithSelector(T.CommitmentKindUnknown.selector, unpulled[i]));
+            this.witnessOf(unpulled[i]);
+        }
+    }
+
+    function witnessOf(uint8 kind) external pure returns (string memory) {
+        return T.witnessOf(kind);
+    }
+
+    function _assertWitness(uint8 kind, string memory name, string memory type_) private pure {
+        assertEq(
+            T.witnessOf(kind),
+            string.concat(name, " witness)", type_, "TokenPermissions(address token,uint256 amount)"),
+            name
+        );
+        (bytes32 typeHash,) = T.typeOf(kind);
+        assertEq(typeHash, keccak256(bytes(type_)), name);
+    }
+
     function test_pullCommitted_vaultIsSpender_witnessIsCommitment() public {
         if (LibPermit2.PERMIT2.code.length == 0) vm.etch(LibPermit2.PERMIT2, address(new MockPermit2()).code);
         token.mint(acct, 3e18);
@@ -453,9 +490,9 @@ contract VaultCommitmentsTest is SetupTest {
         vc.openCommitted(T.KIND_SET_ASIDE, terms, 0, 0, T.PROOF_PERMIT, hex"01");
         assertEq(token.balanceOf(address(vault)), 3e18, "pulled into the vault, never the Diamond");
         assertEq(MockPermit2(LibPermit2.PERMIT2).lastWitness(), h);
-        assertEq(MockPermit2(LibPermit2.PERMIT2).lastWitnessTypeString(), T.SET_ASIDE_WITNESS);
+        assertEq(MockPermit2(LibPermit2.PERMIT2).lastWitnessTypeString(), T.witnessOf(T.KIND_SET_ASIDE));
         assertEq(
-            T.SET_ASIDE_WITNESS,
+            T.witnessOf(T.KIND_SET_ASIDE),
             "SetAside witness)SetAside(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId,"
             "uint256 setAsideAmount)TokenPermissions(address token,uint256 amount)"
         );
@@ -484,6 +521,7 @@ contract VaultCommitmentsTest is SetupTest {
         vc.revoke(r);
         assertTrue(vc.isUsed(r), "a revoked commitment can never be used");
 
+        _fund(1e18);
         bytes memory terms = _terms(31, address(token), 0, 1e18);
         bytes32 h = T.structHash(T.KIND_SET_ASIDE, terms);
         bytes memory sig = _rsv(OWNER_KEY, address(vault), h);

@@ -1,19 +1,16 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanTerms} from "../libraries/LibLoanTerms.sol";
 import {LibAdvance} from "../libraries/LibAdvance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibTerms} from "../libraries/LibTerms.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibStandingInstructions} from "../libraries/LibStandingInstructions.sol";
 import {LibBorrowing} from "../libraries/LibBorrowing.sol";
 import {LibAutoExtend} from "../libraries/LibAutoExtend.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
-import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
-import {LibReadyBalance} from "../libraries/LibReadyBalance.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
-import {LibInitiationFee} from "../libraries/LibInitiationFee.sol";
-import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
-import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {StandingInstructionPlanFacet} from "./StandingInstructionPlanFacet.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -147,7 +144,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         nonReentrant
         whenNotPaused
     {
-        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        LibTerms.requireSettingForOpening(msg.sender, enabled);
         LibVaipakam.storageSlot().autoOptInOnNewLoan[msg.sender] = enabled;
         emit AutoOptInOnNewLoanChanged(msg.sender, enabled);
     }
@@ -163,7 +160,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint16 maxRateBps,
         uint64 maxNewExpiry
     ) external nonReentrant whenNotPaused {
-        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        LibTerms.requireSettingForOpening(msg.sender, enabled);
         if (enabled) {
             // Cap sanity. maxNewExpiry == 0 is allowed when disabled
             // (it's just a marker); when enabled it must be a future
@@ -213,7 +210,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint16 maxRateBps,
         uint64 maxNewExpiry
     ) external nonReentrant whenNotPaused {
-        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        LibTerms.requireSettingForOpening(msg.sender, enabled);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
@@ -292,13 +289,16 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint64 maxNewExpiry,
         uint256 maxExtensionFee
     ) external nonReentrant whenNotPaused returns (uint256 b) {
-        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        LibTerms.requireSettingForOpening(msg.sender, enabled);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         b = LibBorrowing.resolveOrOpen(s, borrowingId, loanId);
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
 
         _validateExtendCaps(enabled, minRateBps, maxRateBps, maxNewExpiry);
         if (enabled && br.instructions.repayAtDue) revert DueDatePlanExists(0);
+        if (enabled) {
+            _requireExtendableLoan(s, b);
+        }
 
         LibStandingInstructions.promoteExtend(s, b, br);
         LibVaipakam.BorrowerExtendLimits memory next = LibVaipakam.BorrowerExtendLimits({
@@ -309,17 +309,17 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
             maxExtensionFee: maxExtensionFee,
             setter: msg.sender
         });
-        // On a protected account a raise (switching the limits on, or a
-        // higher highest rate) waits the delay, as a loosening of the exit
+        // On a protected account a raise (switching the limits on, a higher
+        // highest rate or fee limit, or a later last date) waits the delay, as a loosening of the exit
         // instruction does: one rule, `LibSettingsLoosening`. The limits in
         // force stay meanwhile. A change that only lowers them applies now.
+        // A lock holds the limits where they are: no raise under it.
+        bool loosens = LibSettingsLoosening.extendLoosens(
+            br.extendCaps, LibSettingsLoosening.extendCapsOn(br.extendCaps, br.owner), next, enabled
+        );
+        if (loosens) LibProtectedAccount.requireRaiseOpen(br.owner);
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(br.owner);
-        if (
-            LibProtectedAccount.governs(c) && c.delay != 0
-                && LibSettingsLoosening.extendLoosens(
-                    br.extendCaps, LibSettingsLoosening.extendCapsOn(br.extendCaps, br.owner), next, enabled
-                )
-        ) {
+        if (loosens && LibProtectedAccount.governs(c) && c.delay != 0) {
             uint64 at = uint64(block.timestamp + c.delay);
             LibStandingInstructions.queueExtendChange(s, b, br, next, at);
             emit LibStandingInstructions.AutoExtendBorrowerCapsChangeQueued(
@@ -357,12 +357,12 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Borrowing storage br = LibBorrowing.requireOwnerManager(s, b);
         // A setting (PLT-065 O rows): a longer term than the one in effect
         // widens what the borrowing commits to after an extension and asks
-        // the strict gate; the same or a shorter term, or the default, asks
+        // the strict gate and the opening rule; the same or a shorter term, or the default, asks
         // only the fail-open gate, so the owner can always step back while
         // the screen cannot be read.
         (uint16 before, ) = LibAutoExtend.termAfterContinuing(br);
         uint16 next = termDays == 0 ? LibAutoExtend.DEFAULT_TERM_DAYS : termDays;
-        LibVaipakam.assertSettingScreen(msg.sender, next > before);
+        LibTerms.requireSettingForOpening(msg.sender, next > before);
         br.termAfterContinuingDays = termDays;
         (uint16 inEffect, bool isDefault) = LibAutoExtend.termAfterContinuing(br);
         emit TermAfterContinuingSet(b, br.owner, msg.sender, inEffect, isDefault, LibBorrowing.bumpVersion(br));
@@ -407,7 +407,7 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         uint16 maxRateBps,
         uint64 maxNewExpiry
     ) external nonReentrant whenNotPaused {
-        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        LibTerms.requireSettingForOpening(msg.sender, enabled);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (loan.status != LibVaipakam.LoanStatus.Active) revert LoanNotActive();
@@ -416,7 +416,14 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         _validateExtendCaps(enabled, minRateBps, maxRateBps, maxNewExpiry);
         // #3760 — an advance needs a firm due date: no extension consent while
         // the position carries one (LenderCashOutDesign §6.5).
-        if (enabled) LibAdvance.requireUnlocked(s, loanId);
+        if (enabled) {
+            LibAdvance.requireUnlocked(s, loanId);
+            // A limit that could never run is refused where it is set.
+            LibLoanTerms.requireExtendableKind(loan);
+            // An extension anyone runs pays its interest into the holder's
+            // vault and makes none (VLT-034), so it is made here.
+            LibFacet.vaultOf(LibPositionNFT.ownerOf(loan.lenderTokenId));
+        }
 
         s.autoExtendLenderCaps[loanId] = LibVaipakam.AutoExtendCaps({
             enabled: enabled,
@@ -441,6 +448,20 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         if (caps.enabled && !_isCurrentLenderNft(s.loans[loanId], caps.setter)) {
             caps.enabled = false;
         }
+    }
+
+    /// @dev Refuse limits no loan of the borrowing could use: they are
+    ///      refused where they are set rather than left never to run. One
+    ///      loan that can be extended is enough, since the limits are the
+    ///      borrowing's and each loan is judged by itself when it runs. A
+    ///      borrowing with no loan yet keeps its limits for the next one.
+    function _requireExtendableLoan(LibVaipakam.Storage storage s, uint256 b) private view {
+        uint256[] memory loans = LibBorrowing.countedLoans(s, b);
+        if (loans.length == 0) return;
+        for (uint256 i; i < loans.length; ++i) {
+            if (LibLoanTerms.isExtendableKind(s.loans[loans[i]])) return;
+        }
+        LibLoanTerms.requireExtendableKind(s.loans[loans[0]]);
     }
 
     function _validateExtendCaps(
@@ -476,9 +497,9 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         address setter
     ) internal view returns (bool) {
         if (setter == address(0)) return true; // default-template carry-over; no fence
-        // Codex round-2 P3 — `ownerOf` reverts `ERC721NonexistentToken`
-        // for a burned NFT (terminal claim path burns the position
-        // NFT). Read the storage slot directly so the reader returns
+        // Codex round-2 P3 — `ownerOf` reverts `PositionClosed` for a
+        // retired token (the terminal claim path retires the position's
+        // token). Read the storage slot directly so the reader returns
         // disabled-caps cleanly instead of bubbling a revert.
         address current = LibPositionNFT.holderOrZero(loan.borrowerTokenId);
         return current != address(0) && LibProtectedAccount.manager(current) == setter;
@@ -509,20 +530,28 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
     ///                          its extension window draws on the reserve,
     ///                          and never the part the payment step could
     ///                          pay now (0 for any other loan).
-    /// @return otherFree        `holder`'s other free vault balance of the
-    ///                          asset; an extension draws it after the reserve.
-    /// @return chargeNow        What an extension now would charge: the
-    ///                          interest since the accrual start plus any late
-    ///                          fee, plus the most added initiation fee the
-    ///                          caps admit (see below).
+    /// @return otherFree        What an extension can draw after the reserve
+    ///                          from `holder`'s other free vault balance of
+    ///                          the asset, within what `holder` may withdraw
+    ///                          ({LibAutoExtend.payableBeyondReserve}).
+    /// @return chargeNow        What the extension this moment's rule plans
+    ///                          would charge: the interest since the accrual
+    ///                          start plus any late fee, plus the initiation
+    ///                          fee for the days that extension adds. A fee
+    ///                          above the borrower's limit is stated as it is;
+    ///                          `previewExtension` names that refusal.
     /// @return chargeAtGraceEnd What it would charge at the end of the
     ///                          extension window, the most an extension of
     ///                          the loan's current term can charge, with the
-    ///                          same added-fee bound.
+    ///                          most added fee the caps admit (see below).
+    /// @return chargeMostNow    The most an extension now could charge within
+    ///                          the caps: `chargeNow`'s interest and late fee
+    ///                          with that same most fee. For planning a
+    ///                          reserve, never what this step needs.
     /// @dev    #3649 — an extension also charges the initiation fee for the
     ///         days it adds, which depends on the new end the extension picks.
-    ///         Both charges include the largest such fee the two sides' caps
-    ///         admit: the fee for an extension to the latest end both caps
+    ///         The two planning figures include the largest such fee the two
+    ///         sides' caps admit: the fee for an extension to the latest end both caps
     ///         (and an intent's lend-until time) allow, at the holder's
     ///         discount, never above the borrower's fee cap (a larger fee is
     ///         refused). So funding that covers a charge covers every
@@ -546,7 +575,8 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
             uint256 reserved,
             uint256 otherFree,
             uint256 chargeNow,
-            uint256 chargeAtGraceEnd
+            uint256 chargeAtGraceEnd,
+            uint256 chargeMostNow
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -561,57 +591,45 @@ contract AutoLifecycleSettingsFacet is DiamondReentrancyGuard, DiamondPausable {
         // Only an ERC-20 principal has a fungible balance to read: a rental's
         // principal is the NFT contract, whose `balanceOf` takes a token id.
         bool erc20 = loan.assetType == LibVaipakam.AssetType.ERC20;
-        address vault = s.userVaipakamVaults[holder];
-        if (erc20 && vault != address(0) && asset != address(0)) {
-            uint256 raw = IERC20(asset).balanceOf(vault);
-            uint256 tracked = LibVaipakam.trackedHolding(holder, asset, 0);
-            otherFree = LibEncumbrance.freeBalance(holder, asset, 0, tracked < raw ? tracked : raw);
-            // A protected holder may spend only its Ready balance on an
-            // extension (`AutoLifecycleFacet._drawFromHolder`), so that is all of the free
-            // balance that can fund one (#3344).
-            uint256 usable = LibReadyBalance.spendableViaHost(holder, asset);
-            if (usable < otherFree) otherFree = usable;
-        }
+        if (erc20) otherFree = LibAutoExtend.payableBeyondReserve(holder, asset);
         if (
             loan.startTime != 0 &&
             loan.status == LibVaipakam.LoanStatus.Active &&
             erc20 &&
             loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None
         ) {
-            uint256 feeBound = _extensionFeeBound(s, loanId, loan, holder);
+            (uint256 plannedFee, uint256 mostFee) = _extensionFees(s, loanId, loan, holder);
             (uint256 i, uint256 f) = LibAutoExtend.chargeAt(loanId, loan, block.timestamp);
-            chargeNow = i + f + feeBound;
+            chargeNow = i + f + plannedFee;
+            chargeMostNow = i + f + mostFee;
             (, uint256 closesAt) = LibAutoExtend.bounds(loan);
             uint256 at = closesAt > block.timestamp ? closesAt : block.timestamp;
             (i, f) = LibAutoExtend.chargeAt(loanId, loan, at);
-            chargeAtGraceEnd = i + f + feeBound;
+            chargeAtGraceEnd = i + f + mostFee;
         }
     }
 
-    /// @dev The largest added initiation fee an extension the caps admit can
-    ///      charge `holder` (see {getExtendFunding}): the fee grows with the
-    ///      new end, so it is the fee at the latest end both sides' caps and
-    ///      an intent's lend-until time allow, capped at the borrower's fee
-    ///      limit. 0 while either side's cap carries no latest end.
-    function _extensionFeeBound(
+    /// @dev The added initiation fee of the extension planned now, and the
+    ///      largest one the caps admit (see {getExtendFunding}): the fee grows
+    ///      with the new end, so that is the fee at the latest end, capped at
+    ///      the borrower's fee limit. Both 0 while either side's cap carries
+    ///      no latest end.
+    function _extensionFees(
         LibVaipakam.Storage storage s,
         uint256 loanId,
         LibVaipakam.Loan storage loan,
         address holder
-    ) private view returns (uint256) {
-        LibVaipakam.BorrowerExtendLimits memory b =
-            LibStandingInstructions.extendCapsInForce(s.borrowings[LibBorrowing.current(s, loanId)]);
-        uint64 lenderCap = s.autoExtendLenderCaps[loanId].maxNewExpiry;
-        uint256 end = lenderCap < b.maxNewExpiry ? lenderCap : b.maxNewExpiry;
-        uint64 lendUntil = LibIntentTerms.extensionBound(loan);
-        if (lendUntil != 0 && lendUntil < end) end = lendUntil;
-        if (end == 0) return 0;
-        (uint256 gross,,) = LibInitiationFee.extensionFee(loan, end);
-        if (gross == 0) return 0;
-        uint256 fee = LibVPFIDiscount.borrowerLifDiscounted(
-            holder, gross, loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid, false
-        );
-        return fee < b.maxExtensionFee ? fee : b.maxExtensionFee;
+    ) private view returns (uint256 planned, uint256 most) {
+        LibVaipakam.Borrowing storage br = s.borrowings[LibBorrowing.current(s, loanId)];
+        LibVaipakam.BorrowerExtendLimits memory b = LibStandingInstructions.extendCapsInForce(br);
+        uint256 end = LibAutoExtend.latestEnd(loan, s.autoExtendLenderCaps[loanId].maxNewExpiry, b.maxNewExpiry);
+        if (end == 0) return (0, 0);
+        uint256 termDays = LibAutoExtend.plannedDays(br, end);
+        if (termDays != 0) {
+            (planned,,) = LibAutoExtend.addedFee(loan, holder, block.timestamp + termDays * LibVaipakam.ONE_DAY);
+        }
+        (most,,) = LibAutoExtend.addedFee(loan, holder, end);
+        if (most > b.maxExtensionFee) most = b.maxExtensionFee;
     }
 
     /// @notice #3618 follow-up — the latest new end an extension may give

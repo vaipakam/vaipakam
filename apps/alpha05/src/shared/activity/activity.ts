@@ -17,6 +17,7 @@
  * wallet); a row whose shape cannot be read is counted and the count stated,
  * never dropped in silence.
  */
+import type { CopyKey } from '../copy/useCopy';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
 
 type Hex = `0x${string}`;
@@ -46,10 +47,11 @@ export interface ActivityEvent {
   amountMax: bigint | null;
   tokenId: bigint | null;
   quantity: bigint | null;
-  /** For a kind whose meaning turns on a yes/no its event states (see
-   *  {@link STATED_ARGS}): that value. null for every other kind, and when
-   *  the event's arguments do not say. */
-  stated: boolean | null;
+  /** For a kind whose meaning turns on something its event states (see
+   *  {@link STATED_ARGS} and {@link STATED_OUTCOMES}): the word its line is
+   *  filed under. null for every other kind, and when the event's arguments
+   *  do not say. */
+  stated: string | null;
   /** False for an event in a block that may still be replaced. */
   final: boolean;
 }
@@ -133,14 +135,17 @@ export const STATED_ARGS: Readonly<Record<string, string>> = {
   SwapInSlotSet: 'consent',
   AdvancesEnabledSet: 'enabled',
   AutoOptInOnNewLoanChanged: 'enabled',
-  ClaimRetryExecuted: 'succeeded',
+  BasketCollateralAdded: 'fromVault',
   CosignRequirementSet: 'on',
   FlashConsentSet: 'on',
   IlliquidPairConsentSet: 'consent',
   IntentCalmCheckSet: 'on',
   KeeperAccessUpdated: 'enabled',
   LenderIntentPrioritySet: 'enabled',
+  LoanChangeAgreed: 'lenderSide',
+  LoanChangeWithdrawn: 'lenderSide',
   LoanKeeperEnabled: 'enabled',
+  LoanTermsChanged: 'byAgreement',
   OfferKeeperEnabled: 'enabled',
   ProtectNftsSet: 'on',
   RiskStrictModeSet: 'enabled',
@@ -150,12 +155,43 @@ export const STATED_ARGS: Readonly<Record<string, string>> = {
   VaultWithdrawRequested: 'queued',
 };
 
-/** The yes/no an event's arguments state for its kind, or null. */
-function statedOf(kind: string, args: unknown): boolean | null {
+/**
+ * The kinds whose event states one of several outcomes as a number, and the
+ * word each number's line is filed under, in the contract's own order
+ * (`LendingBalanceFacet.LendingWithdrawal`).
+ */
+export const STATED_OUTCOMES: Readonly<Record<string, { arg: string; words: readonly string[] }>> = {
+  LendingBalanceWithdrawn: { arg: 'outcome', words: ['paid', 'queued', 'kept'] },
+};
+
+/** Whether a vault's outflow stayed in the vault: its payee can be the vault
+ *  itself (a claim or a collateral release that stays with the owner). Null
+ *  when the event does not name both. */
+function vaultMoveOf(args: Record<string, unknown>): 'within' | 'out' | null {
+  const { vault, to } = args;
+  if (typeof vault !== 'string' || typeof to !== 'string') return null;
+  return vault.toLowerCase() === to.toLowerCase() ? 'within' : 'out';
+}
+
+/** What an event's arguments state for its kind, as the word its line is
+ *  filed under, or null. */
+export function statedOf(kind: string, args: unknown): string | null {
+  if (typeof args !== 'object' || args === null) return null;
+  const values = args as Record<string, unknown>;
+  const outcome = STATED_OUTCOMES[kind];
+  if (outcome !== undefined) {
+    const v = values[outcome.arg];
+    return typeof v === 'number' ? (outcome.words[v] ?? null) : null;
+  }
+  if (kind === 'VaultOutflow') return vaultMoveOf(values);
   const name = STATED_ARGS[kind];
-  if (name === undefined || typeof args !== 'object' || args === null) return null;
-  const v = (args as Record<string, unknown>)[name];
-  return typeof v === 'boolean' ? v : null;
+  const v = name === undefined ? undefined : values[name];
+  return typeof v === 'boolean' ? (v ? 'yes' : 'no') : null;
+}
+
+/** The copy key of a line that states its outcome. */
+export function statedKey(kind: string, stated: string): CopyKey {
+  return `activity.stated.${kind}.${stated}` as CopyKey;
 }
 
 /** One event, or null when its shape cannot be read. */
@@ -313,7 +349,6 @@ export const DETAIL_KINDS: ReadonlySet<string> = new Set([
   'OwedAtInternalMatchRecorded',
   'FallbackShortfallAtInternalMatch',
   'PaymentCreditedToVault',
-  'VPFIYieldFeeDiscountApplied',
   'VaultOutflow',
   'VaultGrantSettled',
   'VaultVpfiDebited',
@@ -324,6 +359,18 @@ export const DETAIL_KINDS: ReadonlySet<string> = new Set([
   'RewardEntryHorizonStamped',
   'PrepaySaleListingSynced',
   'PrepaySaleOfferSynced',
+  // How a payment divided, or what a fee came to: the payment itself leads.
+  'FinalRecoveryDivided',
+  'LenderInterestFeeLowered',
+  'LenderSalePaymentDivided',
+  'LoanFeesLoweredAtSale',
+  'TreasuryFeeSplit',
+  // How a withdrawal counted against the limits: the withdrawal leads.
+  'OutflowEscapeUncounted',
+  'OutflowOwnAddition',
+  'OutflowPastUnitRoom',
+  'OwnLimitNoted',
+  'SwapAdapterSkipped',
 ]);
 
 /**
@@ -334,9 +381,21 @@ export const DETAIL_KINDS: ReadonlySet<string> = new Set([
  */
 export const SECONDARY_KINDS: ReadonlySet<string> = new Set(['OfferAccepted', 'OfferMatched', 'SignedOfferMatched', 'UserVaultCreated']);
 
+/**
+ * Event kinds that another event in the same transaction explains: money
+ * taken back from an Auto-lend balance leaves through the vault's own
+ * Withdraw, which records its request (and the payout it queues) as well. The
+ * kind on the left leads over those on the right, wherever they stand in the
+ * transaction.
+ */
+export const EXPLAINED_BY: Readonly<Record<string, readonly string[]>> = {
+  LendingBalanceWithdrawn: ['VaultWithdrawRequested', 'PayoutQueued'],
+};
+
 /** The event a transaction's line leads with. */
 function leadOf(group: readonly ActivityEvent[]): ActivityEvent {
-  return group.find((e) => !DETAIL_KINDS.has(e.kind) && !SECONDARY_KINDS.has(e.kind)) ?? group.find((e) => !DETAIL_KINDS.has(e.kind)) ?? group[0]!;
+  const explained = new Set(group.flatMap((e) => EXPLAINED_BY[e.kind] ?? []));
+  return group.find((e) => !DETAIL_KINDS.has(e.kind) && !SECONDARY_KINDS.has(e.kind) && !explained.has(e.kind)) ?? group.find((e) => !DETAIL_KINDS.has(e.kind)) ?? group[0]!;
 }
 
 /** One line of the list: a transaction's events, or a repaired ending. */

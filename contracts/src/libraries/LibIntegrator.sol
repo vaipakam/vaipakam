@@ -83,7 +83,8 @@ library LibIntegrator {
         if (e.status == LibVaipakam.IntegratorStatus.None) return;
         s.loanIntegrator[loanId] = LibVaipakam.LoanIntegratorRecord({
             integrator: integrator,
-            openedAt: uint64(block.timestamp)
+            openedAt: uint64(block.timestamp),
+            registration: e.registration
         });
         e.loansBrought += 1;
         // #3719 / #3713 — a loan that opened with any warning (a rate far
@@ -104,6 +105,10 @@ library LibIntegrator {
         if (integrator == address(0)) return;
         if (block.timestamp >= uint256(rec.openedAt) + LibVaipakam.INTEGRATOR_EARLY_DEFAULT_WINDOW) return;
         LibVaipakam.IntegratorEntry storage e = s.integrators[integrator];
-        if (e.status != LibVaipakam.IntegratorStatus.None) e.loansEarlyDefaulted += 1;
+        // A loan opened under an earlier registration of the same address
+        // belongs to that registration's record, which ended with it.
+        if (e.status != LibVaipakam.IntegratorStatus.None && e.registration == rec.registration) {
+            e.loansEarlyDefaulted += 1;
+        }
     }
 }

@@ -10,6 +10,7 @@ import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibBasketMath} from "../src/libraries/LibBasketMath.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
+import {LibLoanFigures} from "../src/libraries/LibLoanFigures.sol";
 import {LibAccessControl} from "../src/libraries/LibAccessControl.sol";
 
 /// @dev Exposes LibBasketMath to the tests.
@@ -130,8 +131,8 @@ contract BasketFacetHarness is BasketFacet {
         return LibVaipakam.cfgTierLiquidationLtvBps(tier);
     }
 
-    function floor() external view returns (uint256) {
-        return LibVaipakam.admissionHealthFactorFloor();
+    function floor(uint8 tier) external view returns (uint256) {
+        return LibVaipakam.admissionHealthFactorFloor(tier);
     }
 }
 
@@ -152,6 +153,9 @@ contract BasketValueFacetTest is Test {
         _asset(B, 1, 6000);
         _asset(C, 0, 5000);
         _price(LEND);
+        vm.mockCall(
+            address(f), abi.encodeWithSelector(CollateralConcentrationFacet.requireLendingRoom.selector, 0, LEND), ""
+        );
         // 1 unit of every asset = 1e18 numeraire in these tests.
     }
 
@@ -163,8 +167,19 @@ contract BasketValueFacetTest is Test {
         );
         vm.mockCall(
             address(f),
-            abi.encodeWithSelector(CollateralConcentrationFacet.newLoanInitLtvCapBps.selector, a),
-            abi.encode(capBps, tier, uint8(0), false)
+            abi.encodeCall(CollateralConcentrationFacet.newLoanFigures, (a, LEND)),
+            abi.encode(
+                LibLoanFigures.Figures({
+                    capBps: uint16(capBps),
+                    lineBps: uint16(f.line(tier)),
+                    healthFloor: uint64(f.floor(tier)),
+                    tier: tier,
+                    figureTier: tier,
+                    lendingTier: 3,
+                    level: 0,
+                    loweredCapBinds: false
+                })
+            )
         );
         vm.mockCall(
             address(f),
@@ -205,13 +220,13 @@ contract BasketValueFacetTest is Test {
     }
 
     function test_openingCap_lenderCapLowers() public view {
-        (uint16 cap, uint8 tier, uint16 line) = f.basketLegOpeningCap(A, 0);
+        (uint16 cap, uint8 tier, uint16 line) = f.basketLegOpeningCap(A, LEND, 0);
         assertEq(cap, 6500);
         assertEq(tier, 2);
         assertEq(line, f.line(2));
-        (cap,,) = f.basketLegOpeningCap(A, 6000);
+        (cap,,) = f.basketLegOpeningCap(A, LEND, 6000);
         assertEq(cap, 6000);
-        (cap,,) = f.basketLegOpeningCap(A, 7000);
+        (cap,,) = f.basketLegOpeningCap(A, LEND, 7000);
         assertEq(cap, 6500);
     }
 
@@ -221,7 +236,34 @@ contract BasketValueFacetTest is Test {
         assertEq(p, 1900e18);
         uint256 cov = 1000e18 * f.line(2) / 1e4 + 500e18 * f.line(1) / 1e4 + 2000e18 * f.line(0) / 1e4;
         assertEq(hf, cov * 1e18 / 1500e18);
-        if (hf >= f.floor()) assertEq(refusal.length, 0);
+        if (hf >= f.floor(0)) assertEq(refusal.length, 0);
+    }
+
+    /// @dev Collateral is valued rounded down and debt rounded up, and each
+    ///      leg's own amount is what the exposure limit is asked for: the
+    ///      opposite rounding reverts here, and any other amount leaves the
+    ///      expected call unmade.
+    function test_verdict_roundsAndAsksPerLeg() public {
+        _noValue(A, 1000e18, true);
+        _noValue(B, 500e18, true);
+        _noValue(C, 2000e18, true);
+        _noValue(LEND, 100e18, false);
+        bytes4 room = CollateralConcentrationFacet.requireExposureRoom.selector;
+        vm.expectCall(address(f), abi.encodeWithSelector(room, A, 1000e18));
+        vm.expectCall(address(f), abi.encodeWithSelector(room, B, 500e18));
+        vm.expectCall(address(f), abi.encodeWithSelector(room, C, 2000e18));
+        (uint256 p,, bytes memory refusal) =
+            f.basketOpeningVerdict(_legs(1000e18, 500e18, 2000e18, true), LEND, 100e18);
+        assertEq(p, 1900e18);
+        assertEq(refusal.length, 0);
+    }
+
+    function _noValue(address a, uint256 amount, bool roundUp) internal {
+        vm.mockCallRevert(
+            address(f),
+            abi.encodeWithSelector(NumeraireValueFacet.getNumeraireValue.selector, a, amount, roundUp),
+            "wrong rounding"
+        );
     }
 
     function test_verdict_refusesAbovePower() public view {
@@ -274,6 +316,22 @@ contract BasketValueFacetTest is Test {
         bytes memory over = abi.encodeWithSelector(IVaipakamErrors.ExposureLimitReached.selector, B, 100e18, 500e18);
         vm.mockCallRevert(
             address(f), abi.encodeWithSelector(CollateralConcentrationFacet.requireExposureRoom.selector, B), over
+        );
+        (uint256 p, uint256 hf, bytes memory refusal) =
+            f.basketOpeningVerdict(_legs(1000e18, 500e18, 2000e18, true), LEND, 100e18);
+        assertEq(refusal, over);
+        assertEq(p, 0);
+        assertEq(hf, 0);
+    }
+
+    /// @dev PRC-663: what the basket borrows is asked once, whole; past the
+    ///      lent asset's limit the basket is refused with that host's refusal.
+    function test_verdict_refusesOverTheLendingLimit() public {
+        bytes memory over = abi.encodeWithSelector(IVaipakamErrors.LendingLimitReached.selector, LEND, 1e18, 100e18);
+        vm.mockCallRevert(
+            address(f),
+            abi.encodeCall(CollateralConcentrationFacet.requireLendingRoom, (0, LEND, 100e18)),
+            over
         );
         (uint256 p, uint256 hf, bytes memory refusal) =
             f.basketOpeningVerdict(_legs(1000e18, 500e18, 2000e18, true), LEND, 100e18);

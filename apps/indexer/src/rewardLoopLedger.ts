@@ -48,9 +48,9 @@ ratio-critical apply-one path, then stamps
  * BEFORE this scan's rows land in activity_events (Codex #1310 r2 P2) so
  * it can never consume a sentinel-stamped row from the current scan.
  * Historical vault debits that predate the `VaultVpfiDebited` event are
- * replayed from `VPFIWithdrawnFromVault` rows, bounded to blocks BEFORE
+ * replayed from `NotificationFeeBilled` rows, bounded to blocks BEFORE
  * the first VaultVpfiDebited row (Codex #1310 r2 P1) — past that boundary
- * both events fire in the same unstake tx and replaying both would
+ * both events fire in the same transaction and replaying both would
  * double-decrement. (`activity_events.block_at` can itself carry a rare
  * wall-clock sentinel from a historical RPC hiccup — it is the best
  * available record for history and accepted as-is for the backfill only.)
@@ -135,15 +135,12 @@ const HANDLED = new Set([
 
 /** Kinds applied as retention DEBITS. Beyond the canonical
  *  `VaultVpfiDebited`, the backfill replays the pre-boundary historical
- *  debit-observable events (Codex #1310 post-merge round): unstakes
- *  (`VPFIWithdrawnFromVault`) and notification fee pulls
- *  (`NotificationFeeBilled`) — both of which route through
- *  `vaultWithdrawERC20` and therefore emit `VaultVpfiDebited` too once
- *  the RL-2 facet is live (the boundary rule prevents double-counting).
+ *  debit-observable event (Codex #1310 post-merge round), a notification
+ *  fee pull (`NotificationFeeBilled`), which emits `VaultVpfiDebited` too
+ *  once the RL-2 facet is live (the boundary rule prevents double-counting).
  */
 const DEBIT_KINDS = new Set([
   'VaultVpfiDebited',
-  'VPFIWithdrawnFromVault',
   'NotificationFeeBilled',
 ]);
 
@@ -420,11 +417,10 @@ export async function ensureRewardLoopBackfill(
   if (totals?.backfill_done) return;
 
   // Debit-observability boundary: before the first VaultVpfiDebited row,
-  // vault VPFI outflows were visible only as VPFIWithdrawnFromVault
-  // (unstakes) — replay those as debits so historical deliveries that
-  // were later withdrawn don't overstate retention. From the boundary on,
-  // an unstake tx emits BOTH events, so the withdraw rows are excluded
-  // to avoid double-decrementing.
+  // a notification fee was visible only as NotificationFeeBilled: replay
+  // those as debits so historical deliveries later spent don't overstate
+  // retention. From the boundary on, the fee's transaction emits BOTH
+  // events, so the fee rows are excluded to avoid double-decrementing.
   const boundaryRow = await env.DB.prepare(
     `SELECT block_number AS b, log_index AS li FROM activity_events
       WHERE chain_id = ? AND kind = 'VaultVpfiDebited'
@@ -442,7 +438,6 @@ export async function ensureRewardLoopBackfill(
                      'VaultVpfiDebited',
                      'VpfiRecycled',
                      'VpfiRecycledPreLaunch',
-                     'VPFIWithdrawnFromVault',
                      'NotificationFeeBilled')
       ORDER BY block_number ASC, log_index ASC`,
   )
@@ -457,8 +452,8 @@ export async function ensureRewardLoopBackfill(
     }>();
 
   for (const row of rows.results ?? []) {
-    // Historical debit-observable kinds (withdraw / notification fee)
-    // replay ONLY strictly before the first
+    // The historical debit-observable kind (a notification fee)
+    // replays ONLY strictly before the first
     // VaultVpfiDebited (block, log_index) — from that point each such tx
     // also emits the canonical debit event and replaying the twin would
     // double-decrement. A missing boundary means NO VaultVpfiDebited has

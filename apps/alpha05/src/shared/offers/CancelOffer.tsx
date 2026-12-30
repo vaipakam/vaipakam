@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
@@ -15,22 +16,23 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
-import { cancelBlockers, cancelChanged, cancelReceipt, measureCancel, readCancelReview, type CancelReview, type CancelWords } from './cancel';
+import { cancelBlockers, cancelChanged, cancelReceipt, cancelStep, measureCancel, readCancelReview, type CancelReview, type CancelWords } from './cancel';
 import type { MyOffer } from './myOffers';
-import { OFFER_CANCEL } from './reads';
+import { OFFER_CANCEL, readOfferState } from './reads';
 
 type Hex = `0x${string}`;
 
 /** The store key one offer's cancel keeps its state under, so every page
  *  that lists the offer shares it (RB-CLAIM: one flow, many entry points). */
-export function cancelOfferKey(id: bigint): string {
-  return `offers.cancel.${id.toString()}`;
+export function cancelOfferKey(scope: FlowScope, id: bigint): string {
+  return flowKey('offers.cancel', scope, id);
 }
 
 /** Whether an offer's cancel is open or in flight, so a page keeps its
  *  panel on screen until the reader closes the finish card. */
 export function useCancelOfferHeld(id: bigint): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = cancelOfferKey(id);
+  const flowScope = useFlowScope();
+  const key = cancelOfferKey(flowScope, id);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
@@ -67,7 +69,8 @@ interface CancelOfferProps {
  * creator's protected mode routes it like any payout), who receives it when
  * the reader is not the creator, and every consequence; it is sent only
  * after the protocol's dry run passes, and its outcome is measured from the
- * transaction's own logs. Nothing leaves the wallet and no approval is asked.
+ * transaction's own logs. During a pause, when nothing can be cancelled, it
+ * closes the offer instead (`cancelStep`). Nothing leaves the wallet and no approval is asked.
  */
 export function CancelOffer({ id, chain, own, onClose }: CancelOfferProps) {
   const copy = useCopy();
@@ -76,7 +79,8 @@ export function CancelOffer({ id, chain, own, onClose }: CancelOfferProps) {
   const diamond = chain.diamondAddress;
   const viewer = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = cancelOfferKey(id);
+  const flowScope = useFlowScope();
+  const flowKey = cancelOfferKey(flowScope, id);
   const [review, setReview] = useStoredValue<CancelReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -98,13 +102,18 @@ export function CancelOffer({ id, chain, own, onClose }: CancelOfferProps) {
       const stop = (reason: string): never => {
         throw new StatedRefusal({ code: 'CancelStopped', reason, reopensAt: null, remedy: null });
       };
-      const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'cancelOffer', args: [id], account: viewer }));
-      if (dry.kind === 'reverted') return stop(format('offerCancel.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
+      const step = cancelStep(review.facts);
+      const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: OFFER_CANCEL, functionName: step, args: [id], account: viewer }));
+      if (dry.kind === 'reverted') return stop(format(step === 'cancelOffer' ? 'offerCancel.dryRunRefused' : 'offerCancel.closeRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
-      setStep(format('flow.stepOf', { n: '1', total: '1', what: text('offerCancel.stepSend') }));
-      return sendWrite(config, { address: diamond, abi: OFFER_CANCEL, functionName: 'cancelOffer', args: [id], chainId: chain.chainId, account: viewer });
+      setStep(format('flow.stepOf', { n: '1', total: '1', what: text(step === 'cancelOffer' ? 'offerCancel.stepSend' : 'offerCancel.stepClose') }));
+      return sendWrite(config, { address: diamond, abi: OFFER_CANCEL, functionName: step, args: [id], chainId: chain.chainId, account: viewer });
     },
-    measure: async (receipt) => (review ? measureCancel(review, receipt.logs, diamond, viewer, words, copy) : []),
+    measure: async (receipt, at) => {
+      if (!review) return [];
+      const after = await at.read((c, b) => readOfferState(c, diamond, id, b)).catch(() => null);
+      return measureCancel(review, receipt.logs, diamond, viewer, words, copy, after);
+    },
     release: async () => null,
   });
 

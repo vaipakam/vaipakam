@@ -13,13 +13,13 @@ import {
   needsAlert,
   pendingFrom,
   planChains,
-  proposalLapsed,
   readConfig,
   refusedIndex,
   runChain,
   scanProposals,
   stillToPropose,
   summarize,
+  summarizeChain,
 } from './feed-registry-service.mjs';
 
 const abi = loadAbis().registry;
@@ -39,7 +39,7 @@ const add = (token, feed, sym) => ({ base: token, quote: USD, kind: KIND.Price, 
 const chain = { id: 8453, name: 'Base', slug: 'base', registry: REGISTRY };
 
 /** Fake effects for one chain; `over` replaces any of them. */
-function effects({ bindings, entries = [], onChain = [], cache = { proposals: {} }, auth = {}, over = {} } = {}) {
+function effects({ bindings, entries = [], onChain = [], cache = { proposals: {} }, over = {} } = {}) {
   const sent = [];
   const e = {
     sent,
@@ -52,9 +52,9 @@ function effects({ bindings, entries = [], onChain = [], cache = { proposals: {}
     directory: async () => ({ bytes: Buffer.from(JSON.stringify(dirOf(bindings))) }),
     bindings: async () => ({ schema: 1, bindings, manual: [] }),
     entries: async () => entries,
-    proposals: async () => onChain.map((p) => ({ byOwner: false, generation: 0n, ...p })),
-    // Every proposer holds its role at generation 0 unless `auth` says otherwise.
-    authority: async (proposers) => new Map(proposers.map((a) => [a.toLowerCase(), { isOwner: false, isProposer: true, generation: 0n, ...auth[a.toLowerCase()] }])),
+    proposals: async () => onChain.map((p) => ({ madeAtEpoch: 1n, ...p })),
+    // No pair was changed since any proposal was made unless a test says so.
+    changedAt: async () => 0n,
     scan: async () => cache,
     exposure: async (tokens) => new Map(tokens.map((t) => [t.toLowerCase(), { pledged: 0n, lent: 0n }])),
     simulatePropose: async () => {},
@@ -128,41 +128,61 @@ test("leaves another proposer's pending proposal alone and does not duplicate it
   assert.equal(r.covered[0].proposal, 4n);
 });
 
-test('a proposal whose proposer lost its authority covers nothing: its own is withdrawn and the pair proposed again (Codex #4260 r2)', async () => {
+test('a proposal made before its pair was last changed covers nothing: its own is withdrawn, not executed, and the pair proposed again', async () => {
   const bindings = [binding(TOK.A, FEED.a, 'AAA')];
   const mine = [add(TOK.A, FEED.a, 'AAA')];
-  // Proposed at generation 0; the key was removed and appointed again since.
-  const onChain = [{ id: 7n, state: 1, proposer: ME, executableAt: 1_500n, changesHash: changesHash(abi, mine), generation: 0n }];
-  const fx = effects({ bindings, onChain, cache: { proposals: { 7: { proposer: ME, changes: mine } } }, auth: { [ME.toLowerCase()]: { generation: 1n } } });
+  const onChain = [{ id: 7n, state: 1, proposer: ME, executableAt: 1_500n, changesHash: changesHash(abi, mine), madeAtEpoch: 4n }];
+  const cache = { proposals: { 7: { proposer: ME, changes: mine } } };
+  const fx = effects({ bindings, onChain, cache, over: { changedAt: async () => 5n } });
   const r = await run(fx);
-  assert.deepEqual(fx.sent.map((s) => [s.kind, s.args[0]]), [['withdraw', 7n], ['propose', fx.sent[1].args[0]]]);
-  assert.match(r.withdrawn[0].why, /lost the authority/);
-  assert.equal(fx.sent[1].args[0][0].feed, FEED.a);
-  assert.equal(r.executed.length, 0, 'a lapsed proposal is never executed');
+  assert.deepEqual(fx.sent.map((s) => s.kind), ['withdraw', 'propose']);
+  assert.match(r.withdrawn[0].why, /AAA \/ USD.*was changed after it was made/);
+  assert.equal(r.executed.length, 0);
+
+  // Changed in the epoch it was made in, or earlier: it still applies.
+  const same = effects({ bindings, onChain, cache, over: { changedAt: async () => 4n } });
+  assert.deepEqual((await run(same)).executed.map((x) => x.id), ['7']);
+
+  // Another proposer's: reported, not withdrawn, and it covers no pair.
+  const theirs = [{ ...onChain[0], proposer: OTHER }];
+  const other = effects({ bindings, onChain: theirs, cache, over: { changedAt: async () => 5n } });
+  const o = await run(other);
+  assert.deepEqual(other.sent.map((s) => s.kind), ['propose']);
+  assert.match(o.outdated[0].why, /was changed after it was made/);
 });
 
-test("another proposer's lapsed proposal is reported and does not cover its pair", async () => {
+test('a proposal the registry reads as lapsed or void is not pending: its change is proposed again', async () => {
   const bindings = [binding(TOK.A, FEED.a, 'AAA')];
-  // Removed as a proposer: still Pending on chain, never executable. Its list
-  // need not even be readable, since nothing is judged from it.
-  const onChain = [{ id: 8n, state: 1, proposer: OTHER, executableAt: 1_500n, changesHash: `0x${'0'.repeat(64)}` }];
-  const fx = effects({ bindings, onChain, auth: { [OTHER.toLowerCase()]: { isProposer: false } } });
-  const r = await run(fx);
-  assert.deepEqual(fx.sent.map((s) => s.kind), ['propose'], 'its pair is proposed; it is not withdrawn by this key');
-  assert.deepEqual(r.lapsed, [{ id: '8', proposer: OTHER }]);
-  assert.equal(r.covered.length, 0);
-  assert.match(summarize({ chains: { base: r } }), /set aside proposal 8 by .*can never execute/);
+  const mine = [add(TOK.A, FEED.a, 'AAA')];
+  for (const state of [5, 6]) {
+    const onChain = [{ id: 7n, state, proposer: ME, executableAt: 1_500n, changesHash: changesHash(abi, mine) }];
+    const fx = effects({ bindings, onChain, cache: { proposals: { 7: { proposer: ME, changes: mine } } } });
+    const r = await run(fx);
+    assert.deepEqual(fx.sent.map((s) => s.kind), ['propose']);
+    assert.equal(r.executed.length, 0);
+  }
 });
 
-test('proposalLapsed: the role it proposed under and the generation must both still hold', () => {
-  const a = (o) => new Map([[ME.toLowerCase(), { isOwner: false, isProposer: true, generation: 2n, ...o }]]);
-  const p = { id: 1n, proposer: ME, byOwner: false, generation: 2n };
-  assert.equal(proposalLapsed(p, a()), false);
-  assert.equal(proposalLapsed(p, a({ generation: 3n })), true);
-  assert.equal(proposalLapsed(p, a({ isProposer: false })), true);
-  assert.equal(proposalLapsed({ ...p, byOwner: true }, a()), true, 'an owner proposal needs the proposer to still be owner');
-  assert.equal(proposalLapsed({ ...p, byOwner: true }, a({ isOwner: true })), false);
-  assert.throws(() => proposalLapsed({ ...p, proposer: OTHER }, a()), /was not read/);
+test('with four proposals waiting it proposes nothing more, names what is left out and alerts; an executed one frees its place', async () => {
+  const own = Array.from({ length: 4 }, (_, i) => ({ token: addr(0x500 + i), feed: addr(0x600 + i), sym: `W${i}` }));
+  const bindings = [...own.map((o) => binding(o.token, o.feed, o.sym)), binding(TOK.A, FEED.a, 'AAA')];
+  const lists = own.map((o) => [add(o.token, o.feed, o.sym)]);
+  const world = (firstDue) => ({
+    bindings,
+    onChain: lists.map((l, i) => ({ id: BigInt(i + 1), state: 1, proposer: ME, executableAt: i === 0 ? firstDue : 9_999n, changesHash: changesHash(abi, l) })),
+    cache: { proposals: Object.fromEntries(lists.map((l, i) => [i + 1, { proposer: ME, changes: l }])) },
+  });
+  const full = effects(world(9_999n));
+  const r = await run(full);
+  assert.equal(full.sent.length, 0);
+  assert.deepEqual(r.noPlace, ['AAA / USD']);
+  assert.ok(needsAlert({ chains: { base: r } }));
+  assert.ok(summarizeChain(r).some((l) => /4 proposals waiting: AAA/.test(l)));
+
+  const freed = effects(world(1_500n));
+  const f = await run(freed);
+  assert.deepEqual(freed.sent.map((x) => x.kind), ['execute', 'propose']);
+  assert.deepEqual(f.noPlace, []);
 });
 
 test('proposes nothing when a pending proposal cannot be read from its event', async () => {

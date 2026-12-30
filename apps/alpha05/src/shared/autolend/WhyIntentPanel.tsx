@@ -156,7 +156,7 @@ function GapText({ gap, id, bare = false }: { gap: IntentGap; id: bigint; bare?:
     case 'term':
       return <>{format('whyIntent.term', { theirs: gap.theirs.toString(), mine: String(gap.mine) })}</>;
     default: {
-      const reason = gap.kind === 'intent' ? intentRefusalText(gap.code, copy) : gap.kind === 'match' ? refusalText(gap.code, copy) : riskBlockText(gap.code, copy);
+      const reason = gap.kind === 'intent' ? intentRefusalText(gap.code, copy, gap.refusal) : gap.kind === 'match' ? refusalText(gap.code, copy) : riskBlockText(gap.code, copy);
       return <>{bare ? reason : format('whyIntent.code', { id: id.toString(), reason })}</>;
     }
   }

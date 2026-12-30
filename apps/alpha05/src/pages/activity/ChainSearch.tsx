@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { positionTokenShortLabel } from '@vaipakam/lib/positionTokenId';
 import type { SupportedChain } from '../../chain/chains';
+import { statedKey } from '../../shared/activity/activity';
 import { kindKey } from '../../shared/activity/useWalletActivity';
 import {
   SEARCH_SPAN,
@@ -13,7 +14,7 @@ import {
   type ChainHit,
   type SearchState,
 } from '../../shared/activity/chainSearch';
-import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
+import { useCopy, type CopyAccess } from '../../shared/copy/useCopy';
 import { positionNftForDiamond } from '../../shared/positions/positionNft';
 import { clientFor } from '../../shared/reads/chainRead';
 import { rememberIds } from '../../shared/reads/rememberedIds';
@@ -212,7 +213,7 @@ function HitLine({ hit: h, chain, copy }: { hit: ChainHit; chain: SupportedChain
   const { text, format } = copy;
   const key = kindKey(h.kind);
   const line =
-    h.stated !== null ? text(`activity.stated.${h.kind}.${h.stated ? 'yes' : 'no'}` as CopyKey) : key === null ? format('activity.unknownKind', { kind: h.kind }) : text(key);
+    h.stated !== null ? text(statedKey(h.kind, h.stated)) : key === null ? format('activity.unknownKind', { kind: h.kind }) : text(key);
   return (
     <li className="card activity-row" data-kind={h.kind}>
       <p>

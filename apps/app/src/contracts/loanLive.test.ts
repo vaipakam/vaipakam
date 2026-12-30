@@ -11,6 +11,7 @@ import {
   lateFeeAt,
   loanEndTimeOf,
   offsetCompletionBoundOf,
+  readLoanLive,
   originalLoanEndTimeOf,
   pauseCreditOf,
   remainingInterestSecondsOf,
@@ -93,7 +94,7 @@ describe('refinanceWalletPullOf', () => {
   // #3042 — the new principal less its initiation fee pays the old lender
   // inside the accept, so the wallet pays only the rest of the payoff.
   // #3649 — the fee is term-scaled; at a 30-day request it is the base rate.
-  const lif = { requestAmount: 0n, lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50 }, termDays: 30 };
+  const lif = { requestAmount: 0n, lifTerms: { firstPeriodBps: 20, firstPeriodDays: 30, yearlyBps: 50, yearlyLimitBps: 10_000 }, termDays: 30 };
   const net = (amount: bigint) => amount - (amount * 20n) / 10_000n;
 
   it('is the payoff minus the net new principal (interest + initiation fee)', () => {
@@ -318,5 +319,35 @@ describe('the loan clock (#2808, D2 #668 / #935)', () => {
     expect(offsetCompletionBoundOf({ ...paused, pauseLog: [] } as LoanLive)).toBe(
       paused.principal + rate(30n * DAY),
     );
+  });
+});
+
+describe('readLoanLive', () => {
+  const clientWith = (ledger: unknown) =>
+    ({
+      getBlock: async () => ({ number: 9n, timestamp: 5_000n }),
+      readContract: async ({ functionName }: { functionName: string }) => {
+        if (functionName === 'getLoanDetails') return live;
+        if (functionName === 'getPauseIntervals') return [[], 0n];
+        if (functionName === 'getSequencerOutageWindow') return [0n, 0n];
+        if (functionName === 'getInterestLedger') {
+          if (ledger instanceof Error) throw ledger;
+          return ledger;
+        }
+        throw new Error(`unexpected read ${functionName}`);
+      },
+    }) as never;
+  const DIAMOND = `0x${'d1'.repeat(20)}` as const;
+
+  it('states the claim without the interest already paid, and that interest apart', async () => {
+    const read = await readLoanLive(clientWith([100n, 0n, 0n, [], 40n, 38n]), DIAMOND, 1);
+    expect(read.sellerClaimOnSale).toBe(60n);
+    expect(read.heldInterestOnSale).toBe(38n);
+  });
+
+  it('leaves both unknown when the ledger cannot be read', async () => {
+    const read = await readLoanLive(clientWith(new Error('no answer')), DIAMOND, 1);
+    expect(read.sellerClaimOnSale).toBeUndefined();
+    expect(read.heldInterestOnSale).toBeUndefined();
   });
 });

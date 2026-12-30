@@ -18,19 +18,22 @@ import { readCommitVault } from '../post/vaultCommit';
 import { deliverySplit, legVerdict, moved, openedLoan } from '../offers/acceptOutcome';
 import { acceptFigures, lenderFigures } from '../offers/model';
 import { readVault } from '../offers/reads';
-import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { exactTokenAmount, tokenAmount, useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { readTerms, termsUrl, type TermsState } from '../terms/terms';
+import { batchCall } from '../tx/batch';
 import { askAfter } from '../tx/simulate';
+import { createVaultCall } from '../vault/createVault';
 import { cleanUpLeg } from '../tx/cleanUp';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
+import { shownSettingsVersion } from '../tx/settingsVersion';
 import { stepWindow } from '../tx/deadline';
 import { ApprovalWindowChoice, useApprovalWindow } from '../tx/ApprovalWindow';
 import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
-import type { LegOutcome, TxPhase } from '../tx/outcome';
+import { missing, type LegOutcome, type TxPhase } from '../tx/outcome';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
@@ -38,8 +41,9 @@ import { erc20Pair, needFromAcceptCode, needFromRefusal, riskRefusalActor, type 
 import { signedFillCall, signedFillFrom } from '../desk/signedFill';
 import { sourceKey, type AcceptSource } from './acceptSource';
 import { RiskGate, RiskStepFlow } from '../risk/RiskAccessStep';
-import { acceptStampBound, changedBetween, isSaleTake, paid, promptCount, readAcceptReview, reviewBlockers, termMoved, type AcceptReview } from './acceptReview';
-import { saleCompleted } from './saleFacts';
+import { acceptStampBound, changedBetween, isSaleTake, makesVaultFor, paid, promptCount, readAcceptReview, reviewBlockers, termMoved, type AcceptReview } from './acceptReview';
+import { basketSigningRequest, basketTakeCall, signedBasketLegs } from './basketTake';
+import { saleCollateralAssets, saleCompleted, signedSaleCollateral } from './saleFacts';
 import { indexerPositionFlowReader } from '../offers/positionFlow';
 import { useWorldRail } from '../reads/world/WorldRailContext';
 import { acceptReceipt } from './receipt';
@@ -89,7 +93,7 @@ interface AcceptOfferProps {
  * the vault was credited and the collateral locked in it, for a lender what
  * left the wallet.
  */
-export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactOutcome = false, onClose, integrator = null }: AcceptOfferProps) {
+export function AcceptOffer({ flowKey, source, chain, own, meta: offerMeta, terms, compactOutcome = false, onClose, integrator = null }: AcceptOfferProps) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
@@ -105,6 +109,9 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
    *  on another's. */
   const subject = sourceKey(source);
   const [review, setReview] = useStoredValue<AcceptReview>(`${flowKey}:review`);
+  // A basket loan for sale holds assets its listing does not name.
+  const heldMeta = useTokenMeta(review?.sale ? saleCollateralAssets(review.sale.collateral) : []).data;
+  const meta = offerMeta === null || heldMeta === null ? offerMeta : { ...offerMeta, ...heldMeta };
   /** The review read the consent was given against (its `readAt`): a new
    *  read is a new set of figures, so the consent does not carry over. */
   const [consentFor, setConsentFor] = useStoredValue<number>(`${flowKey}:consent`);
@@ -168,10 +175,12 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
 
       // 1. The signed terms, built from the offer as stored. No chain effect.
       const block = await own.read((c) => c.getBlock({ blockTag: 'latest' }));
+      const settingsVersion = await shownSettingsVersion(own, diamond);
       const message = buildAcceptTerms(r.offer, {
         acceptor: account,
         linkedLoanId: r.linkedLoanId,
         riskTermsHash: r.riskTermsHash,
+        settingsVersion,
         nonce: freshNonce(),
         deadline: block.value.timestamp + BigInt(stepWindow('acceptOffer', approvalWindow.choice)),
         // #4734 — a due-by request's term is read at the chain's clock now.
@@ -184,9 +193,10 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
         // #4475 — a borrower signs the stamp the receipt showed as its bound.
         stampBound: acceptStampBound(r),
         // A sale take signs the running loan's principal, term and collateral
-        // floor, as reviewed (the protocol binds those to the loan).
+        // floor, as reviewed (the protocol binds those to the loan). A basket
+        // binds each asset beside these terms instead of one floor.
         ...(isSaleTake(r) && r.sale !== null
-          ? { sale: { principal: r.sale.principal, collateralAmount: r.sale.collateralAmount, durationDays: r.sale.durationDays } }
+          ? { sale: { principal: r.sale.principal, collateralAmount: signedSaleCollateral(r.sale), durationDays: r.sale.durationDays, dueAt: BigInt(r.sale.dueAt) } }
           : {}),
       });
       // #4734 — a due-by request whose next whole day passed since the
@@ -197,10 +207,11 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       // vault: the one the factory records, or the one the accept creates.
       const vault = (await own.read((c) => readCommitVault(c, diamond, account))).value;
       say(text('accept.stepSign'));
-      const signature = await signTypedDataFor(config, chain.chainId, {
-        account,
-        ...acceptSigningRequest(message, chain.chainId, vault),
-      });
+      const legs = isSaleTake(r) && r.sale !== null ? signedBasketLegs(r.sale.collateral) : null;
+      const signature =
+        legs === null
+          ? await signTypedDataFor(config, chain.chainId, { account, ...acceptSigningRequest(message, chain.chainId, vault) })
+          : await signTypedDataFor(config, chain.chainId, { account, ...basketSigningRequest(message, legs, chain.chainId, vault) });
 
       // 2. The approval, for exactly what is locked, when the wallet's
       //    current allowance does not cover it.
@@ -218,12 +229,17 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
         throw stopped('AcceptStopped', reason);
       };
 
-      // The call: `acceptOffer` for a stored offer, `acceptSignedOffer` for
-      // a signed order (the order, its maker's signature and these terms).
-      const call =
+      // The call: `acceptOffer` for a stored offer (`acceptBasketOffer` for
+      // a listed basket loan), `acceptSignedOffer` for a signed order (the
+      // order, its maker's signature and these terms).
+      const accept =
         r.source.kind === 'stored'
-          ? { abi: ACCEPT_ABI, functionName: 'acceptOffer' as const, args: [r.source.offerId, message, signature] as const }
+          ? legs !== null ? basketTakeCall(r.source.offerId, message, legs, signature) : { abi: ACCEPT_ABI, functionName: 'acceptOffer' as const, args: [r.source.offerId, message, signature] as const }
           : signedFillCall(r.source.order, message, signature);
+      // Where the borrower's side has no vault to receive the amount, it is
+      // made first, in the same transaction.
+      const newVault = makesVaultFor(r);
+      const call = newVault === null ? accept : batchCall([createVaultCall(newVault), accept]);
 
       // 3. The dry run with the real signature: the protocol's own verdict.
       const dry = await askAfter(own, since, (c, blockNumber) =>
@@ -312,7 +328,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
     if (vault === null) {
       legs.push({ status: 'unknown', label: shownLabel, reason: text('accept.vaultUnknown') });
     } else if (split === null || split.credited === 0n) {
-      legs.push({ status: 'not-done', label: shownLabel, reason: text('accept.receivedNone') });
+      legs.push(missing(shownLabel, text('accept.receivedNone')));
     } else if (opened && split.credited + split.back + split.fee === opened.principal) {
       setCredited(true);
       legs.push({
@@ -375,7 +391,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
         : {
             status: lv,
             label: lentLabel,
-            reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, f.principal) }),
+            reason: lent === 0n ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, f.principal) }),
           },
     );
     return legs;
@@ -388,7 +404,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
     const pay = r.preview.effectivePrincipal;
     const soldLabel = format('saleTake.legBought', { id: r.linkedLoanId.toString() });
     const legs: LegOutcome[] = [
-      saleCompleted(logs, diamond, r.linkedLoanId, account) ? { status: 'done', label: soldLabel } : { status: 'not-done', label: soldLabel, reason: text('saleTake.legMissing') },
+      saleCompleted(logs, diamond, r.linkedLoanId, account) ? { status: 'done', label: soldLabel } : missing(soldLabel, text('saleTake.legMissing')),
     ];
     const lent = moved(logs, lending, account, null);
     const lentLabel = format('saleTake.legPaid', { amount: amt(lending, pay) });
@@ -399,7 +415,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
         : {
             status: lv,
             label: lentLabel,
-            reason: lv === 'not-done' ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, pay) }),
+            reason: lent === 0n ? text('lendAccept.lentNone') : format('lendAccept.lentOther', { amount: exact(lending, lent), expected: exact(lending, pay) }),
           },
     );
     return legs;
@@ -410,8 +426,8 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
       setLoanId(opened.loanId);
       return { status: 'done', label: format(key, { id: opened.loanId.toString() }) };
     }
-    if (r.source.kind === 'signed') return { status: 'not-done', label: text('signedFill.legNoLoan'), reason: text('signedFill.noLoan') };
-    return { status: 'not-done', label: format('accept.legNoLoan', { id: r.source.offerId.toString() }), reason: text('accept.noLoan') };
+    if (r.source.kind === 'signed') return missing(text('signedFill.legNoLoan'), text('signedFill.noLoan'));
+    return missing(format('accept.legNoLoan', { id: r.source.offerId.toString() }), text('accept.noLoan'));
   };
 
   const mounted = useMounted();
@@ -439,7 +455,7 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
     sameSubject: (a, b) => sourceKey(a.source) === sourceKey(b.source),
     changed: (before, next) => changedBetween(before, next, copy) !== null,
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   // Open the review for this offer when the panel opens on it: a review
@@ -526,13 +542,13 @@ export function AcceptOffer({ flowKey, source, chain, own, meta, terms, compactO
   // The pair the step stands on: the protocol resolves a stored offer's,
   // and its preview of a signed fill names that fill's; without that
   // preview, a signed order's is its two ERC-20 legs, the only shape a fill
-  // takes.
+  // takes. A listed basket loan is several pairs: the one that blocks.
   const riskSource: PairSource =
     source.kind === 'stored'
-      ? { kind: 'offer', offerId: source.offerId }
+      ? review?.riskPair ? { kind: 'pair', pair: review.riskPair } : { kind: 'offer', offerId: source.offerId }
       : { kind: 'pair', pair: review?.riskPair ?? erc20Pair(source.order.order.lendingAsset as Hex, source.order.order.collateralAsset as Hex) };
   const symbol = (a: Hex) => meta?.[a.toLowerCase()]?.symbol ?? shortAddress(a);
-  const pairLabel = review ? format('risk.pairName', { lend: symbol(review.offer.lendingAsset), coll: symbol(review.offer.collateralAsset) }) : '';
+  const pairLabel = review ? format('risk.pairName', { lend: symbol(review.offer.lendingAsset), coll: symbol(review.riskPair?.collAsset ?? review.offer.collateralAsset) }) : '';
 
   const gate = review
     ? {

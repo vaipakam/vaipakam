@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BaseError, ContractFunctionRevertedError, type PublicClient } from 'viem';
+import { BaseError, ContractFunctionRevertedError, encodeFunctionResult, toFunctionSelector, type Abi, type AbiFunction, type PublicClient } from 'viem';
+import { ExitInstructionFacetABI } from '@vaipakam/contracts/abis';
 import { EXIT_FORM, readExitReview } from './exit';
 import { readRunGate } from './review';
 import { readSenderBar, senderBar } from './sender';
@@ -10,6 +11,9 @@ const ME = '0x00000000000000000000000000000000000000aa' as Hex;
 const ORACLE = '0x00000000000000000000000000000000000000ff' as Hex;
 const LEND = '0x0000000000000000000000000000000000000001' as Hex;
 const COLL = '0x0000000000000000000000000000000000000002' as Hex;
+
+const EXIT = ExitInstructionFacetABI as Abi;
+const PREVIEW_EXIT = EXIT.find((e) => e.type === 'function' && e.name === 'previewExit') as AbiFunction;
 
 const refusal = (functionName: string) => new BaseError('refused', { cause: new ContractFunctionRevertedError({ abi: [], functionName }) });
 
@@ -25,6 +29,11 @@ function chain(status: number, barred: boolean, answers: Record<string, unknown>
     return all[q.functionName];
   });
   const simulateContract = vi.fn(async (q: { functionName: string }) => {
+    // The close-out preview is a read made by a simulated call.
+    if (q.functionName === 'previewAsCloseOut' && answers.previewExit) {
+      const data = encodeFunctionResult({ abi: EXIT, functionName: 'previewExit', result: answers.previewExit } as never);
+      return { result: [{ ok: true, view_: toFunctionSelector(PREVIEW_EXIT), data }] };
+    }
     throw refusal(q.functionName);
   });
   const client = { readContract: read, simulateContract, getBlockNumber: async () => 9n, getBlock: async () => ({ timestamp: 1_000n }) } as unknown as PublicClient;
@@ -34,7 +43,7 @@ function chain(status: number, barred: boolean, answers: Record<string, unknown>
 
 /** A barred wallet's chain with an exit run due. */
 function exitChain(status: number) {
-  const preview = { set: true, due: true, skip: 0, form: 1, healthFactor: 1n, collateralToSell: 5n, minProceeds: 1n, debtToPay: 1n, calm: 0, waitOff: false, targetUsed: 0n, targetIsLtvCap: false, toleranceBps: 100, notBefore: 0n };
+  const preview = { set: true, due: true, skip: 0, form: 1, healthFactor: 1n, collateralToSell: 5n, minProceeds: 1n, debtToPay: 1n, calm: 0, waitOff: false, targetUsed: 0n, toleranceBps: 100, notBefore: 0n, onePriceSource: false };
   return chain(status, true, {
     getLoanDetails: { principalAsset: LEND, collateralAsset: COLL, assetType: 0, collateralAssetType: 0, status: 0 },
     borrowingOf: 3n,
@@ -81,13 +90,13 @@ describe('the reviews carry the bar', () => {
     expect((await readRunGate(chain(2, true).own, DIAMOND, { ...quote, step: 'default' })).senderBar).toBe('outage');
     const c = exitChain(2);
     expect((await readExitReview(c.own, DIAMOND, 7n, EXIT_FORM.Close, 'x', null)).senderBar).toBe('outage');
-    expect(c.simulateContract).not.toHaveBeenCalled();
+    expect(c.simulateContract.mock.calls.map(([q]) => q.functionName)).toEqual(['previewAsCloseOut']);
   });
   it('an exit run by a flagged wallet carries the bar and tries no route or dry run', async () => {
     const c = exitChain(1);
     const r = await readExitReview(c.own, DIAMOND, 7n, EXIT_FORM.Close, 'x', null);
     expect(r.senderBar).toBe('flagged');
     expect(r.quote.route).toBe('not-found');
-    expect(c.simulateContract).not.toHaveBeenCalled();
+    expect(c.simulateContract.mock.calls.map(([q]) => q.functionName)).toEqual(['previewAsCloseOut']);
   });
 });

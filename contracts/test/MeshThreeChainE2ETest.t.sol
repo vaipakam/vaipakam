@@ -315,7 +315,11 @@ contract MeshThreeChainE2ETest is Test {
         IDiamondCut(d).diamondCut(cuts, address(0), "");
 
         AccessControlFacet(d).initializeAccessControl();
+        // Opened as a test network opens, without the launch gate, which these
+        // hand-built Diamonds don't have and this suite is not about.
+        vm.chainId(84_532);
         AdminFacet(d).unpause();
+        vm.chainId(chainId);
 
         VPFIToken impl = new VPFIToken();
         VPFIToken token = VPFIToken(
@@ -1535,6 +1539,11 @@ contract MeshThreeChainE2ETest is Test {
         // the reward ledgers, not the delivery: stand in for the credit.
         vm.mockCall(
             arbD, abi.encodeWithSignature("vaultCreditFromDiamondERC20(address,address,uint256)"), ""
+        );
+        // The claim first makes the claimant's vault when there is none; stood in
+        // for as well, for the same reason.
+        vm.mockCall(
+            arbD, abi.encodeWithSignature("getOrCreateUserVault(address)", alice), abi.encode(makeAddr("aliceVault"))
         );
         vm.prank(alice);
         (uint256 paid,,) = RewardClaimFacet(arbD).claimInteractionRewards();

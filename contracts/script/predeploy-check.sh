@@ -344,6 +344,23 @@ else
   FAIL=1
 fi
 
+# ── 1d4b. Grace schedule guard ────────────────────────────────────────
+# An open loan keeps the grace schedule it opened with, so only the listed
+# sites may ask for the one in force now, and the number is written once.
+# Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d4b/4] grace schedule guard"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-grace-schedule.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ grace schedule guard failed — look a loan's grace up by its own" >&2
+  echo "    number, or list the site with its reason (see above)" >&2
+  FAIL=1
+fi
+
 # ── 1d5. Lender-side store writer guard ───────────────────────────────
 # What a loan's lender side receives rests in two stores (heldForLender,
 # lenderClaims), written only inside LibLenderSide, which books an open
@@ -359,6 +376,40 @@ elif node "$SCRIPT_DIR/check-lender-side-writer.mjs"; then
 else
   echo "  ✗ lender-side store writer guard failed — add to and take from" >&2
   echo "    heldForLender / lenderClaims only through LibLenderSide (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d5a. Vault creation guard ─────────────────────────────────────────
+# A user vault is made in one function, which refuses to make a payee's: a
+# payment for a wallet without one is held or refused (VLT-034, #4302). Same
+# AST artifacts as 1d.
+echo
+echo "[predeploy 1d5a/4] vault creation guard (#4302)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-vault-creation.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ vault creation guard failed — reach a vault only through" >&2
+  echo "    LibFacet.vaultOf (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d5b. Wallet-list walk guard ───────────────────────────────────────
+# A wallet's list can be made longer by somebody else, so no step walks one:
+# a liquidation or a default must cost the same for every holder. Same AST
+# artifacts as 1d.
+echo
+echo "[predeploy 1d5b/4] wallet-list walk guard"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-wallet-list-walks.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ wallet-list walk guard failed — ask the flag beside the list" >&2
+  echo "    (LibUserLoans) or page through it (see above)" >&2
   FAIL=1
 fi
 
@@ -395,6 +446,24 @@ elif node "$SCRIPT_DIR/check-loan-accrual-writer.mjs"; then
 else
   echo "  ✗ loan accrual writer guard failed — restart the accrual through" >&2
   echo "    LibInterestLedger.restartAccrual (see above)" >&2
+  FAIL=1
+fi
+
+# ── 1d6b. Loan fee record guard ───────────────────────────────────────
+# An open loan's fees are its own record, and a fee level that is waiting is
+# never read as the one that applies. So the record is written only by
+# LibLoanFees, from its listed steps, and the stored levels are named only in
+# LibFeeLevels (#4525). Same AST artifacts as 1d.
+echo
+echo "[predeploy 1d6b/4] loan fee record guard (#4525)"
+if [ "$BUILD_OK" -ne 1 ] || [ ! -d "$SCRIPT_DIR/../out-measured-delivery" ]; then
+  echo "  ✗ skipped — no AST artifacts to read (step 1 or 1c failed)" >&2
+  FAIL=1
+elif node "$SCRIPT_DIR/check-loan-fees-writer.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ loan fee record guard failed — go through LibLoanFees or" >&2
+  echo "    LibFeeLevels (see above)" >&2
   FAIL=1
 fi
 
@@ -618,6 +687,19 @@ elif node "$SCRIPT_DIR/error-raisers.mjs" --check; then
 else
   echo "  ✗ error raisers are stale — run node contracts/script/error-raisers.mjs," >&2
   echo "    then node packages/contracts/scripts/build-error-catalogue.mjs (or the ABI export)" >&2
+  FAIL=1
+fi
+
+# ── 1f1. Basket steps (#4537) ─────────────────────────────────────────
+# Every entry whose code can refuse a basket has a recorded decision. Reads
+# the raisers map the step above just held to the source.
+echo
+echo "[predeploy 1f1/4] basket steps (#4537)"
+if node "$SCRIPT_DIR/check-basket-steps.mjs"; then
+  : # the script prints its own lines
+else
+  echo "  ✗ basket steps — decide what each entry named above does on a basket" >&2
+  echo "    loan, and record it in contracts/basket-steps.json" >&2
   FAIL=1
 fi
 
@@ -1509,8 +1591,8 @@ fi
 #
 # What actually settles the question needs no parsing at all, and IT NOW EXISTS
 # (#1800): `DeployDiamond` Step 7b reads back the artifact the run just wrote and
-# requires every address `facetAddresses()` reports — plus `diamondCutFacet`,
-# which the Diamond's constructor installs outside that enumeration — to appear
+# requires every address `facetAddresses()` reports, the
+# `diamondCutFacet` the Diamond's constructor installs included, to appear
 # under some `.facets.*` key. It does not care how a registration is spelled,
 # which function hosts it, what guards it, or which writer performed it.
 #

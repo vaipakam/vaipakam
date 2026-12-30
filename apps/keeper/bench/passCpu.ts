@@ -104,7 +104,6 @@ function makeEnv(): Env {
     SANCTIONS_FLAG_REFRESH_ENABLED: 'true',
     PLEDGE_SHORT_ALERT_ENABLED: 'true',
     PLEDGE_COUNT_ENABLED: 'true',
-    MATCH_AVAILABILITY_ENABLED: 'true',
     KEEPER_PRIVATE_KEY:
       '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
     // The agent's keeper route (#1722): watcher and preGrace post every

@@ -164,19 +164,22 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
   const { account, coin, id, amount: max } = funds,
     release = id !== undefined
   const [input, set] = useState(release || preview !== undefined ? exact(max) : ''),
+    [acceptShort,confirmShort] = useState(false),
     [expected, review] = useState<bigint | undefined>(preview),
     [busy, wait] = useState(false),
     [msg, status] = useState(''),
     [hash, track] = useState<Hex>()
   const amount = parse(input),
     invalid = !amount || amount > max
+  const short = !release && expected !== undefined && expected > 0n && expected < amount
   async function run() {
-    if (invalid || busy || hash) return
+    if (invalid || busy || hash || (short && !acceptShort)) return
     wait(true)
     status('Checking availability…')
     let submitted = false
     try {
       if (expected === undefined) {
+        confirmShort(false)
         review(await estimate({ ...funds, amount }))
         status('')
       } else {
@@ -251,6 +254,7 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
             <br />
             {account}
           </p>
+          {!release && expected === 0n && <p className="destination">{txText('Release requires the full amount to arrive. A token that deducts a transfer fee can block release.')}</p>}
           {expected !== undefined && (
             <>
               <FundFlow amount={exact(amount)+' '+coin} from={release?'Queued payout':'Your vault'} to="Requested wallet"
@@ -269,7 +273,11 @@ export function Transfer({ funds, close, preview }: { funds: Funds; close: () =>
               </button>{' '}
             </>
           )}
-          <button className="primary" disabled={busy || invalid} onClick={run}>
+          {short && <label className="check risk">
+            <input type="checkbox" checked={acceptShort} disabled={busy} onChange={e=>confirmShort(e.target.checked)}/>
+            {txText('This token deducts a transfer fee. I accept this minimum')} · {exact(expected)} {coin}
+          </label>}
+          <button className="primary" disabled={busy || invalid || (short && !acceptShort)} onClick={run}>
             {expected === undefined ? txText('Check and review') : txText(release ? 'Confirm release' : 'Confirm withdrawal')}
           </button>
         </>

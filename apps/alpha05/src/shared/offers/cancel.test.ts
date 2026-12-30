@@ -1,8 +1,10 @@
+import type { OfferCollateral, SingleCollateral } from './offerCollateral';
 import { describe, expect, it } from 'vitest';
 import { encodeAbiParameters, encodeEventTopics, type Abi, type Log } from 'viem';
 import { OfferCancelFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
 import {
   CANCEL_COOLDOWN_SECONDS,
+  cancelStep,
   cancelBlockers,
   cancelChanged,
   cancelReceipt,
@@ -10,9 +12,10 @@ import {
   cooldownEnds,
   isExpired,
   measureCancel,
-  refundLeg,
+  refundLegs,
   type CancelFacts,
   type CancelOffer,
+  type CancelOfferBase,
   type CancelReview,
   type CancelWords,
 } from './cancel';
@@ -42,7 +45,7 @@ const PROTECTED = {
   controller: '0x0000000000000000000000000000000000000000' as const,
 };
 
-function offer(p: Partial<CancelOffer> = {}): CancelOffer {
+function offer(p: Partial<CancelOfferBase & SingleCollateral> | (Partial<CancelOfferBase> & OfferCollateral) = {}): CancelOffer {
   return {
     id: 9n,
     creator: ME,
@@ -51,6 +54,7 @@ function offer(p: Partial<CancelOffer> = {}): CancelOffer {
     offerType: 0,
     accepted: false,
     assetType: 0,
+    collateralKind: 'single',
     collateralAssetType: 0,
     lendingAsset: TOKEN,
     amount: 100n,
@@ -62,7 +66,7 @@ function offer(p: Partial<CancelOffer> = {}): CancelOffer {
     prepayAsset: TOKEN,
     collateralAsset: COLL,
     collateralAmount: 50n,
-    collateralAmountMax: 0n,
+    collateralAmountMax: 50n,
     collateralAmountFilled: 0n,
     collateralTokenId: 0n,
     collateralQuantity: 0n,
@@ -71,7 +75,7 @@ function offer(p: Partial<CancelOffer> = {}): CancelOffer {
     refinanceCarryOver: false,
     rentalBufferBpsAtCreate: 500,
     ...p,
-  };
+  } as CancelOffer;
 }
 
 function review(o: CancelOffer | null, p: Partial<CancelFacts> = {}, r: Partial<CancelReview> = {}): CancelReview {
@@ -124,11 +128,11 @@ describe('expiry and cool-down', () => {
     expect(isExpired(offer({ expiresAt: BigInt(NOW) }), NOW)).toBe(true);
     expect(isExpired(offer({ expiresAt: BigInt(NOW + 1) }), NOW)).toBe(false);
   });
-  it('binds the cool-down only to an unfilled, unexpired offer in its first five minutes', () => {
-    const fresh = offer({ createdAt: BigInt(NOW - 10) });
-    expect(cooldownEnds(fresh, NOW)).toBe(NOW - 10 + CANCEL_COOLDOWN_SECONDS);
-    expect(cooldownEnds(offer({ createdAt: BigInt(NOW - 10), amountFilled: 1n }), NOW)).toBeNull();
-    expect(cooldownEnds(offer({ createdAt: BigInt(NOW - 10), expiresAt: BigInt(NOW) }), NOW)).toBeNull();
+  it('binds the cool-down only to an unfilled, unexpired offer in its first seconds', () => {
+    const fresh = offer({ createdAt: BigInt(NOW - 2) });
+    expect(cooldownEnds(fresh, NOW)).toBe(NOW - 2 + CANCEL_COOLDOWN_SECONDS);
+    expect(cooldownEnds(offer({ createdAt: BigInt(NOW - 2), amountFilled: 1n }), NOW)).toBeNull();
+    expect(cooldownEnds(offer({ createdAt: BigInt(NOW - 2), expiresAt: BigInt(NOW) }), NOW)).toBeNull();
     expect(cooldownEnds(offer({ createdAt: BigInt(NOW - CANCEL_COOLDOWN_SECONDS) }), NOW)).toBeNull();
   });
 });
@@ -138,7 +142,7 @@ describe('cancelBlockers', () => {
     expect(cancelBlockers(review(offer()), ME, copy)).toEqual([]);
   });
   it('#4245 — holds a fresh offer for the cool-down, unless its route is dead', () => {
-    const fresh = offer({ createdAt: BigInt(NOW - 10) });
+    const fresh = offer({ createdAt: BigInt(NOW - 2) });
     expect(cancelBlockers(review(fresh), ME, copy)[0]).toMatch(/^offerCancel\.cooldown/);
     expect(cancelBlockers(review(fresh, { routeDead: false }), ME, copy)[0]).toMatch(/^offerCancel\.cooldown/);
     expect(cancelBlockers(review(fresh, { routeDead: true }), ME, copy)).toEqual([]);
@@ -150,7 +154,9 @@ describe('cancelBlockers', () => {
     expect(cancelBlockers(review(offer(), { state: 'unknown' }), ME, copy)).toEqual(['offerCancel.unread']);
   });
   it('closes during a pause and says when the pause is unread', () => {
-    expect(cancelBlockers(review(offer(), { paused: true }), ME, copy)).toEqual(['offerCancel.paused']);
+    // During a pause the review closes the offer instead of cancelling it.
+    expect(cancelBlockers(review(offer(), { paused: true }), ME, copy)).toEqual([]);
+    expect(cancelBlockers(review(offer({ expiresAt: 1n }), { paused: true }), ME, copy)).toEqual(['offerCancel.pausedEnded']);
     expect(cancelBlockers(review(offer(), { paused: null }), ME, copy)).toEqual(['offerCancel.pauseUnread']);
   });
   it('leaves who may cancel to the dry run, never to the creator', () => {
@@ -158,7 +164,7 @@ describe('cancelBlockers', () => {
     expect(cancelBlockers(review(offer({ expiresAt: BigInt(NOW - 1) }), { state: 'expired' }), OTHER, copy)).toEqual([]);
   });
   it('names the time the cool-down ends', () => {
-    const [b] = cancelBlockers(review(offer({ createdAt: BigInt(NOW - 10) })), ME, copy);
+    const [b] = cancelBlockers(review(offer({ createdAt: BigInt(NOW - 2) })), ME, copy);
     expect(b).toMatch(/^offerCancel\.cooldown:/);
   });
   it('stops on a refused or unread dry run', () => {
@@ -248,6 +254,20 @@ describe('cancelReceipt', () => {
   });
 });
 
+describe('during a pause', () => {
+  it('closes the offer, returns nothing now, and reads the closing back', () => {
+    const r = review(offer(), { paused: true });
+    expect([cancelStep({ paused: true }), cancelStep({ paused: false })]).toEqual(['closeOfferInPause', 'cancelOffer']);
+    const receipt = cancelReceipt(r, ME, words, copy);
+    expect(receipt.title).toBe('offerCancel.closeTitle');
+    expect(receipt.rows.find((x) => x.label === 'offerCancel.rowReturns')?.value).toEqual({ kind: 'text', text: 'offerCancel.closeReturns' });
+    expect(measureCancel(r, [cancelledLog(r.offerId, ME)], DIAMOND, ME, words, copy)[0]?.status).toBe('unknown');
+    const topics = encodeEventTopics({ abi: OfferCancelFacetABI as Abi, eventName: 'OfferClosedInPause', args: { offerId: r.offerId, holder: ME, by: ME } });
+    const log = { address: DIAMOND, topics, data: `0x${'0'.repeat(63)}1` } as unknown as Log;
+    expect(measureCancel(r, [log], DIAMOND, ME, words, copy)).toEqual([{ status: 'done', label: expect.stringContaining('offerCancel.legClosed') }]);
+  });
+});
+
 function cancelledLog(offerId: bigint, creator: Hex): Log {
   const topics = encodeEventTopics({ abi: OfferCancelFacetABI as Abi, eventName: 'OfferCanceled', args: { offerId, creator } });
   return { address: DIAMOND, topics, data: '0x' } as unknown as Log;
@@ -288,7 +308,7 @@ describe('measureCancel', () => {
   it('reports no cancel when the logs record none', () => {
     const legs = measureCancel(review(offer()), [], DIAMOND, ME, words, copy);
     expect(legs).toHaveLength(1);
-    expect(legs[0]!.status).toBe('not-done');
+    expect(legs[0]!.status).toBe('unknown');
   });
   it('measures the return the protocol freed in the creator’s vault against the review', () => {
     const legs = measureCancel(review(offer()), [cancelledLog(9n, ME), outflowLog(ME, TOKEN, 100n)], DIAMOND, ME, words, copy);
@@ -300,11 +320,11 @@ describe('measureCancel', () => {
     expect(short[1]!.status).toBe('unknown');
     expect((short[1] as { reason?: string }).reason).toMatch(/^payout\.freedOther:/);
     const none = measureCancel(review(offer()), [cancelledLog(9n, ME)], DIAMOND, ME, words, copy);
-    expect(none[1]!.status).toBe('not-done');
+    expect(none[1]!.status).toBe('unknown');
   });
   it('ignores a record for another offer, another class or another owner', () => {
     const logs = [cancelledLog(9n, ME), outflowLog(ME, TOKEN, 100n, { ref: 8n }), outflowLog(ME, TOKEN, 100n, { class_: 2 }), outflowLog(OTHER, TOKEN, 100n)];
-    expect(measureCancel(review(offer()), logs, DIAMOND, ME, words, copy)[1]!.status).toBe('not-done');
+    expect(measureCancel(review(offer()), logs, DIAMOND, ME, words, copy)[1]!.status).toBe('unknown');
   });
   it('measures a refund the protocol released in the creator’s own vault (a refinance request)', () => {
     const legs = measureCancel(review(offer()), [cancelledLog(9n, ME), outflowLog(ME, TOKEN, 100n, { class_: 19 })], DIAMOND, ME, words, copy);
@@ -326,7 +346,7 @@ describe('measureCancel', () => {
     expect(short[1]!.status).toBe('unknown');
     // Another offer's hold is not this one's.
     const other = measureCancel(review(o, { state: 'expired' }), [cancelledLog(9n, OTHER), heldLog(8n, HOLDER, TOKEN, 100n)], DIAMOND, ME, words, copy);
-    expect(other[1]!.status).toBe('not-done');
+    expect(other[1]!.status).toBe('unknown');
   });
   it('names the holder’s vault when the return left the creator’s own', () => {
     const HOLDER_VAULT = '0x00000000000000000000000000000000000000f2' as Hex;
@@ -358,18 +378,18 @@ describe('measureCancel', () => {
   });
 });
 
-describe('refundLeg', () => {
+describe('refundLegs', () => {
   it('measures the asset the offer itself can return when the refund was not sized', () => {
     const measured = { kind: 'measured', why: 'linked' } as const;
-    expect(refundLeg(offer(), measured)).toEqual({ kind: 'erc20', asset: TOKEN });
-    expect(refundLeg(offer({ assetType: 2, lendingAsset: NFT, tokenId: 4n }), measured)).toEqual({ kind: 'nft', asset: NFT, assetType: 2, tokenId: 4n });
-    expect(refundLeg(offer({ offerType: 1 }), measured)).toEqual({ kind: 'erc20', asset: COLL });
-    expect(refundLeg(offer({ offerType: 1, collateralAssetType: 1, collateralAsset: NFT, collateralTokenId: 7n }), measured)).toEqual({
+    expect(refundLegs(offer(), measured)).toEqual([{ leg: { kind: 'erc20', asset: TOKEN }, expected: null }]);
+    expect(refundLegs(offer({ assetType: 2, lendingAsset: NFT, tokenId: 4n }), measured)).toEqual([{ leg: { kind: 'nft', asset: NFT, assetType: 2, tokenId: 4n }, expected: null }]);
+    expect(refundLegs(offer({ offerType: 1 }), measured)).toEqual([{ leg: { kind: 'erc20', asset: COLL }, expected: null }]);
+    expect(refundLegs(offer({ offerType: 1, collateralAssetType: 1, collateralAsset: NFT, collateralTokenId: 7n }), measured)).toEqual([{ leg: {
       kind: 'nft',
       asset: NFT,
       assetType: 1,
       tokenId: 7n,
-    });
-    expect(refundLeg(offer({ offerType: 1, assetType: 1 }), measured)).toEqual({ kind: 'erc20', asset: TOKEN });
+    }, expected: null }]);
+    expect(refundLegs(offer({ offerType: 1, assetType: 1 }), measured)).toEqual([{ leg: { kind: 'erc20', asset: TOKEN }, expected: null }]);
   });
 });

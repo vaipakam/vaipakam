@@ -80,6 +80,18 @@ library LibBasketAcceptTerms {
         );
     }
 
+    /// @notice Refuse legs that are no basket: the one basket shape
+    ///         ({LibLoanCollateral.requireBasketShape}), and an amount on every
+    ///         leg. Asked before the acceptor's vault is.
+    function requireShape(CollateralLeg[] memory legs, address lendingAsset) internal pure {
+        LibVaipakam.BasketLeg[] memory shape = new LibVaipakam.BasketLeg[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].amount == 0) revert LibLoanCollateral.BasketLegsInvalid();
+            shape[i].asset = legs[i].asset;
+        }
+        LibLoanCollateral.requireBasketShape(shape, lendingAsset);
+    }
+
     /// @notice The struct hash of the acceptor's commitment for `b`.
     function commitmentHash(BasketAcceptTerms memory b) internal pure returns (bytes32) {
         return T.structHash(T.KIND_BASKET_ACCEPT, commitmentTerms(b));

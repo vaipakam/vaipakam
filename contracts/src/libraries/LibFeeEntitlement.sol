@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "./LibFeeLevels.sol";
 import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibDepositoryLedger} from "./LibDepositoryLedger.sol";
 import {LibVaultOutflow} from "./LibVaultOutflow.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibCarried} from "./LibCarried.sol";
@@ -72,8 +74,8 @@ library LibFeeEntitlement {
         // already base × term-in-years × K, linear in the term, and the term
         // rate would scale it with the term twice (design thread decision
         // 2026-11-16; `FeeLevelsDesign.md` §5). Do not switch it.
-        uint256 baseLifTokenWei = (principal *
-            LibVaipakam.cfgLoanInitiationFeeBps()) / LibVaipakam.BASIS_POINTS;
+        (uint256 baseRateBps,,,) = LibFeeLevels.openingFee();
+        uint256 baseLifTokenWei = (principal * baseRateBps) / LibVaipakam.BASIS_POINTS;
         (uint256 baseLifNumeraire18, bool feedOk) = lifToNumeraire18(
             lendingAsset,
             baseLifTokenWei
@@ -197,6 +199,7 @@ library LibFeeEntitlement {
         if (!LibVaultOutflow.tryToDiamond(party, vpfi, cStar, loanId, OutflowReason.RECYCLE)) {
             revert FeeEntitlementFullOptInFailed(party);
         }
+        LibDepositoryLedger.capAtFree(party, vpfi);
         LibVpfiRecycle.creditFullTariff(loanId, cStar, balanceBefore);
         return (LibVaipakam.FeeEntitlementMode.Full, cStar);
     }

@@ -8,6 +8,8 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {ERC1155RentableMock} from "./mocks/ERC1155RentableMock.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title OfferShapeParityTest
@@ -170,5 +172,100 @@ contract OfferShapeParityTest is SetupTest {
         vm.prank(lender);
         OfferMutateFacet(address(diamond)).setOfferAmount(id, 100 ether, 1000 ether, type(uint64).max);
         assertEq(OfferCancelFacet(address(diamond)).getOffer(id).amount, 100 ether, "range edit kept");
+    }
+
+    // ─── An ERC-1155 offer states at least one unit ────────────────────────
+
+    uint256 private constant TOKEN_1155 = 4;
+
+    /// @dev An offer against `units` of an ERC-1155 token as collateral.
+    function _nftCollateral(LibVaipakam.OfferType side, address token, uint256 units)
+        internal
+        view
+        returns (LibVaipakam.CreateOfferParams memory p)
+    {
+        p = _params(side, LibVaipakam.FillMode.Partial, 1000 ether, 1000 ether, 0, 0);
+        p.collateralAsset = token;
+        p.collateralAssetType = LibVaipakam.AssetType.ERC1155;
+        p.collateralTokenId = TOKEN_1155;
+        p.collateralQuantity = units;
+    }
+
+    /// @dev An offer to rent out `units` of an ERC-1155 token.
+    function _rental(address token, uint256 units) internal view returns (LibVaipakam.CreateOfferParams memory p) {
+        p = _params(LibVaipakam.OfferType.Lender, LibVaipakam.FillMode.Partial, 10 ether, 10 ether, 0, 0);
+        p.lendingAsset = token;
+        p.assetType = LibVaipakam.AssetType.ERC1155;
+        p.tokenId = TOKEN_1155;
+        p.quantity = units;
+        p.interestRateBps = 0;
+        p.interestRateBpsMax = 0;
+        p.prepayAsset = mockERC20;
+        p.collateralAsset = address(0);
+    }
+
+    /// @dev A fresh ERC-1155 token, 10 units with `owner`, and the Diamond
+    ///      approved to take them.
+    function _token1155(address owner) internal returns (address token) {
+        token = address(new ERC1155RentableMock());
+        mockOracleLiquidity(token, LibVaipakam.LiquidityStatus.Illiquid);
+        ERC1155RentableMock(token).mint(owner, TOKEN_1155, 10);
+        vm.prank(owner);
+        ERC1155RentableMock(token).setApprovalForAll(address(diamond), true);
+    }
+
+    function _post(address who, LibVaipakam.CreateOfferParams memory p) internal returns (uint256) {
+        vm.prank(who);
+        return LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+    }
+
+    function test_create_erc1155CollateralOfZeroUnits_refused() public {
+        address token = _token1155(borrower);
+        LibVaipakam.CreateOfferParams memory p = _nftCollateral(LibVaipakam.OfferType.Lender, token, 0);
+        vm.prank(lender);
+        vm.expectRevert(LibOfferShape.CollateralQuantityMustBePositive.selector);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+
+        p = _nftCollateral(LibVaipakam.OfferType.Borrower, token, 0);
+        vm.prank(borrower);
+        vm.expectRevert(LibOfferShape.CollateralQuantityMustBePositive.selector);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+    }
+
+    function test_create_erc1155CollateralOfOneUnit_posts() public {
+        address token = _token1155(borrower);
+        uint256 id = _post(borrower, _nftCollateral(LibVaipakam.OfferType.Borrower, token, 1));
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(id).collateralQuantity, 1, "one unit");
+        id = _post(lender, _nftCollateral(LibVaipakam.OfferType.Lender, token, 1));
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(id).collateralQuantity, 1, "one unit asked");
+    }
+
+    function test_create_rentalOfZeroUnits_refused() public {
+        address token = _token1155(lender);
+        LibVaipakam.CreateOfferParams memory p = _rental(token, 0);
+        vm.prank(lender);
+        vm.expectRevert(LibOfferShape.RentalQuantityMustBePositive.selector);
+        LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+    }
+
+    function test_create_rentalOfOneUnit_posts() public {
+        address token = _token1155(lender);
+        uint256 id = _post(lender, _rental(token, 1));
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(id).quantity, 1, "one unit");
+    }
+
+    /// @dev An edit of the collateral asks the same rule. No edit changes the units, so the
+    ///      stored figure is set here.
+    function test_edit_erc1155CollateralOfZeroUnits_refused() public {
+        address token = _token1155(borrower);
+        LibTestStorageSlots.startRecording();
+        uint256 id = _post(lender, _nftCollateral(LibVaipakam.OfferType.Lender, token, 7_771));
+        bytes32 slot = LibTestStorageSlots.writtenSlot(address(diamond), 0, 256, 7_771);
+        vm.prank(lender);
+        OfferMutateFacet(address(diamond)).setOfferCollateral(id, 0, 0, type(uint64).max);
+        vm.store(address(diamond), slot, 0);
+        vm.prank(lender);
+        vm.expectRevert(LibOfferShape.CollateralQuantityMustBePositive.selector);
+        OfferMutateFacet(address(diamond)).setOfferCollateral(id, 0, 0, type(uint64).max);
     }
 }

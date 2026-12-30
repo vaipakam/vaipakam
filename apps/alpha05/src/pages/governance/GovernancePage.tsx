@@ -92,7 +92,7 @@ export function GovernanceView({
             </ol>
           </>
         )}
-        <p className="tier-a">{text('governance.noExpiry')}</p>
+        <p className="tier-a">{text('governance.lapses')}</p>
       </>
     );
   }
@@ -124,19 +124,31 @@ function OperationCard({
   // The timelock's own `ready` flag was read at the queue's block; a clock
   // that has since passed the time reads as elapsed too. An operation with a
   // predecessor runs only once that one has, so the wait alone is not enough.
+  // A void one can never run, so it states that and no time.
   const d = op.details;
+  // Past its last moment the timelock refuses to run it, whatever its wait.
+  const lapsesAt = Number(op.lapsesAt);
+  const lapsed = op.lapsed || nowSec > lapsesAt;
   const elapsed = op.ready || eta <= nowSec;
-  const waitsOnPredecessor = d.kind === 'proved' && d.predecessorDone === false;
-  const runnable = elapsed && !waitsOnPredecessor;
+  const runnable = elapsed && !lapsed && op.predecessorDone !== false;
   return (
     <li className="card governance-op" data-testid="governance-op">
       <h2>{format('governance.opTitle', { n: String(n) })}</h2>
-      <p className="tier-b" data-testid="governance-op-when">
-        {runnable ? text('governance.opReady') : elapsed ? null : format('governance.opWaiting', { time: formatUtc(op.eta), left: formatSpan(eta - nowSec) })}
+      <p className={op.isVoid ? 'tier-a' : 'tier-b'} data-testid="governance-op-when">
+        {op.isVoid
+          ? text('governance.opVoid')
+          : lapsed
+            ? format('governance.opLapsed', { time: formatUtc(op.lapsesAt) })
+            : runnable
+              ? text('governance.opReady')
+              : elapsed
+                ? null
+                : format('governance.opWaiting', { time: formatUtc(op.eta), left: formatSpan(eta - nowSec) })}
       </p>
-      {d.kind === 'proved' && d.predecessorDone !== null && (
-        <p className={d.predecessorDone ? 'tier-b' : 'tier-a'} data-testid="governance-op-after">
-          {format(d.predecessorDone ? 'governance.opAfterDone' : 'governance.opAfter', { id: d.predecessor })}
+      {!op.isVoid && !lapsed && <p className="tier-b">{format('governance.opLapses', { time: formatUtc(op.lapsesAt) })}</p>}
+      {!op.isVoid && !lapsed && op.predecessor !== null && (
+        <p className={op.predecessorDone ? 'tier-b' : 'tier-a'} data-testid="governance-op-after">
+          {format(op.predecessorDone ? 'governance.opAfterDone' : 'governance.opAfter', { id: op.predecessor })}
         </p>
       )}
       {d.kind === 'proved' ? (
@@ -210,13 +222,29 @@ function CallLine({ call, chain }: { call: DescribedCall; chain: SupportedChain 
       });
       break;
     case 'delay':
-      line = format('governance.action.delay', { delay: formatSpan(Number(a.newDelay)) });
+      line = format(a.wait === 'standard' ? 'governance.action.delayStandard' : 'governance.action.delayRestart', { delay: formatSpan(Number(a.newDelay)) });
       break;
     case 'pause':
       line = format('governance.action.pause', { target });
       break;
     case 'unpause':
-      line = format('governance.action.unpause', { target });
+      line =
+        a.pause === null
+          ? format('governance.action.unpause', { target: a.asset ? format('governance.target.assetOn', { asset: a.asset, target }) : target })
+          : format('governance.action.unpauseTied', {
+              target: a.asset ? format('governance.target.assetOn', { asset: a.asset, target }) : target,
+              pause: a.pause.toString(),
+            });
+      break;
+    case 'restart-feature':
+      line = format('governance.action.restartFeature', {
+        feature: format(`governance.feature.${a.feature}`, { venue: a.subject ?? '' }),
+        target,
+        stop: a.stops.toString(),
+      });
+      break;
+    case 'reopen-network':
+      line = format('governance.action.reopenNetwork', { target, closing: a.closing.toString() });
       break;
     case 'ownership':
       line = /^0x0{40}$/i.test(a.newOwner)

@@ -279,16 +279,15 @@ contract AcceptRangedOfferTest is SetupTest {
             "direct-accept does NOT update amountFilled (terminal via accepted=true)"
         );
 
-        // Borrower vault credit - net of the 0.2% LIF (rev-8 freeze,
-        // #1352) that the HoldOnly path charges in full when the borrower
-        // hasn't staked VPFI (default SetupTest harness). 10_000 * 20 /
-        // 10000 = 20 LIF (99% treasury / 1% matcher kickback per the
-        // Phase 1 split). Borrower nets 9_980 of the 10k principal, in
-        // their vault (#3480); the wallet does not move.
+        // Borrower vault credit - net of the LIF for 30 days (the yearly
+        // limit of 1.2%, by the day: 10_000 * 1.2% * 30 / 365 = 9), charged
+        // in full when the borrower hasn't staked VPFI (default SetupTest
+        // harness). Borrower nets 9_991 of the 10k principal, in their
+        // vault (#3480); the wallet does not move.
         assertEq(
             ERC20(mockERC20).balanceOf(_borrowerVault()),
-            borrowerVaultBefore + 9_980,
-            "borrower vault nets 9980 = effectivePrincipal (10k) - LIF (20)"
+            borrowerVaultBefore + 9_991,
+            "borrower vault nets 9991 = effectivePrincipal (10k) - LIF (9: 30 days at 1.2% a year)"
         );
         assertEq(ERC20(mockERC20).balanceOf(borrower), borrowerWalletBefore, "borrower wallet unchanged");
     }
@@ -360,12 +359,12 @@ contract AcceptRangedOfferTest is SetupTest {
             "lender wallet down by the 1k principal"
         );
         // Borrower's vault - credited by the 1k principal net of LIF
-        // (20 BPS = 2, rev-8 freeze #1352); the wallet does not move
+        // (30 days: 0.98, rounded down to 0); the wallet does not move
         // (#3480). See scenario 1's note for the LIF semantic.
         assertEq(
             ERC20(mockERC20).balanceOf(_borrowerVault()),
-            borrowerVaultBefore + 998,
-            "borrower vault nets 998 = effectivePrincipal (1k) - LIF (2)"
+            borrowerVaultBefore + 1_000,
+            "borrower vault nets 1000 = effectivePrincipal (1k) - LIF (under one unit)"
         );
         assertEq(ERC20(mockERC20).balanceOf(borrower), borrowerWalletBefore, "borrower wallet unchanged");
 
@@ -549,8 +548,8 @@ contract AcceptRangedOfferTest is SetupTest {
         );
         assertEq(
             ERC20(mockERC20).balanceOf(_borrowerVault()),
-            borrowerVaultBefore + 4_990,
-            "borrower vault nets 4_990 = principal 5k - LIF (10, 20 BPS rev-8 #1352) - single-value path unchanged from #183"
+            borrowerVaultBefore + 4_996,
+            "borrower vault nets 4_996 = principal 5k - LIF (4: 30 days at 1.2% a year) - single-value path unchanged from #183"
         );
         assertEq(ERC20(mockERC20).balanceOf(borrower), borrowerWalletBefore, "borrower wallet unchanged");
     }

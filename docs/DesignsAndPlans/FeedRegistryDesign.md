@@ -93,7 +93,13 @@ names it unchecked, with a reason, for the whole wait, and the asset shows
 it as unchecked afterwards. A proposer cannot set the check aside.
 
 The contract cannot prove which token a pair name means. That is the binding,
-section 5.
+section 5. Nor can it prove that a feed is Chainlink's own, or which risk class
+Chainlink gives it: any contract can answer the probes, and the class is the
+proposer's word. **A feed's origin is therefore not checked on chain**, and the
+contract says so. Every proposal is compared with Chainlink's directory by
+address before its wait ends, and the veto and the stop below stand behind
+that. A watcher separate from the service that proposes makes the comparison,
+and a main network does not launch before one runs.
 
 **Roles.** These follow the sanctions list's split (owner decisions
 2026-10-18):
@@ -101,8 +107,33 @@ section 5.
 | Role | Who | May |
 |---|---|---|
 | owner | admin, then the Timelock | appoint and remove the proposer and the guardian; set the delay inside its bounds |
-| proposer | the feed service's key | propose adds, replaces and removals of low- and medium-risk entries (it may not replace or remove an entry the owner placed above that scope); execute a proposal whose delay has passed |
-| guardian | the Pauser Safe | veto any pending proposal |
+| proposer | the feed service's key | propose adds, replaces and removals of low- and medium-risk entries (it may not replace or remove an entry the owner placed above that scope), with at most 4 proposals waiting; execute a proposal whose delay has passed |
+| guardian | the Pauser Safe; never an appointed proposer, and the register refuses one address in both roles | veto any pending proposal, one or a list; switch a proposer off at once |
+
+**What stays the owner's.** A high, new or custom feed and a rate entry are the
+owner's alone to set. A token with one such entry, in any quote, is the owner's
+from then on: a proposer may neither touch that entry nor add another one for
+the token, because the price guard may read the other entry first. A
+proposer's replacement also keeps the pair name, which keys the guard's second
+sources. The register asks this when a change is proposed and again when it is
+applied, against the entries as they are then.
+
+**Named files and fixed symbols.** On a production chain a proposal without the
+hash and the date of the directory file it was checked against is refused. The
+symbols of the two quotes every price is read in, USD and ETH, can't change.
+
+**Stopping a proposer.** `stopProposer` is the guardian's or the owner's, and
+works at once. The key proposes nothing more, and every proposal it has
+waiting is void for good, also if the owner appoints it again. Whoever may veto
+what a key proposes may stop the key; only the owner lends the right. It never
+reaches the owner itself: a guardian that could take the owner's right to
+propose could leave the register with nobody to change it. A void proposal
+reads as `Void`, as a lapsed one reads as `Lapsed`.
+
+**At most 4 proposals waiting for each proposer.** What must be read within one
+wait stays small. The register counts the ones that still wait each time, so a
+withdrawn, vetoed, applied, void or lapsed proposal holds no place. The owner is
+not counted.
 
 The veto goes to the Pauser Safe rather than the governance Safe because it is
 a stop-only power, the same class as the pause that Safe already holds, and
@@ -114,7 +145,11 @@ without a Pauser Safe starts with the admin as guardian).
 and removals alike. The delay is bounded at 7–14 days on a production chain and
 defaults to 7 days, the same floor as the price guard that reads these feeds and
 the vault code delay (owner decision 2026-11-10). A testnet chain (`TestnetChains`) may set 0, so the mock
-rig can register its feeds in the same transaction batch.
+rig can register its feeds in the same transaction batch. An approved proposal
+can be executed for 14 days after its delay; after that it has lapsed and is
+proposed again. A proposal is refused once any pair it names was changed after
+the proposal was made, so it is only ever applied to the entries it was made
+for.
 
 **One proposal may carry several entries.** They take effect together or not
 at all, and make one version of the registry
@@ -237,9 +272,10 @@ with a bindings file in the release, it:
    from `ChangesProposed`, checked against the stored hash), and Chainlink's
    directory, whose SHA-256 and fetch date go on chain with each proposal;
 3. withdraws its own pending proposals the plan no longer makes as proposed,
-   executes its own whose delay has passed, and proposes every remaining
-   difference, at most 64 changes a proposal, dropping one the registry
-   refuses on its own checks;
+   or that name a pair changed since, executes its own whose delay has passed,
+   and proposes every remaining difference, at most 64 changes a proposal and
+   while it has fewer than 4 waiting,
+   dropping one the registry refuses on its own checks;
 4. reports per chain to the journal and the ops Telegram chat, including any
    bound feed whose directory entry has a shutdown date or a moved proxy, so
    the bindings file gets a replace before the feed stops.

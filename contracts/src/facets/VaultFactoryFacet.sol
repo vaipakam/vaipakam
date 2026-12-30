@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultProtectionReads} from "../vault/VaultProtectionReads.sol";
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {LibDepositoryLedger} from "../libraries/LibDepositoryLedger.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -20,8 +22,8 @@ import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {BeaconProxy} from "@openzeppelin/contracts/proxy/beacon/BeaconProxy.sol";
 import {VaultBeacon} from "../VaultBeacon.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
-import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+
+
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -30,10 +32,10 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 /**
  * @title VaultFactoryFacet
  * @author Vaipakam Developer Team
- * @notice This facet manages the creation, initialization, and upgrade of per-user UUPS vault proxies in the Vaipakam platform.
+ * @notice This facet creates each user's vault and hosts the platform's own calls into it.
  * @dev This contract is part of the Diamond Standard (EIP-2535) and uses shared storage from LibVaipakam.
  *      It deploys one BeaconProxy per user; every proxy resolves its code through the VaultBeacon (#3204).
- *      The Diamond owns the implementation and controls upgrades.
+ *      Which code a vault runs is the VaultBeacon's to say, never the Diamond's.
  *      Provides public helpers for ERC20, ERC721, and ERC1155 deposit/withdraw, as well as ERC-4907 rental functions (setUser, userOf, userExpires).
  *      All operations forward calls to the user's proxy (delegated to implementation).
  *      Custom errors for gas efficiency and clarity. No reentrancy needed as calls are forwarded or view-based.
@@ -101,14 +103,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
 
     // Custom errors for better gas efficiency and clarity.
     error AlreadyInitialized();
-    error UpgradeFailed();
     error ProxyCallFailed(string reason);
-    /// @notice #3539 — an ERC-721 transfer into `vault` returned without the
-    ///         vault owning `tokenId` afterwards.
-    error NftNotDelivered(address asset, uint256 tokenId, address vault);
-    /// @notice #3539 — an ERC-1155 transfer into a vault raised its balance by
-    ///         `received` instead of the `quantity` asked for.
-    error NftShortDelivery(address asset, uint256 tokenId, uint256 quantity, uint256 received);
     error NoVault();
     /// @dev #902 — {vaultSetRentalUser} was asked to set the renter of an
     ///      ERC-20 loan, which rents nothing.
@@ -156,7 +151,11 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
      * @notice Gets or creates a user's vault proxy.
      * @dev Deploys a new BeaconProxy (pointing at the VaultBeacon) if none exists.
      *      View function if exists; mutates if creates.
-     *      Emits UserVaultCreated on creation.
+     *      Anyone may call it for any wallet; it is the one place a vault is
+     *      made. Called by a platform step it makes a vault only for the
+     *      wallet that sent that step, and refuses with
+     *      {IVaipakamErrors.PayeeHasNoVault} for a payee without one
+     *      (VLT-034). Emits UserVaultCreated on creation.
      * @param user The user address.
      * @return proxy The user's vault proxy address.
      */
@@ -196,21 +195,22 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         }
         proxy = s.userVaipakamVaults[user];
         if (proxy == address(0)) {
-            // A payee: a platform step creating a vault for someone other
-            // than its own caller, to pay them. Until payee payouts are held
-            // instead (VLT-034), this path keeps its earlier behaviour, so no
-            // payment newly reverts: only the #821 refusal of a flagged
-            // recipient under the receive-side exemption applies.
-            bool payee = msg.sender == address(this) && user != LibReentrancyGuard.actor();
-            if (!payee) _requireMayCreate(s, user);
             // #821 / VLT-202 — no vault is created for a flagged wallet, even
-            // under a close-out's exemption (which only lets an EXISTING vault
-            // be resolved). A clean recipient with no vault yet still gets one;
-            // every real loan party already has a vault by close-out time, so
-            // this revert is a defensive backstop, not a routine path.
-            if ((receiveExempt || (!payee && moveOutExempt)) && LibVaipakam.isSanctionedAddress(user)) {
+            // under a close-out's exemption, which only lets an EXISTING vault
+            // be resolved.
+            if ((receiveExempt || moveOutExempt) && LibVaipakam.isSanctionedAddress(user)) {
                 revert SanctionedRecipientHasNoVault(user);
             }
+            // VLT-034 — a payment never creates the payee's vault. A platform
+            // step makes one only for the wallet that sent the step itself; for
+            // anyone else it refuses here, by name, and the step holds the
+            // amount for them or refuses whole. A step someone else sent on a
+            // wallet's signature is not that wallet's own step: whoever sends
+            // it puts this function's public form first, in one transaction.
+            if (msg.sender == address(this) && !LibReentrancyGuard.isOwnStepOf(user)) {
+                revert IVaipakamErrors.PayeeHasNoVault(user);
+            }
+            _requireMayCreate(s, user);
             // #3204 — a BeaconProxy: on every call it asks the VaultBeacon
             // which code to run, so one timelocked change reaches every vault.
             // #3393 — created with CREATE2, salted by the owner wallet and
@@ -224,20 +224,89 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
             emit UserVaultCreated(user, proxy);
         }
     }
-    /// @dev VLT-202 — the refusals of every creation except a payee's: the
-    ///      public step's, and one a platform step makes for its own caller.
-    ///      No vault for the zero address, a vault, or the platform's own
-    ///      addresses. In a pause only a payer's own
-    ///      vault is created, inside a step a pause keeps open (a repayment
-    ///      or a collateral top-up, PLT-041): the wallet created for must be
-    ///      the caller of that guarded step, and the public step is refused.
+
+    /// @dev VLT-202 — the refusals of every creation: the public step's, and
+    ///      one a platform step makes for its own sender. No vault for the
+    ///      zero address, a vault, or the platform's own addresses. In a pause
+    ///      the public step is refused, and only a payer's own vault is
+    ///      created, inside a step a pause keeps open (a repayment or a
+    ///      collateral top-up, PLT-041).
     function _requireMayCreate(LibVaipakam.Storage storage s, address user) private view {
         if (
             user == address(0) || s.vaultUserOf[user] != address(0) || user == address(this)
                 || user == s.vaultBeacon || user == LibPositionNFT._storage().core
                 || user == LibTreasury.currentOrZero()
         ) revert CannotHaveVault(user);
-        if (msg.sender != address(this) || user != LibReentrancyGuard.actor()) LibPausable.requireNotPaused();
+        if (msg.sender != address(this)) LibPausable.requireNotPaused();
+    }
+
+    // ─── The settings version (VLT-751, VLT-752) ─────────────────────────
+
+    /**
+     * @notice Name the version of `account`'s settings you were shown, for
+     *         the steps of this transaction that add money or an NFT to its
+     *         vault, or accept a loan paid into it. Send it before them in the same
+     *         transaction (`MulticallFacet.multicall`, or a contract wallet's
+     *         batch); it is kept for this transaction only. Needed once the
+     *         vault was ever loosened: a step that names none counts as
+     *         naming 0.
+     * @dev    Only for an account the caller manages: its own, or one it
+     *         replaced the wallet of. Moves nothing, writes no storage, and
+     *         refuses a version that is not the present one.
+     */
+    function nameSettingsVersion(address account, uint64 version) external {
+        LibProtectedAccount.requireManager(account);
+        requireSettingsVersion(account, version);
+        LibSettingsVersion.name(account, version);
+    }
+
+    /**
+     * @notice The version of `owner`'s settings: how many changes that loosen
+     *         its vault have applied. It never falls. One that still waits is
+     *         not in it: the vault and the risk reads state those.
+     * @dev    The vault's own count and the platform's, added. An owner with
+     *         no vault has none of the first. A vault that does not answer
+     *         refuses, so nothing is added to it unseen.
+     */
+    function settingsVersion(address owner) public view returns (uint256) {
+        (uint256 loosened,) = _settingsRecord(owner);
+        return loosened + LibSettingsVersion.count(owner);
+    }
+
+    /// @notice Refuse unless `owner`'s settings are at version `shown`.
+    function requireSettingsVersion(address owner, uint256 shown) public view {
+        uint256 current = settingsVersion(owner);
+        if (current != shown) revert LibSettingsVersion.SettingsChanged(owner, shown, current);
+    }
+
+    /**
+     * @notice Whether `owner`'s vault is new (VLT-751): no money or NFT was
+     *         ever recorded in it, and the owner never held a position or an
+     *         offer, posted one, or set Auto-lend. While it is, the owner's
+     *         first higher threshold, first trusted address and first risk
+     *         level apply at once, each once, by a direct call of its wallet.
+     *         An owner with no vault yet has a new one.
+     */
+    function isNewVault(address owner) external view returns (bool) {
+        if (LibVaipakam.storageSlot().settingsRecord[owner].used) return false;
+        (, bool used) = _settingsRecord(owner);
+        return !used;
+    }
+
+    /// @notice Which first choices of a new vault the platform has applied, a
+    ///         bit each: 1 the threshold, 8 the trusted address, 16 the risk
+    ///         level.
+    function firstChoicesTaken(address owner) external view returns (uint8) {
+        return LibVaipakam.storageSlot().settingsRecord[owner].firstChoices;
+    }
+
+    /// @dev The vault's own statement (`VaultProtectionReads.settingsRecord`).
+    function _settingsRecord(address owner) private view returns (uint256 loosened, bool used) {
+        address vault = LibVaipakam.storageSlot().userVaipakamVaults[owner];
+        if (vault == address(0)) return (0, false);
+        (bool ok, bytes memory ret) = vault.staticcall(abi.encodeCall(VaultProtectionReads.settingsRecord, ()));
+        if (!ok || ret.length != 64) revert LibSettingsVersion.SettingsUnread(owner);
+        return abi.decode(ret, (uint256, bool));
     }
 
     /**
@@ -285,6 +354,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         // ERC-20 `transferFrom` and an ERC-721 one share a selector).
         LibPositionNFT.requireNotPositionToken(token);
         LibAssetKind.requireFungible(token);
+        LibSettingsVersion.requireNamed(user); // VLT-752
         address proxy = getOrCreateUserVault(user);
         // Direct user → vault transfer using the Diamond's existing
         // allowance from `user`. Token contract sees msg.sender =
@@ -318,7 +388,10 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
      *         common offer-creation / staking flows where the same
      *         party is both, prefer the simpler {vaultDepositERC20}.
      *
-     *         onlyDiamondInternal.
+     *         onlyDiamondInternal. Asks for no settings version (VLT-752):
+     *         a payment the platform sizes is not a step that adds the
+     *         owner's own money, also when the payer is the vault's owner. A
+     *         step that is one (a collateral top-up) asks for it itself.
      *
      * @param payer  Address whose allowance to the Diamond is consumed.
      * @param user   User whose vault is credited (counter increments
@@ -396,6 +469,7 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
         // Every caller books the wallet's own Permit2 pull for an opening
         // step or a deposit, so the asset is asked its kind here (PLT-110).
         LibAssetKind.requireFungible(token);
+        LibSettingsVersion.requireNamed(user); // VLT-752
         LibVaipakam.recordVaultDeposit(user, token, amount);
     }
 
@@ -554,63 +628,6 @@ contract VaultFactoryFacet is DiamondAccessControl, IVaipakamErrors {
     ) external view returns (uint256) {
         return LibVaipakam.trackedHolding(user, asset, tokenId);
     }
-
-    /**
-     * @notice Deposits ERC-721 `tokenId` from `from` into `user`'s vault and
-     *         records it in the tracked ledger.
-     * @dev    The Diamond moves the token as `from`'s approved operator
-     *         (the vault's receive hook accepts the Diamond as operator), then
-     *         checks the vault owns it.
-     * @param user        Whose vault is credited.
-     * @param from        Who the token comes from (usually `user`).
-     * @param nftContract The NFT contract address.
-     * @param tokenId     The token ID.
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function vaultDepositERC721(
-        address user,
-        address from,
-        address nftContract,
-        uint256 tokenId
-    ) external onlyDiamondInternal {
-        LibPositionNFT.requireNotPositionToken(nftContract); // #3667 part A
-        LibAssetKind.requireKind(nftContract, LibVaipakam.AssetType.ERC721);
-        address proxy = getOrCreateUserVault(user);
-        IERC721(nftContract).safeTransferFrom(from, proxy, tokenId);
-        if (IERC721(nftContract).ownerOf(tokenId) != proxy) revert NftNotDelivered(nftContract, tokenId, proxy);
-        LibVaipakam.recordVaultDeposit(user, nftContract, tokenId, 1);
-    }
-
-
-    /**
-     * @notice Deposits `amount` units of ERC-1155 `tokenId` from `from` into
-     *         `user`'s vault and records what arrived in the tracked ledger.
-     * @dev    Measured: refused unless the vault's balance rose by `amount`.
-     * @param user        Whose vault is credited.
-     * @param from        Who the units come from (usually `user`).
-     * @param nftContract The ERC-1155 contract address.
-     * @param tokenId     The token ID.
-     * @param amount      Units to deposit.
-     */
-    // forge-lint: disable-next-line(mixed-case-function)
-    function vaultDepositERC1155(
-        address user,
-        address from,
-        address nftContract,
-        uint256 tokenId,
-        uint256 amount
-    ) external onlyDiamondInternal {
-        LibPositionNFT.requireNotPositionToken(nftContract); // #3667 part A
-        LibAssetKind.requireKind(nftContract, LibVaipakam.AssetType.ERC1155);
-        address proxy = getOrCreateUserVault(user);
-        uint256 before = IERC1155(nftContract).balanceOf(proxy, tokenId);
-        IERC1155(nftContract).safeTransferFrom(from, proxy, tokenId, amount, "");
-        uint256 received = IERC1155(nftContract).balanceOf(proxy, tokenId) - before;
-        if (received != amount) revert NftShortDelivery(nftContract, tokenId, amount, received);
-        LibVaipakam.recordVaultDeposit(user, nftContract, tokenId, amount);
-    }
-
-
 
     /**
      * @notice Assigns, updates or revokes the renter of loan `loanId`'s

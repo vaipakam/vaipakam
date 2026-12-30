@@ -6,8 +6,9 @@
  * Every fill from a lender intent slot runs the slot's checks (its terms,
  * exposure, funding and the calm-price check) before the loan is recorded
  * as the slot's. The origin (`Storage.intentOrigin`) is written in ONE
- * helper, `LibIntentFill.recordSlotLoan`, which also adds the loan to the
- * roll index and the market ledger, and that helper is called only from
+ * helper, `LibIntentFill.joinSlot`, which also adds the loan to the
+ * roll index and the market ledger. It is reached only directly or through
+ * `LibIntentFill.recordSlotLoan`, its entry for a fill, and only from
  * the listed fill steps, each of which runs the slot rule first: the match
  * of a standing intent (`OfferMatchIntentFacet.matchIntent`, which
  * Auto-lend, the keeper's fills and the aggregator
@@ -37,9 +38,9 @@ const ORIGIN_STORAGE = /^struct LibVaipakam\.IntentOrigin storage\b/;
 /** The one site that records an intent origin, with its write count. */
 export const ALLOWED = [
   {
-    site: 'src/libraries/LibIntentFill.sol:LibIntentFill.recordSlotLoan',
+    site: 'src/libraries/LibIntentFill.sol:LibIntentFill.joinSlot',
     writes: 1,
-    reason: 'The one origin writer; its callers are pinned in CALLERS below.',
+    reason: 'The one origin writer. `recordSlotLoan` is its entry for a fill (it also states how long the slot\'s money waited); both are pinned to their callers below.',
   },
 ];
 
@@ -71,6 +72,9 @@ export const CALLERS = [
     reason: 'The instant takeover: the incoming slot\'s terms, exposure, calm-price check and the new-loan risk check run first.',
   },
 ];
+
+/** The writer and its entry for a fill. */
+const WRITERS = new Set(['joinSlot', 'recordSlotLoan']);
 
 const typeOf = (n) => n?.typeDescriptions?.typeString ?? '';
 
@@ -129,7 +133,7 @@ export function writerCallSites(units) {
     walk(unit, (node, ancestors) => {
       if (node.nodeType !== 'FunctionCall') return;
       const e = node.expression;
-      if (e?.nodeType !== 'MemberAccess' || e.memberName !== 'recordSlotLoan') return;
+      if (e?.nodeType !== 'MemberAccess' || !WRITERS.has(e.memberName)) return;
       if (e.expression?.name !== 'LibIntentFill') return;
       const key = `${path}:${enclosingName(ancestors)}`;
       sites.set(key, (sites.get(key) ?? 0) + 1);

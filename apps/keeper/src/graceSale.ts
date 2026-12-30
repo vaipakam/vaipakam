@@ -47,10 +47,12 @@
 // read from its own `GraceSaleOrderPosted` event. The order then has to reach
 // the order book resolvers read: the pass hands the order hash to the agent
 // (`/keeper/intent/posted`), the one submitter to that book, as the fast path.
-// The hand-off is best effort. What guarantees the order reaches the book is
-// the agent's own pass over `GraceSaleOrderPosted` rows, because anyone may
-// post such an order, not only this keeper. A refused or unanswered hand-off
-// is named on the run's line and changes nothing on chain.
+// The agent also has a pass of its own over every posted order, whoever posted
+// it, which an owner arms. The agent's answer says what became of the order
+// (`@vaipakam/lib/graceRelay`), and the run's line says it as it stands:
+// acknowledged by the book, pending, failed, ended or unknown, with the reason,
+// and that the agent tries again only when its answer says so. None of it
+// changes anything on chain.
 //
 // The pass pays only gas, moves no value to the keeper, and chooses no lot or
 // price. Cancelling an order is not its step: the holder may take an order
@@ -69,6 +71,7 @@ import {
   type PublicClient,
 } from 'viem';
 import { GraceSaleFacetABI, GraceSaleQuoteFacetABI, LoanFacetABI } from '@vaipakam/contracts/abis';
+import { GRACE_STANDING_BLOCKS, parseGraceHandoff, type GraceHandoff } from '@vaipakam/lib/graceRelay';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
 import { readClient } from './providers';
@@ -135,7 +138,8 @@ export const LOAN_REFUSALS: ReadonlyMap<string, string> = new Map([
   ['GraceSaleUnsupportedLoan', 'not an ERC-20 loan on ERC-20 collateral'],
   ['InvalidLoanStatus', 'no longer active'],
   ['GraceSaleDefaultRefused', 'the default would be refused now, so no order is posted'],
-  ['GraceSalePriceDistrusted', 'a price it needs is not trusted now'],
+  ['GraceSaleNothingToSell', 'nothing of its collateral is left to sell, or it has no value in the lent asset'],
+  ['GraceSalePriceDistrusted', 'a price it needs is missing or not trusted now'],
   ['GraceSalePairNotCalm', 'the pair moved too far against the last hourly checkpoints'],
   ['GraceSaleSequencerRecovering', 'the network is recovering from a sequencer outage'],
   ['IntentAlreadyCommitted', 'another order is already live on the loan'],
@@ -146,9 +150,12 @@ export const LOAN_REFUSALS: ReadonlyMap<string, string> = new Map([
 /** A random draw of `bits` bits. Injected so a run is testable. */
 export type RandomBits = (bits: bigint) => bigint;
 
-/** Hands a posted order to the agent; resolves to null when the agent took
- *  it, or the reason it did not. Never throws. */
-export type OrderHandoff = (chainId: number, diamond: Address, posted: PostedOrder) => Promise<string | null>;
+/** What the agent answered for one order, or why its answer is not known. */
+export type HandoffOutcome = GraceHandoff | { status: 'unknown'; reason: string };
+
+/** Hands a posted order to the agent and says what became of it. Never
+ *  throws. */
+export type OrderHandoff = (chainId: number, diamond: Address, posted: PostedOrder) => Promise<HandoffOutcome>;
 
 /** What one chain's run reads and signs with. Injected so a run is testable. */
 export interface GraceSaleDeps {
@@ -198,8 +205,8 @@ export interface GraceSaleReport {
   declined: string[];
   /** Candidates left for a later run by MAX_ATTEMPTS_PER_RUN. */
   deferred: number;
-  /** Hand-offs the agent did not take, by order hash. */
-  handoffMissed: string[];
+  /** What became of each order handed to the agent. */
+  handoffs: { orderHash: Hex; outcome: HandoffOutcome }[];
   /** Why no hand-off was tried this run, when none could be. */
   handoffUnavailable: string | null;
   refused: Map<string, string>;
@@ -215,7 +222,7 @@ export async function runGraceSale(env: Env, tick: PassTick): Promise<void> {
   const post = agentPostOf(env);
   const handoff: GraceSaleDeps['handoff'] = post
     ? agentHandoff(post)
-    : { unavailable: 'the agent is not configured (AGENT_ORIGIN or KEEPER_AGENT_TOKEN unset); posted orders reach the book through the agent pass only' };
+    : { unavailable: 'the agent is not configured (AGENT_ORIGIN or KEEPER_AGENT_TOKEN unset), so whether a posted order reaches the book is not known here' };
   // Chains side by side (runWindow.ts, rule 1): each has its own nonce lane.
   await Promise.all(
     chains.map(async (chain: ChainConfig) => {
@@ -239,25 +246,26 @@ export async function runGraceSale(env: Env, tick: PassTick): Promise<void> {
   );
 }
 
-/** The agent hand-off over the keeper route. The agent answers by order hash
- *  and repeats are harmless, so a missed hand-off is only reported. */
+/** The agent hand-off over the keeper route. A request that failed or a body
+ *  that is not the agent's answer leaves the order's state unknown: the agent
+ *  may or may not have it. */
 export function agentHandoff(post: AgentPost): OrderHandoff {
   return async (chainId, diamond, o) => {
     try {
-      await post(HANDOFF_PATH, chainId, diamond, {
+      const body = await post(HANDOFF_PATH, chainId, diamond, {
         kind: HANDOFF_KIND,
         loanId: o.loanId.toString(),
         orderHash: o.orderHash,
         txHash: o.txHash,
       });
-      return null;
+      return parseGraceHandoff(body, o.orderHash) ?? { status: 'unknown', reason: 'the agent answered in another form' };
     } catch (err) {
       // The error's typed fields, not its message: the message carries the
       // agent's own reply text, which a log line must not repeat.
       if (err instanceof AgentRequestFailed) {
-        return `agent ${HANDOFF_PATH} ${err.status === 0 ? 'unanswered' : `answered ${err.status}`}`;
+        return { status: 'unknown', reason: `agent ${HANDOFF_PATH} ${err.status === 0 ? 'unanswered' : `answered ${err.status}`}` };
       }
-      return shortErr(err);
+      return { status: 'unknown', reason: shortErr(err) };
     }
   };
 }
@@ -285,10 +293,47 @@ export function orderFields(deadline: bigint, extension: Hex, random: RandomBits
   return { salt, makerTraits };
 }
 
+/** The words the line uses for each status, in the order it states them. */
+const HANDOFF_WORDS = [
+  ['acknowledged', 'book-acknowledged'],
+  ['sent', 'book-pending'],
+  ['failed', 'book-failed'],
+  ['ended', 'order-ended'],
+  ['unknown', 'book-unknown'],
+] as const satisfies readonly (readonly [HandoffOutcome['status'], string])[];
+
+/** Why an order is where it is, and what happens next, by the agent's answer. */
+function handoffNote(o: HandoffOutcome): string {
+  if (o.status === 'unknown') return `(${o.reason})`;
+  if (o.status === 'acknowledged' || o.status === 'ended') return '';
+  // A code, by its form: the answer's text is never repeated as it came.
+  const reason = o.lastError === null ? 'no answer from the book yet' : /^[a-z0-9_]{1,40}$/.test(o.lastError) ? o.lastError : 'a reason of another form';
+  const standing = (GRACE_STANDING_BLOCKS as readonly string[]).includes(o.lastError ?? '');
+  return `(${reason}${standing ? ', needs an operator' : ''}; ${o.willRetry ? 'the agent sends it again' : 'nothing sends it again by itself'})`;
+}
+
+/** Each status some order has, with those orders. */
+function describeHandoffs(handoffs: GraceSaleReport['handoffs']): string[] {
+  return HANDOFF_WORDS.flatMap(([status, words]) => {
+    const those = handoffs.filter((h) => h.outcome.status === status);
+    return those.length > 0 ? [`${words}=${those.map((h) => `${h.orderHash}${handoffNote(h.outcome)}`).join(',')}`] : [];
+  });
+}
+
+/** `LibDefaultRoute.Route`, in order: what the default would do after an
+ *  order posted by anyone. */
+const DEFAULT_ROUTES = ['sale', 'in-kind', 'refused', 'last-resort'] as const;
+
+/** The route an order was posted under, in words; a number this list does not
+ *  know is shown as it is. */
+export function routeName(route: number): string {
+  return DEFAULT_ROUTES[route] ?? `unknown(${route})`;
+}
+
 /** The run's one line for a chain. */
 export function describeReport(r: GraceSaleReport): string {
   if (r.skipped) return `[keeper] graceSale chain=${r.chainId}: not worked this run: ${r.skipped}`;
-  const posted = r.posted.map((p) => `${p.loanId}(order=${p.orderHash} lot=${p.lot} start=${p.startPrice} route=${p.route} sizing=${p.sizing})`).join(',') || 'none';
+  const posted = r.posted.map((p) => `${p.loanId}(order=${p.orderHash} lot=${p.lot} start=${p.startPrice} route=${routeName(p.route)} sizing=${p.sizing})`).join(',') || 'none';
   const parts = [
     `[keeper] graceSale chain=${r.chainId}`,
     ...(r.window ? [`window=${r.window.index + 1}/${r.window.count} of ${r.window.total} active`] : []),
@@ -300,7 +345,7 @@ export function describeReport(r: GraceSaleReport): string {
     ...(r.optedOut.length > 0 ? [`opted-out=${r.optedOut.join(',')}`] : []),
     ...(r.declined.length > 0 ? [`declined=${r.declined.join('; ')}`] : []),
     ...(r.deferred > 0 ? [`deferred=${r.deferred} (taken on later runs)`] : []),
-    ...(r.handoffMissed.length > 0 ? [`handoff-missed=${r.handoffMissed.join('; ')} (the agent pass over posted orders still submits them)`] : []),
+    ...describeHandoffs(r.handoffs),
     ...(r.handoffUnavailable && r.posted.length > 0 ? [`handoff-unavailable=${r.handoffUnavailable}`] : []),
     ...(r.refused.size > 0 ? [`refused=${[...r.refused].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
     ...(r.unread.size > 0 ? [`unread=${[...r.unread].map(([k, v]) => `${k}(${v})`).join(',')}`] : []),
@@ -356,7 +401,7 @@ export async function graceSaleOnce(chainId: number, diamond: Address, deps: Gra
     optedOut: [],
     declined: [],
     deferred: 0,
-    handoffMissed: [],
+    handoffs: [],
     handoffUnavailable: 'unavailable' in deps.handoff ? deps.handoff.unavailable : null,
     refused: sender.refused,
     unread: sender.unread,
@@ -480,8 +525,7 @@ export async function graceSaleOnce(chainId: number, diamond: Address, deps: Gra
         report.posted.push(ev);
         if (!('unavailable' in deps.handoff)) {
           // eslint-disable-next-line no-await-in-loop
-          const missed = await deps.handoff(chainId, diamond, ev);
-          if (missed !== null) report.handoffMissed.push(`${ev.orderHash}: ${missed}`);
+          report.handoffs.push({ orderHash: ev.orderHash, outcome: await deps.handoff(chainId, diamond, ev) });
         }
         continue;
       }

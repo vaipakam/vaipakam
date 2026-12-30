@@ -383,19 +383,11 @@ describe('lenderPayoutWhat — basket slices (#4537 C4, Codex #4824 r6)', () => 
     const what = lenderPayoutWhat({ ...base, kind: 'default', base: known('5 USDC'), slices: [known('6 WETH')] });
     expect(what).toBe(labels.recoveredFromDefault('5 USDC', ` + ${labels.basketSlice('6 WETH')}`));
   });
-
-  it('says the amounts could not be read when the record holds slices it cannot size', () => {
-    const what = lenderPayoutWhat({ ...base, kind: 'default', recordedZero: true, slicesUnread: true });
-    expect(what.toLowerCase()).toContain(labels.basketSlicesUnread.toLowerCase());
-  });
 });
 
 describe('basketSlicesWhat (#4537 C4, Codex #4824 r7)', () => {
   it('lists each refused slice still recorded', () => {
-    expect(basketSlicesWhat([known('6 WETH')], false, labels)).toContain(labels.basketSlice('6 WETH'));
-  });
-  it('states unread amounts instead of an empty line', () => {
-    expect(basketSlicesWhat([], true, labels).toLowerCase()).toBe(labels.basketSlicesUnread.toLowerCase());
+    expect(basketSlicesWhat([known('6 WETH')], labels)).toContain(labels.basketSlice('6 WETH'));
   });
 });
 
@@ -412,6 +404,11 @@ describe('rentalPayoutWhat', () => {
     expect(rentalPayoutWhat({ role: 'lender', base: known('4 USDC'), held: known('1 USDC'), nft, labels })).toBe(
       `${labels.feesNftBack('4 USDC', nft)} + ${labels.heldFor('1 USDC')}`,
     );
+  });
+  it('names only what is left when the claim runs again', () => {
+    const left = { role: 'lender', base: null, again: true, nft, labels } as const;
+    expect(rentalPayoutWhat({ ...left, held: null, nftOwed: true })).toBe(labels.nftBack(nft));
+    expect(rentalPayoutWhat({ ...left, held: known('1 USDC'), nftOwed: false })).toBe(labels.heldFor('1 USDC'));
   });
   it('describes rental fees without an amount only when the claim names none', () => {
     expect(rentalPayoutWhat({ role: 'lender', base: null, held: null, nft, labels })).toBe(

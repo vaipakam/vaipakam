@@ -161,11 +161,6 @@
         "name": "active",
         "type": "bool",
         "internalType": "bool"
-      },
-      {
-        "name": "retryAttempted",
-        "type": "bool",
-        "internalType": "bool"
       }
     ],
     "stateMutability": "view"

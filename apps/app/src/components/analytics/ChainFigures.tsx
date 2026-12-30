@@ -293,7 +293,10 @@ function Fees({
   locale: string | undefined;
   explorer: string;
 }) {
-  const val = (v: bigint) => (unit ? `${formatFeeValue(v, locale)} ${unit}` : formatFeeValue(v, locale));
+  const val = (v: bigint, unvalued: bigint) => {
+    const value = unit ? `${formatFeeValue(v, locale)} ${unit}` : formatFeeValue(v, locale);
+    return unvalued > 0n ? copy.chainFigures.atLeast(value, localeNumber(Number(unvalued), locale)) : value;
+  };
   return (
     <>
       {fees.kind === 'unread' ? (
@@ -305,15 +308,15 @@ function Fees({
           <dl className="rc-figures" data-testid="cf-fees">
             <div>
               <dt>{copy.chainFigures.feesTotal}</dt>
-              <dd data-testid="cf-fees-total">{val(fees.total)}</dd>
+              <dd data-testid="cf-fees-total">{val(fees.total, fees.unvalued.total)}</dd>
             </div>
             <div>
               <dt>{copy.chainFigures.fees24h}</dt>
-              <dd data-testid="cf-fees-24h">{val(fees.last24h)}</dd>
+              <dd data-testid="cf-fees-24h">{val(fees.last24h, fees.unvalued.last24h)}</dd>
             </div>
             <div>
               <dt>{copy.chainFigures.fees7d}</dt>
-              <dd data-testid="cf-fees-7d">{val(fees.last7d)}</dd>
+              <dd data-testid="cf-fees-7d">{val(fees.last7d, fees.unvalued.last7d)}</dd>
             </div>
           </dl>
           <p className="an-note">
@@ -340,7 +343,7 @@ function Fees({
         {treasury.kind === 'diamond' && fees.kind === 'read' && (
           <div>
             <dt>{copy.chainFigures.held}</dt>
-            <dd data-testid="cf-held">{val(fees.held)}</dd>
+            <dd data-testid="cf-held">{val(fees.held, fees.unvalued.held)}</dd>
           </div>
         )}
       </dl>

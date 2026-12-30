@@ -5,7 +5,7 @@
  * The card publishes the state it resolved (`data-forced-close-state`) and
  * the block its facts came from (`data-forced-close-block`). Until #2133
  * the drive checked that declaration against TWO facts read at that block
- * (the defaultability view and the internal-match probe), so a card that
+ * (the defaultability view and one other probe), so a card that
  * named the wrong refusal passed: the grace window still open, and the
  * card saying the protocol was paused, read the same to a drive that never
  * looked at the pause flag.
@@ -49,6 +49,25 @@ const PRICE_STATUS_UNAVAILABLE = 1;
 const PRICE_STATUS_DIVERGENT = 2;
 /** `LibNumeraireValue.MAX_TOKEN_DECIMALS`. */
 const MAX_TOKEN_DECIMALS = 36;
+
+/** `CLOSE_OUT_ASK.Ltv` in `@vaipakam/lib/closeOutPreview`, and the selector
+ *  of the view that answers it, `calculateLTV(uint256)`. */
+const CLOSE_OUT_ASK_LTV = 1;
+export const CALCULATE_LTV_SELECTOR = '0xa02d8c3a';
+
+/** `ZeroCollateral()`: the priced collateral is worth nothing. */
+const ZERO_COLLATERAL_SELECTOR = '0xebb1e0ba';
+
+/** `forcedCloseReads.closeOutLtv`: the loan-to-value as the default would
+ *  read it; `'worth-nothing'` where the collateral is priced at zero;
+ *  `undefined` when the read failed or was refused otherwise. */
+function closeOutLtv(result) {
+  if (!Array.isArray(result) || result.length !== 1) return undefined;
+  const { ok, view_, data } = result[0];
+  if (String(view_).toLowerCase() !== CALCULATE_LTV_SELECTOR) return undefined;
+  if (ok !== true) return String(data).toLowerCase() === ZERO_COLLATERAL_SELECTOR ? 'worth-nothing' : undefined;
+  return /^0x[0-9a-f]{64}$/i.test(data) ? BigInt(data) : undefined;
+}
 
 /** The ERC-20 `decimals()` fragment the page reads each token with
  *  (viem's `erc20Abi`, the one entry the plan calls). */
@@ -111,11 +130,10 @@ export function forcedCloseReadPlan(input) {
     { key: 'sequencer', contract: { ...d, functionName: 'sequencerHealthy' } },
     { key: 'paused', contract: { ...d, functionName: 'paused' } },
     { key: 'kyc', contract: { ...d, functionName: 'defaultKycAdmission', args: [input.loanId] } },
-    { key: 'match', contract: { ...d, functionName: 'hasInternalMatchCandidate', args: [input.loanId] } },
-    { key: 'matchConfig', contract: { ...d, functionName: 'getInternalMatchConfigBundle' } },
   ];
   if (input.collateralAsset !== undefined && input.principalAsset !== undefined) {
     plan.push(
+      { key: 'lastSale', contract: { ...d, functionName: 'lastSale', args: [input.loanId] } },
       { key: 'priceCollateral', contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.collateralAsset] } },
       { key: 'pricePrincipal', contract: { ...d, functionName: 'getAssetPriceStatus', args: [input.principalAsset] } },
       { key: 'decimalsCollateral', contract: { address: input.collateralAsset, abi: ERC20_DECIMALS_ABI, functionName: 'decimals' } },
@@ -131,11 +149,16 @@ export function forcedCloseReadPlan(input) {
     }
   }
   plan.push(
-    { key: 'ltv', contract: { ...d, functionName: 'calculateLTV', args: [input.loanId] } },
+    { key: 'ltv', contract: { ...d, functionName: 'previewAsCloseOut', args: [[{ id: input.loanId, kind: CLOSE_OUT_ASK_LTV }]] } },
     { key: 'risk', contract: { ...d, functionName: 'getRiskConfig' } },
   );
   return plan;
 }
+
+/** `lastSale.LAST_SALE_PHASES`, in the contract's order. */
+const LAST_SALE_PHASES = Object.freeze(['none', 'waiting', 'open', 'on-sale', 'in-kind']);
+const lastSalePhaseOf = (raw) =>
+  typeof raw === 'number' || typeof raw === 'bigint' ? LAST_SALE_PHASES[Number(raw)] : undefined;
 
 /** The facts the rule takes, in `ForcedCloseFacts` order. */
 export const FORCED_CLOSE_FACTS = Object.freeze([
@@ -147,17 +170,12 @@ export const FORCED_CLOSE_FACTS = Object.freeze([
   'sequencerHealthy',
   'paused',
   'lenderKycAdmitted',
-  'internalMatchCandidate',
   'liquidAtOpening',
+  'collateralLeft',
   'pairPrice',
+  'lastSalePhase',
   'ltvCollapsed',
 ]);
-
-/** Facts the page reads for a DISCLOSURE, not for the decision (#2082):
- *  `internalMatchEnabled` picks the card's match-race sentence and never
- *  moves the state, so it is mapped here and kept out of the rule's inputs
- *  (and out of `statesReachable`'s enumeration). */
-export const DISCLOSURE_FACTS = Object.freeze(['internalMatchEnabled']);
 
 /**
  * `forcedCloseReads.forcedCloseFacts`: each multicall slot to a fact,
@@ -179,15 +197,13 @@ export function forcedCloseFacts(plan, slots) {
   if (typeof blockRaw !== 'bigint') {
     return {
       block: undefined,
-      ...Object.fromEntries([...FORCED_CLOSE_FACTS, ...DISCLOSURE_FACTS].map((k) => [k, undefined])),
+      ...Object.fromEntries(FORCED_CLOSE_FACTS.map((k) => [k, undefined])),
     };
   }
   const bool = (key) => (ok.has(key) ? Boolean(ok.get(key)) : undefined);
   const loanRaw = ok.get('loan');
   const kycRaw = ok.get('kyc');
-  const matchRaw = ok.get('match');
-  const matchConfigRaw = ok.get('matchConfig');
-  const ltvRaw = ok.get('ltv');
+  const ltvRaw = closeOutLtv(ok.get('ltv'));
   const riskRaw = ok.get('risk');
   const loan = loanRaw !== null && typeof loanRaw === 'object' ? loanRaw : undefined;
   const enumField = (v) => (typeof v === 'number' ? v : typeof v === 'bigint' ? Number(v) : undefined);
@@ -218,13 +234,11 @@ export function forcedCloseFacts(plan, slots) {
     sequencerHealthy: bool('sequencer'),
     paused: bool('paused'),
     lenderKycAdmitted: Array.isArray(kycRaw) && typeof kycRaw[0] === 'boolean' ? kycRaw[0] : undefined,
-    internalMatchCandidate: Array.isArray(matchRaw) ? Boolean(matchRaw[0]) : undefined,
-    internalMatchEnabled:
-      Array.isArray(matchConfigRaw) && typeof matchConfigRaw[0] === 'boolean' ? matchConfigRaw[0] : undefined,
     liquidAtOpening:
       collateralLiquidity === undefined || principalLiquidity === undefined
         ? undefined
         : collateralLiquidity === LIQUIDITY_LIQUID && principalLiquidity === LIQUIDITY_LIQUID,
+    collateralLeft: typeof loan?.collateralAmount === 'bigint' ? loan.collateralAmount > 0n : undefined,
     pairPrice: pairAboutThisLoan
       ? pairPriceOf({
           collateral: ok.get('priceCollateral'),
@@ -235,8 +249,11 @@ export function forcedCloseFacts(plan, slots) {
           principalCloseOut: closeOutOf('closeOutPrincipal'),
         })
       : undefined,
+    lastSalePhase: lastSalePhaseOf(ok.get('lastSale')?.phase),
     ltvCollapsed:
-      typeof ltvRaw === 'bigint' && Array.isArray(riskRaw) && typeof riskRaw[0] === 'bigint'
+      ltvRaw === 'worth-nothing'
+        ? true
+        : typeof ltvRaw === 'bigint' && Array.isArray(riskRaw) && typeof riskRaw[0] === 'bigint'
         ? ltvRaw > riskRaw[0]
         : undefined,
   };
@@ -258,15 +275,10 @@ export function pairPriceOf(raw) {
   const p = leg(raw.principal);
   const cd = decimals(raw.collateralDecimals);
   const pd = decimals(raw.principalDecimals);
-  if (c === undefined || p === undefined || cd === undefined || pd === undefined) return undefined;
-  if (
-    c.status === PRICE_STATUS_UNAVAILABLE ||
-    p.status === PRICE_STATUS_UNAVAILABLE ||
-    cd > MAX_TOKEN_DECIMALS ||
-    pd > MAX_TOKEN_DECIMALS
-  ) {
-    return 'unpriced';
-  }
+  if (c === undefined || p === undefined) return undefined;
+  if (c.status === PRICE_STATUS_UNAVAILABLE) return 'no-collateral-price';
+  if (p.status === PRICE_STATUS_UNAVAILABLE) return 'no-principal-price';
+  if (cd === undefined || pd === undefined) return undefined;
   const closeOut = (l, answer) => {
     if (l.status !== PRICE_STATUS_DIVERGENT) return l;
     if (answer === CLOSE_OUT_REFUSED) return l;
@@ -277,7 +289,8 @@ export function pairPriceOf(raw) {
   const pc = closeOut(p, raw.principalCloseOut);
   if (cc === undefined || pc === undefined) return undefined;
   if (cc.status === PRICE_STATUS_DIVERGENT || pc.status === PRICE_STATUS_DIVERGENT) return 'distrusted';
-  if (cc.price === 0n || pc.price === 0n) return 'unpriced';
+  if (cc.price === 0n || cd > MAX_TOKEN_DECIMALS) return 'no-collateral-price';
+  if (pc.price === 0n || pd > MAX_TOKEN_DECIMALS) return 'no-principal-price';
   return 'priced';
 }
 
@@ -293,16 +306,21 @@ export function decideForcedClose(input) {
   if (!input.defaultable) return 'not-yet';
   if (input.sequencerHealthy === false) return 'blocked-sequencer';
   if (input.sequencerHealthy === undefined) return 'unknown';
-  if (input.internalMatchCandidate === undefined) return 'unknown';
-  if (input.internalMatchCandidate) return 'ready-internal-match';
   if (input.assetType === undefined) return 'unknown';
   if (input.assetType === 'rental') return 'ready-rental';
   if (input.collateralIsNft === undefined) return 'unknown';
   if (input.collateralIsNft) return inKindIfConsented(input.consentFromBoth);
   if (input.liquidAtOpening === undefined) return 'unknown';
   if (!input.liquidAtOpening) return inKindIfConsented(input.consentFromBoth);
+  if (input.collateralLeft === undefined) return 'unknown';
+  if (!input.collateralLeft) return 'ready-nothing-left';
   if (input.pairPrice === undefined) return 'unknown';
-  if (input.pairPrice === 'unpriced') return 'ready-unpriced-fallback';
+  if (input.pairPrice !== 'priced') {
+    if (input.lastSalePhase === undefined) return 'unknown';
+    if (input.lastSalePhase === 'on-sale') return 'blocked-last-sale';
+    if (input.lastSalePhase === 'in-kind') return 'ready-in-kind';
+  }
+  if (input.pairPrice === 'no-collateral-price' || input.pairPrice === 'no-principal-price') return 'blocked-price-missing';
   if (input.pairPrice === 'distrusted') return 'blocked-price-distrusted';
   if (input.ltvCollapsed === undefined) return 'value-unread';
   if (input.ltvCollapsed) return 'ready-in-kind';
@@ -315,7 +333,7 @@ function inKindIfConsented(consentFromBoth) {
 }
 
 /** The values a fact can take on chain. `assetType` is the one non-boolean. */
-const DOMAIN = Object.freeze({ assetType: ['erc20', 'rental'], pairPrice: ['priced', 'unpriced', 'distrusted'] });
+const DOMAIN = Object.freeze({ assetType: ['erc20', 'rental'], lastSalePhase: LAST_SALE_PHASES, pairPrice: ['priced', 'no-collateral-price', 'no-principal-price', 'distrusted'] });
 const domainOf = (k) => DOMAIN[k] ?? [false, true];
 
 /**
@@ -355,10 +373,11 @@ const VIEW_OF = Object.freeze({
   sequencerHealthy: 'sequencerHealthy',
   paused: 'paused',
   lenderKycAdmitted: 'defaultKycAdmission',
-  internalMatchCandidate: 'hasInternalMatchCandidate',
   liquidAtOpening: 'getLoanDetails',
+  collateralLeft: 'getLoanDetails',
   pairPrice: 'getAssetPriceStatus / decimals / getAssetPriceCloseOut',
-  ltvCollapsed: 'calculateLTV / getRiskConfig',
+  lastSalePhase: 'lastSale',
+  ltvCollapsed: 'previewAsCloseOut(Ltv) / getRiskConfig',
 });
 
 /** The views behind the unread facts, de-duplicated, in plan order. */

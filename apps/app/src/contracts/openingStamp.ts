@@ -91,19 +91,20 @@ export function boundFromStamp(stamp: OpeningStamp): StampBound {
   };
 }
 
-/** Read what a loan on `collateralAsset` would stamp now. Throws on a failed
+/** Read what a loan of `lendingAsset` on `collateralAsset` would stamp now. Throws on a failed
  *  read: the review shows nothing and the signer signs nothing on an
  *  unknown. */
 export async function readOpeningStamp(
   client: Pick<PublicClient, 'readContract'>,
   diamond: Address,
   collateralAsset: Address,
+  lendingAsset: Address,
 ): Promise<OpeningStamp> {
   const [line, discount] = (await client.readContract({
     address: diamond,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getOpeningStamp',
-    args: [collateralAsset],
+    args: [collateralAsset, lendingAsset],
   })) as readonly [number | bigint, number | bigint];
   return { liquidationLtvBps: Number(line), liqDiscountBps: Number(discount) };
 }

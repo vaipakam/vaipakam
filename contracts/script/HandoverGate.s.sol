@@ -447,9 +447,8 @@ contract HandoverGate is Script {
             // (a GuardianPausable contract's pause, the feed registry's veto),
             // and an unreadable getter there is a failure, not a skip: the
             // artifact names the wrong contract or its implementation lost
-            // the fast pause. The rate governor and the CCIP pool carry no
-            // guardian; ownership above covers them. The canonical token
-            // carries one since #937.
+            // the fast pause. The CCIP pool carries no guardian; ownership
+            // above covers it. The canonical token carries one since #937.
             if (t.guardian) {
                 (ok, ret) = t.addr.staticcall(abi.encodeWithSignature("guardian()"));
                 if (!ok || ret.length < 32) {
@@ -1131,7 +1130,6 @@ contract HandoverGate is Script {
         if (role == LibAccessControl.PAUSER_ROLE) return "PAUSER_ROLE";
         if (role == LibAccessControl.UNPAUSER_ROLE) return "UNPAUSER_ROLE";
         if (role == LibAccessControl.KYC_ADMIN_ROLE) return "KYC_ADMIN_ROLE";
-        if (role == LibAccessControl.ORACLE_ADMIN_ROLE) return "ORACLE_ADMIN_ROLE";
         if (role == LibAccessControl.RISK_ADMIN_ROLE) return "RISK_ADMIN_ROLE";
         if (role == LibAccessControl.VAULT_ADMIN_ROLE) return "VAULT_ADMIN_ROLE";
         if (role == LibAccessControl.WATCHER_ROLE) return "WATCHER_ROLE";

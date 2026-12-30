@@ -92,7 +92,8 @@ export interface ExtendFunding {
   reserved: bigint;
   /** The wallet's other free vault balance of the asset. */
   otherFree: bigint;
-  /** What an extension now would charge: interest so far plus any late fee. */
+  /** What an extension now would charge: interest so far, any late fee and
+   *  the opening fee for the days it would add. */
   chargeNow: bigint;
   /** What it would charge at the end of the window: the most an extension
    *  of the current term can charge. */

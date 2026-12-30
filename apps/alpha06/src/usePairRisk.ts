@@ -32,20 +32,15 @@ async function snapshot(client: Client, pair: Pair, retryTransport = false) {
     if (d !== 18 || !priced(p)) throw Error()
     return p
   }
-  const [[cap, tier], [line], [, tiered, max], minimum, prices] = await Promise.all([
-    read<[bigint, number]>('newLoanInitLtvCapBps', pledge),
-    read<[number, number]>('getOpeningStamp', pledge),
+  const [figures, [line], [, , max], minimum, prices] = await Promise.all([
+    read<{capBps:number; healthFloor:bigint}>('newLoanFigures', pledge, coin),
+    read<[number, number]>('getOpeningStamp', pledge, coin),
     read<[bigint, boolean, bigint]>('initRiskBounds', coin, pledge, 0n, 0n),
     read<[boolean, bigint]>('getMinOfferAmount', coin).catch(optional),
     Promise.all([price(coin), price(pledge)]).catch(optional),
   ])
   if (max === (1n << 256n) - 1n) throw Error()
-  const range = openingRange(
-    tiered && !tier ? 0n : cap,
-    line,
-    tiered,
-    tiered ? 0n : await read<bigint>('getMinHealthFactor'),
-  )
+  const range = openingRange(BigInt(figures.capBps), line, false, figures.healthFloor)
   if (!range) throw Error()
   return {
     verify: (a: bigint, c: bigint) => read<[bigint, boolean, bigint]>('initRiskBounds', coin, pledge, a, c),

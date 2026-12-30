@@ -86,7 +86,7 @@ contract StakingAndInteractionRewardsTest is SetupTest, IVaipakamErrors {
 
         uint256 walletBefore = vpfiToken.balanceOf(lender);
         vm.prank(lender);
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(2_000 ether);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(2_000 ether, lender, 2_000 ether);
 
         assertEq(vpfiToken.balanceOf(lender), walletBefore + 2_000 ether);
     }
@@ -97,7 +97,7 @@ contract StakingAndInteractionRewardsTest is SetupTest, IVaipakamErrors {
         vm.expectRevert(
             abi.encodeWithSelector(LibProtectedAccount.AmountExceedsFree.selector, 2_000 ether, 1_000 ether)
         );
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(2_000 ether);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(2_000 ether, lender, 2_000 ether);
     }
 
     // ─── Interaction ─────────────────────────────────────────────────────────

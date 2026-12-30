@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {MisbehavingPriceSource} from "./mocks/MisbehavingPriceSource.sol";
+import {PriceGuard} from "../src/oracle/PriceGuard.sol";
+import {PriceGuardState} from "../src/oracle/PriceGuardState.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -19,13 +24,17 @@ import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
+import {LibPausable} from "../src/libraries/LibPausable.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {IBasketHealth} from "../src/interfaces/IBasketHealth.sol";
 import {IBasketLienHost} from "../src/interfaces/IBasketLienHost.sol";
+import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {IBasketSaleEvents} from "../src/interfaces/IBasketSaleEvents.sol";
+import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -93,8 +102,10 @@ contract BasketOpenStepTest is SetupTest {
 
     function _cutHost() internal {
         BasketSaleTestHost host = new BasketSaleTestHost();
-        bytes4[] memory sel = new bytes4[](1);
+        bytes4[] memory sel = new bytes4[](3);
+        sel[2] = BasketSaleTestHost.setLegStampTier.selector;
         sel[0] = BasketSaleTestHost.convertToBasket.selector;
+        sel[1] = BasketSaleTestHost.recordFailedSale.selector;
         // #4537 part B — the lien host routes the seam entries on
         // CollateralLienFacet; this test's stubs replace them to observe the
         // calls on a seeded basket that has no basket lien.
@@ -178,6 +189,20 @@ contract BasketOpenStepTest is SetupTest {
         return BasketOpenStepFacet(address(diamond)).previewBasketPeriodic(LOAN);
     }
 
+    /// @dev The preview names what the settlement would refuse with, before any
+    ///      reason of a single leg: not due yet, the pause, the switch.
+    function test_preview_namesTheEntrysRefusal() public {
+        BasketOpenStepFacet.PeriodicPreview memory v = _preview();
+        assertEq(bytes4(v.refusal), IVaipakamErrors.PeriodicSettleNotDue.selector, "before the grace ends");
+        _pastGrace();
+        assertEq(_preview().refusal.length, 0, "due and clear");
+        AdminFacet(address(diamond)).pause();
+        assertEq(bytes4(_preview().refusal), LibPausable.EnforcedPause.selector, "paused");
+        AdminFacet(address(diamond)).unpause();
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(false);
+        assertEq(bytes4(_preview().refusal), IVaipakamErrors.PeriodicInterestDisabled.selector, "switched off");
+    }
+
     // ─── The sale ─────────────────────────────────────────────────────────
 
     /// @notice A short period past its grace: the legs sell to the shortfall,
@@ -191,7 +216,11 @@ contract BasketOpenStepTest is SetupTest {
         assertEq(v.refusal.length, 0, "no refusal on a healthy basket");
         assertGe(v.hfAfter, v.hfBefore, "health does not fall");
 
+        // Principal the Diamond holds for something else is no part of what
+        // this loan's lender received.
+        ERC20Mock(mockERC20).mint(address(diamond), 777 ether);
         uint256 lenderBefore = IERC20(mockERC20).balanceOf(_vaultOf(lender));
+        uint256 heldBefore = _heldForLender();
         vm.recordLogs();
         vm.prank(keeper);
         BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, _quotes(v.plan));
@@ -207,7 +236,24 @@ contract BasketOpenStepTest is SetupTest {
         assertEq(settled, 1, "one BasketSaleSettled");
         assertEq(periodic, 1, "one BasketPeriodicInterestSettled");
         _assertSettledStatesEveryUnit(logs);
-        assertGt(IERC20(mockERC20).balanceOf(_vaultOf(lender)) + _heldForLender(), lenderBefore, "lender side paid");
+        uint256 stated = _statedLenderPaid(logs);
+        assertGt(stated, 0, "the lender was paid");
+        assertEq(IERC20(mockERC20).balanceOf(_vaultOf(lender)) - lenderBefore, stated, "it arrived in the lender's vault");
+        assertEq(_heldForLender() - heldBefore, stated, "and is recorded for this loan's lender");
+    }
+
+    /// @notice A periodic interest sale that works does not end the loan's
+    ///         failed-sale record: only a partial liquidation that brings
+    ///         health back to 1 does.
+    function test_periodicSale_keepsTheFailureRecord() public {
+        _pastGrace();
+        BasketSaleTestHost(address(diamond)).recordFailedSale(LOAN, vm.getBlockTimestamp() - 1 minutes);
+        BasketSaleFacet.LegQuotes memory q = _quotes(_preview().plan);
+        vm.prank(keeper);
+        BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, q);
+        (uint256 fails, uint256 first,) = ForcedSalePreviewFacet(address(diamond)).getFallbackGate(LOAN);
+        assertEq(fails, 1, "the record stays");
+        assertEq(first, vm.getBlockTimestamp() - 1 minutes);
     }
 
     /// @notice The measured check: when the booking credits less than the
@@ -226,6 +272,36 @@ contract BasketOpenStepTest is SetupTest {
         vm.expectPartialRevert(BasketOpenSaleFacet.BasketSaleLowersHealth.selector);
         vm.prank(keeper);
         BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, _quotes(v.plan));
+    }
+
+    /// @notice A covered period closes with no sale, and its one sequencer
+    ///         read records the end of an unreadable episode, as the
+    ///         single-asset settlement's does.
+    /// @custom:spec PRC-136 functional
+    function test_coveredPeriod_recordsTheRecovery() public {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.interestSettled = 1000 ether;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        MisbehavingPriceSource seq = new MisbehavingPriceSource(0, startTs, 0);
+        seq.setRound(0, startTs);
+        LibTestPriceGuard.setAddress(address(diamond), PriceGuardState.Kind.SequencerFeed, address(seq));
+        PriceGuard g = PriceGuard(LibTestPriceGuard.guardOf(address(diamond)));
+        vm.warp(startTs + 32 days);
+        seq.setModes(
+            MisbehavingPriceSource.Mode.Revert, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good
+        );
+        g.recordSequencerState();
+        vm.warp(startTs + 33 days);
+        seq.setModes(
+            MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good, MisbehavingPriceSource.Mode.Good
+        );
+        BasketSaleFacet.LegQuotes memory none;
+        vm.prank(keeper);
+        BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, none);
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(LOAN).lastPeriodicInterestSettledAt, startTs + 30 days
+        );
+        assertEq(g.SEQUENCER_RECORD().state().recoveredAt, startTs + 33 days);
     }
 
     /// @notice Before the period's grace ends the step is refused by the
@@ -272,6 +348,48 @@ contract BasketOpenStepTest is SetupTest {
         BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, q);
     }
 
+    /// @notice With a small part of the period left for the second asset, a
+    ///         quote at its least passes, and one at its most, which would
+    ///         sell collateral that pays no debt here, is refused by the
+    ///         health check: nothing moves.
+    function test_smallRemainder_lowQuotePasses_highRefused() public {
+        _pastGrace();
+        // Asset B sells first (deeper tier) and is worth just under the need.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, tokB),
+            abi.encode(uint8(3))
+        );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector, mockCollateralERC20),
+            abi.encode(uint8(1))
+        );
+        BasketOpenStepFacet.PeriodicPreview memory v = _preview();
+        assertEq(v.plan.legs[0].asset, tokB, "asset B first");
+        _price(
+            tokB,
+            (v.plan.need * 9_990 * 1_000 * 1e8) / (PLEDGED_B * (10_000 - v.plan.legs[0].floorBps))
+        );
+        v = _preview();
+        assertEq(v.plan.legs[0].sell, PLEDGED_B, "asset B whole");
+        assertGt(v.plan.legs[1].sell, 0, "a little of asset A");
+        // The route lands just above asset B's floor, so a little is left.
+        adapter.setOutputMultiplierBps(10_000 - v.plan.legs[0].floorBps + 1);
+        BasketSaleFacet.LegQuotes memory q = _quotes(v.plan);
+        uint256 vaultB = IERC20(tokB).balanceOf(_vaultOf(borrower));
+        q.quotes[1] = v.plan.legs[1].maxSell;
+        vm.prank(keeper);
+        vm.expectPartialRevert(BasketOpenSaleFacet.BasketLegLowersHealth.selector);
+        BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, q);
+        assertEq(IERC20(tokB).balanceOf(_vaultOf(borrower)), vaultB, "nothing moved");
+
+        q.quotes[1] = v.plan.legs[1].sell;
+        vm.prank(keeper);
+        BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, q);
+        assertEq(IERC20(tokB).balanceOf(_vaultOf(borrower)), vaultB - PLEDGED_B, "asset B sold");
+    }
+
     /// @notice A leg whose every route fails stops the step: nothing sold,
     ///         no other leg sold in its place.
     function test_failedLeg_refused() public {
@@ -297,10 +415,34 @@ contract BasketOpenStepTest is SetupTest {
     ///         deeper tier than its live one keeps the deeper tier.
     function test_floor_readsTheRecordedTier() public {
         _pastGrace();
-        SaleFloorFacet.SaleFloor memory f = SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, 0, _storedAmounts(), 10 ether);
-        LibVaipakam.BasketLegStamp[] memory stamps =
-            _stamps();
-        assertGe(f.tier, stamps[0].tier, "never shallower than the recorded tier");
+        BasketSaleTestHost host = BasketSaleTestHost(address(diamond));
+        host.setLegStampTier(LOAN, 0, 3);
+        host.setLegStampTier(LOAN, 1, 2);
+        // Both legs' live close-out tier below their record, then above it.
+        _liveTier(1);
+        _assertFloorTier(0, 3, 3, 1);
+        _assertFloorTier(1, 2, 2, 1);
+        host.setLegStampTier(LOAN, 0, 1);
+        _liveTier(3);
+        _assertFloorTier(0, 3, 1, 3);
+        _assertFloorTier(1, 3, 2, 3);
+    }
+
+    function _liveTier(uint8 tier) internal {
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveCloseOutLiquidityTier.selector),
+            abi.encode(tier)
+        );
+    }
+
+    function _assertFloorTier(uint256 leg, uint8 tier, uint8 recorded, uint8 live) internal view {
+        SaleFloorFacet.SaleFloor memory f =
+            SaleFloorFacet(address(diamond)).basketLegFloorBps(LOAN, leg, _storedAmounts(), 10 ether);
+        assertEq(f.recordedTier, recorded, "the leg's own recorded tier");
+        assertEq(f.liveTier, live, "the live tier");
+        assertEq(f.tier, tier, "the deeper of the two");
+        assertEq(f.fromRecord, recorded > live, "which one it came from");
     }
 
     /// @notice A leg index past the basket is refused by name.
@@ -338,13 +480,6 @@ contract BasketOpenStepTest is SetupTest {
         for (uint256 i; i < legs.length; ++i) a[i] = legs[i].amount;
     }
 
-    function _stamps() internal view returns (LibVaipakam.BasketLegStamp[] memory) {
-        (bool ok, bytes memory ret) =
-            address(diamond).staticcall(abi.encodeWithSignature("getBasketLegStamps(uint256)", LOAN));
-        require(ok, "stamps");
-        return abi.decode(ret, (LibVaipakam.BasketLegStamp[]));
-    }
-
     function _vaultOf(address who) internal view returns (address v) {
         (bool ok, bytes memory ret) =
             address(diamond).staticcall(abi.encodeWithSignature("getUserVaultAddress(address)", who));
@@ -352,10 +487,18 @@ contract BasketOpenStepTest is SetupTest {
         v = abi.decode(ret, (address));
     }
 
-    /// @dev What the Diamond holds for the lender side of this loan (a
-    ///      payment the booking parked rather than delivered).
-    function _heldForLender() internal view returns (uint256) {
-        return IERC20(mockERC20).balanceOf(address(diamond));
+    /// @dev What is recorded as held for this loan's lender side.
+    function _heldForLender() internal view returns (uint256 amount) {
+        (, amount,,) = ClaimViewFacet(address(diamond)).getHeldForLender(LOAN);
+    }
+
+    /// @dev The lender's part as the period's settlement event states it.
+    function _statedLenderPaid(Vm.Log[] memory logs) internal pure returns (uint256 lenderPaid) {
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != BasketOpenStepFacet.BasketPeriodicInterestSettled.selector) continue;
+            (,,, lenderPaid,,,,) =
+                abi.decode(logs[i].data, (uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256));
+        }
     }
 
     function _count(Vm.Log[] memory logs)
@@ -448,5 +591,21 @@ contract BasketOpenStepTest is SetupTest {
             assertEq(IERC20(mockERC20).balanceOf(keeper) - before, out.keeperBonus, "what reached the keeper");
             vm.revertToState(snap);
         }
+    }
+
+    /// @notice A payment whose grace ends on or after the due date is paid
+    ///         with the loan: the preview plans no sale for it and the step
+    ///         refuses it by name.
+    function test_lastPayment_paidWithTheLoan() public {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.durationDays = 30;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        _pastGrace();
+        BasketOpenStepFacet.PeriodicPreview memory v = _preview();
+        assertFalse(v.due, "no sale of its own");
+        BasketSaleFacet.LegQuotes memory q = _quotes(v.plan);
+        vm.prank(keeper);
+        vm.expectPartialRevert(IVaipakamErrors.PeriodicInterestDueWithLoan.selector);
+        BasketOpenStepFacet(address(diamond)).settleBasketPeriodicInterest(LOAN, q);
     }
 }

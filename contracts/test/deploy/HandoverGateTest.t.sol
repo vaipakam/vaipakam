@@ -5,6 +5,7 @@ import {Test} from "forge-std/Test.sol";
 import {LibTestVaultEndpoints} from "../helpers/LibTestVaultEndpoints.sol";
 import {VaultOutflowTypes} from "../../src/vault/VaultOutflowTypes.sol";
 import {VaultBeacon} from "../../src/VaultBeacon.sol";
+import {RegistryKeys} from "../../src/governance/RegistryKeys.sol";
 import {ProtocolRegistry} from "../../src/governance/ProtocolRegistry.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
@@ -32,13 +33,13 @@ import {HandoverGate} from "../../script/HandoverGate.s.sol";
 import {HandoverPlan} from "../../script/lib/HandoverPlan.sol";
 import {
     CrossChainGuardianHarness,
+    GuardianOnlyHarness,
     PlainOwnable2StepHarness,
     ChainlinkStyleOwnable2StepHarness,
     TokenAdminRegistryStub
 } from "../mocks/GovernanceHarnesses.sol";
 import {ArtifactDeploy} from "../../script/lib/ArtifactDeploy.sol";
 import {PriceGuardDeployment} from "../../script/lib/PriceGuardDeployment.sol";
-import {ZeroExAggregatorAdapter} from "../../src/adapters/ZeroExAggregatorAdapter.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
 import {CollateralListingExecutor} from "../../src/seaport/CollateralListingExecutor.sol";
 import {SanctionsList} from "../../src/compliance/SanctionsList.sol";
@@ -91,7 +92,7 @@ contract HandoverGateTest is Test {
     VaipakamDiamond internal diamond;
     VaipakamTimelock internal timelock;
     CrossChainGuardianHarness internal messenger;
-    PlainOwnable2StepHarness internal rateGovernor;
+    GuardianOnlyHarness internal rateGovernor;
     ChainlinkStyleOwnable2StepHarness internal tokenPool;
     /// @dev The REAL canonical token behind a proxy: since #937 the gate
     ///      reads its `guardian()`, which a stub would only imitate.
@@ -99,7 +100,8 @@ contract HandoverGateTest is Test {
     TokenAdminRegistryStub internal cctRegistry;
     /// @dev A registered swap adapter: a FOUND target (#2743), owned by the
     ///      Diamond's owner as `DeploySwapAdapters` builds it.
-    ZeroExAggregatorAdapter internal swapAdapter;
+    /// @dev Any registered adapter with an owner. The platform's own have none.
+    PlainOwnable2StepHarness internal swapAdapter;
     /// @dev The REAL feed registry (#2880), deployed as a testnet without a
     ///      Pauser Safe leaves it: the admin holds the veto, and the
     ///      handover's own leg rotates it.
@@ -375,7 +377,7 @@ contract HandoverGateTest is Test {
         assertTrue(_has(HandoverPlan.restartListProblem(address(timelock), address(other)), "is not the Diamond"));
         // The Diamond stops routing a restart call.
         bytes4[] memory gone = new bytes4[](1);
-        gone[0] = bytes4(keccak256("unpauseAsset(address)"));
+        gone[0] = bytes4(keccak256("unpauseAssetIfPauseCount(address,uint64,bytes32)"));
         IDiamondCut.FacetCut[] memory cut = new IDiamondCut.FacetCut[](1);
         cut[0] = IDiamondCut.FacetCut({
             facetAddress: address(0), action: IDiamondCut.FacetCutAction.Remove, functionSelectors: gone
@@ -529,9 +531,7 @@ contract HandoverGateTest is Test {
     ///         gives anything up, an owned contract the admin cannot move.
     function test_Handover_RefusesAnUnmovableTargetOnProduction() public {
         vm.chainId(8453);
-        address[] memory settlers = new address[](1);
-        settlers[0] = makeAddr("settler");
-        swapAdapter = new ZeroExAggregatorAdapter(deployer, makeAddr("allowanceHolder"), settlers);
+        swapAdapter = new PlainOwnable2StepHarness(deployer);
         Handover.Config memory c;
         c.adminKey = ADMIN_KEY;
         c.admin = admin;
@@ -555,6 +555,62 @@ contract HandoverGateTest is Test {
             )
         );
         probe.exec(c);
+    }
+
+    /// @notice What the admin proposed and nobody applied would become void
+    ///         when the Timelock accepts, so the handover refuses to start and
+    ///         names each contract; after a cancel it goes on.
+    function test_Handover_RefusesWhileAChangeWaits() public {
+        _build(_none());
+        PriceGuardState.Change[] memory none;
+        address guard2 = PriceGuardDeployment.build(
+            admin,
+            admin,
+            PriceGuardState.Identity(address(840), bytes32("usd"), address(0), 0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE),
+            uint64(0),
+            none
+        );
+        bytes32[] memory keys = new bytes32[](1);
+        address[] memory values = new address[](1);
+        (keys[0], values[0]) = (RegistryKeys.PRICE_GUARD, address(priceGuard));
+        ProtocolRegistry registry = new ProtocolRegistry(admin, admin, 3 days, keys, values);
+        VaipakamFeedRegistry feeds = new VaipakamFeedRegistry(admin, admin);
+        HandoverPlan.Target[] memory t = new HandoverPlan.Target[](2);
+        t[0] = HandoverPlan.Target(
+            "protocolRegistry", address(registry), HandoverPlan.OwnableKind.OpenZeppelin, true, true
+        );
+        t[1] = HandoverPlan.Target("feedRegistry", address(feeds), HandoverPlan.OwnableKind.OpenZeppelin, true, true);
+        assertEq(HandoverPlan.waitingChanges(t, address(timelock)), "");
+
+        vm.startPrank(admin);
+        registry.proposePointer(RegistryKeys.PRICE_GUARD, guard2);
+        registry.proposeDelay(10 days);
+        registry.proposeDelay(5 days);
+        vm.stopPrank();
+        assertEq(HandoverPlan.waitingChanges(t, address(timelock)), "protocolRegistry has 2 waiting; ");
+        // What waits under the Timelock is the Timelock's own.
+        assertEq(HandoverPlan.waitingChanges(t, admin), "");
+
+        Handover.Config memory c;
+        c.adminKey = ADMIN_KEY;
+        c.admin = admin;
+        c.governanceSafe = governanceSafe;
+        c.pauserSafe = pauserSafe;
+        c.diamond = address(diamond);
+        c.timelock = address(timelock);
+        c.botHolders = new address[](3);
+        c.targets = t;
+        HandoverProbe probe = new HandoverProbe();
+        vm.expectRevert(
+            "apply or cancel every waiting change before the handover voids it: protocolRegistry has 2 waiting; "
+        );
+        probe.exec(c);
+
+        vm.startPrank(admin);
+        registry.cancelPointer(RegistryKeys.PRICE_GUARD);
+        registry.cancelDelay();
+        vm.stopPrank();
+        assertEq(HandoverPlan.waitingChanges(t, address(timelock)), "");
     }
 
     /// @notice CHAINLINK's two-step shape hides its pending owner; the gate
@@ -657,9 +713,9 @@ contract HandoverGateTest is Test {
     ///         pause) fails rather than being skipped.
     function test_UnreadableGuardian_Fails() public {
         HandoverGate.Inputs memory inp = _build(_none());
-        inp.targets[2].guardian = true; // the rate governor has no guardian()
+        inp.targets[1].guardian = true; // the CCIP pool has no guardian()
         (string[] memory failures,) = gate.evaluate(inp, _logs());
-        _assertContains(failures, "vpfiPoolRateGovernor: guardian() unreadable");
+        _assertContains(failures, "vpfiTokenPool: guardian() unreadable");
     }
 
     /// @notice A contract the chain must carry, missing from the artifact:
@@ -805,7 +861,8 @@ contract HandoverGateTest is Test {
         _build(_none());
         assertTrue(HandoverPlan.answersGuardian(address(vaultBeacon)), "the beacon answers guardian()");
         assertTrue(HandoverPlan.answersGuardian(address(feedRegistry)), "the feed registry answers guardian()");
-        assertFalse(HandoverPlan.answersGuardian(address(rateGovernor)), "a plain Ownable2Step does not");
+        assertTrue(HandoverPlan.answersGuardian(address(rateGovernor)), "the rate governor answers guardian()");
+        assertFalse(HandoverPlan.answersGuardian(address(tokenPool)), "the CCIP pool does not");
     }
 
     /// @notice Unset CCIP registry: the CCT administrator is reported as not
@@ -890,21 +947,15 @@ contract HandoverGateTest is Test {
                 ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(new CrossChainGuardianHarness()), abi.encodeCall(CrossChainGuardianHarness.initialize, (admin))))))
             )
         );
-        rateGovernor = new PlainOwnable2StepHarness(admin);
+        rateGovernor = new GuardianOnlyHarness(admin);
         tokenPool = new ChainlinkStyleOwnable2StepHarness(admin);
         vpfiToken = VPFIToken(
             address(
                 ERC1967Proxy(payable(ArtifactDeploy.deploy(type(ERC1967Proxy).name, abi.encode(address(new VPFIToken()), abi.encodeCall(VPFIToken.initialize, (admin, admin, admin))))))
             )
         );
-        address[] memory settlers = new address[](1);
-        settlers[0] = makeAddr("settler");
-        swapAdapter =
-            new ZeroExAggregatorAdapter(t.adapterOnDeployer ? deployer : admin, makeAddr("allowanceHolder"), settlers);
+        swapAdapter = new PlainOwnable2StepHarness(t.adapterOnDeployer ? deployer : admin);
         feedRegistry = new VaipakamFeedRegistry(admin, admin);
-        protocolRegistry = new ProtocolRegistry(
-            admin, admin, 3 days, new bytes32[](0), new address[](0), new bytes32[](0), new address[](0)
-        );
         priceGuard = PriceGuard(
             PriceGuardDeployment.build(
                 admin,
@@ -914,7 +965,13 @@ contract HandoverGateTest is Test {
                 new PriceGuardState.Change[](0)
             )
         );
-        VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultEndpoints.none();
+        {
+            bytes32[] memory keys = new bytes32[](1);
+            address[] memory values = new address[](1);
+            (keys[0], values[0]) = (RegistryKeys.PRICE_GUARD, address(priceGuard));
+            protocolRegistry = new ProtocolRegistry(admin, admin, 3 days, keys, values);
+        }
+        VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultEndpoints.treasuryOnly();
         e.seaport = makeAddr("seaport");
         e.conduit = makeAddr("conduit");
         vaultBeacon = new VaultBeacon(admin, address(diamond), admin, address(new VaipakamVaultImplementation(address(0), e, LibTestVaultEndpoints.codeSet())));
@@ -957,6 +1014,7 @@ contract HandoverGateTest is Test {
 
         vm.startPrank(admin);
         messenger.setGuardian(t.wrongGuardian ? stranger : pauserSafe);
+        rateGovernor.setGuardian(pauserSafe);
         if (!t.noTokenGuardian) vpfiToken.setGuardian(pauserSafe);
         if (t.extraRootHolder) ac.grantRole(HandoverPlan.DEFAULT_ADMIN_ROLE, stranger);
         if (t.extraBiller) ac.grantRole(LibAccessControl.NOTIF_BILLER_ROLE, billerBot);
@@ -1044,7 +1102,7 @@ contract HandoverGateTest is Test {
         t[0] = HandoverPlan.Target("ccipMessenger", address(messenger), HandoverPlan.OwnableKind.OpenZeppelin, true, true);
         t[1] = HandoverPlan.Target("vpfiTokenPool", address(tokenPool), HandoverPlan.OwnableKind.Chainlink, true, false);
         t[2] = HandoverPlan.Target(
-            "vpfiPoolRateGovernor", address(rateGovernor), HandoverPlan.OwnableKind.OpenZeppelin, true, false
+            "vpfiPoolRateGovernor", address(rateGovernor), HandoverPlan.OwnableKind.OpenZeppelin, true, true
         );
         t[3] = HandoverPlan.Target("vpfiToken", address(vpfiToken), HandoverPlan.OwnableKind.OpenZeppelin, true, true);
         // As `HandoverPlan.targets` finds it through `getSwapAdapters()`.
@@ -1113,11 +1171,14 @@ contract HandoverGateTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: h.getDiamondLoupeFacetSelectors()
         });
-        bytes4[] memory restart = new bytes4[](4);
-        restart[0] = AdminFacet.unpause.selector;
-        restart[1] = AdminFacet.unpauseAsset.selector;
-        restart[2] = AdminFacet.unpauseIfPauseEpoch.selector;
-        restart[3] = AdminFacet.pause.selector;
+        bytes4[] memory restart = new bytes4[](7);
+        restart[0] = AdminFacet.unpauseAssetIfPauseCount.selector;
+        restart[1] = AdminFacet.unpauseIfPauseEpoch.selector;
+        restart[2] = AdminFacet.pause.selector;
+        restart[3] = AdminFacet.pauseState.selector;
+        restart[4] = AdminFacet.assetPauseState.selector;
+        restart[5] = AdminFacet.restartFeature.selector;
+        restart[6] = AdminFacet.featureStopState.selector;
         cuts[3] = IDiamondCut.FacetCut({
             facetAddress: ArtifactDeploy.deploy(type(AdminFacet).name),
             action: IDiamondCut.FacetCutAction.Add,

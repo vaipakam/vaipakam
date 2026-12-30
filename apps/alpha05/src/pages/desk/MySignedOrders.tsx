@@ -1,3 +1,4 @@
+import { flowKey as flowKeyFor, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useConfig } from 'wagmi';
@@ -257,7 +258,7 @@ export function CancelSigned({
   const diamond = chain.diamondAddress;
   const viewer = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = `desk.signedCancel.${targetKey(target)}`;
+  const flowKey = flowKeyFor('desk.signedCancel', useFlowScope(), targetKey(target));
   const [review, setReview] = useStoredValue<SignedCancelReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

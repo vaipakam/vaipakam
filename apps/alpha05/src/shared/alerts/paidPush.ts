@@ -15,6 +15,8 @@
  * Whether the alert service bills on this network comes from its push status
  * answer (`billedChainIds`), never assumed.
  */
+import { formatUtc } from '../ui/format';
+import { readWaitingRises, risesKey, type WaitingRises } from '../fees/waitingRises';
 import { formatUnits, parseEventLogs, parseUnits, type Abi, type Log, type PublicClient } from 'viem';
 import { ConfigFacetABI, NotificationFeeFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -25,7 +27,7 @@ import { readFreeVpfi } from '../offers/fullTariff';
 import type { Receipt, ReceiptRow, ReceiptText } from '../receipt/types';
 import { frozenState, isFrozenRefusal, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { pushNotOffered, type PushStatus } from './alerts';
 
 type Hex = `0x${string}`;
@@ -38,9 +40,9 @@ const CONFIG = ConfigFacetABI as Abi;
 export const VPFI_DECIMALS = 18;
 
 /** The protocol's ceiling on a consent cap (`MAX_NOTIFICATION_FEE_CEIL`,
- *  50 VPFI): a cap above it is refused, and a cap AT it accepts any fee
+ *  5 VPFI): a cap above it is refused, and a cap AT it accepts any fee
  *  governance can set. A constant in the protocol, so a constant here. */
-export const CONSENT_CEILING = 50n * 10n ** 18n;
+export const CONSENT_CEILING = 5n * 10n ** 18n;
 
 /** The consent setter's and the bill's signatures, for the deployment's
  *  routing check: an older deployment without the setter has no consent
@@ -152,6 +154,8 @@ export interface ConsentReview {
   choice: ConsentChoice;
   facts: PaidPushFacts;
   freeVpfi: bigint | null;
+  /** Announced fee rises; null when they could not be read. */
+  rises: WaitingRises | null;
   billing: Billing;
   dryRun: Refusal | null | 'unread';
   readAt: number;
@@ -159,10 +163,10 @@ export interface ConsentReview {
 
 export async function readConsentReview(own: OwnStateClient, diamond: Hex, identity: string, choice: ConsentChoice, billing: Billing): Promise<ConsentReview> {
   const account = own.account;
-  const { facts, freeVpfi } = await own
+  const { facts, freeVpfi, rises } = await own
     .read(async (c: PublicClient) => {
-      const [f, free] = await Promise.all([readPaidPushFacts(c, diamond, account), readFreeVpfi(c, diamond, account).catch(() => null)]);
-      return { facts: f, freeVpfi: free };
+      const [f, free, waiting] = await Promise.all([readPaidPushFacts(c, diamond, account), readFreeVpfi(c, diamond, account).catch(() => null), readWaitingRises(c, diamond).catch(() => null)]);
+      return { facts: f, freeVpfi: free, rises: waiting };
     })
     .then((x) => x.value);
   let dryRun: ConsentReview['dryRun'] = null;
@@ -170,7 +174,7 @@ export async function readConsentReview(own: OwnStateClient, diamond: Hex, ident
     const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...consentCall(choice), account }));
     dryRun = dry.kind === 'reverted' ? refusalFromError(dry.error) : dry.kind === 'unreadable' ? 'unread' : null;
   }
-  return { identity, choice, facts, freeVpfi, billing, dryRun, readAt: Date.now() };
+  return { identity, choice, facts, freeVpfi, rises, billing, dryRun, readAt: Date.now() };
 }
 
 /** What a re-read found changed, in words, or null. The fee is the figure
@@ -178,6 +182,7 @@ export async function readConsentReview(own: OwnStateClient, diamond: Hex, ident
  *  wallet opens (RB-REVIEW). */
 export function consentChanged(a: ConsentReview, b: ConsentReview, copy: Copy): string | null {
   if (a.facts.fee !== b.facts.fee) return copy.format('paidPush.changedFee', { before: vpfi(a.facts.fee), after: vpfi(b.facts.fee) });
+  if (a.choice.kind === 'agree' && risesKey(a.rises) !== risesKey(b.rises)) return copy.text('paidPush.changedRise');
   if (a.facts.cap !== b.facts.cap) return copy.format('paidPush.changedCap', { before: vpfi(a.facts.cap), after: vpfi(b.facts.cap) });
   if (a.facts.frozen !== b.facts.frozen) return copy.text('repay.changedVerdict');
   const code = (d: ConsentReview['dryRun']) => (d === null ? 'ok' : d === 'unread' ? 'unread' : d.code);
@@ -212,6 +217,9 @@ export function consentReceipt(r: ConsentReview, copy: Copy): Receipt {
     { label: text('vault.rowMoves'), value: { kind: 'text', text: text('paidPush.rowMovesNow') }, binding: true },
   ];
   const consequences: ReceiptText[] = [text('paidPush.afterOnce'), text('paidPush.afterRise'), text('paidPush.afterCharged'), text('paidPush.afterWithdrawAnytime')];
+  const rise = r.rises?.notificationFee ?? null;
+  if (rise !== null) consequences.unshift(format('feeRise.notification', { date: formatUtc(rise.from), fee: vpfi(rise.to) }));
+  else if (r.rises === null) consequences.push(text('feeRise.unreadAlerts'));
   if (cap === CONSENT_CEILING) consequences.unshift(format('paidPush.afterCeiling', { ceiling: vpfi(CONSENT_CEILING) }));
   if (r.freeVpfi !== null && r.freeVpfi < r.facts.fee) consequences.push(format('paidPush.afterLowVpfi', { free: vpfi(r.freeVpfi), fee: vpfi(r.facts.fee) }));
   return { title: text('paidPush.agreeTitle'), rows, consequences, prompts: 1, readAt: r.readAt };
@@ -236,7 +244,7 @@ export function storedCap(logs: readonly Log[], diamond: Hex, account: Hex): big
 export function measureConsent(logs: readonly Log[], diamond: Hex, account: Hex, choice: ConsentChoice, copy: Copy): LegOutcome[] {
   const cap = storedCap(logs, diamond, account);
   const label = copy.text(choice.kind === 'agree' ? 'paidPush.agreeTitle' : 'paidPush.withdrawTitle');
-  if (cap === null) return [{ status: 'not-done', label, reason: copy.text('paidPush.notRecorded') }];
+  if (cap === null) return [missing(label, copy.text('paidPush.notRecorded'))];
   if (cap === 0n) return [{ status: 'done', label: copy.text('paidPush.legWithdrawn') }];
   return [{ status: 'done', label: copy.format('paidPush.legAgreed', { cap: vpfi(cap) }) }];
 }

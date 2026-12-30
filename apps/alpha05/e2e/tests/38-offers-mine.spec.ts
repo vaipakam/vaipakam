@@ -28,7 +28,7 @@ async function fitsWidth(page: Page): Promise<void> {
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 }
 
-test('an open lending offer is cancelled after the cool-down, and its unlent amount is freed in this wallet’s vault', async ({ launchWallet }) => {
+test('an open lending offer is cancelled once its first seconds have passed, and its unlent amount is freed in this wallet’s vault', async ({ launchWallet }) => {
   test.setTimeout(180_000);
   const sc = scenario({ lender: 'freshLender' });
   const me = sc.address('lender');
@@ -45,17 +45,14 @@ test('an open lending offer is cancelled after the cool-down, and its unlent amo
   await expect(page.getByTestId('offers-filter-open')).toHaveText('Open (1)');
   await fitsWidth(page);
 
+  // A new offer cannot be cancelled in its first seconds; let them pass on chain.
+  await anvilRpc('evm_increaseTime', [6]);
+  await anvilRpc('evm_mine');
   await page.getByTestId(`offer-cancel-${id}`).click();
   const flow = page.getByTestId(`offer-cancel-panel-${id}`);
-  // Just posted: the cool-down holds the cancel, and says until when.
-  await expect(flow).toContainText('cannot be cancelled in its first five minutes', { timeout: 60_000 });
-  await fitsWidth(page);
-  await anvilRpc('evm_increaseTime', [301]);
-  await anvilRpc('evm_mine');
-  await expect(flow).not.toContainText('cannot be cancelled in its first five minutes', { timeout: 60_000 });
 
   const receipt = flow.locator('.receipt');
-  await expect(receipt).toContainText('Cancel this offer');
+  await expect(receipt).toContainText('Cancel this offer', { timeout: 60_000 });
   await expect(receipt).toContainText(`Lending offer #${id}`);
   await expect(receipt).toContainText('0.05 WETH');
   await expect(receipt).toContainText('Your vault, as your own funds, free to withdraw');

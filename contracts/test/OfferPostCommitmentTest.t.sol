@@ -25,7 +25,7 @@ contract MismatchDriver is Test {
         LibVaipakam.CreateOfferParams memory meant,
         LibVaipakam.CreateOfferParams memory sent
     ) external returns (uint256) {
-        address vault = OfferCreateFacet(diamond).getUserVault(creator);
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(creator);
         uint256 deadline = block.timestamp + 1 days;
         vm.prank(creator);
         VaultCommitments(vault).authorize(OfferPostCommit.commitment(diamond, meant, false, 1, deadline));

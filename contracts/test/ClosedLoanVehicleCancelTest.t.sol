@@ -212,7 +212,7 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
     ///      offer-creation check, not a copy of it).
     function test_offset_refusedWhileCollateralAssetPaused() public {
         uint256 id = _activeLoan();
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.expectRevert(abi.encodeWithSignature("AssetPaused(address)", mockCollateralERC20));
         this.offsetExternal(id);
     }
@@ -225,7 +225,7 @@ contract ClosedLoanVehicleCancelTest is SetupTest {
     ///      so it is refused while the loan's collateral asset is paused.
     function test_refinanceRequest_refusedWhileCollateralAssetPaused() public {
         uint256 id = _activeLoan();
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.expectRevert(abi.encodeWithSignature("AssetPaused(address)", mockCollateralERC20));
         this.requestExternal(id);
     }

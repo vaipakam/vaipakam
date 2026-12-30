@@ -5,13 +5,17 @@
  * At the close-out each leg's rest goes free to the borrower position holder,
  * except when that holder was flagged then: the rest stays in the borrower's
  * vault, under the loan's lien, until the holder (once clear) runs
- * the borrower claim, `claimAsBorrower`. The chain's own read, `getBasketRestHeld`, states it per
+ * the borrower claim, `claimAsBorrower`. That claim releases each rest whose
+ * token accepts the move; one its token refuses stays held, the position
+ * token is kept, and the same claim runs again later. So a claim that ran is
+ * not a finished side: only this read answering zero for every leg (or the
+ * retired position token) is. The chain's own read, `getBasketRestHeld`, states it per
  * leg; this module reads it and nothing else, so the card never shows an
  * amount the chain does not hold for that side.
  *
- * A read the chain refuses (a Diamond without the read, or a loan that is not
- * a basket) is "nothing held"; a transport failure is `unconfirmed`, never
- * "nothing held".
+ * A Diamond without the read holds nothing, and a loan that is not a basket
+ * answers with empty lists. The read never refuses a loan, so any other
+ * failure, an empty answer included, is `unconfirmed`, never "nothing held".
  */
 import { pairBasketRest } from '@vaipakam/lib/basketRest';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +23,7 @@ import { usePublicClient } from 'wagmi';
 import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
-import { isRevert } from './liveLoanRow';
+import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
 
 /**
  * Whether the chain lets the borrower position holder run the borrower claim
@@ -54,6 +58,8 @@ export async function readBasketRestHeld(
   publicClient: Pick<PublicClient, 'readContract'>,
   diamond: `0x${string}`,
   loanId: number | string,
+  /** The block to read at; the latest when absent. */
+  blockNumber?: bigint,
 ): Promise<HeldRest[] | 'unconfirmed'> {
   try {
     const [assets, amounts] = (await publicClient.readContract({
@@ -61,14 +67,38 @@ export async function readBasketRestHeld(
       abi: DIAMOND_ABI_VIEM,
       functionName: 'getBasketRestHeld',
       args: [BigInt(loanId)],
+      ...(blockNumber === undefined ? {} : { blockNumber }),
     } as never)) as readonly [readonly `0x${string}`[], readonly bigint[]];
     // Lists that do not match say nothing about a missing amount.
     const rest = pairBasketRest(assets, amounts);
     if (rest === null) return 'unconfirmed';
     return rest.filter((r) => r.amount > 0n);
   } catch (e) {
-    return isRevert(e) ? [] : 'unconfirmed';
+    return isFunctionDoesNotExistRevert(e) ? [] : 'unconfirmed';
   }
+}
+
+/** What a borrower claim that ran leaves of the held basket collateral:
+ *  nothing (the side is finished), some legs (their tokens refused, and the
+ *  same claim runs again later), or not known. */
+export type RestAfterClaim = 'none' | 'kept' | 'unread';
+
+/** Reads {@link RestAfterClaim} in the claim's own block, so an RPC node that
+ *  has not reached it answers `unread`, never an earlier state.
+ *  `heldBefore` is what the claim's preflight read: a side that held no rest
+ *  then has none now, since only a close-out records one. Undefined when the
+ *  preflight could not confirm. */
+export async function readRestAfterClaim(
+  publicClient: Pick<PublicClient, 'readContract'>,
+  diamond: `0x${string}`,
+  loanId: number | string,
+  claimBlock: bigint,
+  heldBefore: readonly unknown[] | undefined,
+): Promise<RestAfterClaim> {
+  if (heldBefore !== undefined && heldBefore.length === 0) return 'none';
+  const rest = await readBasketRestHeld(publicClient, diamond, loanId, claimBlock);
+  if (rest === 'unconfirmed') return 'unread';
+  return rest.length > 0 ? 'kept' : 'none';
 }
 
 /** The held rest of `loanId` on the active chain. Disabled until `enabled`. */

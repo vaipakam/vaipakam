@@ -30,7 +30,7 @@ import {
   type TicketMarket,
   type TicketMode,
 } from '../../shared/desk/ticket';
-import { readSignTerms, signDraftFrom, signedFormatOf, type SignDraft } from '../../shared/desk/signNew';
+import { readSignTerms, signDraftFrom, signedFormatOf, type SignDraft, type SignTerms } from '../../shared/desk/signNew';
 import { useCapabilities } from '../../shared/capability/CapabilityContext';
 import { refusalFromError } from '../../shared/eligibility/refusal';
 import { readTreasuryFeeBps } from '../../shared/offers/reads';
@@ -38,6 +38,7 @@ import { lifRateText } from '../../shared/offers/initiationFee';
 import { PairReadinessHint } from '../../shared/risk/PairReadinessHint';
 import { PostOffer } from '../../shared/post/PostOffer';
 import { FILL_MODES, lenderPostFigures, postFigures, type FillMode, type ParseError, type PostSide } from '../../shared/post/postModel';
+import { shownSettingsVersion } from '../../shared/tx/settingsVersion';
 import { readPostFormInputs, type PostDraft } from '../../shared/post/postReview';
 import { useOwnRead } from '../../shared/reads/useOwnRead';
 import { assetName, tokenAmount, useTokenMeta, type TokenMetaMap } from '../../shared/reads/tokens';
@@ -202,6 +203,13 @@ export function OrderTicket({
   useEffect(() => {
     identityNow.current = identity;
   }, [identity]);
+  /** What an order signs beside its terms, the settings version last: the
+   *  reader is told of a new one before a review opens on it. */
+  const readTerms = async (rail: OwnStateClient, d: PostDraft): Promise<SignTerms> => {
+    const { value } = await rail.read((c) => readSignTerms(c, diamond, rail.account, d.side, { lending: d.pair.lending, collateral: d.pair.collateral }));
+    return { ...value, settingsVersion: await shownSettingsVersion(rail, diamond) };
+  };
+
   const review = async (e: FormEvent) => {
     e.preventDefault();
     if (!check.ok || own === null) return;
@@ -219,11 +227,11 @@ export function OrderTicket({
       // is what the wallet signs.
       // #3327: the fee caps and the cancel floor are read now, so the order
       // signs the fees the review shows and a nonce the floor has not burned.
-      const signTerms = signing ? await own.read((c) => readSignTerms(c, diamond, own.account, next.side === 'borrower' ? { lending: next.pair.lending, collateral: next.pair.collateral } : null)) : null;
+      const signTerms = signing ? await readTerms(own, next) : null;
       if (!current()) return;
       const signed =
         signTerms !== null
-          ? signDraftFrom(next, own.chainId, own.account, signTerms.value, {
+          ? signDraftFrom(next, own.chainId, own.account, signTerms, {
               taker: check.taker,
               listed: check.listed,
               listOpenAt: listOpenAt(input, block.value.timestamp),
@@ -287,8 +295,7 @@ export function OrderTicket({
             }
             // The fee caps and the cancel floor are read when the review
             // opens, never carried across the Terms step.
-            own
-              .read((c) => readSignTerms(c, diamond, own.account, waiting.side === 'borrower' ? { lending: waiting.pair.lending, collateral: waiting.pair.collateral } : null))
+            readTerms(own, waiting)
               .then((t) => {
                 // Who may take it is read from the ticket as it stands: the form
                 // is not shown while the Terms are asked.
@@ -296,7 +303,7 @@ export function OrderTicket({
                 if (!takers.ok) return;
                 if (mounted.current) {
                   setSignDraft(
-                    signDraftFrom(waiting, own.chainId, own.account, t.value, {
+                    signDraftFrom(waiting, own.chainId, own.account, t, {
                       taker: takers.taker,
                       listed: takers.listed,
                       // #4810 — counted from the clock the draft's expiry was.

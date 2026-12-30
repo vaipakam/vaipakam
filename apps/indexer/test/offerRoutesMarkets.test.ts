@@ -148,7 +148,7 @@ function insertSigned(
     .run(
       s.chainId ?? CHAIN_ID,
       s.orderHash,
-      '{"creatorFull":false}',
+      '{"creatorFull":false,"collateralAssetIlliquid":false}',
       s.offerType,
       s.lendingAsset,
       C1,
@@ -467,7 +467,7 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     // and a stored on-chain request whose read date leaves 10 days.
     insertSigned(h, { orderHash: 'dated', offerType: 1, lendingAsset: L1, durationDays: 0, rateBps: 450 });
     h.db.prepare(`UPDATE signed_offers SET order_json = ?, updated_at = ? WHERE order_hash = 'dated'`).run(
-      JSON.stringify({ dueBy: String(T0 + 10 * DAY + 100) }),
+      JSON.stringify({ collateralAssetIlliquid: false, dueBy: String(T0 + 10 * DAY + 100) }),
       T0,
     );
     insertOffer(h, { offerType: 1, lendingAsset: L2, durationDays: 30, rateBps: 500 });
@@ -502,7 +502,7 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     const T0 = 1_000_000;
     insertSigned(h, { orderHash: 'dated', offerType: 1, lendingAsset: L1, durationDays: 0, rateBps: 450 });
     h.db.prepare(`UPDATE signed_offers SET order_json = ?, updated_at = ? WHERE order_hash = 'dated'`).run(
-      JSON.stringify({ dueBy: String(T0 + 10 * DAY + 100) }),
+      JSON.stringify({ collateralAssetIlliquid: false, dueBy: String(T0 + 10 * DAY + 100) }),
       T0,
     );
     const tenors = () =>
@@ -531,7 +531,7 @@ describe('refreshMarketSummaries — windowed sweep (#1270)', () => {
     const T0 = 1_000_000;
     insertSigned(h, { orderHash: 'dated', offerType: 1, lendingAsset: L1, durationDays: 0, rateBps: 450 });
     h.db.prepare(`UPDATE signed_offers SET order_json = ?, updated_at = ? WHERE order_hash = 'dated'`).run(
-      JSON.stringify({ dueBy: String(T0 + 10 * DAY + 100) }),
+      JSON.stringify({ collateralAssetIlliquid: false, dueBy: String(T0 + 10 * DAY + 100) }),
       T0,
     );
     // Another tenor of the same pair, and another pair, both untouched.

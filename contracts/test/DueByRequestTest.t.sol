@@ -82,7 +82,8 @@ contract DueByRequestTest is SetupTest {
             allowsParallelSale: false,
             amountMax: isBorrower ? 10_000 : 5_000,
             interestRateBpsMax: 600,
-            collateralAmountMax: isBorrower ? 4_000 : 1_500,
+            // Room for two parts of 5,000, each at the request's own line.
+            collateralAmountMax: isBorrower ? 15_000 : 1_500,
             periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
             expiresAt: expiresAt,
             fillMode: LibVaipakam.FillMode.Partial,
@@ -319,12 +320,13 @@ contract DueByRequestTest is SetupTest {
     function test_refusedOnAHandoverOffer() public {
         uint256 loanId = _openLoan();
         address incoming = makeAddr("incomingBorrower");
-        ERC20Mock(mockCollateralERC20).mint(incoming, 10_000);
+        ERC20Mock(mockCollateralERC20).mint(incoming, 15_000);
         vm.prank(incoming);
         IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         uint64 dueBy = uint64(t0 + 10 days + 12 hours);
         LibVaipakam.CreateOfferParams memory p =
             _request(0, dueBy, uint64(t0 + 9 days), LibVaipakam.OfferType.Borrower);
+        p.collateralAmount = 15_000; // covers the loan's pledge
         vm.prank(incoming);
         vm.expectRevert(abi.encodeWithSelector(LibDueBy.DueByOnHandover.selector, loanId));
         LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);

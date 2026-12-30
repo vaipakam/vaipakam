@@ -110,9 +110,9 @@ export function loanStateView(loan: IndexedLoan): LoanStateView {
  * Sharpen a past-due loan's view with the CHAIN's verdict on whether its
  * grace period has ended (#2463 follow-up). Past grace is the point where
  * the loan can be closed out against the borrower, so it is worth a badge
- * of its own — but only on the chain's word: the grace length is
- * governance-configurable (`s.graceBuckets`), so a client-side ladder
- * would be wrong in whichever direction an operator tuned it. Pass
+ * of its own — but only on the chain's word: each loan keeps the grace
+ * schedule it opened with, and pauses and outages move its end, so a
+ * client-side ladder would be wrong in either direction. Pass
  * `isLoanDefaultable`'s answer; `undefined` (not read yet, or the read
  * failed) leaves the time-based "Past due" in place, which is true either
  * way.

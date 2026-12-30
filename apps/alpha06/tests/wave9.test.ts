@@ -1,15 +1,19 @@
 import { dueByDaysLeft, termChangesAt } from '@vaipakam/lib/dueBy'
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { encodeFunctionData, decodeEventLog, encodeErrorResult, hashTypedData, recoverTypedDataAddress, keccak256, stringToHex, type Abi } from 'viem'
+import { parseAbi, encodeFunctionData, decodeEventLog, encodeErrorResult, hashTypedData, recoverTypedDataAddress, keccak256, stringToHex, type Abi } from 'viem'
 import fs from 'node:fs'
 import { createRequire } from 'node:module'
-import cases from './fixtures/wave9.json' with {type:'json'}
+import cases from './fixtures/wave10.json' with {type:'json'}
+import protection from '@vaipakam/contracts/abis/VaultProtection.json' with {type:'json'}
+import recovery from '@vaipakam/contracts/abis/VaultRecovery.json' with {type:'json'}
+import implementation from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json' with {type:'json'}
 import vault from '@vaipakam/contracts/abis/VaultCommitments.json' with {type:'json'}
 import { signedBound } from '../src/openingStamp.ts'
 const req = createRequire(import.meta.url)
 const diamond = JSON.parse(fs.readFileSync(new URL('./diamondAbi.json', 'file://' + req.resolve('@vaipakam/contracts/deployments.json')), 'utf8'))
-const abi = [...diamond,...vault] as Abi
+const transfer = parseAbi(['function safeTransferFrom(address from,address to,uint256 tokenId,bytes data)'])
+const abi = [...diamond,...vault,...protection,...recovery,...implementation,...transfer] as Abi
 const norm = (x:unknown):unknown => Array.isArray(x) ? x.map(norm) : x && typeof x === 'object' ?
   Object.fromEntries(Object.entries(x).map(([k,y])=>[k,norm(y)])):String(x).toLowerCase()
 for(const x of cases.signing) test('Signature · '+x.name, async()=>{
@@ -18,7 +22,8 @@ for(const x of cases.signing) test('Signature · '+x.name, async()=>{
   assert.equal(await recoverTypedDataAddress(x as never),x.signer)
 })
 for(const x of cases.calls) test('Call · '+x.name,()=>{
-  const fn=diamond.find((y:any)=>y.type==='function' && y.name===x.function)
+  assert.equal(x.selector, x.calldata.slice(0,10))
+  const fn=abi.find((y:any)=>y.type==='function' && y.name===x.function) as any
   assert.equal(encodeFunctionData({abi:[fn],functionName:x.function,args:fn.inputs.map((i:any)=>(x.args as any)[i.name])}),x.calldata)
 })
 for(const x of cases.events) test('Event · '+x.name,()=>{
@@ -94,7 +99,7 @@ import {readStamp} from '../src/openingStamp.ts'
 test('no ERC-20 borrower signature with zero, fractional or invalid liquidation terms',async()=>{
  const borrower={lend:false,pair:{}}
  for(const [line,discount] of [[0,0],[0,300],[1.2,0],[-1,1],[10001,0],[8000,10001],[8000,-1],[8000,NaN]]) {
-   await assert.rejects(readStamp(async()=>[line,discount],'0x00'),/Liquidation terms/)
+   await assert.rejects(readStamp(async()=>[line,discount],'0x00','0x01'),/Liquidation terms/)
    assert.throws(()=>signedBound(borrower,{line,discount}),/Liquidation terms/)
  }
  assert.equal(signedBound(borrower,{line:1,discount:0}).minLiquidationLtvBps,1)

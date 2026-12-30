@@ -58,7 +58,7 @@
     ],
     "outputs": [
       {
-        "name": "",
+        "name": "status",
         "type": "uint8",
         "internalType": "enum LibVaipakam.LiquidityStatus"
       }
@@ -447,6 +447,30 @@
   },
   {
     "type": "function",
+    "name": "liquidityAnswer",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "status",
+        "type": "uint8",
+        "internalType": "enum LibVaipakam.LiquidityStatus"
+      },
+      {
+        "name": "distrusted",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "readConfidenceTier",
     "inputs": [
       {
@@ -488,6 +512,11 @@
       },
       {
         "name": "lead",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "purchaseLead",
         "type": "address",
         "internalType": "address"
       }

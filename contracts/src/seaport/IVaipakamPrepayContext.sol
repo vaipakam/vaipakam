@@ -13,7 +13,7 @@ import {LibVaipakam} from "../libraries/LibVaipakam.sol";
  * @dev   This interface exists because the executor is a singleton
  *         contract, NOT a facet of the diamond. Libraries that read
  *         `LibVaipakam.storageSlot()` (`LibCollateralSettlement.liveFloor`,
- *         `LibVaipakam.gracePeriod`, the loan record itself) execute
+ *         `LibGraceSchedule.period`, the loan record itself) execute
  *         against the CALLER's storage context. When the executor
  *         invokes them, the storage slot resolves against the
  *         executor's own storage (empty / zero), so the "live floor"
@@ -55,7 +55,7 @@ interface IVaipakamPrepayContext {
         //    figures are a floor to price against, not recipients' legs.
         uint256 lenderLeg;       // LibCollateralSettlement.saleLegs: principal + lender share
         uint256 treasuryLeg;     // LibCollateralSettlement.saleLegs: treasury share
-        uint256 graceEnd;        // startTime + duration*1d + LibVaipakam.gracePeriod
+        uint256 graceEnd;        // startTime + duration*1d + LibGraceSchedule.period
         // VaipakamNFTFacet.ownerOf(loan.borrowerTokenId), screened at fill.
         // There is no lender-holder field: the lender's share is booked to
         // a claim row and screened at the claim, not at the fill (#2876).
@@ -67,6 +67,11 @@ interface IVaipakamPrepayContext {
         // alongside the canonical-hash construction (which
         // already binds the hash to a vault-offerer order shape).
         address borrowerVault;   // s.userVaipakamVaults[loan.borrower]
+        // #3334 — the recorded listing is the grace-period sale's own order,
+        // posted by anyone. A forced close: the borrower side's flag and lock
+        // do not stop it, the buyer and the fee recipients are screened as
+        // always, and the rest is held for the borrower side's claim.
+        bool forcedSale;
     }
 
     /// @notice Bundle every value the executor needs into a single view

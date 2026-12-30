@@ -242,7 +242,7 @@ function install(
         return enc(F.confidence, {
           held: 1, readsAs: 1, cap: 1, proven: 1, lapsed: false, failingHours: 0, restoringHours: 0,
           lowered: false, loweredTo: 0, holdInForce: false, holdTier: 0, holdReason: 0, holdUntil: 0,
-          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24, heldClearedUntil: 0n, leadPool: '0x0000000000000000000000000000000000000000',
+          lastReadingAt: BigInt(Math.floor(Date.now() / 1000)), counted: 0, needed: 24, heldLapseAt: 0n, leadPool: '0x0000000000000000000000000000000000000000', purchaseLeadPool: '0x0000000000000000000000000000000000000000',
         });
       case SEL.loanCount:
         return enc(F.loanCount, BigInt(ASSETS.length));
@@ -551,6 +551,25 @@ describe('liquidity-tier asset discovery under the read cutoff (#2572 r8)', () =
     expect(out).toEqual({ assets: [], cutShort: true, unread: 0 });
     expect(calls).toEqual(['getActiveLoansCount']);
   });
+
+  it("takes a basket loan's assets from its legs, among ordinary loans (#4537)", async () => {
+    const { activeLoanAssets } = await import('../src/liquidityConfidence');
+    const a = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
+    const collateral: Record<string, string> = { 1: a(0xa), 2: a(0), 3: a(0xb) };
+    const client = {
+      readContract: async (req: { functionName: string }) => (req.functionName === 'getActiveLoansCount' ? 3n : [1n, 2n, 3n]),
+      multicall: async ({ contracts }: { contracts: { functionName: string; args: [bigint] }[] }) =>
+        contracts.map(({ functionName, args: [id] }) => ({
+          status: 'success',
+          result:
+            functionName === 'getLoanCollateral'
+              ? [1, [{ asset: a(0xb) }, { asset: a(0xc) }]]
+              : { principalAsset: a(0xd), assetType: 0, collateralAsset: collateral[String(id)], collateralAssetType: 0, status: 0 },
+        })),
+    };
+    const out = await activeLoanAssets(client as never, a(1) as never, 0, Date.now() + 60_000);
+    expect([...out.assets].sort()).toEqual([a(0xa), a(0xb), a(0xc), a(0xd)]);
+  });
 });
 
 describe('which assets the confidence pass covers', () => {
@@ -565,21 +584,22 @@ describe('which assets the confidence pass covers', () => {
       loan(asset(1), 0, asset(2), 0),
       loan(asset(1), 0, asset(3), 1), // NFT collateral: only the lent side
       loan(asset(4), 1, asset(5), 0), // NFT rental: only the ERC-20 side
-      loan(asset(6), 0, asset(0), 0), // no single collateral asset
+      loan(asset(6), 0, asset(0), 0), // no single collateral asset: a basket's are its legs
       loan(asset(7), 0, asset(8), 0, 1), // closed since the page was read
       null, // did not answer
     ];
     const client = {
       readContract: async (req: { functionName: string }) =>
         req.functionName === 'getActiveLoansCount' ? BigInt(book.length) : book.map((_, i) => BigInt(i)),
-      multicall: async (req: { contracts: { args: readonly [bigint] }[] }) =>
+      multicall: async (req: { contracts: { functionName: string; args: readonly [bigint] }[] }) =>
         req.contracts.map((c) => {
+          if (c.functionName === 'getLoanCollateral') return { status: 'success', result: [1, [{ asset: asset(9) }]] };
           const r = book[Number(c.args[0])];
           return r === null ? { status: 'failure', error: new Error('no answer') } : { status: 'success', result: r };
         }),
     };
     const out = await activeLoanAssets(client as never, asset(99) as `0x${string}`);
-    expect([...out.assets].sort()).toEqual([1, 2, 5, 6].map(asset));
+    expect([...out.assets].sort()).toEqual([1, 2, 5, 6, 9].map(asset));
     expect(out.unread).toBe(1);
   });
 

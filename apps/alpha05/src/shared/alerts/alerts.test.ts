@@ -207,7 +207,7 @@ describe('a save that waits under protected mode', () => {
     recordAnswer(84532, w, action, answer, 5);
     expect(readKnown(84532, w)).toMatchObject({ waiting, outflow: { choice: 'on', at: 5 } });
     expect(readKnown(84532, w).dueDate).toBeUndefined();
-    expect(parseKnown(JSON.parse(JSON.stringify(readKnown(84532, w)))).waiting).toEqual(waiting);
+    expect(parseKnown(JSON.parse(JSON.stringify(readKnown(84532, w))))).toMatchObject({ state: 'ok', known: { waiting }, dropped: [] });
     // A later answer that names no wait clears it.
     recordAnswer(84532, w, { save: { dueDateReminders: true } }, { ok: true, action: 'save', push: 'not-requested', waiting: null }, 6);
     expect(readKnown(84532, w)).toMatchObject({ waiting: null, dueDate: { on: true, at: 6 } });
@@ -238,14 +238,14 @@ describe('what this browser knows', () => {
     expect(readKnown(97, W, s)).toEqual({});
   });
   it('drops a field it cannot read', () => {
-    expect(parseKnown({ telegram: { state: 'linked', at: 1 }, push: { at: 2, outcome: 'stored' }, bands: { warnHf: 'x' } })).toEqual({ push: { at: 2, outcome: 'stored' } });
-    expect(parseKnown('nope')).toEqual({});
+    expect(parseKnown({ telegram: { state: 'linked', at: 1 }, push: { at: 2, outcome: 'stored' }, bands: { warnHf: 'x' } })).toEqual({ state: 'ok', known: { push: { at: 2, outcome: 'stored' } }, dropped: ['telegram', 'bands'] });
+    expect(parseKnown('nope')).toEqual({ state: 'unreadable' });
     const unlinked = { state: 'unlinked', at: 3, scope: 'chain' };
     const held = { at: 3, pending: [{ chainId: 84532, effectiveAt: null }, { chainId: 421614, effectiveAt: 1_800_000_000 }] };
-    expect(parseKnown({ telegram: unlinked, held })).toEqual({ telegram: unlinked, held });
+    expect(parseKnown({ telegram: unlinked, held })).toEqual({ state: 'ok', known: { telegram: unlinked, held }, dropped: [] });
     // A malformed hold is dropped on its own; the link state stays.
-    expect(parseKnown({ telegram: unlinked, held: { ...held, pending: [84532] } })).toEqual({ telegram: unlinked });
-    expect(parseKnown({ held: { pending: [] } })).toEqual({});
+    expect(parseKnown({ telegram: unlinked, held: { ...held, pending: [84532] } })).toEqual({ state: 'ok', known: { telegram: unlinked }, dropped: ['held'] });
+    expect(parseKnown({ held: { pending: [] } })).toEqual({ state: 'ok', known: {}, dropped: ['held'] });
   });
   it('keeps a hold when a code or a test alert is recorded later', () => {
     const s = memory();

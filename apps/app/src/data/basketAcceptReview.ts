@@ -173,19 +173,20 @@ export type LegFiguresRead =
   | { state: 'failed' }
   | { state: 'read'; figures: LegOpeningFigures };
 
-/** `basketLegOpeningCap(asset, lenderCapBps)` for each entry. */
+/** `basketLegOpeningCap(asset, lendingAsset, lenderCapBps)` for each entry. */
 export function useLegOpeningFigures(
   entries: readonly { asset: Address; lenderCapBps: number }[],
+  lendingAsset: Address,
 ): LegFiguresRead[] {
   const { readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const results = useQueries({
     queries: entries.map((e) => ({
-      queryKey: ['basketLegOpeningCap', readChain.chainId, e.asset.toLowerCase(), e.lenderCapBps],
+      queryKey: ['basketLegOpeningCap', readChain.chainId, e.asset.toLowerCase(), lendingAsset.toLowerCase(), e.lenderCapBps],
       enabled: Boolean(publicClient),
       refetchInterval: 30_000,
       queryFn: () =>
-        readLegOpeningCap(publicClient!, readChain.diamondAddress, e.asset, e.lenderCapBps),
+        readLegOpeningCap(publicClient!, readChain.diamondAddress, e.asset, lendingAsset, e.lenderCapBps),
     })),
   });
   return results.map((r) =>

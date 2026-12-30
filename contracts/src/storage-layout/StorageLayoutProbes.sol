@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLimitStorage} from "../vault/LibVaultLimitStorage.sol";
+import {LibVaultOwnLimits} from "../vault/LibVaultOwnLimits.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaultProtectionStorage} from "../vault/LibVaultProtectionStorage.sol";
 import {LibVaultLedgerStorage} from "../vault/LibVaultLedgerStorage.sol";
+import {LibVaultLockersStorage} from "../vault/LibVaultLockersStorage.sol";
 import {LibVaultCommitmentsStorage} from "../vault/LibVaultCommitmentsStorage.sol";
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibDiamond} from "@diamond-3/libraries/LibDiamond.sol";
 import {GuardianPausable} from "../crosschain/GuardianPausable.sol";
+import {GuardianRole} from "../crosschain/GuardianRole.sol";
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {ERC20Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import {ERC20CappedUpgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20CappedUpgradeable.sol";
@@ -64,6 +68,20 @@ contract StorageLayoutProbeVaultProtection {
     LibVaultProtectionStorage.Layout internal probe;
 }
 
+/// @dev #4230 — a vault's own line of the withdrawal limit: its window, rooms
+///      and waiting withdrawals (ERC-7201), written only by {VaultLimit}.
+contract StorageLayoutProbeVaultLimit {
+    // slither-disable-next-line unused-state
+    LibVaultLimitStorage.Layout internal probe;
+}
+
+/// @dev `vaipakam.vault.ownlimits.v1` — an owner's own withdrawal settings and
+///      trusted addresses (ERC-7201), written only by {VaultOwnLimits}.
+contract StorageLayoutProbeVaultOwnLimits {
+    /// @dev The namespace struct at slot 0.
+    LibVaultOwnLimits.Layout internal probe;
+}
+
 /// @dev #3379 B3 — a vault's own balance record: the tracked, liened and
 ///      held figures per asset (ERC-7201), written only by {VaultLedger}.
 contract StorageLayoutProbeVaultLedger {
@@ -73,10 +91,18 @@ contract StorageLayoutProbeVaultLedger {
 
 /// @dev #3379 B3 part 2 — a vault's record of its owner's commitments: the
 ///      used set, and the slot reserved for NFT sends (ERC-7201), written only by
-///      {VaultCommitments}.
+///      {VaultCommitments} and {VaultNftArrival}.
 contract StorageLayoutProbeVaultCommitments {
     // slither-disable-next-line unused-state
     LibVaultCommitmentsStorage.Layout internal probe;
+}
+
+/// @dev A vault's record of its listing lockers: one row per listing and the
+///      per-lot tally of units standing in them (ERC-7201), written only by
+///      {VaultListingLockers}.
+contract StorageLayoutProbeVaultLockers {
+    // slither-disable-next-line unused-state
+    LibVaultLockersStorage.Layout internal probe;
 }
 
 contract StorageLayoutProbeAccessControl {
@@ -101,7 +127,12 @@ contract StorageLayoutProbeDiamond {
 
 contract StorageLayoutProbeGuardian {
     // slither-disable-next-line unused-state
-    GuardianPausable.GuardianStorage internal probe;
+    GuardianRole.GuardianStorage internal probe;
+}
+
+contract StorageLayoutProbePauseCount {
+    // slither-disable-next-line unused-state
+    GuardianPausable.PauseCountStorage internal probe;
 }
 
 // OpenZeppelin's ERC-7201 namespaces, used by the UUPS implementations. They

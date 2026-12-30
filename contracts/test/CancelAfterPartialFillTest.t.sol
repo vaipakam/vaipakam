@@ -228,7 +228,7 @@ contract CancelAfterPartialFillTest is SetupTest {
         LibTestProtection.propose(address(diamond), lender2, signers[0], nominee);
         LibTestProtection.approve(address(diamond), lender2, signers[1], nominee);
         vm.warp(vm.getBlockTimestamp() + 2 days);
-        LibTestProtection.finalizeReplacement(address(diamond), lender2);
+        LibTestProtection.completeReplacement(address(diamond), lender2);
 
         vm.prank(lender2);
         vm.expectRevert(
@@ -400,16 +400,17 @@ contract CancelAfterPartialFillTest is SetupTest {
     // ─────────────────────────────────────────────────────────────────
 
     /// @notice Borrower posts a range `[1k, 10k]` lending with collateral
-    ///         range `[500, 5_000]`. One match consumes 5k principal + 500
-    ///         collateral. Borrower cancels. Assert (a) borrower's wallet
-    ///         receives only `5_000 - 500 = 4_500` collateral (NOT the
-    ///         full 5_000 they pre-vaulted), (b) the live loan's 500
+    ///         range `[500, 5_000]`. One match borrows 5k of the 10k, so it
+    ///         locks half of the stated collateral, 2_500, though the lender
+    ///         asks for only 500. Borrower cancels. Assert (a) borrower's wallet
+    ///         receives only `5_000 - 2_500 = 2_500` collateral (NOT the
+    ///         full 5_000 they pre-vaulted), (b) the live loan's 2_500
     ///         collateral backing is untouched, (c) cancel cooldown
     ///         bypassed.
     ///
     /// @dev This is the regression test for the Codex P0 fix from #102
     ///      round-1. Without the `- collateralAmountFilled` subtraction,
-    ///      the borrower would withdraw 5_000 — including the 500
+    ///      the borrower would withdraw 5_000 — including the 2_500
     ///      backing the live loan — and the loan would be
     ///      collateral-stripped. Real fund-lock vector for the lender's
     ///      repayment / liquidation claim.
@@ -435,7 +436,7 @@ contract CancelAfterPartialFillTest is SetupTest {
         );
 
         // Lender for one matchOffers — consumes 5k principal + locks
-        // 500 collateral on the resulting loan.
+        // 2_500 collateral on the resulting loan (the borrower's own ratio).
         uint256 lenderOfferId = _postLenderOffer({
             creator: lender,
             amount: 5_000,
@@ -450,20 +451,20 @@ contract CancelAfterPartialFillTest is SetupTest {
         LibVaipakam.Offer memory B =
             OfferCancelFacet(address(diamond)).getOffer(borrowerOfferId);
         assertEq(B.amountFilled, 5_000, "post-match: borrower amountFilled = 5k");
-        assertEq(B.collateralAmountFilled, 500, "post-match: 500 collateral locked");
+        assertEq(B.collateralAmountFilled, 2_500, "post-match: 2_500 collateral locked");
         assertFalse(B.accepted, "borrower stays OPEN with capacity remaining");
 
         // Snapshot the live loan's collateral/principal/status BEFORE
         // the cancel — see the lender-side test for the rationale.
         // Specifically for the borrower path this proves the cancel
-        // does NOT unlock the 500-collateral backing the loan; the
+        // does NOT unlock the 2_500-collateral backing the loan; the
         // Codex P0 fix from #102 round-1 is exactly the bug where it
         // DID get unlocked, so the loan-side assertion is the
         // direct regression oracle for that fix.
         LibVaipakam.Loan memory loanBefore =
             LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(loanBefore.principal, 5_000, "pre-cancel: loan principal = 5k");
-        assertEq(loanBefore.collateralAmount, 500, "pre-cancel: loan collateral = 500");
+        assertEq(loanBefore.collateralAmount, 2_500, "pre-cancel: loan collateral = 2_500");
         assertEq(
             uint8(loanBefore.status),
             uint8(LibVaipakam.LoanStatus.Active),
@@ -471,14 +472,14 @@ contract CancelAfterPartialFillTest is SetupTest {
         );
 
         // Borrower cancels. Refund = collateralAmountMax -
-        // collateralAmountFilled = 5_000 - 500 = 4_500. The 500
+        // collateralAmountFilled = 5_000 - 2_500 = 2_500. The 2_500
         // backing the live loan stays in vault.
         uint256 borrowerFree0 = _vaultFree(borrower, mockCollateralERC20);
         vm.prank(borrower);
         OfferCancelFacet(address(diamond)).cancelOffer(borrowerOfferId);
 
-        // The 4_500 refund is released into the borrower's free vault
-        // balance (payout rule); the 500 in the vault is the live loan's
+        // The 2_500 refund is released into the borrower's free vault
+        // balance (payout rule); the other 2_500 in the vault is the live loan's
         // collateral and the wallet stays down the whole 5_000.
         assertEq(
             ERC20(mockCollateralERC20).balanceOf(borrower),
@@ -487,15 +488,15 @@ contract CancelAfterPartialFillTest is SetupTest {
         );
         assertEq(
             _vaultFree(borrower, mockCollateralERC20) - borrowerFree0,
-            4_500,
-            "post-cancel: 4_500 free in the vault"
+            2_500,
+            "post-cancel: 2_500 free in the vault"
         );
 
         // Loan-invariant assertion (P2.4 Codex round-1 #189): the live
         // loan's locked collateral, principal, and status are identical
         // to their pre-cancel snapshot. This is the direct regression
         // oracle for the Codex P0 fix from #102 round-1 — a refactor
-        // that mistakenly unlocked the 500 collateral on cancel would
+        // that mistakenly unlocked the 2_500 collateral on cancel would
         // be caught here even if the wallet delta math happened to
         // line up.
         LibVaipakam.Loan memory loanAfter =
@@ -503,7 +504,7 @@ contract CancelAfterPartialFillTest is SetupTest {
         assertEq(
             loanAfter.collateralAmount,
             loanBefore.collateralAmount,
-            "loan collateral untouched (the 500 still backs the loan)"
+            "loan collateral untouched (the 2_500 still backs the loan)"
         );
         assertEq(loanAfter.principal, loanBefore.principal, "loan principal untouched");
         assertEq(uint8(loanAfter.status), uint8(loanBefore.status), "loan still Active");
@@ -529,10 +530,12 @@ contract CancelAfterPartialFillTest is SetupTest {
     ///         window (no `vm.warp` past the delay) and the cancel
     ///         doesn't revert `CancelCooldownActive`.
     function test_cancelCooldownBypassedForPartiallyFilled() public {
-        // Note: SetupTest sets block.timestamp at 1 by default; the
-        // cooldown is MIN_OFFER_CANCEL_DELAY seconds (5 minutes
-        // typically). We deliberately DON'T warp here — the partial-
-        // fill bypass should fire even at block.timestamp ≈ createdAt.
+        // The cooldown is MIN_OFFER_CANCEL_DELAY (5 seconds), as long as the
+        // default wait before an offer can fill. The fill wait is set to its
+        // shortest here, so an offer can be partly filled inside the
+        // cooldown and the bypass is what lets its cancel through.
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setMinTermsAgeSec(1);
 
         // Control case (P2.1 Codex round-1 #189): post an unmatched
         // lender offer FIRST and assert that an immediate cancel
@@ -571,6 +574,12 @@ contract CancelAfterPartialFillTest is SetupTest {
             collateralMax: 500
         });
         OfferMatchFacet(address(diamond)).matchOffers(lenderOfferId, borrowerOfferId);
+        assertLt(
+            block.timestamp,
+            uint256(OfferCancelFacet(address(diamond)).getOffer(lenderOfferId).createdAt)
+                + LibVaipakam.MIN_OFFER_CANCEL_DELAY,
+            "still inside the cooldown"
+        );
 
         // Cancel immediately — no warp, partial-fill bypass active.
         vm.prank(lender);

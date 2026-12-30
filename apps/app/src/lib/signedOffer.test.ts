@@ -78,9 +78,12 @@ function payload(p: Partial<CreateOfferPayload> = {}): CreateOfferPayload {
 /** #3327 — the fees the maker reviewed, signed as caps. */
 const CAPS = { maxTreasuryFeeBps: 200, maxLoanInitiationFeeBps: 20 };
 
+/** What held when the maker signed. */
+const STANDING = { settingsVersion: 0n, lendingAssetIlliquid: false, collateralAssetIlliquid: false };
+
 function wire(p: Partial<SignedOrderWire> = {}): SignedOrderWire {
   return {
-    ...wireFromCreatePayload(payload(), MAKER, 42n, 0n, CAPS),
+    ...wireFromCreatePayload(payload(), MAKER, 42n, 0n, CAPS, STANDING),
     ...p,
   };
 }
@@ -141,13 +144,13 @@ function chainOffer(p: Partial<IndexedOffer> = {}): IndexedOffer {
 }
 
 describe('wireFromCreatePayload', () => {
-  it('emits exactly the 35 struct fields in canonical order', () => {
-    const w = wireFromCreatePayload(payload(), MAKER, 42n, 123n, CAPS);
+  it('emits exactly the signed struct fields in canonical order', () => {
+    const w = wireFromCreatePayload(payload(), MAKER, 42n, 123n, CAPS, STANDING);
     expect(Object.keys(w)).toEqual(SIGNED_OFFER_FIELD_NAMES);
   });
 
   it('lowercases addresses, stringifies uints, stamps signer/nonce/deadline', () => {
-    const w = wireFromCreatePayload(payload(), MAKER, 42n, 123n, CAPS);
+    const w = wireFromCreatePayload(payload(), MAKER, 42n, 123n, CAPS, STANDING);
     expect(w.lendingAsset).toBe(LEND.toLowerCase());
     expect(w.collateralAsset).toBe(COLL.toLowerCase());
     expect(w.signer).toBe(MAKER.toLowerCase());
@@ -532,7 +535,7 @@ describe('maker protections (#3327)', () => {
     const w = wire();
     expect(signedOrderTakerRefusal(w, OTHER, { cancelFloor: 42n })).toBeNull();
     expect(signedOrderTakerRefusal(w, OTHER, { cancelFloor: 43n })).toBe('cancelled');
-    const terms = (firstPeriodBps: number) => ({ firstPeriodBps, firstPeriodDays: 30, yearlyBps: 50 });
+    const terms = (firstPeriodBps: number) => ({ firstPeriodBps, firstPeriodDays: 30, yearlyBps: 50, yearlyLimitBps: 10_000 });
     expect(signedOrderTakerRefusal(w, OTHER, { fees: { treasuryFeeBps: 200, lifTerms: terms(20) } })).toBeNull();
     expect(signedOrderTakerRefusal(w, OTHER, { fees: { treasuryFeeBps: 201, lifTerms: terms(20) } })).toBe('feeAboveCap');
     expect(signedOrderTakerRefusal(w, OTHER, { fees: { treasuryFeeBps: 200, lifTerms: terms(21) } })).toBe('feeAboveCap');
@@ -561,7 +564,7 @@ describe('maker protections (#3327)', () => {
   });
 
   it('judges the fee cap at the term a dated order binds at the fill (#4734)', () => {
-    const terms = (firstPeriodBps: number) => ({ firstPeriodBps, firstPeriodDays: 30, yearlyBps: 50 });
+    const terms = (firstPeriodBps: number) => ({ firstPeriodBps, firstPeriodDays: 30, yearlyBps: 50, yearlyLimitBps: 10_000 });
     // Due 31 whole days from now: 31-day rate is above a 20 bps cap; due 30 days out it is not.
     const dated = (days: number) => wire({ durationDays: '0', dueBy: String(NOW + days * 86_400 + 10) });
     const fees = { treasuryFeeBps: 200, lifTerms: terms(20) };

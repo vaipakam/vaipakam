@@ -7,6 +7,7 @@ import {console} from "forge-std/console.sol";
 import {PriceGuard} from "../../src/oracle/PriceGuard.sol";
 import {PriceGuardState} from "../../src/oracle/PriceGuardState.sol";
 import {PriceGuardReader} from "../../src/oracle/PriceGuardReader.sol";
+import {PriceGuardRules} from "../../src/oracle/PriceGuardRules.sol";
 import {SequencerOutageClock} from "../../src/oracle/SequencerOutageClock.sol";
 import {SequencerOutageRecord} from "../../src/oracle/SequencerOutageRecord.sol";
 import {VaipakamFeedRegistry} from "../../src/oracle/VaipakamFeedRegistry.sol";
@@ -98,15 +99,17 @@ library PriceGuardDeployment {
         guard = build(admin, admin, id, delay, c);
         console.log("PriceGuard:", guard);
         console.log("  reader  :", PriceGuard(guard).READER());
+        console.log("  rules   :", PriceGuard(guard).RULES());
         console.log("  delay s :", uint256(delay));
         console.log("  entries :", c.length);
     }
 
-    /// @notice A guard and the reader that runs its pricing path (#3437): the
+    /// @notice A guard and the two contracts it is split into (#3437): the
     ///         platform's own sequencer outage record first (#4455), then the
     ///         reader's sequencer outage clock pinning it (PRC-115 split), then
     ///         the reader, built for the same identity and pinning the clock,
-    ///         then the guard naming it, and last the record bound to that
+    ///         then its rules contract for the same identity (#3640), then the
+    ///         guard naming both, and last the record bound to that
     ///         guard (it reads the guard's sequencer feed). Each one's code is
     ///         checked against this tree's build before the next names it. The
     ///         one way any script or test builds a guard.
@@ -123,7 +126,11 @@ library PriceGuardDeployment {
         requireArtifactCode(clock, type(SequencerOutageClock).name);
         address reader = ArtifactDeploy.deploy(type(PriceGuardReader).name, abi.encode(id, clock));
         requireArtifactCode(reader, type(PriceGuardReader).name);
-        guard = ArtifactDeploy.deploy(type(PriceGuard).name, abi.encode(owner, guardian, id, delay, initial, reader));
+        address rules = ArtifactDeploy.deploy(type(PriceGuardRules).name, abi.encode(id));
+        requireArtifactCode(rules, type(PriceGuardRules).name);
+        guard = ArtifactDeploy.deploy(
+            type(PriceGuard).name, abi.encode(owner, guardian, id, delay, initial, reader, rules)
+        );
         SequencerOutageRecord(record).bind(guard);
     }
 
@@ -136,9 +143,9 @@ library PriceGuardDeployment {
 
     /// @notice Refuse unless the runtime code at `at` is this tree's build of
     ///         `contractName`, immutables aside (#3437). The guard pins its
-    ///         reader by address and the reader's code can never change, so
-    ///         this check, made before the guard is deployed, is what ties
-    ///         the pricing path to reviewed code.
+    ///         reader and its checks by address and their code can never
+    ///         change, so this check, made before the guard is deployed, is
+    ///         what ties both to reviewed code.
     /// @param  contractName `type(C).name` of the contract (never a literal).
     function requireArtifactCode(address at, string memory contractName) internal view {
         string memory json = VM.readFile(

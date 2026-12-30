@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSettingsVersion} from "./LibSettingsVersion.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibTierRecord} from "./LibTierRecord.sol";
@@ -31,8 +32,9 @@ library LibVaultCommitment {
         uint256 ref,
         T.VaultProof calldata proof
     ) internal returns (bytes32 commitment) {
+        LibSettingsVersion.requireNamed(owner); // VLT-752
         commitment =
-            IVaultCommitmentsOpen(LibFacet.getOrCreateVault(owner)).openCommitted(kind, terms, class_, ref, proof.proof, proof.sig);
+            IVaultCommitmentsOpen(LibFacet.vaultOf(owner)).openCommitted(kind, terms, class_, ref, proof.proof, proof.sig);
         // A Permit2 proof moved the amount into the vault, which booked it in
         // its own record; a VPFI arrival refreshes the owner's fee-discount
         // tier, as every other VPFI arrival does (#1820).

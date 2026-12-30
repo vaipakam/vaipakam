@@ -199,7 +199,8 @@ function shippedContracts(units, manifest, byId) {
 export const DELEGATES = {
   // PriceGuard forwards every price read to READER by `delegatecall` of
   // `msg.data` (#3437), so the read's refusals are the reader's.
-  PriceGuard: 'PriceGuardReader',
+  // It answers `silenceRecord` from RULES the same way (#3640).
+  PriceGuard: ['PriceGuardReader', 'PriceGuardRules'],
 };
 
 /**
@@ -601,9 +602,9 @@ export function raisersFrom(units, manifest, byId = indexNodes(units)) {
           if (own?.body) stack.push([own, c]);
         }
       }
-      const delegate = byName.get(DELEGATES[c.name]);
-      if (delegate && f.functionSelector) {
-        const g = delegate.bySelector.get(f.functionSelector);
+      for (const name of f.functionSelector ? (DELEGATES[c.name] ?? []) : []) {
+        const delegate = byName.get(name);
+        const g = delegate?.bySelector.get(f.functionSelector);
         if (g?.body) stack.push([g, delegate]);
       }
       for (const d of ff.externalDecls) {

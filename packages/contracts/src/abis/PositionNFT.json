@@ -32,6 +32,19 @@
   },
   {
     "type": "function",
+    "name": "ACCOUNT_LOCK_RULE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "ERC4906_INTERFACE_ID",
     "inputs": [],
     "outputs": [
@@ -39,6 +52,19 @@
         "name": "",
         "type": "bytes4",
         "internalType": "bytes4"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "LAPSE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -277,6 +303,40 @@
   },
   {
     "type": "function",
+    "name": "holdOf",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "held",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "ownLock",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "vaultHolds",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "vaultUnread",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "holderOf",
     "inputs": [
       {
@@ -411,6 +471,16 @@
         "name": "lowerAt",
         "type": "uint256",
         "internalType": "uint256"
+      },
+      {
+        "name": "unlockLapsesAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lowerLapsesAt",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -455,6 +525,19 @@
         "name": "",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "ownerEpoch",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
       }
     ],
     "stateMutability": "view"
@@ -545,6 +628,11 @@
         "name": "lowerAt",
         "type": "uint256[]",
         "internalType": "uint256[]"
+      },
+      {
+        "name": "lapsesAt",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
       }
     ],
     "stateMutability": "view"
@@ -598,6 +686,11 @@
       },
       {
         "name": "unlockAt",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      },
+      {
+        "name": "lapsesAt",
         "type": "uint256[]",
         "internalType": "uint256[]"
       }
@@ -1023,6 +1116,19 @@
   },
   {
     "type": "function",
+    "name": "unlockByVault",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "vaultBeacon",
     "inputs": [],
     "outputs": [
@@ -1030,6 +1136,25 @@
         "name": "",
         "type": "address",
         "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "vaultDecides",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"
@@ -1065,6 +1190,19 @@
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "waitingChanges",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
   },
   {
     "type": "event",
@@ -1370,6 +1508,31 @@
   },
   {
     "type": "event",
+    "name": "OwnerTermEnded",
+    "inputs": [
+      {
+        "name": "epoch",
+        "type": "uint64",
+        "indexed": true,
+        "internalType": "uint64"
+      },
+      {
+        "name": "owner",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "voided",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "OwnershipTransferStarted",
     "inputs": [
       {
@@ -1474,6 +1637,33 @@
       }
     ],
     "anonymous": false
+  },
+  {
+    "type": "error",
+    "name": "ChangeFromEarlierOwner",
+    "inputs": [
+      {
+        "name": "askedIn",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "current",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "ChangeLapsed",
+    "inputs": [
+      {
+        "name": "lapsedAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ]
   },
   {
     "type": "error",
@@ -1649,6 +1839,17 @@
   },
   {
     "type": "error",
+    "name": "HolderHeldByVault",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "HolderIsLocked",
     "inputs": [
       {
@@ -1688,6 +1889,39 @@
         "name": "holder",
         "type": "address",
         "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "HolderVaultDecides",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "HolderVaultUnreadable",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "Lapsed",
+    "inputs": [
+      {
+        "name": "lapsedAt",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ]
   },
@@ -1739,6 +1973,22 @@
     "type": "error",
     "name": "NotDiamond",
     "inputs": [
+      {
+        "name": "caller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NotHolderVault",
+    "inputs": [
+      {
+        "name": "holder",
+        "type": "address",
+        "internalType": "address"
+      },
       {
         "name": "caller",
         "type": "address",

@@ -11,14 +11,7 @@
  */
 import { type PublicClient } from "viem";
 import { DIAMOND_ABI_VIEM } from "@vaipakam/contracts/abis";
-import {
-  graceSecondsFromBuckets,
-  loanDeadlines,
-  pauseInForceAt,
-  readOutageWindow,
-  readPauseLog,
-  type GraceBucket,
-} from "@vaipakam/lib/loanClock";
+import { pauseInForceAt, readPauseLog } from "@vaipakam/lib/loanClock";
 import { LIVE_STATUS_TO_INDEXED } from "../lib/types";
 import type {
   IndexedLoan,
@@ -123,24 +116,23 @@ export async function readLoanRowLive(
   );
 }
 
-/** Why {@link withChainDeadlines} could not date the rows: the block, the
- *  pause log or the grace schedule did not read. */
+/** Why {@link withChainDeadlines} could not date a row: the block, the pause
+ *  log or the loan's own deadlines did not read. */
 export const CHAIN_CLOCK_UNREAD = "chain-clock-unread";
 
 /**
- * Date each ACTIVE chain-read row on the D2 loan clock (#668 / #935, #2808),
+ * Date each ACTIVE chain-read row on the loan clock (#668 / #935, #2808),
  * the same figures the indexer serves as `IndexedLoan.deadlines`.
  *
- * A row built from the live struct carries no deadlines of its own, and a
- * list that reads its rows from the chain (`readOwnLoanRowsLive`) would
- * otherwise state every open loan's due date as unknown. One block, its
- * pause log and the grace schedule date them all, read at that one block so
- * the credit and the "paused now" flag describe the same moment. When any
- * of the three does not read, every active row says so
- * (`available: false`) rather than falling back to the original date, and
- * the rows themselves are still returned: the list's existence and status
- * answers do not depend on the clock. A Diamond that predates the pause log
- * reads as never paused, which is what its loans are held to.
+ * The dates are the contract's own answer for each loan
+ * (`LoanClockFacet.getLoanDeadlines`), never worked out here: they count the
+ * paused time, the grace schedule that loan opened with and the network's
+ * latest sequencer outage. The pause log is read at the same block, only to
+ * say whether a pause is still moving them. When the block or the log does
+ * not read, every active row says so (`available: false`); when one loan's
+ * dates do not read, that row does. Neither falls back to the original date,
+ * and the rows themselves are still returned: the list's existence and status
+ * answers do not depend on the clock.
  */
 export async function withChainDeadlines<T extends IndexedLoan>(
   publicClient: PublicClient,
@@ -148,52 +140,49 @@ export async function withChainDeadlines<T extends IndexedLoan>(
   rows: readonly T[],
 ): Promise<T[]> {
   if (!rows.some((r) => r.status === "active")) return [...rows];
-  let dateRow: (r: T) => IndexedLoanDeadlines;
+  const unread: IndexedLoanDeadlines = {
+    available: false,
+    reason: CHAIN_CLOCK_UNREAD,
+  };
+  let dateRow: (r: T) => Promise<IndexedLoanDeadlines>;
   try {
     const block = await publicClient.getBlock();
-    const [pauseLog, buckets, outage] = await Promise.all([
-      readPauseLog({
-        client: publicClient,
-        diamond,
-        blockNumber: block.number,
-      }),
-      publicClient.readContract({
-        address: diamond,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: "getGraceBuckets",
-        blockNumber: block.number,
-      }) as Promise<readonly GraceBucket[]>,
-      // #3525 — the sequencer outage window at the same block: a grace end
-      // inside it moves to its end on chain. A failed read dates no row,
-      // like the other two.
-      readOutageWindow({ client: publicClient, diamond, blockNumber: block.number }),
-    ]);
-    const at = block.timestamp;
-    const pauseInForce = pauseInForceAt(pauseLog, at);
-    dateRow = (r) => {
-      const durationDays = BigInt(r.durationDays);
-      const d = loanDeadlines(
-        { startTime: BigInt(r.startTime), durationDays },
-        graceSecondsFromBuckets(buckets, durationDays),
-        pauseLog,
-        at,
-        outage,
-      );
-      return {
-        available: true,
-        originalMaturity: Number(d.originalMaturity),
-        pauseCredit: Number(d.pauseCredit),
-        maturity: Number(d.maturity),
-        graceEnd: Number(d.graceEnd),
-        graceEndMayMove: d.graceEndMayMove,
-        pauseInForce,
-        asOf: Number(at),
-      };
+    const pauseLog = await readPauseLog({
+      client: publicClient,
+      diamond,
+      blockNumber: block.number,
+    });
+    const pauseInForce = pauseInForceAt(pauseLog, block.timestamp);
+    dateRow = async (r) => {
+      try {
+        const [originalMaturity, pauseCredit, maturity, graceEnd] =
+          (await publicClient.readContract({
+            address: diamond,
+            abi: DIAMOND_ABI_VIEM,
+            functionName: "getLoanDeadlines",
+            args: [BigInt(r.loanId)],
+            blockNumber: block.number,
+          })) as readonly [bigint, bigint, bigint, bigint];
+        return {
+          available: true,
+          originalMaturity: Number(originalMaturity),
+          pauseCredit: Number(pauseCredit),
+          maturity: Number(maturity),
+          graceEnd: Number(graceEnd),
+          graceEndMayMove: false,
+          pauseInForce,
+          asOf: Number(block.timestamp),
+        };
+      } catch {
+        return unread;
+      }
     };
   } catch {
-    dateRow = () => ({ available: false, reason: CHAIN_CLOCK_UNREAD });
+    dateRow = async () => unread;
   }
-  return rows.map((r) =>
-    r.status === "active" ? { ...r, deadlines: dateRow(r) } : r,
+  return Promise.all(
+    rows.map(async (r) =>
+      r.status === "active" ? { ...r, deadlines: await dateRow(r) } : r,
+    ),
   );
 }

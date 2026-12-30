@@ -6,9 +6,11 @@
  * `claimAsSeller` releases the interest held for the seller in their OWN
  * vault as free balance there (`OwnRelease`, the payout rule, owner decision
  * 2026-11-19): nothing reaches a wallet, and only the seller's own Withdraw
- * takes it out (RB-PAYOUT-ROUTE). On an ended loan it first splits the lender's recovery
- * between the holder's principal and every open seller claim, which closes
- * them all; the receipt states the seller's part and what stays unpaid.
+ * takes it out (RB-PAYOUT-ROUTE). On an ended loan it first splits what the
+ * lender side recovered and nobody has split yet: the holder's principal,
+ * then every open seller claim. A claim closes when it is paid or when
+ * nothing more can arrive; the receipt states the seller's part and what
+ * the claim is still owed after it.
  */
 import type { PublicClient } from 'viem';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -20,8 +22,9 @@ import { freedLeg, routeChanged, routedDestination, routeNotes } from '../protec
 import { frozenState, isFrozenRefusal, readSanctionsPosture, recordedRefusal, type FrozenState } from '../sanctions/posture';
 import { figured, type Receipt, type ReceiptRow, type ReceiptText } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import {
+  heldWaits,
   mineGross,
   mineNet,
   readPaused,
@@ -132,7 +135,7 @@ export interface SellerWords {
  *  unread input). */
 export function sellerPays(r: Pick<SellerClaimReview, 'row' | 'part'>): { asset: Hex; amount: bigint }[] | null {
   if (r.row.held === null || r.row.loan === null || r.part?.kind === 'unknown' || r.part?.kind === 'inKind') return null;
-  const out = r.row.held.map((h) => ({ ...h }));
+  const out = r.row.held.map(({ asset, amount }) => ({ asset, amount }));
   if (r.part?.kind === 'exact' && r.part.amount > 0n) {
     const p = r.row.loan.principalAsset.toLowerCase();
     const at = out.find((h) => h.asset.toLowerCase() === p);
@@ -151,15 +154,16 @@ export function sellerClaimReceipt(r: SellerClaimReview, account: Hex, w: Seller
   const owed = mineNet(r.row, account);
   const fee = rowFeeBps(r.row);
   const final = loan !== null && splitFinal(Number(loan.status));
-  if (loan && mine !== null && mine > 0n && owed !== null && fee) {
+  if (loan && mine !== null && mine > 0n && owed !== null && fee !== null) {
     rows.push({
-      label: format('sellerClaim.rowOwed', { pct: (fee.bps / 100).toString() }),
+      label: format('sellerClaim.rowOwed', { pct: (fee / 100).toString() }),
       value: { kind: 'amount', asset: loan.principalAsset, amount: owed },
       binding: false,
     });
   }
   if (r.row.held === null) rows.push({ label: text('sellerClaim.rowHeld'), value: unknown, binding: true });
   else for (const h of r.row.held) if (h.amount > 0n) rows.push({ label: text('sellerClaim.rowHeld'), value: { kind: 'amount', asset: h.asset, amount: h.amount }, binding: true });
+  for (const h of r.row.held ?? []) if (h.waiting > 0n) rows.push({ label: text('sellerClaim.rowWaiting'), value: { kind: 'amount', asset: h.asset, amount: h.waiting }, binding: true });
   if (r.part?.kind === 'exact') {
     rows.push({ label: text('sellerClaim.rowSplit'), value: { kind: 'amount', asset: loan!.principalAsset, amount: r.part.amount }, binding: true });
     if (r.part.unpaid > 0n) rows.push({ label: text('sellerClaim.rowUnpaid'), value: { kind: 'amount', asset: loan!.principalAsset, amount: r.part.unpaid }, binding: true });
@@ -172,7 +176,7 @@ export function sellerClaimReceipt(r: SellerClaimReview, account: Hex, w: Seller
   if (final && mine !== null && mine > 0n) consequences.push(text('sellerClaim.splitNote'));
   if (!final && mine !== null && mine > 0n && owed !== null)
     consequences.push(figured((exact) => format('sellerClaim.restLater', { amount: w.amount(loan!.principalAsset, owed, exact) })));
-  if (fee?.legacy) consequences.push(text('sellerClaim.legacyFee'));
+  if (heldWaits(r.row)) consequences.push(text('sellerClaim.waitingNote'));
   consequences.push(...routeNotes(r.route, r.protection, copy), text('loanClaim.pauseHolds'));
   return { title: format('sellerClaim.title', { id: r.loanId.toString() }), rows, consequences, prompts: 1, readAt: r.readAt };
 }
@@ -184,8 +188,8 @@ export function sellerClaimReceipt(r: SellerClaimReview, account: Hex, w: Seller
 export function measureSellerClaim(r: SellerClaimReview, logs: Parameters<typeof sellerLogs>[0], diamond: Hex, account: Hex, w: SellerWords, copy: Copy): LegOutcome[] {
   const { text, format } = copy;
   const legs: LegOutcome[] = [];
-  const { closed, withdrawn } = sellerLogs(logs, diamond, r.loanId, account);
-  if (withdrawn.length === 0) return [{ status: 'not-done', label: format('sellerClaim.title', { id: r.loanId.toString() }), reason: text('sellerClaim.notWithdrawn') }];
+  const { closed, paidOpen, withdrawn } = sellerLogs(logs, diamond, r.loanId, account);
+  if (withdrawn.length === 0) return [missing(format('sellerClaim.title', { id: r.loanId.toString() }), text('sellerClaim.notWithdrawn'))];
   for (const c of closed) {
     const label = c.fullyPaid
       ? format('sellerClaim.legClosedPaid', { amount: w.amount(c.asset, c.credited, false) })
@@ -200,7 +204,8 @@ export function measureSellerClaim(r: SellerClaimReview, logs: Parameters<typeof
       });
     else legs.push({ status: 'done', label });
   }
-  if (closed.length === 0 && r.part !== null && r.part.kind !== 'unknown')
+  for (const p of paidOpen) legs.push({ status: 'done', label: format('sellerClaim.legPaidOpen', { amount: w.amount(p.asset, p.amount, false) }) });
+  if (closed.length + paidOpen.length === 0 && r.part !== null && r.part.kind !== 'unknown')
     legs.push({ status: 'unknown', label: text('sellerClaim.legNoSplit'), reason: text('sellerClaim.noSplit') });
   const expected = sellerPays(r);
   for (const wd of withdrawn) {
@@ -221,6 +226,6 @@ export function measureSellerClaim(r: SellerClaimReview, logs: Parameters<typeof
   // A reviewed asset the withdrawal did not move at all is flagged.
   for (const e of expected ?? [])
     if (!withdrawn.some((wd) => wd.asset.toLowerCase() === e.asset.toLowerCase()))
-      legs.push({ status: 'not-done', label: format('payout.legCredit', { what: w.amount(e.asset, e.amount, false) }), reason: text('sellerClaim.notWithdrawn') });
+      legs.push(missing(format('payout.legCredit', { what: w.amount(e.asset, e.amount, false) }), text('sellerClaim.notWithdrawn')));
   return legs;
 }

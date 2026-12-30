@@ -57,7 +57,7 @@ export async function topUp(p: Position, visit: Visit) {
   const ready = await snapshot(p)
   assert.equal(ready.cushion?.gap, 0n)
   assert.equal(ready.reserve?.collateralReserve, 1n + deposit)
-  assert.equal(ready.reserve?.topUpsNow.length, 0)
+  assert.equal(ready.reserve?.topUpsNow?.length, 0)
   const feed = deployments['84532'].testnetMocks.ethUsdFeed as Address
   const abi = parseAbi([
     'function price() view returns(int256)',
@@ -81,8 +81,8 @@ export async function topUp(p: Position, visit: Visit) {
   })
   assert.equal((await client.waitForTransactionReceipt({ hash: tx })).status, 'success')
   const low = await snapshot(p)
-  assert.equal((low.reserve!.topUpsNow[0] as { loanId: bigint })?.loanId, s.id)
-  assert.equal(low.reserve?.topUpsNow.length, 1)
+  assert.equal((low.reserve!.topUpsNow?.[0] as { loanId: bigint })?.loanId, s.id)
+  assert.equal(low.reserve?.topUpsNow?.length, 1)
   await sender(account, provider, console.log)(
     'runCollateralTopUp',
     [low.b],
@@ -93,6 +93,6 @@ export async function topUp(p: Position, visit: Visit) {
   const used = 1n + deposit - after.reserve!.collateralReserve
   assert.ok(used > 0n && used <= amount)
   assert.equal(after.loan!.l.collateralAmount, s.loan!.l.collateralAmount + used)
-  assert.equal(after.reserve!.topUpsNow.length, 0)
+  assert.equal(after.reserve!.topUpsNow?.length, 0)
   console.log('Collateral top-up verified')
 }

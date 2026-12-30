@@ -147,16 +147,16 @@ function signedTerms(over = {}) {
 }
 
 describe('refinanceExpected — complete payloads, closed in both directions', () => {
-  it('reads the AcceptTerms field list from the ABI, Full-tariff trio, integrator, the band acknowledgement, the stamp bound, then the due-by date last', () => {
+  it('reads the AcceptTerms field list from the ABI, Full-tariff trio, integrator, the band acknowledgement, the stamp bound, the due-by date, then the settings version last', () => {
     const types = acceptTermsTypes(ABI);
-    expect(types).toHaveLength(39);
+    expect(types).toHaveLength(40);
     const names = types.map((t) => t.name);
     // The Full-tariff trio, the integrator the acceptor names (#3682), then
     // the acceptor's far-from-average acknowledgement (#3713), then the
     // borrower acceptor's bound on the opening stamp (#4475), then the
-    // offer's due-by date (#4734).
-    // not-a-source-region: the last eight field names of the signed struct.
-    const lastNames = names.slice(-8);
+    // offer's due-by date (#4734), then the vault settings version.
+    // not-a-source-region: the last nine field names of the signed struct.
+    const lastNames = names.slice(-9);
     expect(lastNames).toEqual([
       'acceptorFull',
       'acceptorMaxCStar',
@@ -166,6 +166,7 @@ describe('refinanceExpected — complete payloads, closed in both directions', (
       'minLiquidationLtvBps',
       'maxLiqDiscountBps',
       'dueBy',
+      'settingsVersion',
     ]);
     // Every expected-terms field is a typed field and vice versa.
     expect(Object.keys(expectedAcceptTerms(TERMS_ARGS)).sort()).toEqual(types.map((t) => t.name).sort());
@@ -493,7 +494,7 @@ describe('refinanceExpected — the borrower reserve', () => {
   const DAY = 86_400n;
   // The live term-rule settings (#3649); a 30-day new term is charged the
   // base rate, 20 bps.
-  const LIF_TERMS = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+  const LIF_TERMS = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 10_000n };
   const HORIZON = 2n * 3_600n;
 
   it('loan 22: the reserve is exactly what the real accept took from the borrower wallet', () => {

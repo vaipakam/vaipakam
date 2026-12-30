@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultWaiting} from "../src/vault/LibVaultWaiting.sol";
+import {LibVaultProtectionStorage} from "../src/vault/LibVaultProtectionStorage.sol";
+import {VaultProtectionReads} from "../src/vault/VaultProtectionReads.sol";
+import {VaultReplacement} from "../src/vault/VaultReplacement.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {VaultProtection} from "../src/vault/VaultProtection.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
@@ -35,17 +39,17 @@ contract ReplacementDelayTest is SetupTest {
     }
 
     function _set(address key, uint32 d) internal {
-        P.call(address(diamond), acct, key, abi.encodeCall(VaultRecovery.setReplacementDelay, (d, P.direct(key))));
+        P.call(address(diamond), acct, key, abi.encodeCall(VaultReplacement.setReplacementDelay, (d, P.direct(key))));
     }
 
     function _expectSetRevert(address key, uint32 d, bytes memory err) internal {
         vm.prank(key);
         vm.expectRevert(err);
-        vault.protect(abi.encodeCall(VaultRecovery.setReplacementDelay, (d, P.direct(key))));
+        vault.protect(abi.encodeCall(VaultReplacement.setReplacementDelay, (d, P.direct(key))));
     }
 
     function _state() internal returns (uint32 inForce, uint64 wait, uint32 pending, uint64 pendingAt) {
-        bytes memory ret = vault.protect(abi.encodeCall(VaultRecovery.replacementDelayState, ()));
+        bytes memory ret = vault.protect(abi.encodeCall(VaultReplacement.replacementDelayState, ()));
         return abi.decode(ret, (uint32, uint64, uint32, uint64));
     }
 
@@ -84,25 +88,29 @@ contract ReplacementDelayTest is SetupTest {
 
         P.propose(address(diamond), acct, s1, nominee);
         P.approve(address(diamond), acct, s2, nominee);
-        (,, uint64 readyAt,) = vault.replacementProposal();
+        (,, uint64 readyAt,,) = VaultProtectionReads(address(vault)).replacementProposal();
         assertEq(readyAt, block.timestamp + 14 days, "the majority starts the replacement delay");
         vm.warp(block.timestamp + DELAY);
-        vm.expectRevert(abi.encodeWithSelector(VaultProtectionBase.NotReady.selector, readyAt));
-        vault.protect(abi.encodeCall(VaultProtection.finalizeReplacement, ()));
+        vm.expectRevert(abi.encodeWithSelector(LibVaultWaiting.StillWaiting.selector, readyAt));
+        P.completeReplacement(address(diamond), acct);
         vm.warp(readyAt);
-        P.finalizeReplacement(address(diamond), acct);
+        P.completeReplacement(address(diamond), acct);
         assertEq(vault.vaultOwner(), nominee, "carried after the replacement delay");
     }
 
     function test_theOwnersOwnProposalWaitsThePayoutDelay() public {
         _set(acct, 21 days);
         P.propose(address(diamond), acct, acct, nominee);
-        (,, uint64 readyAt,) = vault.replacementProposal();
+        (,, uint64 readyAt,,) = VaultProtectionReads(address(vault)).replacementProposal();
         assertEq(readyAt, block.timestamp + DELAY, "the owner's own proposal is unchanged");
     }
 
-    /// A lowering waits the wait in force, then counts by itself; setting the
-    /// value in force withdraws it.
+    function _applyLowering() internal {
+        P.applyChange(address(diamond), acct, LibVaultProtectionStorage.CHANGE_REPLACE_DELAY, address(0));
+    }
+
+    /// A lowering waits the wait in force, then the owner applies it; setting
+    /// the value in force withdraws it.
     function test_aLoweringWaits_andCanBeWithdrawn() public {
         _set(acct, 21 days);
         _set(acct, 7 days);
@@ -118,14 +126,16 @@ contract ReplacementDelayTest is SetupTest {
 
         _set(acct, 0); // back to unset, also a lowering
         vm.warp(block.timestamp + 21 days);
+        (inForce,,,) = _state();
+        assertEq(inForce, 21 days, "it never counts by itself");
+        _applyLowering();
         (inForce, wait, pending, pendingAt) = _state();
-        assertEq(inForce, 0, "matured: unset again");
+        assertEq(inForce, 0, "applied: unset again");
         assertEq(wait, DELAY, "the payout delay");
         assertEq(pendingAt, 0);
     }
 
-    /// A lock drops a lowering still waiting, keeps a matured one, and
-    /// refuses any change while it holds.
+    /// A lock ends a lowering and refuses any change while it holds.
     function test_aLockDropsAWaitingLowering_andRefusesChanges() public {
         _threeSigners();
         _set(acct, 28 days);
@@ -138,14 +148,39 @@ contract ReplacementDelayTest is SetupTest {
         _expectSetRevert(acct, 0, abi.encodeWithSelector(VaultProtectionBase.Locked.selector));
     }
 
-    function test_aMaturedLoweringSurvivesALock() public {
+    /// One that has waited and is not applied ends with the lock too, and
+    /// left alone it lapses one delay after its wait.
+    function test_aLoweringThatHasWaited_endsWithALock_andLapses() public {
         _threeSigners();
         _set(acct, 28 days);
         _set(acct, 14 days);
-        vm.warp(block.timestamp + 28 days);
+        vm.warp(vm.getBlockTimestamp() + 28 days);
+        uint256 snap = vm.snapshotState();
         P.lock(address(diamond), acct, s1);
-        (uint32 inForce,,,) = _state();
-        assertEq(inForce, 14 days, "the matured lowering was written before the epoch moved");
+        (uint32 inForce,,, uint64 pendingAt) = _state();
+        assertEq(inForce, 28 days, "the lowering ended");
+        assertEq(pendingAt, 0);
+
+        vm.revertToState(snap);
+        uint64 last = uint64(vm.getBlockTimestamp() + DELAY);
+        vm.warp(last + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibVaultWaiting.NothingWaiting.selector, last));
+        _applyLowering();
+        (inForce,,, pendingAt) = _state();
+        assertEq(inForce, 28 days);
+        assertEq(pendingAt, 0, "lapsed");
+    }
+
+    /// A lowering that has waited is not applied while a replacement is
+    /// proposed.
+    function test_aLoweringIsNotAppliedWhileAReplacementIsProposed() public {
+        _threeSigners();
+        _set(acct, 28 days);
+        _set(acct, 14 days);
+        vm.warp(vm.getBlockTimestamp() + 28 days);
+        P.propose(address(diamond), acct, s1, nominee);
+        vm.expectRevert(VaultProtectionBase.ReplacementOpen.selector);
+        _applyLowering();
     }
 
     /// An open replacement's wait never moves: the setting is refused while
@@ -160,7 +195,7 @@ contract ReplacementDelayTest is SetupTest {
         _set(acct, 14 days);
         P.requestDisable(address(diamond), acct, acct);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeSettings(address(diamond), acct);
+        P.applySettings(address(diamond), acct);
         (uint32 inForce,,,) = _state();
         assertEq(inForce, 0, "unset after the switch-off");
     }
@@ -181,12 +216,10 @@ contract ReplacementDelayTest is SetupTest {
         emit VaultProtectionBase.ReplacementDelayLoweringDropped(acct, 7 days);
         _set(acct, 21 days);
 
-        // A matured lowering is written, and announced, when the account next
-        // changes a setting.
         _set(acct, 14 days);
         vm.warp(block.timestamp + 21 days);
         vm.expectEmit(true, false, false, true, address(vault));
         emit VaultProtectionBase.ReplacementDelaySet(acct, 21 days, 14 days);
-        _set(acct, 28 days);
+        _applyLowering();
     }
 }

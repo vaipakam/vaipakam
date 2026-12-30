@@ -1,0 +1,15 @@
+## Overdue loans — the last sale when a price source has ended (Issue #3640)
+
+A loan priced at opening waits while one of its assets has no price the guard vouches for. This change ends that wait when the source is gone for good.
+
+- **The record.** Anyone records on the price guard that an asset's source is silent, and anyone confirms it once it has stayed silent for the whole waiting time. One answer of the source ends the record. The guard keeps the dates and the source's address, and they can be read at any time.
+- **No price for a long time.** The guard also records that it vouches for no price of an asset, whatever the reason: a source it refuses for good, sources that disagree, a stop, or a token that no longer states its decimals. After 180 days of daily sightings, and once confirmed, the asset counts as one whose source has ended. The first price the guard vouches for ends that record.
+- **The last sale.** Once a record is confirmed and the loan is past its grace period, anyone can start a sale of the whole collateral. The price starts very high, at about four thousand times what the loan opened with. It comes down to four times the debt in the first third of the sale and takes the other two thirds from there to exactly what the loan owes. Part repayments don't lower the start. Anyone buys from the platform's contract, in one transaction, with no price source and no outside order service.
+- **Where the money goes.** The buyer's payment must arrive whole. The treasury takes its part of the interest, the lender's side everything else that is owed, and the rest is held for the borrower's side. The collateral then goes from the vault to the buyer. One event states each of these amounts.
+- **A basket** is one lot. If its assets with a price cover the debt, the ordinary default sells them and the other asset goes back to the borrower's side. If they don't, the whole basket is offered in the last sale. The other assets can lose value while it runs. If nobody buys, the assets with a price are sold for the lender's side, and the rest goes to it whole.
+- **If nobody buys,** the loan's default hands the whole collateral to the lender's side, as for a loan agreed without a price. The treasury takes nothing of it.
+- **Advances.** No advance is given to a lender on such a loan while a record that a source is silent stands, whether or not it is confirmed.
+- Every step asks the guard again. An answer of the source, or a price the guard vouches for, stops the sale, a purchase and the end in kind.
+- **Repaying while the loan waits.** Past its grace period a loan priced at opening can still be repaid, in full or in part, while one of its assets has no price a close-out may use or its last sale runs, until the collateral has left. The late fee applies as before. Once both assets have a price again, only the default ends the loan. A view says which of these holds, and the previews refuse what the repayment would refuse.
+
+The hold for an announced move comes with the announced move itself (#3437). Until then the launch list refuses a main network.

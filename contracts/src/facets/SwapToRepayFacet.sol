@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -76,18 +77,16 @@ import {LibSaleSizing} from "../libraries/LibSaleSizing.sol";
  *      the sale was sized against) routes to the current borrower-position
  *      NFT holder's WALLET — they took the slippage risk, they get the
  *      symmetric upside. (A sanctioned holder's surplus is frozen instead;
- *      see `holdBorrowerSurplus`.)
+ *      see `holdBorrowerShare`.)
  *
  *      Total swap failure (every adapter reverted) reverts the whole
  *      tx — no soft-fallback in v1. Borrower can retry with better
  *      routing.
  *
- *      Yield-fee VPFI discount (§F2 / #1354): honored on BOTH entry points
- *      via the `VPFIDiscountFacet.resolveLenderYieldFeeFor` host (#1383) —
- *      BOTH entry points key it on the current lender-NFT holder
- *      (`ownerOf(loan.lenderTokenId)`), never the possibly-stale
- *      `loan.lender` field (consolidation is skip-not-block; Codex #1387 P1).
- *      Dark until the M2 `feeEntitlementEnabled` cut-over.
+ *      The lender's interest-fee discount (§F2 / #1354) is taken on both
+ *      entry points through {LibLenderYieldFeeHost}, for the current holder
+ *      of the lender position (`ownerOf(loan.lenderTokenId)`), never the
+ *      possibly-stale `loan.lender` field.
  */
 contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamErrors {
     using SafeERC20 for IERC20;
@@ -113,11 +112,6 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ///         cover the loan's required principal payoff. Borrower
     ///         must raise `maxCollateralIn` or wait for better price
     ///         action.
-    /// @notice #1383 — the lender yield-fee resolve host cross-facet call
-    ///         reverted (should be unreachable; the host is a diamond-internal
-    ///         resolve + optional VPFI vault debit).
-    error LenderYieldFeeResolveFailed();
-
     error SwapBoundsInsufficient();
 
     /// @notice #3752 — the instruction entry is reached only by the Diamond's
@@ -175,11 +169,11 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     ///         asset far beyond what the repayment needed. A route whose
     ///         calldata is built off-chain for a fixed sell amount (0x /
     ///         1inch) must be quoted for {previewSwapToRepayFull}'s
-    ///         `collateralToSell`; on-chain venues (UniV3 / Balancer) size
-    ///         themselves.
+    ///         `collateralToSell`; an on-chain venue (UniV3) sizes
+    ///         itself.
     ///
     /// @param loanId           The loan to settle.
-    /// @param adapterCalls     Keeper-ranked 4-DEX try-list
+    /// @param adapterCalls     Keeper-ranked swap try-list
     ///                          (`LibSwap.AdapterCall[]`).
     /// @param maxCollateralIn  Upper bound on collateral the caller
     ///                          permits the diamond to withdraw + swap.
@@ -205,6 +199,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // the authority root: claim rights travel with the position NFT,
         // so only its current holder may spend the pledged collateral.
         LibAuth.requireBorrowerNftOwner(LibVaipakam.storageSlot().loans[loanId]);
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.RepaidFromCollateral, msg.sender);
         _swapToRepayFull(
             loanId, adapterCalls, maxCollateralIn, validUntil, msg.sender,
             LibVaipakam.cfgMaxSwapToRepaySlippageBps()
@@ -240,6 +235,7 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         LibTiming.requireDeadline(validUntil);
         uint256 routeCap = LibVaipakam.cfgMaxSwapToRepaySlippageBps();
         if (capBps > routeCap) revert SlippageAboveRouteCap(capBps, routeCap);
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.SoldAndRepaid, holder);
         return _swapToRepayFull(
             loanId, adapterCalls, LibLoanCollateral.amount(LibVaipakam.storageSlot().loans[loanId]), validUntil, holder,
             capBps
@@ -259,10 +255,6 @@ contract SwapToRepayFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         address actor,
         uint256 capBps
     ) private returns (uint256, uint256, uint256) {
-        // T-090 v1.1 (#389) §5.8 — borrower can't run the v1 atomic
-        // close path while their v1.1 intent commit is live; the
-        // intent surface already pulled the collateral into custody.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
 

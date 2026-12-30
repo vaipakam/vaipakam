@@ -106,25 +106,25 @@ contract PauseHandler is Test {
     // ─── Pause toggles ──────────────────────────────────────────────────
 
     function pauseUsdc() external {
-        try AdminFacet(diamond).pauseAsset(usdc) {
+        try AdminFacet(diamond).pauseAsset(usdc, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0)) {
             usdcPaused = true;
         } catch {}
     }
 
     function unpauseUsdc() external {
-        try AdminFacet(diamond).unpauseAsset(usdc) {
+        try AdminFacet(diamond).unpauseAsset(usdc, keccak256("lift notice")) {
             usdcPaused = false;
         } catch {}
     }
 
     function pauseWeth() external {
-        try AdminFacet(diamond).pauseAsset(weth) {
+        try AdminFacet(diamond).pauseAsset(weth, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0)) {
             wethPaused = true;
         } catch {}
     }
 
     function unpauseWeth() external {
-        try AdminFacet(diamond).unpauseAsset(weth) {
+        try AdminFacet(diamond).unpauseAsset(weth, keccak256("lift notice")) {
             wethPaused = false;
         } catch {}
     }

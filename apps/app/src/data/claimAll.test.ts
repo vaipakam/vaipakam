@@ -50,12 +50,15 @@ function loan(
   } as unknown as ClaimableLoan;
 }
 
+const PAYEE = `0x${'aa'.repeat(20)}` as const;
+
 describe('buildClaimAllItems', () => {
   it('maps lender/borrower loans to the right claim selectors', () => {
     const items = buildClaimAllItems({
       loans: [loan(7, 'lender'), loan(9, 'borrower')],
       rewardsPending: 0n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(items.map((i) => i.functionName)).toEqual([
       'claimAsLender',
@@ -70,11 +73,17 @@ describe('buildClaimAllItems', () => {
   it('collects refused basket slices with the retry, never a second lender claim (#4537 C4, Codex #4824 r7)', () => {
     const l = loan(11, 'lender', AssetType.ERC20, 'defaulted');
     (l.claim as { slicesOnly?: boolean }).slicesOnly = true;
-    const [item] = buildClaimAllItems({ loans: [l], rewardsPending: 0n, vpfiFree: 0n });
+    const [item] = buildClaimAllItems({ loans: [l], rewardsPending: 0n, vpfiFree: 0n, vpfiPayee: PAYEE });
     expect(item.functionName).toBe('claimBasketSlices');
     expect(item.args).toEqual([11n]);
     expect(item.kind).toBe('loan-lender');
     expect(item.label).toContain(copySource.claimAll.lenderBasketSlices);
+  });
+
+  it('offers no claim while everything left waits with its payer', () => {
+    const l = loan(12, 'lender', AssetType.ERC20, 'repaid');
+    (l.claim as { waitingOnly?: boolean }).waitingOnly = true;
+    expect(buildClaimAllItems({ loans: [l], rewardsPending: 0n, vpfiFree: 0n, vpfiPayee: PAYEE })).toEqual([]);
   });
 
   it('appends rewards + vault VPFI after the loans, in that order', () => {
@@ -82,6 +91,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(1, 'lender')],
       rewardsPending: 5n * 10n ** 18n,
       vpfiFree: 3n * 10n ** 18n,
+      vpfiPayee: PAYEE,
     });
     expect(items.map((i) => i.kind)).toEqual([
       'loan-lender',
@@ -93,8 +103,8 @@ describe('buildClaimAllItems', () => {
     expect(rewards.args).toEqual([]);
     const vault = items.find((i) => i.kind === 'vpfi-vault')!;
     expect(vault.functionName).toBe('withdrawVPFIFromVault');
-    // Withdraws the WHOLE free balance.
-    expect(vault.args).toEqual([3n * 10n ** 18n]);
+    // Withdraws the WHOLE free balance, and all of it has to arrive.
+    expect(vault.args).toEqual([3n * 10n ** 18n, PAYEE, 3n * 10n ** 18n]);
   });
 
   it('makes vault VPFI opt-IN (default off) — it backs the discount tier', () => {
@@ -102,6 +112,7 @@ describe('buildClaimAllItems', () => {
       loans: [],
       rewardsPending: 0n,
       vpfiFree: 1n,
+      vpfiPayee: PAYEE,
     });
     const vault = items.find((i) => i.kind === 'vpfi-vault')!;
     expect(vault.defaultSelected).toBe(false);
@@ -111,13 +122,13 @@ describe('buildClaimAllItems', () => {
     // A different free balance yields a different key, so a stale
     // "checked once" override can't carry over to a later/larger
     // withdrawal (Codex #1291 r2 — the fee-tier footgun).
-    const a = buildClaimAllItems({ loans: [], rewardsPending: 0n, vpfiFree: 3n });
-    const b = buildClaimAllItems({ loans: [], rewardsPending: 0n, vpfiFree: 4n });
+    const a = buildClaimAllItems({ loans: [], rewardsPending: 0n, vpfiFree: 3n, vpfiPayee: PAYEE });
+    const b = buildClaimAllItems({ loans: [], rewardsPending: 0n, vpfiFree: 4n, vpfiPayee: PAYEE });
     const keyA = a.find((i) => i.kind === 'vpfi-vault')!.key;
     const keyB = b.find((i) => i.kind === 'vpfi-vault')!.key;
     expect(keyA).not.toBe(keyB);
     // Same balance → stable key (a no-op refresh keeps the choice).
-    const a2 = buildClaimAllItems({ loans: [], rewardsPending: 0n, vpfiFree: 3n });
+    const a2 = buildClaimAllItems({ loans: [], rewardsPending: 0n, vpfiFree: 3n, vpfiPayee: PAYEE });
     expect(a2.find((i) => i.kind === 'vpfi-vault')!.key).toBe(keyA);
   });
 
@@ -126,6 +137,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(1, 'lender')],
       rewardsPending: 0n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(items).toHaveLength(1);
     expect(items[0].kind).toBe('loan-lender');
@@ -136,6 +148,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(1, 'borrower', AssetType.ERC20, 'repaid')],
       rewardsPending: 0n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(repaid.label).toContain('collateral back');
 
@@ -143,6 +156,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(2, 'borrower', AssetType.ERC20, 'defaulted')],
       rewardsPending: 0n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(defaulted.label).not.toContain('collateral back');
     expect(defaulted.label.toLowerCase()).toContain('surplus');
@@ -151,6 +165,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(3, 'borrower', AssetType.ERC20, 'internal_matched')],
       rewardsPending: 0n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(matched.label).not.toContain('collateral back');
     expect(matched.label.toLowerCase()).toContain('residual');
@@ -161,6 +176,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(4, 'lender', AssetType.ERC721)],
       rewardsPending: 0n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(items[0].label).toContain('NFT');
   });
@@ -170,6 +186,7 @@ describe('buildClaimAllItems', () => {
       loans: [loan(1, 'lender'), loan(1, 'borrower')],
       rewardsPending: 1n,
       vpfiFree: 1n,
+      vpfiPayee: PAYEE,
     });
     const keys = items.map((i) => i.key);
     expect(new Set(keys).size).toBe(keys.length);
@@ -182,6 +199,7 @@ describe('defaultSelectedKeys', () => {
       loans: [loan(1, 'lender'), loan(2, 'borrower')],
       rewardsPending: 1n,
       vpfiFree: 1n,
+      vpfiPayee: PAYEE,
     });
     const keys = defaultSelectedKeys(items);
     const vaultKey = items.find((i) => i.kind === 'vpfi-vault')!.key;
@@ -194,7 +212,7 @@ describe('defaultSelectedKeys', () => {
 
   it('never pre-checks more than the cap (whale lands submittable)', () => {
     const loans = Array.from({ length: 90 }, (_, i) => loan(i + 1, 'lender'));
-    const items = buildClaimAllItems({ loans, rewardsPending: 0n, vpfiFree: 0n });
+    const items = buildClaimAllItems({ loans, rewardsPending: 0n, vpfiFree: 0n, vpfiPayee: PAYEE });
     const keys = defaultSelectedKeys(items);
     expect(keys.size).toBe(MAX_CLAIM_ALL);
     // The cap slices the FIRST N default-on items — a deterministic,
@@ -210,6 +228,7 @@ describe('isLoanItem', () => {
       loans: [loan(1, 'lender')],
       rewardsPending: 1n,
       vpfiFree: 1n,
+      vpfiPayee: PAYEE,
     });
     expect(items.filter(isLoanItem).map((i) => i.kind)).toEqual([
       'loan-lender',
@@ -223,6 +242,7 @@ describe('encodeClaimAllCalls', () => {
       loans: [loan(7, 'lender'), loan(9, 'borrower')],
       rewardsPending: 2n * 10n ** 18n,
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     const calls = encodeClaimAllCalls(items);
     expect(calls).toHaveLength(3);
@@ -273,6 +293,7 @@ describe('a leg whose read failed is unknown, never zero (#4643)', () => {
       loans: [],
       rewardsPending: legAmountForBatch(readClaimLeg({ isError: true, data: { pending: 7n } }, pick)),
       vpfiFree: 0n,
+      vpfiPayee: PAYEE,
     });
     expect(items.some((i) => i.kind === 'rewards')).toBe(false);
   });

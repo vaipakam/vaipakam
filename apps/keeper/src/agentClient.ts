@@ -75,7 +75,7 @@ export type AgentLockOutcome =
   | 'locked'
   | 'locked-again'
   | 'already-locked'
-  | 'not-protected'
+  | 'no-vault'
   | 'not-allowed'
   | 'expired'
   | 'refused'

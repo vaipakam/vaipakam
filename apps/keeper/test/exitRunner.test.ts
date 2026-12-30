@@ -23,10 +23,15 @@ import {
   attemptExit,
   EXIT_FORM,
   executorFor,
+  findDue,
   runExitRunner,
   skipName,
   sortPreviews,
+  ATTEMPT_REQUESTS,
+  attemptInTurn,
+  BUDGET_SPENT,
   pickDueByHealth,
+  SUBREQUEST_BUDGET,
   VALID_FOR_SEC,
   type ExitDeps,
   type ExitPreview,
@@ -34,6 +39,7 @@ import {
 import type { ServerOrchestrationResult } from '../src/serverQuotes';
 import type { Env } from '../src/env';
 import { PREPARED_FEES_84532 } from './helpers/preparedFees';
+import { AnsweredBy, withCloseOutReads, type ViewRead } from './helpers/closeOutAnswers';
 
 beforeEach(() => armHeldFence());
 afterEach(() => vi.restoreAllMocks());
@@ -79,6 +85,8 @@ function revertWith(errorName: string): Error {
 }
 
 interface Scene {
+  /** #4537: what getLoanCollateral answers (default: single). */
+  collateralKind?: 'single' | 'basket' | 'unrouted' | 'unread';
   preview?: ExitPreview;
   form?: number;
   loan?: GraceLoan;
@@ -95,33 +103,38 @@ function harness(first: Scene) {
   const quoted: { sell: bigint; toleranceBps: number }[] = [];
   const simulations: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }[] = [];
   const readBlocks: (bigint | undefined)[] = [];
+  const read = async (args: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
+    readBlocks.push(args.blockNumber);
+    switch (args.functionName) {
+      case 'previewExit':
+        expect(args.args).toEqual([LOAN_ID]);
+        return scene.preview ?? DUE;
+      case 'borrowingOf':
+        return BORROWING_ID;
+      case 'getLoanDetails':
+        return scene.loan ?? LIQUID;
+      case 'getLoanCollateral':
+        // #4537: a single loan unless the scene says otherwise.
+        if (scene.collateralKind === 'unread') throw new Error('rpc down');
+        return [scene.collateralKind === 'basket' ? 1 : 0, [{ asset: (scene.loan ?? LIQUID).collateralAsset }]];
+      case 'getExitInstruction':
+        expect(args.args).toEqual([BORROWING_ID]);
+        return { inForce: { form: scene.form ?? EXIT_FORM.Close } };
+      default:
+        throw new Error(`unexpected read ${args.functionName}`);
+    }
+  };
   const client = {
     getBlockNumber: async () => GATE_BLOCK,
     getBlock: async () => ({ number: GATE_BLOCK, timestamp: GATE_TIME }),
     getTransactionCount: async (args: { blockTag: string }) =>
       args.blockTag === 'pending' ? 7 + (scene.unmined ?? 0) : 7,
-    readContract: async (args: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
-      readBlocks.push(args.blockNumber);
-      switch (args.functionName) {
-        case 'previewExit':
-          expect(args.args).toEqual([LOAN_ID]);
-          return scene.preview ?? DUE;
-        case 'borrowingOf':
-          return BORROWING_ID;
-        case 'getLoanDetails':
-          return scene.loan ?? LIQUID;
-        case 'getExitInstruction':
-          expect(args.args).toEqual([BORROWING_ID]);
-          return { inForce: { form: scene.form ?? EXIT_FORM.Close } };
-        default:
-          throw new Error(`unexpected read ${args.functionName}`);
-      }
-    },
-    simulateContract: async (args: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
+    readContract: read,
+    simulateContract: withCloseOutReads(read as ViewRead, async (args: { functionName: string; args: readonly unknown[]; blockNumber?: bigint }) => {
       simulations.push({ functionName: args.functionName, args: args.args, blockNumber: args.blockNumber });
       if (scene.simulateRevert) throw revertWith(scene.simulateRevert);
       return {};
-    },
+    }),
   } as unknown as PublicClient;
   const wallet = {
     account: { address: KEEPER, type: 'local', signTransaction: async () => SIGNED },
@@ -143,6 +156,7 @@ function harness(first: Scene) {
     chainId: 84532,
     notAfterMs: Number.MAX_SAFE_INTEGER,
     readCutoff: Number.POSITIVE_INFINITY,
+    basket: null,
     buildRoute: async (_loan, sell, toleranceBps) => {
       quoted.push({ sell, toleranceBps });
       scene = { ...first, ...first.late };
@@ -262,6 +276,70 @@ describe('pickDueByHealth — closest to liquidation first', () => {
   });
 });
 
+describe('attemptInTurn', () => {
+  const skipped = { kind: 'skipped', reason: 'no-route' } as const;
+  const sentOut = { kind: 'submitted', tx: '0x1', fn: 'runExit', sell: 1n, calls: 1 } as const;
+  const later = () => Date.now() + 60_000;
+  const budget = (spent = 0, exhausted = false) => ({ limit: SUBREQUEST_BUDGET, spent: () => spent, exhausted: () => exhausted });
+  /** Whether each loan had its turn: a loan that did goes behind the untried 99. */
+  const hadTurn = (turns: ItemTurns, id: bigint) => turns.order([id, 99n], String)[0] === 99n;
+
+  it('tries the next due loan when an attempt sends nothing, and stops at the first send', async () => {
+    const turns = new ItemTurns();
+    const r = await attemptInTurn([1n, 2n, 3n], turns, budget(), later(), async (id) => (id === 2n ? sentOut : skipped));
+    expect(r.tried.map((t) => [t.loanId, t.outcome.kind])).toEqual([[1n, 'skipped'], [2n, 'submitted']]);
+    expect(r.left).toEqual([3n]);
+    expect([1n, 2n, 3n].map((id) => hadTurn(turns, id))).toEqual([true, true, false]);
+  });
+
+  it('stops at a send that may have gone out', async () => {
+    const r = await attemptInTurn([1n, 2n], new ItemTurns(), budget(), later(), async () => ({ ...sentOut, kind: 'unconfirmed', reason: 'timeout' }));
+    expect(r.left).toEqual([2n]);
+  });
+
+  it('stops at an unmined send of the keeper, and the loan keeps its turn', async () => {
+    const turns = new ItemTurns();
+    const r = await attemptInTurn([1n, 2n], turns, budget(), later(), async () => ({ ...skipped, keeperBusy: true }));
+    expect(r.left).toEqual([2n]);
+    expect(hadTurn(turns, 1n)).toBe(false);
+  });
+
+  it('goes on after an attempt that throws', async () => {
+    const r = await attemptInTurn([1n, 2n], new ItemTurns(), budget(), later(), async (id) => {
+      if (id === 1n) throw new Error('read failed');
+      return sentOut;
+    });
+    expect(r.tried.map((t) => t.outcome.kind)).toEqual(['skipped', 'submitted']);
+  });
+
+  it('starts no second attempt without the requests or the time for one', async () => {
+    let spent = 0;
+    const b = { ...budget(), spent: () => spent };
+    const few = await attemptInTurn([1n, 2n], new ItemTurns(), b, later(), async () => {
+      spent = SUBREQUEST_BUDGET - ATTEMPT_REQUESTS + 1;
+      return skipped;
+    });
+    expect(few.left).toEqual([2n]);
+    const late = await attemptInTurn([1n, 2n], new ItemTurns(), budget(), Date.now() - 1, async () => skipped);
+    expect(late).toEqual({ tried: [], left: [1n, 2n] });
+  });
+
+  it('a later attempt the budget cut short keeps its turn; the first one has had a whole run', async () => {
+    for (const [cut, turn2] of [[2n, false], [1n, false]] as const) {
+      const turns = new ItemTurns();
+      let out = false;
+      const b = { ...budget(), exhausted: () => out, spent: () => (out ? SUBREQUEST_BUDGET : 0) };
+      const r = await attemptInTurn([1n, 2n], turns, b, later(), async (id) => {
+        if (id === cut) out = true;
+        return skipped;
+      });
+      expect(r.tried.at(-1)).toEqual({ loanId: cut, outcome: { kind: 'skipped', reason: BUDGET_SPENT } });
+      expect(hadTurn(turns, 1n)).toBe(true);
+      expect(hadTurn(turns, 2n)).toBe(turn2);
+    }
+  });
+});
+
 describe('sortPreviews', () => {
   it('counts loans with an instruction, lists the due ones and names each skip', () => {
     const table = new Map<bigint, ExitPreview | undefined>([
@@ -300,7 +378,52 @@ describe('executorFor', () => {
   });
 });
 
+describe('findDue', () => {
+  // #4537 D1: the preview refuses a basket loan with an exit instruction set.
+  // That says what the loan is; its own preview says whether its exit is due.
+  it("reads a basket loan's exit from its own preview, and tells an unread one apart", async () => {
+    const client = {
+      getBlockNumber: async () => 9n,
+      readContract: async (args: { functionName: string }) => {
+        if (args.functionName === 'getActiveLoansCount') return 4n;
+        if (args.functionName === 'getActiveLoansPaginated') return [4n, 5n, 6n, 7n];
+        throw new Error(`unexpected read ${args.functionName}`);
+      },
+      simulateContract: withCloseOutReads((({ args: [id] }) => {
+        const refused = Object.assign(new Error('reverted'), { data: '0xdeadbeef' });
+        if (id === 4n) return DUE;
+        if (id === 6n) throw refused;
+        return new AnsweredBy('previewBasketExit', id === 5n ? { ...DUE, refusal: '0x' } : refused);
+      }) as ViewRead),
+    } as unknown as PublicClient;
+    const out = await findDue(client, DIAMOND, 84532, 0, {
+      window: Number.POSITIVE_INFINITY,
+      reads: Number.POSITIVE_INFINITY,
+    });
+    expect(out.due).toEqual([4n, 5n]);
+    expect([...out.baskets]).toEqual([5n, 7n]);
+    expect([...out.basketUnread.keys()]).toEqual([7n]);
+    expect(out.unread).toEqual([6n, 7n]);
+  });
+});
+
 describe('attemptExit', () => {
+  // #4537 D1: a basket loan has no single collateral to sell.
+  it('skips a basket loan before any quote or send while basket servicing is off', async () => {
+    const h = harness({ loan: { ...LIQUID, collateralAsset: '0x0000000000000000000000000000000000000000' }, collateralKind: 'basket' });
+    const out = await attemptExit(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-no-route \(exit instruction run:/);
+    expect(h.quoted).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('skips as unread when the collateral kind cannot be read', async () => {
+    const h = harness({ collateralKind: 'unread' });
+    const out = await attemptExit(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-check-unread/);
+    expect(h.writes).toEqual([]);
+  });
+
   it('sends runExit for a due close, sized by the preview, after a simulation at the gate block', async () => {
     const h = harness({});
     const out = await attemptExit(h.deps, LOAN_ID);
@@ -384,6 +507,13 @@ describe('attemptExit', () => {
       kind: 'skipped',
       reason: 'no-instruction-in-force',
     });
+    expect(h.quoted).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('leaves a basket alone: its plan has another shape', async () => {
+    const h = harness({ preview: new AnsweredBy('previewBasketExit', undefined) as never });
+    await expect(attemptExit(h.deps, LOAN_ID)).rejects.toThrow(/is a basket/);
     expect(h.quoted).toEqual([]);
     expect(h.writes).toEqual([]);
   });

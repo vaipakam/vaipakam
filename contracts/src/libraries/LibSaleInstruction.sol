@@ -29,8 +29,8 @@ import {LibProtectedAccount} from "./LibProtectedAccount.sol";
  *         count), and to the holder's lock count, so any lock of the
  *         holder's positions ends it for good (lifting the lock revives
  *         nothing). It also lapses at its end time, at most {MAX_LIFETIME}
- *         after it is set, and is consumed by any slot sale or takeover of the
- *         loan.
+ *         after it is set, and is deleted when the position moves to a buyer
+ *         by any sale or takeover (`LibLoan.migrateLenderPosition`).
  */
 library LibSaleInstruction {
     /// @notice The longest an instruction may stand: its end time is at most

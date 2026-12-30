@@ -621,14 +621,14 @@ contract LaunchCheck is HandoverGate {
         for (uint256 i; i < seen.length; ++i) {
             (bool ok, bytes memory ret) =
                 diamond.staticcall(abi.encodeCall(ILaunchFlashDiamond.getFlashConsent, (seen[i], asset)));
-            if (!ok || ret.length != 128) continue;
-            (bool on,,, uint256 balance) = abi.decode(ret, (bool, uint16, uint64, uint256));
+            if (!ok || ret.length != 160) continue;
+            (bool on,,, uint256 balance,) = abi.decode(ret, (bool, uint16, uint64, uint256, uint16));
             if (on && balance != 0) return seen[i];
         }
         return address(0);
     }
 
-    bytes32 internal constant FLASH_CONSENT_SET = keccak256("FlashConsentSet(address,address,bool,uint16)");
+    bytes32 internal constant FLASH_CONSENT_SET = keccak256("FlashConsentSet(address,address,bool,uint16,uint16)");
 
     /// @dev The addresses that may hold PAUSER_ROLE or UNPAUSER_ROLE: the
     ///      Diamond's owner (every role until the handover; the Timelock,
@@ -825,10 +825,11 @@ contract LaunchCheck is HandoverGate {
     bytes32 internal constant FEED_SET =
         keccak256("FeedSet(address,address,uint8,address,address,string,uint8,uint256)");
 
-    /// @dev The assets the Diamond pauses now: every asset an
+    /// @dev The assets under a standing pause now: every asset an
     ///      `AssetPauseEnabled` event has named since the deploy block whose
-    ///      `isAssetPaused` reads true. Unknown when the history or a read
-    ///      fails, never an empty list.
+    ///      `getAssetPause` reads standing. A watcher's timed window is not
+    ///      one: it has no entry in the pause log and ends by itself. Unknown
+    ///      when the history or a read fails, never an empty list.
     function _pauses(string memory json, address diamond) internal {
         try this.pausedAssets(json, diamond) returns (address[] memory paused) {
             console.log("LAUNCH_CHECK_PAUSES=read");
@@ -841,7 +842,7 @@ contract LaunchCheck is HandoverGate {
         }
     }
 
-    /// @notice The assets the Diamond pauses now (see {_pauses}).
+    /// @notice The assets under a standing pause now (see {_pauses}).
     /// @dev External only so `_pauses` can catch a failed log fetch or read.
     function pausedAssets(string memory json, address diamond) external returns (address[] memory out) {
         require(msg.sender == address(this), "LaunchCheck: internal");
@@ -864,10 +865,11 @@ contract LaunchCheck is HandoverGate {
         uint256 n;
         for (uint256 i; i < seen.length; ++i) {
             (bool ok, bytes memory ret) =
-                diamond.staticcall(abi.encodeWithSignature("isAssetPaused(address)", seen[i]));
-            require(ok && ret.length == 32, "LaunchCheck: isAssetPaused is unreadable");
-            uint256 w = abi.decode(ret, (uint256));
-            require(w <= 1, "LaunchCheck: isAssetPaused returned a malformed answer");
+                diamond.staticcall(abi.encodeWithSignature("getAssetPause(address)", seen[i]));
+            require(ok && ret.length == 7 * 32, "LaunchCheck: getAssetPause is unreadable");
+            // `AssetPauseView` is seven static words; the first is `standing`.
+            uint256 w = abi.decode(ret, (uint256[7]))[0];
+            require(w <= 1, "LaunchCheck: getAssetPause returned a malformed answer");
             if (w == 1) buf[n++] = seen[i];
         }
         out = new address[](n);
@@ -876,7 +878,7 @@ contract LaunchCheck is HandoverGate {
         }
     }
 
-    bytes32 internal constant ASSET_PAUSE_ENABLED = keccak256("AssetPauseEnabled(address)");
+    bytes32 internal constant ASSET_PAUSE_ENABLED = keccak256("AssetPauseEnabled(address,uint8,bytes32,uint64)");
 
     function _addOnce(address[] memory set, address a) internal pure returns (address[] memory out) {
         for (uint256 i; i < set.length; ++i) {

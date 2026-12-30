@@ -44,8 +44,10 @@ export type DocCoverage =
 
 /** Keyed by the heading text exactly as the document writes it, after `### `. */
 export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
+  // The rule itself is explained; what it leaves waiting is listed.
+  'When a fee change applies': { shown: ['waitingFeeRises'] },
   'Treasury fee on lender interest': { shown: ['treasuryFeeBps'] },
-  'Loan-initiation fee': { shown: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps'] },
+  'Loan-initiation fee': { shown: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps', 'lifYearlyLimitBps'] },
   // #4226 — the opening fee's slices, each a rate of the fee the borrower
   // is charged. Only the matcher's rate is read here today; the others are
   // reported by `FeeLevelsFacet.getFeeSettings`, which this page does not
@@ -60,11 +62,23 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
     },
   },
   'VPFI tier discount thresholds + tier discount BPS': { shown: ['tierThresholds', 'tierDiscountBps'] },
-  'Liquidation handling fee + max slippage + max liquidator incentive': {
+  "Handling fee and caller's reward of a forced sale; the most slippage": {
     shown: ['liquidationHandlingFeeBps', 'maxLiquidationSlippageBps', 'maxLiquidatorIncentiveBps'],
+    alsoNotShown: { callerRewardBaseBps: 'not-read-yet', assetRewardCapBps: 'per-asset-or-chain' },
   },
-  'Graduated partial-liquidation sizing (#395)': {
-    shown: ['partialLiqTargetHfCeilingBps', 'partialLiqDeepUnderwaterHfBps', 'partialLiqDustFloorNumeraire'],
+  'How a liquidation ends a loan: part sale or full close': {
+    shown: ['closingLineBps', 'closingTargetBps', 'verySmallDebt'],
+  },
+  'Liquidation lines, starting caps and the lending limit': {
+    shown: [
+      'tier1LiquidationLtvBps',
+      'tier2LiquidationLtvBps',
+      'tier3LiquidationLtvBps',
+      'capLineMarginBps',
+      'leastCapBps',
+      'lendingLimitX100',
+    ],
+    alsoNotShown: { tierLtvCeilings: 'not-read-yet', tierLtvHaircut: 'not-read-yet' },
   },
   'Loan-admission HF floor (#394)': { shown: ['minHealthFactor'] },
   'Quote-time interest-rate model (#400)': { shown: ['rateModel', 'rateModelMaxDeviationBps', 'rateModelRelativeDeviationBps', 'rateModelMinDeviationBps'] },
@@ -168,7 +182,6 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Internal-match liquidation (`internalMatchEnabled` and its tunables)': {
     shown: [
       'internalMatchEnabled',
-      'externalLiquidationPriorityWindowBps',
       'internalMatchIncentivePerLegBps',
       'internalMatchIncentiveSet',
     ],
@@ -184,9 +197,6 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Basket loans (`basketsEnabled`)': { shown: ['basketsEnabled'] },
   // #4829 — the lowest tier a basket asset may have.
   'Lowest tier allowed in a basket (`basketLowestTier`)': { shown: ['basketLowestTier'] },
-  'VPFI fee-discount price (`weiPerVpfi`, `ethPriceAsset`)': {
-    shown: ['vpfiDiscountWeiPerVpfi', 'vpfiDiscountEthPriceAsset'],
-  },
   'Periodic interest enabled flag (periodicInterestEnabled)': { shown: ['periodicInterestEnabled'] },
   // #3272 part 2 — fixed at deploy; its value-side knobs have their own
   // headings, and the KYC tier thresholds are not on retail.
@@ -211,6 +221,12 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
     notShown: 'per-asset-or-chain',
   },
   'Sanctions oracle address': { notShown: 'not-on-retail' },
+  'Timed asset pauses per cooldown (`setAssetAutoPauseCeiling`)': { notShown: 'not-read-yet' },
+  'Closing one lane or one channel': { notShown: 'per-asset-or-chain' },
+  'Who may stop and start': { notShown: 'explanatory' },
+  'Repay-with-collateral order: lowest health factor (`setIntentMinCommitHF`)': { notShown: 'not-read-yet' },
+  'Treasury conversion: when it may run (`setTreasuryConvertThresholds`)': { notShown: 'not-read-yet' },
+  'Settings with no fixed range': { notShown: 'per-asset-or-chain' },
   '`cfgAutoRefinanceEnabled`': { shown: ['autoRefinanceEnabled'] },
   '`cfgAutoExtendEnabled`': { shown: ['autoExtendEnabled'] },
   'Independence from per-user consent': { notShown: 'explanatory' },

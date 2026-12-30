@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 pragma solidity ^0.8.29;
 
+import {IPriceGuardConfig} from "./IPriceGuardConfig.sol";
+
 /**
  * @title  IPriceGuard
  * @author Vaipakam Developer Team
@@ -13,7 +15,7 @@ pragma solidity ^0.8.29;
  *         the same names and parameters, so their selectors are unchanged and
  *         a caller that reads a refusal by selector reads it the same way.
  */
-interface IPriceGuard {
+interface IPriceGuard is IPriceGuardConfig {
     /// @notice What a price read found. `Priced`: a price every rule accepts.
     ///         `Unavailable`: no price, because the settings name no source
     ///         for the asset. `Divergent`: a price the guard does not trust
@@ -88,42 +90,48 @@ interface IPriceGuard {
         view
         returns (uint8 agreeing, uint8 disagreeing);
 
-    /// @notice Whether the L2 sequencer is up and past its grace period. True
-    ///         when no sequencer feed is configured (an L1); false while the
-    ///         feed cannot be read (#4003).
+    /// @notice Whether the L2 sequencer is up and past the recovery grace of
+    ///         every outage and unreadable episode the feed or the platform's
+    ///         outage record knows of, so a change of feed ends no recovery
+    ///         (#4455). True when no sequencer feed is configured (an L1);
+    ///         false while the feed cannot be read (#4003), and until the
+    ///         recovery grace after the good read that closes the episode.
     function sequencerHealthy() external view returns (bool);
 
     /// @notice Whether a record of the sequencer's state now would close an
-    ///         unreadable-sequencer episode: one is open for the current feed
-    ///         and the feed reads up (#4003).
+    ///         unreadable-sequencer episode: one is open and the feed read now
+    ///         answers (#4003).
     function sequencerRecoveryPending() external view returns (bool);
 
     /// @notice Record the sequencer's state (#4003). Permissionless. A failed
     ///         read of the feed at its full bound opens an unreadable episode
-    ///         when none is open; the first good read after closes it. A
+    ///         when none is open (carrying on the last one inside its recovery
+    ///         grace); the first good read after closes it, on whichever feed.
+    ///         The outage record (#4455) keeps it and emits what it found. A
     ///         caller that cannot hand the read its bound is refused
     ///         {LibSafeRead.PriceReadOutOfGas} and records nothing.
     function recordSequencerState() external returns (uint8 finding);
 
     /// @notice #3410 — the latest L2 sequencer outage and its recovery
-    ///         window, read from the uptime feed, for a caller that moves a
-    ///         deadline out of an outage. `windowEnd` is the end of the
-    ///         recovery grace ({sequencerHealthy} turns true there): the
-    ///         recovery time plus the grace while the sequencer is up, now
-    ///         plus the grace while it is down or the feed cannot be read.
-    ///         `downAt` is when that outage began: the feed's previous round
-    ///         while it is up, the current one while it is down. Where the
-    ///         start cannot be read (no earlier round, a broken feed) it is
-    ///         the recovery time, so only the recovery grace counts. Both are
-    ///         zero when no feed is configured (an L1).
-    ///         An unreadable-sequencer episode (#4003) counts as an outage
-    ///         from its first recorded failure (from now while a failure is
-    ///         not yet recorded) through the recovery grace after its first
-    ///         recorded good read (now plus the grace until one is recorded),
-    ///         and never past the first failure plus the guard's
-    ///         `sequencerUnknownCap`. When it and the feed's own outage
-    ///         overlap, the window spans both; otherwise the later one is
-    ///         reported.
+    ///         window, for a caller that moves a deadline out of an outage.
+    ///         `windowEnd` is the end of the recovery grace: the recovery time
+    ///         plus the grace once the sequencer is up, now plus the grace
+    ///         while it is down or its state cannot be read. `downAt` is when
+    ///         the outage began, or the recovery time where that cannot be
+    ///         read, so only the recovery grace counts. Both are zero when no
+    ///         outage is known, as on an L1.
+    ///
+    ///         An unreadable-sequencer episode (#4003) counts as an outage from
+    ///         its first recorded failure (from now while a failure is not yet
+    ///         recorded) through the recovery grace after its first recorded
+    ///         good read, and never past the first failure plus the guard's
+    ///         `sequencerUnknownCap`.
+    ///
+    ///         Outages and episodes come from the uptime feed's newest rounds
+    ///         and the platform's outage record together (#4455). Windows that
+    ///         meet are one window; of windows that do not, the one that ends
+    ///         last is reported. Time nobody could read is part of none
+    ///         (PLT-091).
     function sequencerOutageWindow() external view returns (uint256 downAt, uint256 windowEnd);
 
     /// @notice The cross-check of one asset as the guard reads it now (#4009).
@@ -155,14 +163,18 @@ interface IPriceGuard {
 
     /// @notice Whether a step on `asset`'s answer needs a cross-check reading
     ///         now (#4009): the source's id, how fresh a reading must be, and
-    ///         the newest reading the source holds. Reverts as {getAssetPrice}
-    ///         does when the primary cannot be read.
+    ///         the newest reading the source holds. A rate-priced token is
+    ///         confirmed on its underlying, so the answer is the underlying's.
+    ///         Reverts as {getAssetPrice} does when the primary cannot be read.
     function crossCheckNeeded(address asset)
         external
         view
         returns (bool needed, bytes32 feedId, uint64 maxAgeSec, uint64 newestPublishTime);
 
     /// @notice The whole cross-check of `asset` now; see {CrossCheckState}.
+    ///         A rate-priced token is confirmed on its underlying, the asset
+    ///         {CrossCheckReadingNeeded} names, so the answer is the
+    ///         underlying's.
     function crossCheckState(address asset) external view returns (CrossCheckState memory);
 
     /// @notice One Chainlink answer judged by the guard's freshness rule,
@@ -180,23 +192,6 @@ interface IPriceGuard {
     // version had. It reverts {UnknownPriceVersion} or {PriceVersionRetired}
     // before anything is read, also in the status and success-flag forms, so
     // a retired version can never read as a missing price.
-
-    /// @notice The current price version: the one a new loan takes.
-    function priceVersion() external view returns (uint64 guardEpoch, uint64 registryEpoch);
-
-    /// @notice #3987 — a stamp that changes whenever an answer of the guard
-    ///         may change other than by an outside source moving: the guard
-    ///         epoch, the registry epoch and the guard's write count. A
-    ///         reader that keeps an answer for the rest of a transaction
-    ///         keeps it with this stamp and uses it only while the stamp is
-    ///         unchanged.
-    function answerStamp() external view returns (uint256 stamp);
-
-    /// @notice The lowest price version the guard still answers (#3437): a
-    ///         read is refused when its guard epoch is below `guardEpoch`, or
-    ///         when its registry is `registry` and its registry epoch is below
-    ///         `registryEpoch`. All zero while nothing is retired.
-    function priceFloor() external view returns (uint64 guardEpoch, address registry, uint64 registryEpoch);
 
     /// @notice {getAssetPrice} at a price version.
     function getAssetPriceAt(address asset, uint64 guardEpoch, uint64 registryEpoch)
@@ -217,59 +212,16 @@ interface IPriceGuard {
         returns (bool ok, uint256 price, uint8 decimals);
 
     /// @notice The total time from `from` to `to` (never past now) inside
-    ///         any sequencer outage window: every outage the uptime feed's
-    ///         rounds show in that span and the unreadable-sequencer episode,
-    ///         merged, each with its recovery window (#4404). Zero where the
+    ///         any sequencer outage window: every outage and unreadable episode
+    ///         the platform's outage record holds or the uptime feed's rounds
+    ///         show in that span, each second once, with their recovery windows
+    ///         (#4404, #4455). Zero where the
     ///         network has no sequencer feed. The feed's rounds are read back
-    ///         a bounded number; history in the span left unread counts as
-    ///         outage, so the figure is never less than the true one.
+    ///         a bounded number; history in the span that neither reaches
+    ///         counts as outage for at most the unreadable-state cap.
     function sequencerOutageBetween(uint256 from, uint256 to) external view returns (uint256);
 
     /// @notice {sequencerOutageWindow} at a guard epoch (the uptime feed is
     ///         guard config; the registry plays no part).
     function sequencerOutageWindowAt(uint64 guardEpoch) external view returns (uint256 downAt, uint256 windowEnd);
-
-    /// @notice Whether `asset` is priced from an exchange rate at the current
-    ///         version (#3683). Such a token may be collateral only, never
-    ///         the lending asset.
-    function isRatePriced(address asset) external view returns (bool);
-
-    // ─── Config the Diamond reads for its own rules (#3272 part 2) ───────
-    //
-    // The liquidity classification stays in the Diamond, and routes its pool
-    // probes over WETH and sizes them with the ETH reference feed. It reads
-    // those from here, so the guard is the one place they are set.
-
-    /// @notice The numeraire's Chainlink denominator, fixed at construction.
-    function NUMERAIRE_DENOMINATOR() external view returns (address);
-
-    /// @notice The numeraire's lower-case ASCII symbol (`"usd"`), fixed at
-    ///         construction. The unit of every numeraire-denominated
-    ///         threshold the Diamond holds.
-    function NUMERAIRE_SYMBOL() external view returns (bytes32);
-
-    /// @notice The denominator asset prices are read in before any pivot,
-    ///         fixed at construction (the numeraire's own on retail).
-    function PAD_DENOMINATOR() external view returns (address);
-
-    /// @notice The Chainlink ETH denominator, fixed at construction.
-    function ETH_DENOMINATOR() external view returns (address);
-
-    /// @notice The chain's feed registry; zero while unset.
-    function feedRegistry() external view returns (address);
-
-    /// @notice The chain's WETH, priced from the ETH reference feed; zero
-    ///         while unset.
-    function weth() external view returns (address);
-
-    /// @notice `asset`'s direct asset/<numeraire> feed, read before the PAD
-    ///         pivot on an industrial guard; zero while unset, and never set
-    ///         on a retail guard. The route rule is {LibPriceRoute}.
-    function assetDirectFeed(address asset) external view returns (address);
-
-    /// @notice The ETH/<numeraire> feed; zero while unset.
-    function ethNumeraireFeed() external view returns (address);
-
-    /// @notice The L2 sequencer uptime feed; zero on an L1.
-    function sequencerFeed() external view returns (address);
 }

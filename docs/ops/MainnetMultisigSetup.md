@@ -43,7 +43,7 @@ execute.
 
 After a normal deploy, the deployer EOA holds:
 
-- `DEFAULT_ADMIN_ROLE` + 10 sub-roles (`ADMIN_ROLE`, `ORACLE_ADMIN_ROLE`,
+- `DEFAULT_ADMIN_ROLE` + 9 sub-roles (`ADMIN_ROLE`,
   `RISK_ADMIN_ROLE`, `VAULT_ADMIN_ROLE`, `PAUSER_ROLE`,
   `KYC_ADMIN_ROLE`, etc.) — see [AccessControlFacet.sol](../../contracts/src/facets/AccessControlFacet.sol)
 - ERC-173 ownership (LibDiamond owner) — controls `diamondCut` (facet
@@ -235,6 +235,7 @@ against each chain's RPC. It deploys `VaipakamTimelock` (an OpenZeppelin
 `TimelockController` with no external admin) with:
 
 - `minDelay` as both the delay and the permanent floor;
+- every queued operation lapsing 14 days after its wait ends;
 - the governance Safe as the only proposer;
 - the Pauser Safe (`PAUSER_ADDRESS`) as the independent canceller. On a
   non-testnet chain both Safes must be deployed contracts and must differ;
@@ -355,7 +356,7 @@ ADMIN=$ADMIN_ADDRESS
 ROOT=0x0000000000000000000000000000000000000000000000000000000000000000
 
 for role in DEFAULT_ADMIN_ROLE ADMIN_ROLE UNPAUSER_ROLE KYC_ADMIN_ROLE \
-            ORACLE_ADMIN_ROLE RISK_ADMIN_ROLE VAULT_ADMIN_ROLE \
+            RISK_ADMIN_ROLE VAULT_ADMIN_ROLE \
             PAUSER_ROLE EMERGENCY_REVOKER_ROLE; do
   HASH=$([ "$role" = DEFAULT_ADMIN_ROLE ] && echo $ROOT || cast keccak "$role")
   echo "=== $role ==="
@@ -376,7 +377,6 @@ Expected end-state:
 | ADMIN_ROLE | ✓ | — | — | — |
 | UNPAUSER_ROLE | ✓ | — | — | — |
 | KYC_ADMIN_ROLE | ✓ | — | — | — |
-| ORACLE_ADMIN_ROLE | ✓ | — | — | — |
 | RISK_ADMIN_ROLE | ✓ | — | — | — |
 | VAULT_ADMIN_ROLE | ✓ | — | — | — |
 | PAUSER_ROLE | — | — | ✓ | — |

@@ -25,6 +25,10 @@
  * site that no longer transfers fails too. It reads the same AST artifacts as
  * the loan-terms writer check.
  *
+ * It also holds the one way home of a listed lot ({lotReturns}): the vault's
+ * `bringBackLot` is called in one function, which settles what the vault's
+ * owner is owed of the lot in the same step.
+ *
  * CLI: node contracts/script/check-raw-payouts.mjs [--out <dir>]
  */
 import { readFileSync } from 'node:fs';
@@ -55,8 +59,6 @@ export const ALLOWED = [
   { site: 'src/facets/ProtocolBroadcastFacet.sol:ProtocolBroadcastFacet._deliverLane', count: 1, reason: MESSENGER_FEE },
   { site: 'src/facets/ProtocolBroadcastFacet.sol:ProtocolBroadcastFacet.broadcastTierTableVersionTo', count: 1, reason: MESSENGER_FEE },
   { site: 'src/facets/ProtocolBroadcastFacet.sol:ProtocolBroadcastFacet.withdrawBudget', count: 1, reason: 'Admin withdrawal of the protocol broadcast budget (native gas the protocol funded itself), to an address the admin names; no user funds.' },
-  { site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDepositERC721', count: 1, reason: 'A deposit INTO the user\'s own vault, never out of the protocol.' },
-  { site: 'src/facets/VaultFactoryFacet.sol:VaultFactoryFacet.vaultDepositERC1155', count: 1, reason: 'A deposit INTO the user\'s own vault, never out of the protocol.' },
   { site: 'src/facets/RewardBroadcastFacet.sol:RewardBroadcastFacet.broadcastGlobal', count: 1, reason: MESSENGER_FEE },
   { site: 'src/facets/RewardBroadcastFacet.sol:RewardBroadcastFacet.broadcastGlobalTo', count: 1, reason: MESSENGER_FEE },
   { site: 'src/facets/RewardRemittanceFacet.sol:RewardRemittanceFacet.remitRewardBudget', count: 1, reason: CALLER_REFUND },
@@ -142,6 +144,64 @@ export function verdict(sites, allowed = ALLOWED) {
   return problems;
 }
 
+/** An expression that reads `address(this)`. */
+const isSelf = (n) =>
+  n?.nodeType === 'FunctionCall' && n.kind === 'typeConversion' && typeOf(n) === 'address'
+    && n.arguments?.[0]?.nodeType === 'Identifier' && n.arguments[0].name === 'this';
+
+/**
+ * The Diamond never takes an NFT from a wallet: its owner sends it to its own
+ * vault (VLT-081). Every NFT transfer in the Diamond's code names
+ * `address(this)` as the one it comes from, whatever the site. A transfer
+ * built as calldata cannot be read here, so none may be built for an NFT.
+ */
+export function nftTakings(units, { sourceText = () => undefined } = {}) {
+  const problems = [];
+  const isNft = (n) => /contract IERC(721|1155)\b/.test(typeOf(n)) || /^type\(contract IERC(721|1155)\)/.test(typeOf(n));
+  for (const unit of units) {
+    const path = unit.absolutePath;
+    if (typeof path !== 'string' || !SCOPE.test(path)) continue;
+    walk(unit, (node, ancestors) => {
+      if (!(node.nodeType === 'MemberAccess' && NAMES.has(node.memberName) && isNft(node.expression))) return;
+      const call = ancestors.at(-1);
+      const direct = call?.nodeType === 'FunctionCall' && call.expression === node;
+      if (direct && isSelf(call.arguments?.[0])) return;
+      const line = lineOf(node.src, sourceText(path));
+      problems.push(
+        `${path}:${enclosingName(ancestors)}${line ? ` @${line}` : ''}: an NFT transfer that does not come from the Diamond itself. No step takes an NFT from a wallet`,
+      );
+    });
+  }
+  return problems;
+}
+
+/** The one function that calls the vault's `bringBackLot`. */
+export const LOT_HOME = 'src/facets/VaultDepositoryFacet.sol:VaultDepositoryFacet._bringLotHome';
+
+/**
+ * A listed lot its token kept comes home in one place, {LOT_HOME}, which also
+ * credits the vault's owner the units whose lien had ended. A second caller
+ * would bring the lot home and leave those units nobody's to withdraw. Any
+ * mention of the member counts: a call, a selector, an encoded call. Reads the
+ * Diamond's code (the vault's own is the function itself). Pure.
+ */
+export function lotReturns(units) {
+  const problems = [];
+  let home = 0;
+  for (const unit of units) {
+    const path = unit.absolutePath;
+    if (typeof path !== 'string' || !SCOPE.test(path)) continue;
+    walk(unit, (node, ancestors) => {
+      if (node.nodeType !== 'MemberAccess' || node.memberName !== 'bringBackLot') return;
+      const site = `${path}:${enclosingName(ancestors)}`;
+      if (site === LOT_HOME) home += 1;
+      else problems.push(`${site}: reaches the vault's bringBackLot. Ask LibListingEscrow, which goes through ${LOT_HOME}`);
+    });
+  }
+  if (home !== 1) problems.push(`${LOT_HOME}: expected one call of the vault's bringBackLot, found ${home}`);
+  return problems;
+}
+
 export function main(argv = process.argv.slice(2)) {
   let outDir = BUILD_OUT_DIR;
   for (let i = 0; i < argv.length; i++) {
@@ -178,13 +238,13 @@ export function main(argv = process.argv.slice(2)) {
       }
     },
   });
-  const problems = verdict(sites);
+  const problems = [...verdict(sites), ...nftTakings(units), ...lotReturns(units)];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
   const total = [...sites.values()].reduce((n, s) => n + s.count, 0);
-  console.log(`  ✓ the Diamond moves value only through the outflow policy and LibDelivery, or at a listed site (${sites.size} listed, ${total} transfers)`);
+  console.log(`  ✓ the Diamond moves value only through the outflow policy and LibDelivery, or at a listed site (${sites.size} listed, ${total} transfers), takes no NFT from a wallet, and brings a listed lot home in one place`);
   return 0;
 }
 

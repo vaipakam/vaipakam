@@ -7,6 +7,7 @@ import { observation } from './keeperScans.ts'
 import protection from '@vaipakam/contracts/abis/ProtectedAccountFacet.json'
 import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
 import vaultAbi from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json'
+import reads from '@vaipakam/contracts/abis/VaultProtectionReads.json'
 import protect from '@vaipakam/contracts/abis/VaultProtection.json'
 import recovery from '@vaipakam/contracts/abis/VaultRecovery.json'
 import clawback from '@vaipakam/contracts/abis/RecoveryClawbackFacet.json'
@@ -49,7 +50,7 @@ export async function security(owner: Address, account: Address, provider: EIP11
   const read = <T>(functionName: string, args: unknown[], address: Address = diamond) =>
     client.readContract({
       address,
-      abi: address === diamond ? abi : (vaultAbi as Abi),
+      abi: address === diamond ? abi : ([...vaultAbi,...reads] as Abi),
       functionName,
       args,
       blockNumber: block.number,
@@ -69,7 +70,7 @@ export async function security(owner: Address, account: Address, provider: EIP11
     ),
     read<bigint>('protectionEpoch', [], vault),
     read<[bigint, bigint]>('getProtectedDelayBounds', []),
-    read<[bigint[], Address, boolean]>('recoveryMovable', [owner, inventory]).catch(() => undefined),
+    read<[bigint[], Address, boolean, boolean[]]>('recoveryMovable', [owner, inventory]).catch(() => undefined),
     read<[boolean, boolean, number, bigint, Address, Address[], Address[]]>('protectionState', [], vault).catch(
       () => undefined,
     ),
@@ -81,7 +82,14 @@ export async function security(owner: Address, account: Address, provider: EIP11
     !isAddressEqual(core[3], owner)
   )
     throw Error()
-  const key = JSON.stringify([vault, core, pending, backup, claim, epoch, bounds], (_, v) =>
+  const dates = new Map<number, [bigint,bigint]>()
+  for (const [kind, at] of [[2,pending[1]], [3,pending[3]], [4,pending[2]], [9,claim[3]]] as const) {
+    if (!at) continue
+    const window = await read<[bigint,bigint]>('changeDates', [kind,zeroAddress], vault).catch(() => undefined)
+    if (!window || window[0] !== at || window[1] < at) continue
+    dates.set(kind, window)
+  }
+  const key = JSON.stringify([vault, core, pending, backup, claim, epoch, bounds, [...dates]], (_, v) =>
     typeof v === 'bigint' ? String(v) : v,
   )
   return {
@@ -94,7 +102,7 @@ export async function security(owner: Address, account: Address, provider: EIP11
     cosignOffAt,
     roles,
     core,
-    pending,
+    pending, dates,
     backup,
     claim,
     now,
@@ -107,6 +115,36 @@ export async function security(owner: Address, account: Address, provider: EIP11
   }
 }
 export type Security = NonNullable<Awaited<ReturnType<typeof security>>>
+// A missing change window, balance, or notification service must not block a lock.
+export async function lockTarget(account: Address, provider: EIP1193Provider) {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const { number: blockNumber } = await latest()
+  const vault = await client.readContract({
+    address: diamond, abi: factory as Abi, functionName: 'getUserVaultAddress', args: [account], blockNumber,
+  }) as Address
+  if (vault === zeroAddress) return
+  const [, locked, , owner, retired] = await client.readContract({
+    address: vault, abi: vaultAbi as Abi, functionName: 'protectionCore', blockNumber,
+  }) as [boolean, boolean, number, Address, boolean]
+  await guard()
+  if (!locked && !retired && isAddressEqual(owner, account)) return vault
+}
+
+export function emergencyLock(account: Address, provider: EIP1193Provider, vault: Address, label: string): Task {
+  return {
+    label: label + ' · ' + isolate(account) + ' · ' + isolate(vault),
+    run: async report => {
+      const next = await lockTarget(account, provider)
+      if (!next || !isAddressEqual(next, vault)) throw Error('Check the vault and lock status again.')
+      const data = encodeFunctionData({
+        abi: protect as Abi, functionName: 'lock', args: [{ key: account, expiry: 0n, sig: '0x' }],
+      })
+      return sender(account, provider, report, false, undefined, abi)('protect', [data], vault, vaultAbi as Abi)
+    },
+  }
+}
+
 export function createVault(account: Address, provider: EIP1193Provider): Task {
   return {
     label: 'Create your protocol vault. This pays network gas only.',
@@ -137,13 +175,17 @@ export function setting(
         next.now > s.now + 300n
       )
         throw Error()
+      if (name === 'applyChange') {
+        const window = next.dates.get(Number(args[0]))
+        if (!window || next.now < window[0] || next.now > window[1]) throw Error('Refresh the pending change.')
+      }
       const auth = { key: s.account, expiry: 0n, sig: '0x' }
       const send = sender(s.account, s.provider, report, false, undefined, abi)
       if (name === 'sweepRecovered') return send(name, [s.owner, inventory])
       const data = encodeFunctionData({
         abi: [...protect, ...recovery] as Abi,
         functionName: name,
-        args: name === 'finalizeSettings' ? [] : proof ? [...args, auth, proof] : [...args, auth],
+        args: proof ? [...args, auth, proof] : [...args, auth],
       })
       return send('protect', [data], s.vault, vaultAbi as Abi)
     },
@@ -161,7 +203,7 @@ export function recoverTask(s: Security, asBackup: boolean, language: Language) 
       fact('Network snapshot'),
       ...names.map((name, i) => {
         const amount = s.movable?.[0][i]
-        return amount ? isolate(name + ' ' + exact(amount)) : isolate(name) + ' ' + fact('Zero or unreadable')
+        return amount !== undefined && s.movable?.[3][i] ? isolate(name + ' ' + exact(amount)) : isolate(name) + ' ' + fact('Unknown')
       }),
       fact('Transfer available amounts at execution.'),
       fact('Vault'), isolate(s.vault),
@@ -169,7 +211,7 @@ export function recoverTask(s: Security, asBackup: boolean, language: Language) 
       fact(s.backup[3] ? "Later releases go to the same address." : "Recovery permanently locks this account and cancels queued payouts and pending changes. This cannot be undone, even if nothing moves. Outstanding loans still need attention."),
     ].join(' · '),
     name,
-    [inventory],
+    name === 'clawback' ? [s.backup[0], inventory] : [inventory],
     undefined,
     language,
   )

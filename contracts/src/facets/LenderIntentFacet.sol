@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {RateLinkFacet} from "./RateLinkFacet.sol";
+import {LendingBalanceFacet} from "./LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -131,6 +132,8 @@ contract LenderIntentFacet is
     /// @param collateralAsset The intent's collateral asset (the lending asset is the loan's principal asset).
     /// @param slot            The intent's slot on the pair.
     /// @param amount          What was re-committed.
+    /// @param leftFree        The interest left free in the owner's vault,
+    ///                        where their signed terms do not lend it again.
     /// @param newBalance      The owner's lending balance in the asset afterwards (#3811).
     /// @custom:event-category state-change/loan-mutation
     event HeldRecommittedToIntent(
@@ -140,12 +143,16 @@ contract LenderIntentFacet is
         address collateralAsset,
         uint8 slot,
         uint256 amount,
+        uint256 leftFree,
         uint256 newBalance
     );
 
     /// @notice A repaid intent loan was AUTO-ROLLED (#393 v1-d.2): its proceeds
     ///         (principal + interest) were re-liened into the owner's lending
-    ///         balance in the asset (#3811) instead of paid to a wallet.
+    ///         balance in the asset (#3811) instead of paid to a wallet:
+    ///         `rolledAmount` of them. `leftFree` is the interest left free
+    ///         in the owner's vault, where their signed terms do not lend it
+    ///         again.
     ///         `roller` is the caller (the owner or an authorized keeper);
     ///         `newBalance` is the lending balance after the roll.
     event IntentLoanRolled(
@@ -156,6 +163,7 @@ contract LenderIntentFacet is
         address collateralAsset,
         uint8 slot,
         uint256 rolledAmount,
+        uint256 leftFree,
         uint256 newBalance
     );
 
@@ -345,7 +353,23 @@ contract LenderIntentFacet is
         ) {
             revert LenderIntentInvalidBounds();
         }
-        LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, collateralAsset, minFillAmount);
+        // The slot's terms, with the two standings its owner agrees to now.
+        LibVaipakam.LenderIntent memory terms;
+        (terms.lendingLiquidity, terms.collateralLiquidity) =
+            LenderIntentViewFacet(address(this)).requireSlotAdmitted(lendingAsset, collateralAsset, minFillAmount);
+        terms.active = true;
+        terms.maxExposure = maxExposure;
+        terms.minRateBps = minRateBps;
+        terms.maxInitLtvBps = maxInitLtvBps;
+        terms.maxDurationDays = maxDurationDays;
+        terms.minFillAmount = minFillAmount;
+        terms.requiresKeeperAuth = requiresKeeperAuth;
+        // #3443 — a fill waits until these terms have stood the minimum age.
+        terms.termsSetAt = uint64(block.timestamp);
+        terms.lendUntil = lendUntil;
+        terms.acceptsProRata = acceptsProRata;
+        terms.linkKind = rate.linkKind;
+        terms.linkMarginBps = rate.linkMarginBps;
         // #3811 — at most 16 active slots per lending asset across pairs, and
         // at most 4 distinct closing days among them (both governed).
         LibLendingBalance.requireRoomForSlot(
@@ -360,22 +384,7 @@ contract LenderIntentFacet is
             maxDurationDays,
             rate
         );
-        s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot] = LibVaipakam
-            .LenderIntent({
-            active: true,
-            maxExposure: maxExposure,
-            minRateBps: minRateBps,
-            maxInitLtvBps: maxInitLtvBps,
-            maxDurationDays: maxDurationDays,
-            minFillAmount: minFillAmount,
-            requiresKeeperAuth: requiresKeeperAuth,
-            // #3443 — a fill waits until these terms have stood the minimum age.
-            termsSetAt: uint64(block.timestamp),
-            lendUntil: lendUntil,
-            acceptsProRata: acceptsProRata,
-            linkKind: rate.linkKind,
-            linkMarginBps: rate.linkMarginBps
-        });
+        s.lenderIntent[msg.sender][lendingAsset][collateralAsset][slot] = terms;
 
         // #3811 — the owner's slot lists, the balance's floor and the keeper
         // feed of funded balances, then the slot's room on the ledger.
@@ -617,79 +626,25 @@ contract LenderIntentFacet is
     ///         the loan settles exactly as a normal lender claim would
     ///         (coordinating with the borrower's claim).
     /// @param  loanId The repaid intent loan to roll.
-    function rollIntentLoan(uint256 loanId) external nonReentrant whenNotPaused {
+    /// @return setAside What went into the owner's lending balance; the rest
+    ///         of the proceeds is interest left free in their vault. A
+    ///         simulated call so reads the split before anyone pays for it.
+    function rollIntentLoan(uint256 loanId)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 setAside)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #3864 — the roll re-commits the proceeds as the owner's lending
         // balance, a commitment to a new position, so a closing network
         // refuses it (the owner claims normally instead). The closing part
         // only: the roll has never asked the Terms.
         LibTerms.requireNetworkOpen(s);
-        LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
-        if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
-        // #4537 — a basket slot's loan is not rolled or re-committed in
-        // version 1; it settles through the normal claim.
-        LibBasketSlot.requirePairKey(io.collateralAsset);
-
-        // Proceeds are re-committed as new lending money for the owner (Tier-1,
-        // same posture as `LendingBalanceFacet.addLendingBalance`); the roller
-        // acts on funds. Screen both.
-        LibVaipakam.assertMayOpenScreen(io.owner);
-        LibVaipakam.assertMayOpenScreen(msg.sender);
-
-        LibVaipakam.Loan storage loan = s.loans[loanId];
         // Only a clean full repay rolls.
-        if (loan.status != LibVaipakam.LoanStatus.Repaid) {
-            revert LenderIntentLoanNotRollable();
-        }
-        // #623 Codex round-1 P1 — the re-lien targets `io.owner`'s vault, but
-        // RepayFacet deposits the proceeds into `loan.lender`'s vault. A loan
-        // sale (`sellLoanViaBuyOffer`) migrates `loan.lender` to a buyer WITHOUT
-        // clearing `intentOrigin`, and the buyer could transfer the position NFT
-        // back to `io.owner` — passing the `ownerOf` guard below while the
-        // proceeds sit in the buyer's vault. Require `loan.lender == io.owner`
-        // too, so the vault we re-lien from is the one that actually holds the
-        // proceeds. (Both guards: `loan.lender` = where the funds are;
-        // `ownerOf` = who's entitled to the claim.)
-        if (loan.lender != io.owner) revert LenderIntentPositionTransferred();
-        // Lender-position-sale guard — roll only if the original owner STILL
-        // holds the position NFT (else the buyer is owed the proceeds).
-        if (LibPositionNFT.ownerOf(loan.lenderTokenId) != io.owner) {
-            revert LenderIntentPositionTransferred();
-        }
-        // #1209 — a position sold and bought back carries seller claims on this
-        // claim row; the normal claim splits it with them first. The roll
-        // would compound their interest into the owner's intent, so refuse.
-        if (s.sellerInterestClaims[loanId].length != 0) revert LenderIntentLoanNotRollable();
-        // #2860 — a VPFI loan settles via the normal claim: a VPFI payout also
-        // settles the holder's tier record there, which this roll does not.
-        if (io.lendingAsset == s.vpfiToken) {
-            revert LenderIntentVpfiRollUnsupported();
-        }
-        // #623 Codex round-3 P2 — honour a CANCELLED intent. If the lender wound
-        // the intent down (`cancelLenderIntent`) while this loan was outstanding,
-        // a globally-authorized keeper must not re-lien the proceeds behind the
-        // now inactive intent — that contradicts cancel's promise that open
-        // loans settle via the normal path. Reject to the normal claim instead.
-        LibVaipakam.LenderIntent storage intent =
-            s.lenderIntent[io.owner][io.lendingAsset][io.collateralAsset][io.slot];
-        if (!intent.active) revert LenderIntentLoanNotRollable();
-        // #3618 — honour the intent's lend-until time: once no further loan
-        // could be agreed inside it, the roll is refused and the proceeds take
-        // the normal claim back to the lender's vault.
-        if (!LibIntentTerms.windowOpen(intent)) revert LenderIntentEnded();
-        // #623 Codex round-3 P2 — honour per-asset pauses (block-new / allow-exit),
-        // mirroring the balance's add. The roll is a NEW standing-capital
-        // commitment, so a paused leg must route the lender to the normal claim
-        // exit rather than re-lien into the paused pair.
-        LibFacet.requireAssetNotPaused(io.lendingAsset);
-        LibFacet.requireAssetNotPaused(io.collateralAsset);
-        // #3934 (K3) — the owner, or anyone while the slot lends again what
-        // comes back ({_requireRelendRunner}).
-        _requireRelendRunner(s, io);
-        // #1219 review — an aggregator ADAPTER rolling its own intent acts as the
-        // owner; its keeper's action is charged to the operator bound to the
-        // adapter (rule 2; rule 4 when unbound).
-        if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
+        LibVaipakam.IntentOrigin memory io =
+            _requireRelendable(s, loanId, LibVaipakam.LoanStatus.Repaid);
+        LibVaipakam.Loan storage loan = s.loans[loanId];
 
         // #3669 — a lender leg the token refused at settlement waits, liened,
         // in the payer's vault, and the claim pays nothing until it reaches the
@@ -748,10 +703,10 @@ contract LenderIntentFacet is
         }
 
         // Re-lien the proceeds into the owner's lending balance (#3811). They
-        // sit in the owner's vault already, so the lien just encumbers them
+        // sit in the owner's vault already, so the renewal just encumbers them
         // and grows the balance every slot of the owner on the asset lends
         // from, with no wallet round-trip.
-        LibEncumbrance.lienLendingBalance(io.owner, io.lendingAsset, rolledAmount, true);
+        setAside = _renew(io.owner, io.lendingAsset, loanId, rolledAmount, true);
 
         // The loan leaves its slot (the same release `releaseIntentExposure`
         // performs; a repaid loan has no outstanding principal left) and the
@@ -787,7 +742,8 @@ contract LenderIntentFacet is
             io.lendingAsset,
             io.collateralAsset,
             io.slot,
-            rolledAmount,
+            setAside,
+            rolledAmount - setAside,
             s.lendingBalance[io.owner][io.lendingAsset]
         );
 
@@ -818,35 +774,23 @@ contract LenderIntentFacet is
     ///         the lien re-commits them. The loan's live-principal exposure is
     ///         unchanged: it is released when the loan ends.
     /// @param  loanId The open intent loan whose held payments to re-commit.
-    function recommitHeldToIntent(uint256 loanId) external nonReentrant whenNotPaused {
+    /// @return setAside What went into the owner's lending balance; the rest
+    ///         of what was held is interest left free in their vault.
+    function recommitHeldToIntent(uint256 loanId)
+        external
+        nonReentrant
+        whenNotPaused
+        returns (uint256 setAside)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #3864 — re-committing held payments commits them to the owner's
         // future lending, so a closing network refuses it (the payments stay
         // held for the position holder's claim). The closing part only: the
         // re-commit has never asked the Terms.
         LibTerms.requireNetworkOpen(s);
-        LibVaipakam.IntentOrigin memory io = s.intentOrigin[loanId];
-        if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
-        // #4537 — a basket slot's loan is not rolled or re-committed in
-        // version 1; it settles through the normal claim.
-        LibBasketSlot.requirePairKey(io.collateralAsset);
-        LibVaipakam.assertMayOpenScreen(io.owner);
-        LibVaipakam.assertMayOpenScreen(msg.sender);
+        LibVaipakam.IntentOrigin memory io =
+            _requireRelendable(s, loanId, LibVaipakam.LoanStatus.Active);
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        if (loan.status != LibVaipakam.LoanStatus.Active) revert LenderIntentLoanNotRollable();
-        if (loan.lender != io.owner || LibPositionNFT.ownerOf(loan.lenderTokenId) != io.owner) {
-            revert LenderIntentPositionTransferred();
-        }
-        if (s.sellerInterestClaims[loanId].length != 0) revert LenderIntentLoanNotRollable();
-        if (io.lendingAsset == s.vpfiToken) revert LenderIntentVpfiRollUnsupported();
-        LibVaipakam.LenderIntent storage intent =
-            s.lenderIntent[io.owner][io.lendingAsset][io.collateralAsset][io.slot];
-        if (!intent.active) revert LenderIntentLoanNotRollable();
-        if (!LibIntentTerms.windowOpen(intent)) revert LenderIntentEnded();
-        LibFacet.requireAssetNotPaused(io.lendingAsset);
-        LibFacet.requireAssetNotPaused(io.collateralAsset);
-        _requireRelendRunner(s, io); // #3934 (K3), as the roll
-        if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
 
         LibAdvance.requireNoOpenAdvance(s, loanId); // #3760
         (uint256 amount, address asset) = LibLenderSide.takeHeld(s, loanId, loan);
@@ -858,7 +802,7 @@ contract LenderIntentFacet is
                 io.owner, asset, 0, LibVaipakam.trackedHolding(io.owner, asset, 0)
             ) < amount
         ) revert LenderIntentLoanNotRollable();
-        LibEncumbrance.lienLendingBalance(io.owner, asset, amount, true); // #3811
+        setAside = _renew(io.owner, asset, loanId, amount, false); // #3811
         _syncSlot(io.owner, asset, io.collateralAsset, io.slot); // the ledger
         emit HeldRecommittedToIntent(
             io.owner,
@@ -866,9 +810,82 @@ contract LenderIntentFacet is
             loanId,
             io.collateralAsset,
             io.slot,
-            amount,
+            setAside,
+            amount - setAside,
             s.lendingBalance[io.owner][asset]
         );
+    }
+
+    /// @dev The checks {rollIntentLoan} and {recommitHeldToIntent} share: the
+    ///      loan is in `status`, still belongs to the slot its origin names,
+    ///      and that slot may lend its money again now, asked for by a caller
+    ///      who may. Returns the origin.
+    function _requireRelendable(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        LibVaipakam.LoanStatus status
+    ) private returns (LibVaipakam.IntentOrigin memory io) {
+        io = s.intentOrigin[loanId];
+        if (io.owner == address(0)) revert LenderIntentLoanNotRollable();
+        // #4537 — a basket slot's loan is not rolled or re-committed in
+        // version 1; it settles through the normal claim.
+        LibBasketSlot.requirePairKey(io.collateralAsset);
+
+        // Proceeds are re-committed as new lending money for the owner (Tier-1,
+        // same posture as `LendingBalanceFacet.addLendingBalance`); the roller
+        // acts on funds. Screen both.
+        LibVaipakam.assertMayOpenScreen(io.owner);
+        LibVaipakam.assertMayOpenScreen(msg.sender);
+
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (loan.status != status) revert LenderIntentLoanNotRollable();
+        // #623 Codex round-1 P1 — the re-lien targets `io.owner`'s vault, but
+        // RepayFacet deposits the proceeds into `loan.lender`'s vault. A sale or
+        // takeover to another lender clears `intentOrigin` when it moves
+        // `loan.lender`, so the two agree here. Required all the same: the
+        // vault we re-lien from must be the one that holds the proceeds, and
+        // the `ownerOf` guard below does not say whose vault that is. (Both guards: `loan.lender` = where the funds are;
+        // `ownerOf` = who's entitled to the claim.)
+        if (loan.lender != io.owner) revert LenderIntentPositionTransferred();
+        // Lender-position-sale guard — roll only if the original owner STILL
+        // holds the position NFT (else the buyer is owed the proceeds).
+        if (LibPositionNFT.ownerOf(loan.lenderTokenId) != io.owner) {
+            revert LenderIntentPositionTransferred();
+        }
+        // #1209 — a position sold and bought back carries seller claims on this
+        // claim row; the normal claim splits it with them first. The roll
+        // would compound their interest into the owner's intent, so refuse.
+        if (s.sellerInterestClaims[loanId].length != 0) revert LenderIntentLoanNotRollable();
+        // #2860 — a VPFI loan settles via the normal claim: a VPFI payout also
+        // settles the holder's tier record there, which this roll does not.
+        if (io.lendingAsset == s.vpfiToken) {
+            revert LenderIntentVpfiRollUnsupported();
+        }
+        // #623 Codex round-3 P2 — honour a CANCELLED intent. If the lender wound
+        // the intent down (`cancelLenderIntent`) while this loan was outstanding,
+        // a globally-authorized keeper must not re-lien the proceeds behind the
+        // now inactive intent — that contradicts cancel's promise that open
+        // loans settle via the normal path. Reject to the normal claim instead.
+        LibVaipakam.LenderIntent storage intent =
+            s.lenderIntent[io.owner][io.lendingAsset][io.collateralAsset][io.slot];
+        if (!intent.active) revert LenderIntentLoanNotRollable();
+        // #3618 — honour the intent's lend-until time: once no further loan
+        // could be agreed inside it, the roll is refused and the proceeds take
+        // the normal claim back to the lender's vault.
+        if (!LibIntentTerms.windowOpen(intent)) revert LenderIntentEnded();
+        // #623 Codex round-3 P2 — honour per-asset pauses (block-new / allow-exit),
+        // mirroring the balance's add. The roll is a NEW standing-capital
+        // commitment, so a paused leg must route the lender to the normal claim
+        // exit rather than re-lien into the paused pair.
+        LibFacet.requireAssetNotPaused(io.lendingAsset);
+        LibFacet.requireAssetNotPaused(io.collateralAsset);
+        // #3934 (K3) — the owner, or anyone while the slot lends again what
+        // comes back ({_requireRelendRunner}).
+        _requireRelendRunner(s, io);
+        // #1219 review — an aggregator ADAPTER rolling its own intent acts as the
+        // owner; its keeper's action is charged to the operator bound to the
+        // adapter (rule 2; rule 4 when unbound).
+        if (s.isAggregatorAdapter[msg.sender]) LibServiceCapacity.chargeKeeper();
     }
 
     /// @dev Instant market §8 / #3714 / #3811 — reconcile the slot's room and
@@ -888,6 +905,23 @@ contract LenderIntentFacet is
         );
     }
 
+    /// @dev #3379 B3 part 2c-3b — renew what `loanId` returned into the
+    ///      owner's lending balance, on its one host
+    ///      (`LendingBalanceFacet.renewFromLoan`): the owner's vault decides
+    ///      it, and how much of `amount` it sets aside, which is returned.
+    function _renew(address owner, address asset, uint256 loanId, uint256 amount, bool closes)
+        private
+        returns (uint256)
+    {
+        return abi.decode(
+            LibFacet.crossFacetCallReturn(
+                abi.encodeWithSelector(LendingBalanceFacet.renewFromLoan.selector, owner, asset, loanId, amount, closes),
+                IVaipakamErrors.CrossFacetCallFailed.selector
+            ),
+            (uint256)
+        );
+    }
+
     /// @dev The loan leaves the slot its origin names, on the ledger's host
     ///      (`MarketLedgerFacet.onSlotReleased`). The caller deletes the origin
     ///      afterwards.
@@ -902,13 +936,15 @@ contract LenderIntentFacet is
     ///      loan: the Diamond itself, the owner's manager (the owner, or its
     ///      controller once a protected replacement retired it), or anyone
     ///      while the slot lends again what comes back and the owner's account
-    ///      is neither locked nor retired. Nothing the caller passes changes
-    ///      where the money goes: it is re-liened into the owner's lending
-    ///      balance either way.
+    ///      is not held (locked in either way, replaced or recovered). Nothing
+    ///      the caller passes changes where the money goes: it is re-liened
+    ///      into the owner's lending balance either way.
     function _requireRelendRunner(LibVaipakam.Storage storage s, LibVaipakam.IntentOrigin memory io) private view {
         if (msg.sender == address(this) || msg.sender == LibProtectedAccount.manager(io.owner)) return;
-        LibProtectedAccount.Core memory c = LibProtectedAccount.core(io.owner);
-        if (c.locked || c.retired || !LibIntentTerms.relendOn(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot)) {
+        if (
+            LibProtectedAccount.positionExit(io.owner) == LibProtectedAccount.PositionExit.Held
+                || !LibIntentTerms.relendOn(s, io.owner, io.lendingAsset, io.collateralAsset, io.slot)
+        ) {
             revert RelendReturnsOff(io.owner, io.lendingAsset, io.collateralAsset, io.slot);
         }
     }

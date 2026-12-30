@@ -82,6 +82,11 @@
         "name": "nonceSpent",
         "type": "bool",
         "internalType": "bool"
+      },
+      {
+        "name": "nonceKnown",
+        "type": "bool",
+        "internalType": "bool"
       }
     ],
     "stateMutability": "view"

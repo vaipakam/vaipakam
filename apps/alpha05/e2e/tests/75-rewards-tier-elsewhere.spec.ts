@@ -144,7 +144,7 @@ test('a higher tier reaches the other networks only with a paid send, after the 
 
   // Withdrawing every VPFI records tier 0: a lower tier, which the protocol
   // sends at its own cost (its budget is empty here, so it stays owed).
-  await sc.diamondWrite('lender', 'withdrawVPFIFromVault', [parseEther('200')]);
+  await sc.diamondWrite('lender', 'withdrawVPFIFromVault', [parseEther('200'), sc.address('lender'), parseEther('200')]);
   await expect(lanes.nth(0)).toHaveAttribute('data-standing', 'protocol-pays', { timeout: 60_000 });
   await expect(lanes.nth(0)).toContainText('Owed a lower tier: the protocol sends it at its own cost when its budget allows.');
   await expect(record).toContainText('Recorded for sending: tier 0, 0% off your fees.');

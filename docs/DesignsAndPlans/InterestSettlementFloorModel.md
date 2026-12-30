@@ -96,7 +96,7 @@ The ERC-20 `startTime` reset means `elapsedDays` after a partial is measured fro
 ## 6. Explicitly out of scope (do NOT change)
 
 - **Default / HF-liquidation / fallback interest** — `DefaultedFacet.sol:351-352`, `RiskFacet._calculateCurrentBorrowBalance:1844-1846`, `LibFallback.computeFallbackEntitlements:121-122` all use seconds-based accrual and never read the flag. Intentionally interest-model-agnostic (no dispute over interest at liquidation). Leave as-is.
-- **Refinance / obligation-transfer / offset economics** — spec-compliant (lender made whole by continuation/shortfall). The only refinance issue is the over-pay bug in #411 (separate doc).
+- **Refinance / obligation-transfer / offset economics** — an obligation transfer keeps the lender on the loan and makes them whole by the shortfall. A refinance and an offset let the lender leave: both pay the settlement interest of the loan's own mode, as repayment and the direct early close do. The only refinance issue is the over-pay bug in #411 (separate doc).
 
 ---
 

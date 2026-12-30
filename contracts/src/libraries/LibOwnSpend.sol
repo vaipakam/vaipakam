@@ -8,9 +8,9 @@ import {LibReadyBalance} from "./LibReadyBalance.sol";
 
 /**
  * @title LibOwnSpend
- * @notice The one rule for an owner paying a loan step out of their own vault
- *         balance instead of their wallet (#4211): a vault-paid repayment and
- *         a top-up from the vault.
+ * @notice The one rule for an owner paying a step out of their own vault
+ *         balance instead of their wallet (#4211): a vault-paid repayment, a
+ *         top-up from the vault, and a purchase in the platform's token.
  * @dev    What may pay is what the owner could withdraw now: the depository
  *         ledger (the owner's own money, see {LibDepositoryLedger}), never
  *         more than the balance free of every lien, reservation and queued
@@ -31,6 +31,15 @@ library LibOwnSpend {
     /// @notice What `owner` may pay from its vault in `asset` now.
     function available(address owner, address asset) internal view returns (uint256) {
         return LibDepositoryLedger.withdrawable(owner, asset, 0, LibEncumbrance.vaultFree(owner, true, asset, 0));
+    }
+
+    /// @notice What `owner` may pay from its vault in `asset` now, with a
+    ///         protected account's Ready limit applied: the most {spend}
+    ///         would take. The read a plan sizes a vault-paid step with.
+    function spendableNow(address owner, address asset) internal view returns (uint256 own) {
+        own = available(owner, asset);
+        uint256 ready = LibReadyBalance.spendableViaHost(owner, asset);
+        if (ready < own) own = ready;
     }
 
     /// @notice Take `amount` of `asset` from `owner`'s own vault balance:

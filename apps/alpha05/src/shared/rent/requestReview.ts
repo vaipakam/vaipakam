@@ -15,7 +15,7 @@ import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError, UNRECOGNISED } from '../eligibility/refusal';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
-import { readErc721, type Erc721State } from '../nft/nft';
+import { readNftStake, type NftStake } from '../nft/nftStake';
 import { readOpeningClass, type AssetClass } from '../offers/assets';
 import { shortfall } from '../offers/model';
 import { readGraceSeconds, readVault, readWalletFunds, tokenAcceptsApproval, type WalletFunds } from '../offers/reads';
@@ -30,6 +30,7 @@ import { shortAddress } from '../ui/format';
 import { requestParams, type ListDraft, type RequestParams } from './listModel';
 import { rentalCost, type RentalCost } from './rental';
 import { readTodayBufferBps } from './rentReads';
+import { ownRenterRecord, type RenterRecord } from './renterRecord';
 
 type Hex = `0x${string}`;
 
@@ -40,9 +41,9 @@ export interface RequestReview {
   diamond: Hex;
   draft: ListDraft;
   params: RequestParams;
-  /** Who holds the named ERC-721 token now; null for an ERC-1155 token,
+  /** Where the named ERC-721 token stands now; null for an ERC-1155 token,
    *  whose holders a collection does not list. */
-  token: Erc721State | null;
+  token: NftStake | null;
   paymentClass: AssetClass;
   /** The protocol's buffer share now: the request records it when posted. */
   bufferBps: bigint;
@@ -55,6 +56,8 @@ export interface RequestReview {
   /** Wallet prompts the approval takes (0, 1, or 2 when set to zero first). */
   approvalSteps: number;
   verdict: CreateVerdict;
+  /** Whether the collection itself records who may use the NFT (#5062). */
+  renterRecord: RenterRecord;
   readAt: number;
 }
 
@@ -68,14 +71,15 @@ export async function readRequestReview(own: OwnStateClient, diamond: Hex, draft
   const account = own.account;
   const r = <T>(fn: Parameters<OwnStateClient['read']>[0]) => own.read(fn).then((x) => x.value as T);
   const params = requestParams(draft);
-  const [token, paymentClass, bufferBps, graceSeconds, maxDurationDays, vault, funds] = await Promise.all([
-    draft.standard === 'erc721' ? r<Erc721State>((c) => readErc721(c, draft.nft, draft.tokenId, account, diamond)) : Promise.resolve(null),
+  const [token, paymentClass, bufferBps, graceSeconds, maxDurationDays, vault, funds, renterRecord] = await Promise.all([
+    draft.standard === 'erc721' ? r<NftStake>((c) => readNftStake(c, diamond, account, { asset: draft.nft, standard: 'erc721', tokenId: draft.tokenId, quantity: 1n })) : Promise.resolve(null),
     r<AssetClass>((c) => readOpeningClass(c, diamond, draft.payment)),
     r<bigint>((c) => readTodayBufferBps(c, diamond)),
     r<bigint>((c) => readGraceSeconds(c, diamond, draft.days)),
     r<bigint>((c) => readMaxDurationDays(c, diamond)),
     r<Hex>((c) => readVault(c, diamond, account)),
     r<WalletFunds>((c) => readWalletFunds(c, draft.payment, account, diamond)),
+    ownRenterRecord(own, draft.nft, draft.standard),
   ]);
   const total = rentalCost(draft.dailyFee, draft.days, bufferBps, bufferBps).total;
   const approvalSteps =
@@ -104,6 +108,7 @@ export async function readRequestReview(own: OwnStateClient, diamond: Hex, draft
     funds,
     approvalSteps,
     verdict: judgeDryRun(dry, covers),
+    renterRecord,
     readAt: Date.now(),
   };
 }
@@ -119,13 +124,13 @@ export function requestPromptCount(r: Pick<RequestReview, 'approvalSteps'>): num
 }
 
 /** What the named NFT's collection says about it, when it says anything:
- *  the token does not exist yet, or this wallet already holds it. */
+ *  the token does not exist yet, or this wallet or its vault already has it. */
 export type RequestTokenNote = 'none' | 'no-token' | 'own-token';
 
-export function requestTokenNote(r: Pick<RequestReview, 'token' | 'account'>): RequestTokenNote {
+export function requestTokenNote(r: Pick<RequestReview, 'token'>): RequestTokenNote {
   if (r.token === null) return 'none';
-  if (r.token.owner === null) return 'no-token';
-  return r.token.owner.toLowerCase() === r.account.toLowerCase() ? 'own-token' : 'none';
+  if (!r.token.exists) return 'no-token';
+  return r.token.inWallet > 0n || r.token.inVault > 0n ? 'own-token' : 'none';
 }
 
 /** The risk-access step a refusal names, if any. */
@@ -193,6 +198,7 @@ export function requestChangedBetween(a: RequestReview, b: RequestReview, copy: 
   if (a.paymentClass !== b.paymentClass) return copy.text('accept.changedClass');
   if (a.bufferBps !== b.bufferBps) return copy.text('rent.changedBuffer');
   if (a.graceSeconds !== b.graceSeconds || a.maxDurationDays !== b.maxDurationDays) return copy.text('request.changedConfig');
+  if (a.renterRecord !== b.renterRecord) return copy.text('renterRecord.changed');
   if (requestTokenNote(a) !== requestTokenNote(b)) return copy.text('request.changedToken');
   const total = requestCost(a).total;
   if (shortfall(a.funds.balance, total) !== shortfall(b.funds.balance, total) || requestNeedsApproval(a) !== requestNeedsApproval(b) || a.approvalSteps !== b.approvalSteps)

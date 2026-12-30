@@ -57,10 +57,8 @@ import {Signers, Signer} from "./lib/Signers.sol";
  *
  *         Required env vars:
  *           - DEPLOYER_PRIVATE_KEY        : deployer (pays for mock contract gas)
- *           - ADMIN_PRIVATE_KEY  : admin-role key (must hold
- *                                  `ORACLE_ADMIN_ROLE` on the
- *                                  Diamond so OracleAdminFacet
- *                                  setters pass)
+ *           - ADMIN_PRIVATE_KEY  : the Diamond owner's key, so the
+ *                                  OracleAdminFacet setters pass
  *           - BASE_SEPOLIA_WETH_ADDRESS : optional override on Base Sepolia.
  *                                  Defaults to `0x4200…0006` predeploy.
  *           - SEPOLIA_WETH       : optional override on Ethereum Sepolia.
@@ -273,11 +271,11 @@ contract DeployTestnetLiquidityMocks is Script {
         // for offers without a second `updateRiskParams` step.
         // (collateralFactor, ltvBps, liquidationThresholdBps,
         //  stalenessBps, riskScore — see RiskFacet.updateRiskParams)
-        RiskFacet(diamond).updateRiskParams(address(mUsdc), 8000, 300);
-        RiskFacet(diamond).updateRiskParams(address(mWbtc), 8000, 300);
+        RiskFacet(diamond).updateRiskParams(address(mUsdc), 8000);
+        RiskFacet(diamond).updateRiskParams(address(mWbtc), 8000);
         // WETH itself is the quote asset; no LTV-collateral role, // but registering risk params makes its rows render
         // consistently in the Risk dashboard view.
-        RiskFacet(diamond).updateRiskParams(weth, 8000, 300);
+        RiskFacet(diamond).updateRiskParams(weth, 8000);
         vm.stopBroadcast();
 
         // ── Step 3: persist artifacts ─────────────────────────────────

@@ -25,6 +25,14 @@
  * points too: a view that takes a carried value answers a question about
  * figures nobody checked, so it is held to the same rule.
  *
+ * ── The one door to loan creation ─────────────────────────────────────────
+ *
+ * Loan creation takes the offer and the fill as carried values from ONE
+ * caller, the accept every route runs through, and it asks the rule for the
+ * loan's assets itself ({OPENING}). A second caller, or a loan creation that
+ * no longer asks, fails here: a new route opens its loan through the accept
+ * and so cannot skip what the accept and loan creation ask.
+ *
  * The check also fails when LibCarried.sol is not among the compiled sources
  * (it would see nothing) and when no entry takes a carried value at all (the
  * keying has broken).
@@ -44,6 +52,13 @@ export const CARRIED_FILE = 'src/libraries/LibCarried.sol';
 export const EXTRA_CARRIED = new Set(['LibVaipakam.Offer']);
 /** Modifiers that may stand before the gate: they run no caller-chosen code. */
 export const HARMLESS_MODIFIERS = new Set(['whenNotPaused']);
+
+/** Loan creation, its one caller, and the question it asks itself. */
+export const OPENING = {
+  step: 'LoanFacet.initiateLoan',
+  callers: ['OfferAcceptFacet._initiateLoan'],
+  asks: 'requireOpeningAssets',
+};
 
 function walk(node, visit) {
   if (!node || typeof node !== 'object') return;
@@ -143,6 +158,45 @@ export function carriedEntries(units, names) {
   return { entries: out, missing, carried };
 }
 
+/**
+ * Every function in src/ that names loan creation (a call or its selector),
+ * and whether loan creation still asks the rule for the loan's assets. Pure.
+ */
+export function loanOpeners(units, opening = OPENING) {
+  const name = opening.step.split('.')[1];
+  const callers = new Set();
+  let asks = false;
+  for (const u of units) {
+    if (typeof u.absolutePath !== 'string' || !u.absolutePath.startsWith('src/')) continue;
+    for (const c of u.nodes ?? []) {
+      if (c.nodeType !== 'ContractDefinition') continue;
+      for (const fn of c.nodes ?? []) {
+        if (fn.nodeType !== 'FunctionDefinition') continue;
+        const key = `${c.name}.${fn.name}`;
+        walk(fn.body, (n) => {
+          const named = n.nodeType === 'MemberAccess' ? n.memberName : n.nodeType === 'Identifier' ? n.name : undefined;
+          if (named === name) callers.add(key);
+          if (key === opening.step && named === opening.asks) asks = true;
+        });
+      }
+    }
+  }
+  return { callers: [...callers].sort(), asks };
+}
+
+/** Problems with who opens a loan. Pure. */
+export function openersVerdict({ callers, asks }, opening = OPENING) {
+  const problems = [];
+  for (const c of callers) {
+    if (!opening.callers.includes(c)) {
+      problems.push(`${c} calls ${opening.step}: open the loan through the accept (${opening.callers.join(', ')}), which every route runs`);
+    }
+  }
+  for (const c of opening.callers) if (!callers.includes(c)) problems.push(`${c} is listed as the caller of ${opening.step} but no longer calls it`);
+  if (!asks) problems.push(`${opening.step} does not ask ${opening.asks}: every new loan's assets are checked there`);
+  return problems;
+}
+
 /** Problems with the entries found. Pure. */
 export function verdict({ entries, missing, carried }) {
   const problems = [];
@@ -188,7 +242,7 @@ export function main(argv = process.argv.slice(2)) {
   }
   const names = JSON.parse(readFileSync(FACETS_FILE, 'utf8')).facets;
   const found = carriedEntries(units, names);
-  const problems = verdict(found);
+  const problems = [...verdict(found), ...openersVerdict(loanOpeners(units))];
   if (problems.length) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
@@ -197,6 +251,7 @@ export function main(argv = process.argv.slice(2)) {
     `  ✓ every entry point taking a carried value is Diamond-only (${found.entries.length} entries: ` +
       `${found.entries.map((e) => e.key).join(', ')})`,
   );
+  console.log(`  ✓ ${OPENING.step} has one caller, ${OPENING.callers[0]}, and asks ${OPENING.asks} itself`);
   return 0;
 }
 

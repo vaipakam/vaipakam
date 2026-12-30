@@ -295,6 +295,14 @@ contract CollateralListingExecutor is
         return (ctx.mode, ctx.askPrice, ctx.endAskPrice, ctx.startTime, ctx.auctionEndTime);
     }
 
+    /// @notice What a listing posted on an offer asks, and until when
+    ///         (#3334): the grace-period sale compares its own price with it.
+    ///         Always one fixed price. Zeros when nothing is recorded.
+    function offerAskRead(bytes32 orderHash) external view returns (uint192 askPrice, uint64 endTime) {
+        OfferContext storage ctx = offerContext[orderHash];
+        return (ctx.askPrice, ctx.endTime);
+    }
+
     /// @notice T-086 Round-7 follow-up (Codex round-12 P2 #1) —
     ///         returns the conduit + key from the recorded
     ///         `OrderContext`. The auto-list path's Case-B rotation
@@ -1184,12 +1192,12 @@ contract CollateralListingExecutor is
         // check + the zone callbacks never run.
         OfferContext memory offerCtx = offerContext[hash];
         if (offerCtx.offerId != 0) {
-            // No-loan branch — no loan-status check (no loan exists);
-            // just confirm the conduit is still approved. The rich
+            // Offer branch — the conduit is still approved, and the position
+            // the listing was posted for has not moved. The rich
             // fill-time content + sanctions recheck lives in
             // _checkOfferOrderPreconditions.
             if (!approvedConduits[offerCtx.conduit]) return false;
-            return true;
+            return IVaipakamPrepayCallbacks(vaipakamDiamond).isOfferListingLive(offerCtx.offerId);
         }
 
         OrderContext memory ctx = orderContext[hash];
@@ -1420,8 +1428,8 @@ contract CollateralListingExecutor is
     ///      branch. Diverges on:
     ///        - reads ctx from `offerContext[hash]` not
     ///          `orderContext[hash]`
-    ///        - the diamond callback runs `assertOfferFillNotSanctioned`
-    ///          (live sanctions recheck — round-3 against Raja P1 #3),
+    ///        - the diamond callback runs `requireOfferListingLive`
+    ///          (the listing is live, its seller, and that wallet's screen),
     ///          NOT a loan-status check (no loan exists)
     ///        - the proceeds floor is the recorded ask net of its fee legs
     ///          (no loan to price a repayment against). The consideration
@@ -1437,24 +1445,25 @@ contract CollateralListingExecutor is
         // Diamond-side sanctions recheck — runs inside the diamond's
         // storage slot so the oracle lookup hits the diamond-configured
         // address (round-3 against Raja P1 #3 + Codex round-2 P1 #4).
-        IVaipakamPrepayCallbacks(vaipakamDiamond)
-            .assertOfferFillNotSanctioned(ctx.offerId, ctx.borrowerWallet);
+        // It answers with the listing's seller, and refuses one whose
+        // position has moved.
+        address seller = IVaipakamPrepayCallbacks(vaipakamDiamond).requireOfferListingLive(ctx.offerId);
         // #1279 — the buyer is a Tier-1 party too: screen the fulfiller.
         _assertBuyerNotBarred(params);
-        // #825-r4 (P1) — that callback screens the borrower wallet, but the
+        // #825-r4 (P1) — that callback screens the seller, but the
         // offer-branch (parallel-sale) order ALSO carries fee legs paid directly
         // by Seaport on fill; re-screen each recorded fee-leg recipient live, so
         // a fee recipient flagged after the listing was recorded can't be paid.
         // (The diamond-side lender / borrower-remainder settlement screening is
         // tracked under #821's diamond-side recipient handling.)
         {
-            _assertProtectionAllows(ctx.borrowerWallet, ctx.borrowerWallet);
+            _assertProtectionAllows(seller, seller);
             FeeLeg[] memory offerLegs = _offerFeeLegs[params.orderHash];
             for (uint256 i = 0; i < offerLegs.length; ) {
                 if (_recipientBarred(offerLegs[i].recipient)) {
                     revert SanctionedListingRecipient(offerLegs[i].recipient);
                 }
-                _assertProtectionAllows(ctx.borrowerWallet, offerLegs[i].recipient);
+                _assertProtectionAllows(seller, offerLegs[i].recipient);
                 unchecked {
                     ++i;
                 }
@@ -1553,7 +1562,7 @@ contract CollateralListingExecutor is
     ///         {IVaipakamPrepayContext.getPrepayContext} — running
     ///         in the DIAMOND'S storage context, not the executor's.
     ///         Round 1 incorrectly called `LibCollateralSettlement`
-    ///         and `LibVaipakam.gracePeriod` directly from the executor;
+    ///         and `LibGraceSchedule.period` directly from the executor;
     ///         those libraries read `LibVaipakam.storageSlot()` against
     ///         the caller's storage, which on the executor singleton
     ///         is empty → all values evaluated to 0 → unsafe. Codex
@@ -1623,20 +1632,24 @@ contract CollateralListingExecutor is
         // 2026-10-27). Treasury is the protocol (no screen).
         // #1279 — the buyer is a Tier-1 party too: screen the fulfiller.
         _assertBuyerNotBarred(params);
-        if (_recipientBarred(pctx.borrowerNftOwner)) {
+        // #3334 — the grace-period sale's own order is a forced close anyone
+        // may post, so the borrower side's flag, lock and protection settings
+        // do not stop it: it is paid nothing here, and the rest of the
+        // proceeds is held for its claim, which is screened.
+        if (!pctx.forcedSale && _recipientBarred(pctx.borrowerNftOwner)) {
             revert SanctionedListingRecipient(pctx.borrowerNftOwner);
         }
         // Protected account mode: the fee legs below are paid outside the
         // Diamond's payout queue, so the seller's protection settings are
         // applied to them here, live (a lock, a replacement or an allowlist
         // removal after posting stops the fill).
-        _assertProtectionAllows(pctx.borrowerNftOwner, pctx.borrowerNftOwner);
+        if (!pctx.forcedSale) _assertProtectionAllows(pctx.borrowerNftOwner, pctx.borrowerNftOwner);
         FeeLeg[] memory liveFeeLegs = _orderFeeLegs[params.orderHash];
         for (uint256 i = 0; i < liveFeeLegs.length; ) {
             if (_recipientBarred(liveFeeLegs[i].recipient)) {
                 revert SanctionedListingRecipient(liveFeeLegs[i].recipient);
             }
-            _assertProtectionAllows(pctx.borrowerNftOwner, liveFeeLegs[i].recipient);
+            if (!pctx.forcedSale) _assertProtectionAllows(pctx.borrowerNftOwner, liveFeeLegs[i].recipient);
             unchecked {
                 ++i;
             }

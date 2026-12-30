@@ -5,24 +5,24 @@
  *
  * Everything a loan or an open offer owes a party is paid into that party's
  * VAULT as free balance; only the account's own Withdraw reaches a wallet.
- * The outflow policy pays a wallet through exactly two classes, `Owner` and
- * `OwnerAllowlisted`, reached through `LibVaultOutflow.toOwner` /
- * `toAllowlisted` (or the host entry `vaultOutflowToOwner`). This check
- * refuses any caller of those doors, or any naming of those two classes,
- * outside the one Withdraw (`LibVaultWithdraw`) and the protected payout
- * queue's release (`VaultPayoutFacet`).
+ * The outflow policy pays a wallet the owner names through exactly three
+ * classes, `Owner`, `OwnerAllowlisted` and `Recovery`, reached through
+ * `LibVaultOutflow.toOwner` / `toAllowlisted` / `toRecovery` (or the host entry
+ * `vaultOutflowToOwner`). This check refuses any caller of those doors, or any
+ * naming of those classes, outside the one Withdraw (`LibVaultWithdraw`), the
+ * payout queue and the escape (`VaultPayoutFacet`) and the clawback and sweep
+ * (`RecoveryClawbackFacet`).
+ *
+ * Each such payment needs the one-use permission of `LibWalletPayAuth`, which
+ * the policy host takes. Only the withdrawal limit writes the counted one and
+ * only the clawback and sweep write their own, so a new writer is refused here
+ * too: it would be a payment to a wallet that did not ask the limit.
  *
  * It also lists, with its reason, every caller of the delivery helper's
  * direct pushes (`LibDelivery.pushOut`, `pushExact`, `pushMeasured`): those
  * move value the Diamond holds to an address the caller names. A push to a
  * non-party wallet (a liquidator's or keeper's bonus, the admin's treasury
  * claim) or into a vault is legitimate; a new push must say which it is.
- *
- * A site may also be the account's OWN balance leaving by the gated `Owner`
- * door: `LibVaultOutflow.toOwner` pays only the account's own wallet, and the
- * policy queues it behind the delay for a protected account, the same gate
- * the one Withdraw uses. Such an entry names its `doors`, so it admits that
- * door alone: a `toAllowlisted` or a push in the same function still fails.
  *
  * Each site is keyed by file, contract and function with its count, like
  * check-raw-payouts.mjs, so a second call in a listed function fails, and a
@@ -49,40 +49,46 @@ const SCOPE = /^src\//;
 
 /** Library members that pay a wallet or push value out, by library. */
 const DOORS = {
-  LibVaultOutflow: new Set(['toOwner', 'toAllowlisted']),
-  LibDelivery: new Set(['pushOut', 'pushExact', 'pushMeasured']),
+  LibVaultOutflow: new Set(['toOwner', 'toAllowlisted', 'toRecovery']),
+  LibDelivery: new Set(['pushOut', 'pushOutHosted', 'pushExact', 'pushMeasured']),
+  LibWalletPayAuth: new Set(['authorizeCounted', 'authorizeRecovery', 'consume']),
 };
 /** The wallet-paying policy classes and the host entry that takes `Owner`. */
-const WALLET_CLASSES = new Set(['Owner', 'OwnerAllowlisted']);
+const WALLET_CLASSES = new Set(['Owner', 'OwnerAllowlisted', 'Recovery']);
 const HOST_ENTRIES = new Set(['vaultOutflowToOwner']);
 
 const WITHDRAW = 'THE one Withdraw: the account\'s own asset to its own wallet (or queued behind the delay).';
 const QUEUE = 'The protected payout queue\'s release, after the delay, to the manager or an allowlisted address.';
+const LIMIT = 'THE withdrawal limit: it writes the one-use permission for exactly the payment it let go now.';
+const RECOVERY = 'The clawback and the recovered account\'s sweep: the recovery address of the vault\'s own record, not counted by the limit (VLT-056).';
 const INTO_VAULT = 'Into a user\'s VAULT, credited there; never a wallet.';
-const OWN_BALANCE = 'The account\'s own balance to its own wallet through the gated Owner door (queued behind the delay for a protected account).';
 const NON_PARTY = 'A non-party\'s own payment, to its wallet (the payout rule pays only parties into vaults).';
 
 /** Every allowed site, with why. */
 export const ALLOWED = [
-  { site: 'src/libraries/LibVaultWithdraw.sol:LibVaultWithdraw.withdraw', count: 1, reason: WITHDRAW },
+  { site: 'src/libraries/LibVaultWithdraw.sol:LibVaultWithdraw.withdraw', count: 2, reason: WITHDRAW },
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet._pay', count: 2, reason: QUEUE },
-  { site: 'src/facets/LendingBalanceFacet.sol:LendingBalanceFacet.withdrawLendingBalance', count: 1, doors: ['LibVaultOutflow.toOwner'], reason: `${OWN_BALANCE} The lending balance.` },
-  { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._requireOwnFree', count: 2, reason: 'A check, not a payout: names the owner classes only to hold an outflow the Diamond already authorized to what the vault\'s own balance record shows as free (B3).' },
+  { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet.escapeWithdraw', count: 1, reason: 'The escape, to the recovery address in force: counted by the limit, never made to wait.' },
+  { site: 'src/facets/OutflowLimitFacet.sol:OutflowLimitFacet.limitWithdraw', count: 1, reason: LIMIT },
+  { site: 'src/facets/OutflowLimitFacet.sol:OutflowLimitFacet.limitRelease', count: 1, reason: LIMIT },
+  { site: 'src/facets/RecoveryClawbackFacet.sol:RecoveryClawbackFacet._move', count: 2, reason: RECOVERY },
+  { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._requireOwnerPayment', count: 4, reason: 'A check, not a payout: names the owner classes only to hold an outflow the Diamond already authorized to what the vault\'s own balance record shows as free (B3) and to the vault\'s own line of the withdrawal limit (#4230).' },
   { site: 'src/facets/VaultPayoutFacet.sol:VaultPayoutFacet.creditOwnerVault', count: 1, reason: INTO_VAULT },
-  { site: 'src/facets/RiskFacet.sol:RiskFacet.triggerPartialLiquidation', count: 1, reason: `${NON_PARTY} The partial liquidator's bonus.` },
   { site: 'src/facets/ForcedSaleFacet.sol:ForcedSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's bonus.` },
   { site: 'src/facets/BasketOpenSaleFacet.sol:BasketOpenSaleFacet._settlePeriodic', count: 1, reason: `${NON_PARTY} The keeper's one bonus over a basket periodic sale (#4537 C3).` },
   { site: 'src/facets/BasketSaleFacet.sol:BasketSaleFacet._settle', count: 1, reason: `${NON_PARTY} The keeper's one bonus over a basket sale.` },
-  { site: 'src/facets/BasketReduceFacet.sol:BasketReduceFacet.bookBasketReduce', count: 1, reason: `${NON_PARTY} The keeper's one bonus over a basket reduce (#4537 C2b).` },
+  { site: 'src/facets/LiquidationFormFacet.sol:LiquidationFormFacet.bookPartSale', count: 1, reason: `${NON_PARTY} The keeper's bonus over a sale that brings a loan back, whatever its collateral.` },
   { site: 'src/facets/TreasuryFacet.sol:TreasuryFacet.claimTreasuryFees', count: 1, reason: 'The admin\'s claim of the protocol\'s own fees to the treasury claimant; no user funds.' },
   { site: 'src/vault/VaultOutsideCalls.sol:VaultOutsideCalls.flashOut', count: 1, reason: 'A loan for one transaction (#3748, #4150): the vault lends to the borrower\'s contract and the same call refuses unless the vault ends holding at least what it held plus the fee. Nothing a party is owed; the asset returns within the transaction.' },
   { site: 'src/facets/TreasuryFeeFacet.sol:TreasuryFeeFacet.collectFeeFromDiamond', count: 1, reason: 'A fee to the treasury (a protocol address); no user payout.' },
+  { site: 'src/facets/TreasuryFeeFacet.sol:TreasuryFeeFacet.pushFromDiamond', count: 1, reason: 'The one host of `LibDelivery.pushOut`, reachable only from the Diamond itself: every site that calls pushOut is listed on its own.' },
   { site: 'src/libraries/LibFacet.sol:LibFacet.creditOwnVault', count: 1, reason: INTO_VAULT },
   { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldMeasured', count: 1, reason: `${INTO_VAULT} The one helper every Diamond push into a vault goes through (#2624): it checks the vault is the owner's own and books what arrived.` },
   { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldMeasuredReceiving', count: 1, reason: `${INTO_VAULT} The one helper (#2624), resolving the owner's own vault itself under the close-out receive window, and booking what arrived.` },
   { site: 'src/libraries/LibVaultArrival.sol:LibVaultArrival.heldExact', count: 1, reason: `${INTO_VAULT} The one helper every Diamond push into a vault goes through (#2624): it checks the vault is the owner's own and books the amount, refused unless it all arrived.` },
   { site: 'src/libraries/LibHolderStepGuard.sol:LibHolderStepGuard._returnsToOwnerSide', count: 2, reason: 'A check, not a payout: the holder-step guard (#4211) names the owner classes only to tell a movement back to the account\'s own side from one that pays a lender; it pays nothing.' },
-  { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._destinationAllowed', count: 2, reason: 'The vault\'s own second check of where an outflow of each class may go; it pays nothing.' },
+  { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation.transferOut', count: 1, reason: 'A comparison, not a payout: a recovery payment ends the refill rules the owner signed before it.' },
+  { site: 'src/VaipakamVaultImplementation.sol:VaipakamVaultImplementation._destinationAllowed', count: 3, reason: 'The vault\'s own second check of where an outflow of each class may go; it pays nothing.' },
 ];
 
 const typeOf = (n) => n?.typeDescriptions?.typeString ?? '';
@@ -132,8 +138,6 @@ export function verdict(sites, allowed = ALLOWED) {
     const entry = listed.get(key);
     if (!entry) {
       problems.push(`${key}: ${site.count} wallet door or push(es) (${where}) — a party is paid into its vault (payout rule); list a non-party or vault push with its reason`);
-    } else if (entry.doors && site.refs.some((r) => !entry.doors.includes(r.label))) {
-      problems.push(`${key}: listed for ${entry.doors.join(', ')} only, found ${where} — any other door is a new payout to justify`);
     } else if (entry.count !== site.count) {
       problems.push(`${key}: listed with ${entry.count}, found ${site.count} (${where}) — a changed count is a new payout to justify`);
     }
@@ -185,7 +189,7 @@ export function main(argv = process.argv.slice(2)) {
     for (const p of problems) console.error(`  ✗ ${p}`);
     return 1;
   }
-  console.log(`  ✓ only the one Withdraw and the payout queue pay a party's wallet; ${sites.size} listed push site(s)`);
+  console.log(`  ✓ only the one Withdraw, the payout queue and the recovery steps pay a party's wallet; ${sites.size} listed push site(s)`);
   return 0;
 }
 

@@ -6,6 +6,7 @@ import {
   coalesceByTx,
   legText,
   rowValue,
+  otherVaults,
   saleProceedsShares,
   valueLeg,
   type LegLabels,
@@ -14,6 +15,7 @@ import {
   labelForKind,
   ACTIVITY_LABELS,
   STATUS_EDGE_LABELS,
+  LENDING_WITHDRAWAL_LABELS,
   VAULT_MOVE_LABELS,
 } from './activityView';
 import { copySource } from '../content/copy';
@@ -108,6 +110,11 @@ describe('activity feed labels are translatable (extraction guard)', () => {
     for (const status of Object.keys(catalog)) {
       expect(STATUS_EDGE_LABELS[status], `stale status-edge catalog label for ${status}`).toBeDefined();
     }
+  });
+
+  it('the withdrawal-outcome labels and their catalog are the same set', () => {
+    const labels = Object.fromEntries(Object.entries(LENDING_WITHDRAWAL_LABELS).map(([k, m]) => [k, m.label]));
+    expect(copySource.activity.lendingWithdrawalLabels).toEqual(labels);
   });
 
   it('the catalog adds no stale label for a kind the module dropped', () => {
@@ -246,12 +253,6 @@ describe('coalesceByTx', () => {
     expect(rows[0].hiddenCount).toBe(FALLBACK_ENTRY.length - 1);
   });
 
-  it('says when the failed sale also had no price for the split', () => {
-    const rows = rowOf([...FALLBACK_ENTRY, 'LiquidationFallbackOracleUnavailable']);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].label).toBe('Collateral sale failed: no price available');
-  });
-
   it('names a failed-sale time default by the pending settlement', () => {
     // DefaultedFacet emits LoanFallbackPending after the same entry.
     const rows = rowOf([...FALLBACK_ENTRY, 'LoanFallbackPending']);
@@ -345,6 +346,17 @@ describe('coalesceByTx', () => {
       expect(rows[0].event.kind).toBe(lead);
       expect(rows[0].hiddenCount).toBe(1);
     }
+  });
+
+  it('names a purchase at the last sale by the sale, and an unsold hand-over by the default (#3640)', () => {
+    const lead = (kind: string) => coalesceByTx([ev({ kind, logIndex: 0, loanId: 7 }), ev({ kind: 'LoanDefaulted', logIndex: 1, loanId: 7 })])[0].event.kind;
+    expect(lead('LastSaleBought')).toBe('LastSaleBought');
+    expect(lead('LastResortInKind')).toBe('LoanDefaulted');
+  });
+
+  it('names a signed step by what it did (#4973)', () => {
+    const rows = coalesceByTx([ev({ kind: 'SafetyStepRun', logIndex: 0, loanId: 7 }), ev({ kind: 'PartialRepaid', logIndex: 1, loanId: 7 })]);
+    expect(rows[0].event.kind).toBe('PartialRepaid');
   });
 
   it('never lets the internal-match record represent the transaction', () => {
@@ -537,6 +549,57 @@ describe('#2383 — the row’s value, from the indexer’s normalized fields on
       ]);
       expect(rowValue(row).legs.map((l) => l.asset)).toEqual([USDC]);
     });
+  });
+});
+
+describe('basket collateral moves (#4537)', () => {
+  const HOLDER = '0x00000000000000000000000000000000000000E2';
+  const OTHER = '0x00000000000000000000000000000000000000e3';
+  const WETH_ = '0x00000000000000000000000000000000000000a2';
+  const move = (kind: string, args: Record<string, unknown>) =>
+    ({ related: [ev({ kind, loanId: 5, asset: WETH_, assetType: 0, amount: '7', args })] });
+
+  it('states the amount moved', () => {
+    for (const kind of ['BasketCollateralAdded', 'BasketCollateralWithdrawn']) {
+      expect(rowValue(move(kind, {}) as never).legs).toMatchObject([{ asset: WETH_, amount: 7n }]);
+    }
+  });
+
+  it('names the vault only when it is not the holder’s own', () => {
+    const own = { borrower: HOLDER, vaultOwner: HOLDER.toLowerCase() };
+    expect(otherVaults(move('BasketCollateralAdded', own))).toEqual([]);
+    expect(otherVaults(move('BasketCollateralAdded', { borrower: HOLDER, vaultOwner: OTHER }))).toEqual([{ move: 'added', owner: OTHER }]);
+    expect(otherVaults(move('BasketCollateralWithdrawn', { borrower: HOLDER, vaultOwner: OTHER }))).toEqual([{ move: 'withdrawn', owner: OTHER }]);
+    // A row that does not carry the field says nothing rather than guess.
+    expect(otherVaults(move('BasketCollateralAdded', { borrower: HOLDER }))).toEqual([]);
+  });
+});
+
+describe('Auto-lend balance withdrawal (#5003)', () => {
+  // The step's own events, in the order the contract emits them.
+  const withdrawal = (outcome: unknown) =>
+    coalesceByTx([
+      ev({ kind: 'PayoutQueued', logIndex: 0 }),
+      ev({ kind: 'VaultWithdrawRequested', logIndex: 1 }),
+      ev({ kind: 'LendingBalanceWithdrawn', logIndex: 2, args: { amount: '5', outcome, payoutId: '7' } }),
+    ]);
+
+  it('one row, named by what happened to the amount', () => {
+    for (const code of [1, '1']) {
+      const rows = withdrawal(code);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].label).toBe('Withdrawn from Auto-lend balance, payout queued');
+      expect(rows[0].labelSource).toEqual({ catalog: 'lendingWithdrawalLabels', key: 'Queued' });
+    }
+    expect(withdrawal(2)[0].label).toBe('Withdrawn from Auto-lend balance, kept in vault');
+  });
+
+  it('a payment, or an outcome it cannot name, says only that the amount left the balance', () => {
+    for (const code of [0, '0', 3, 'x', undefined]) {
+      const [row] = withdrawal(code);
+      expect(row.label).toBe('Withdrawn from Auto-lend balance');
+      expect(row.labelSource).toEqual({ catalog: 'labels', key: 'LendingBalanceWithdrawn' });
+    }
   });
 });
 

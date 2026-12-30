@@ -7,8 +7,8 @@
  *   (the creator for a refinance request, or where no token is live); anyone
  *   may cancel an offer whose expiry has passed (the clean-up). The refund is
  *   the token holder's, never the caller's;
- * - an offer with nothing filled cannot be cancelled in its first five
- *   minutes unless it has expired (the cool-down that keeps a cancel from
+ * - an offer with nothing filled cannot be cancelled in its first few
+ *   seconds unless it has expired (the cool-down that keeps a cancel from
  *   racing a counterparty's accept);
  * - an offer already taken whole, already cancelled or consumed by a sale is
  *   refused; cancelling is refused during a pause;
@@ -35,10 +35,11 @@ import { answerOrNull } from '../reads/answer';
 import { freedInVault, OFFER_REFUND_CLASSES, readProtection, type PayoutRoute, type Protection } from '../protection/payout';
 import { freedLeg, routeChanged, routedDestination, routeNotes } from '../protection/payoutCopy';
 import type { Receipt, ReceiptRow } from '../receipt/types';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc, shortAddress } from '../ui/format';
 import { offerState } from './myOffers';
+import { readOfferCollateral, type OfferCollateral } from './offerCollateral';
 import { readOfferHolder } from './parties';
 import { OFFER_CANCEL, readOfferRouteDead, type OfferState } from './reads';
 
@@ -53,18 +54,22 @@ const MEASURED_WHY = {
   linkUnread: 'offerCancel.measuredLinkUnread',
   carryOver: 'offerCancel.measuredCarryOver',
   buffer: 'offerCancel.measuredBuffer',
+  collateralUnread: 'offerCancel.measuredCollateralUnread',
 } as const;
 
 /** `LibVaipakam.MIN_OFFER_CANCEL_DELAY`. */
-export const CANCEL_COOLDOWN_SECONDS = 300;
+export const CANCEL_COOLDOWN_SECONDS = 5;
 const OFFER_LENDER = 0;
 const ERC20 = 0;
 const ERC721 = 1;
 
-/** The fields of `getOffer` the cancel rule and its refund read.
+export type CancelOffer = CancelOfferBase & OfferCollateral;
+
+/** The fields of `getOffer` the cancel rule and its refund read, beside the
+ *  collateral.
  *  stored-term: the stored term sizes only a rental's prepay refund, and a
  *  rental is never dated (#4734). */
-export interface CancelOffer {
+export interface CancelOfferBase {
   id: bigint;
   creator: Hex;
   /** The offer's position token; 0 while none is live. */
@@ -74,7 +79,6 @@ export interface CancelOffer {
   offerType: number;
   accepted: boolean;
   assetType: number;
-  collateralAssetType: number;
   lendingAsset: Hex;
   amount: bigint;
   amountMax: bigint;
@@ -83,12 +87,6 @@ export interface CancelOffer {
   quantity: bigint;
   durationDays: bigint;
   prepayAsset: Hex;
-  collateralAsset: Hex;
-  collateralAmount: bigint;
-  collateralAmountMax: bigint;
-  collateralAmountFilled: bigint;
-  collateralTokenId: bigint;
-  collateralQuantity: bigint;
   createdAt: bigint;
   expiresAt: bigint;
   refinanceCarryOver: boolean;
@@ -120,9 +118,11 @@ export interface CancelFacts {
 export type Refund =
   | { kind: 'erc20'; asset: Hex; amount: bigint }
   | { kind: 'nft'; asset: Hex; assetType: number; tokenId: bigint; quantity: bigint }
+  /** A basket request's assets, each returned on its own. */
+  | { kind: 'legs'; legs: readonly { asset: Hex; amount: bigint }[] }
   | { kind: 'none' }
   /** Not sized before signing: `why` says why; the finish card measures. */
-  | { kind: 'measured'; why: 'linked' | 'linkUnread' | 'carryOver' | 'buffer' };
+  | { kind: 'measured'; why: 'linked' | 'linkUnread' | 'carryOver' | 'buffer' | 'collateralUnread' };
 
 export interface CancelReview {
   identity: string;
@@ -151,8 +151,13 @@ export function cancelRefund(o: CancelOffer, linkedLoanId: bigint | null): Refun
   }
   if (o.refinanceCarryOver) return { kind: 'measured', why: 'carryOver' };
   if (o.assetType === ERC20) {
+    if (o.collateralKind === 'basket') {
+      const legs = o.legs.filter((l) => l.amount > 0n).map((l) => ({ asset: l.asset, amount: l.amount }));
+      return legs.length === 0 ? { kind: 'none' } : { kind: 'legs', legs };
+    }
+    if (o.collateralKind !== 'single') return { kind: 'measured', why: 'collateralUnread' };
     if (o.collateralAssetType === ERC20) {
-      const left = (o.collateralAmountMax === 0n ? o.collateralAmount : o.collateralAmountMax) - o.collateralAmountFilled;
+      const left = o.collateralAmountMax - o.collateralAmountFilled;
       return left > 0n ? { kind: 'erc20', asset: o.collateralAsset, amount: left } : { kind: 'none' };
     }
     return {
@@ -185,6 +190,33 @@ export function cooldownEnds(o: CancelOffer, now: number): number | null {
   return now < ends ? ends : null;
 }
 
+/** The offer's record with what its collateral is. */
+export function cancelOfferFrom(raw: Record<string, unknown>, collateral: OfferCollateral): CancelOffer {
+  const o = raw as unknown as CancelOfferBase;
+  return {
+    id: o.id,
+    creator: o.creator,
+    positionTokenId: o.positionTokenId,
+    refinanceTargetLoanId: o.refinanceTargetLoanId,
+    offerType: o.offerType,
+    accepted: o.accepted,
+    assetType: o.assetType,
+    lendingAsset: o.lendingAsset,
+    amount: o.amount,
+    amountMax: o.amountMax,
+    amountFilled: o.amountFilled,
+    tokenId: o.tokenId,
+    quantity: o.quantity,
+    durationDays: o.durationDays,
+    prepayAsset: o.prepayAsset,
+    createdAt: o.createdAt,
+    expiresAt: o.expiresAt,
+    refinanceCarryOver: o.refinanceCarryOver,
+    rentalBufferBpsAtCreate: Number(o.rentalBufferBpsAtCreate),
+    ...collateral,
+  };
+}
+
 /** Everything the review states, read at one block: the offer, the
  *  protocol's state for it, the loan it is tied to, the pause, and who
  *  holds the offer's token (whose vault the refund reaches) with its mode. */
@@ -192,7 +224,7 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
   const block = await c.getBlock({ blockTag: 'latest' });
   const at = { blockNumber: block.number };
   const [offer, views, linked, paused, routeDead] = await Promise.all([
-    answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...at }) as Promise<CancelOffer>),
+    answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOffer', args: [offerId], ...at }) as Promise<Record<string, unknown>>),
     answerOrNull(c.readContract({ address: diamond, abi: DASHBOARD, functionName: 'getOffersWithState', args: [[offerId]], ...at }) as Promise<readonly { state: number }[]>),
     answerOrNull(c.readContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'getOfferLinkedLoanId', args: [offerId], ...at }) as Promise<bigint>),
     answerOrNull(c.readContract({ address: diamond, abi: ADMIN, functionName: 'paused', args: [], ...at }) as Promise<boolean>),
@@ -200,10 +232,18 @@ export async function readCancelFacts(c: PublicClient, diamond: Hex, offerId: bi
   ]);
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   // A cleared record reports id 0: the protocol no longer holds the offer.
-  const live = offer !== null && offer.id === offerId ? { ...offer, rentalBufferBpsAtCreate: Number(offer.rentalBufferBpsAtCreate) } : null;
+  const live = offer !== null && offer.id === offerId ? cancelOfferFrom(offer, await readOfferCollateral(c, diamond, offer, at)) : null;
   const payee = live === null ? null : await readOfferHolder(c, diamond, live, block.number);
   const protection = payee === null ? null : await readProtection(c, diamond, payee, block.number);
   return { offer: live, state, linkedLoanId: linked, paused, payee, protection, chainNow: Number(block.timestamp), routeDead };
+}
+
+/** The step this review sends: while the protocol is paused nothing can be
+ *  cancelled, but the offer's holder can close it (`closeOfferInPause`), so
+ *  no one fills it when the pause ends. It moves nothing; the cancel that
+ *  frees what the offer holds comes after the pause. */
+export function cancelStep(f: Pick<CancelFacts, 'paused'>): 'cancelOffer' | 'closeOfferInPause' {
+  return f.paused === true ? 'closeOfferInPause' : 'cancelOffer';
 }
 
 /** What stops the review, in words (empty when nothing does), most
@@ -217,16 +257,17 @@ export function cancelBlockers(r: Pick<CancelReview, 'facts' | 'dryRun'>, _viewe
   if (f.state === 'cancelled') return [text('offerCancel.cancelled')];
   if (f.offer === null) return [text('offerCancel.unread')];
   if (f.paused === null) return [text('offerCancel.pauseUnread')];
-  if (f.paused) return [text('offerCancel.paused')];
+  // An offer past its end time cannot be filled, so there is nothing to close.
+  if (f.paused && isExpired(f.offer, f.chainNow)) return [text('offerCancel.pausedEnded')];
   // #3744 — who may cancel follows the offer's position token (its holder's
   // manager; anyone once expired or once its route is dead). That rule is
   // the protocol's alone, so the dry run below decides it and names a
   // refusal; nothing here guesses it from the creator.
   // The cool-down does not bind an offer whose route is dead (#3336).
-  const ends = f.routeDead === true ? null : cooldownEnds(f.offer, f.chainNow);
+  const ends = f.routeDead === true || f.paused ? null : cooldownEnds(f.offer, f.chainNow);
   if (ends !== null) return [format('offerCancel.cooldown', { at: formatUtc(ends) })];
   if (r.dryRun === 'unread') return [text('offerCancel.dryRunUnread')];
-  if (r.dryRun !== null) return [format('offerCancel.dryRunRefused', { reason: r.dryRun.reason })];
+  if (r.dryRun !== null) return [format(f.paused ? 'offerCancel.closeRefused' : 'offerCancel.dryRunRefused', { reason: r.dryRun.reason })];
   return [];
 }
 
@@ -245,7 +286,7 @@ export async function readCancelReview(own: OwnStateClient, diamond: Hex, offerI
     readAt: Date.now(),
   };
   if (cancelBlockers(base, viewer, copy).length > 0) return base;
-  const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: OFFER_CANCEL, functionName: 'cancelOffer', args: [offerId], account: viewer }));
+  const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi: OFFER_CANCEL, functionName: cancelStep(facts), args: [offerId], account: viewer }));
   return { ...base, dryRun: dry.kind === 'answered' ? null : dry.kind === 'reverted' ? refusalFromError(dry.error) : 'unread', readAt: Date.now() };
 }
 
@@ -256,6 +297,8 @@ const refundKey = (r: Refund | null) =>
       ? `e:${r.asset.toLowerCase()}:${r.amount}`
       : r.kind === 'nft'
         ? `n:${r.asset.toLowerCase()}:${r.tokenId}:${r.quantity}`
+        : r.kind === 'legs'
+          ? `l:${r.legs.map((l) => `${l.asset.toLowerCase()}/${l.amount}`).join(',')}`
         : r.kind === 'measured'
           ? `m:${r.why}`
           : 'none';
@@ -279,6 +322,7 @@ export interface CancelWords {
 
 export function refundText(r: Refund, w: CancelWords, copy: Copy, exact = false): string {
   if (r.kind === 'erc20') return w.amount(r.asset, r.amount, exact);
+  if (r.kind === 'legs') return r.legs.map((l) => w.amount(l.asset, l.amount, exact)).join(', ');
   if (r.kind === 'nft') return w.nft(r.asset, r.assetType, r.tokenId, r.quantity);
   if (r.kind === 'none') return copy.text('offerCancel.refundNone');
   return copy.text('receipt.unknown');
@@ -306,8 +350,24 @@ export function cancelReceipt(r: CancelReview, viewer: Hex, w: CancelWords, copy
     },
     binding: true,
   });
+  if (r.facts.paused === true) {
+    rows.push({ label: text('offerCancel.rowReturns'), value: { kind: 'text', text: text('offerCancel.closeReturns') }, binding: true });
+    if (o !== null && o.amountFilled > 0n) consequences.push(text('offerCancel.partFilled'));
+    consequences.push(text('offerCancel.closeEnds'), text('offerCancel.closeStays'), text('offerCancel.closeLater'));
+    if (r.dryRun === 'unread') consequences.push(text('offerCancel.dryRunUnread'));
+    consequences.push(text('offerCancel.noApproval'));
+    return { title: text('offerCancel.closeTitle'), rows, consequences, prompts: 1, readAt: r.readAt };
+  }
   const refund = r.refund;
-  rows.push({
+  if (refund?.kind === 'legs')
+    refund.legs.forEach((l, i, all) =>
+      rows.push({
+        label: format('offerCancel.rowReturnsOf', { n: String(i + 1), total: String(all.length) }),
+        value: { kind: 'amount', asset: l.asset, amount: l.amount },
+        binding: true,
+      }),
+    );
+  else rows.push({
     label: text('offerCancel.rowReturns'),
     value:
       refund === null
@@ -348,14 +408,21 @@ function destinationText(r: CancelReview, mine: boolean, copy: Copy): string {
 
 type Args = Record<string, unknown>;
 
-/** The cancel's outcome, from the Diamond's own logs and the token's. */
-export function measureCancel(r: CancelReview, logs: readonly Log[], diamond: Hex, viewer: Hex, w: CancelWords, copy: Copy): LegOutcome[] {
+/** The cancel's outcome, from the Diamond's own logs and the token's.
+ *  `stateAfter` is the offer's state read at the transaction's block, null
+ *  when unread: an offer still in the reviewed state was not cancelled. */
+export function measureCancel(r: CancelReview, logs: readonly Log[], diamond: Hex, viewer: Hex, w: CancelWords, copy: Copy, stateAfter: OfferState | null = null): LegOutcome[] {
   const { text, format } = copy;
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
   const events = parseEventLogs({ abi: OFFER_CANCEL, logs: [...own], strict: false }) as unknown as { eventName: string; args: Args }[];
+  if (r.facts.paused === true) {
+    const closed = events.some((e) => e.eventName === 'OfferClosedInPause' && BigInt(e.args.offerId as bigint) === r.offerId);
+    const what = format('offerCancel.legClosed', { id: r.offerId.toString() });
+    return [closed ? { status: 'done', label: what } : missing(what, text('offerCancel.notClosed'))];
+  }
   const done = events.some((e) => e.eventName === 'OfferCanceled' && BigInt(e.args.offerId as bigint) === r.offerId);
   const label = format('offerCancel.legCancelled', { id: r.offerId.toString() });
-  if (!done) return [{ status: 'not-done', label, reason: text('offerCancel.notCancelled') }];
+  if (!done) return [missing(label, text('offerCancel.notCancelled'), stateAfter !== null && stateAfter === r.facts.state)];
   const legs: LegOutcome[] = [{ status: 'done', label }];
   const o = r.facts.offer;
   const refund = r.refund;
@@ -366,34 +433,41 @@ export function measureCancel(r: CancelReview, logs: readonly Log[], diamond: He
   // is: the creator's own vault when you created it, another vault when not.
   const isCreator = creator.toLowerCase() === viewer.toLowerCase();
   const freedLabel = (what: string, ownVault: boolean) => format(mine && ownVault === isCreator ? 'offerCancel.legFreed' : 'offerCancel.legFreedHolder', { what });
-  const leg = refundLeg(o, refund);
-  const freed = freedInVault(logs, diamond, creator, leg.asset, OFFER_REFUND_CLASSES, { ref: r.offerId, ...(leg.kind === 'nft' ? { tokenId: leg.tokenId } : {}) });
-  // A return measured after the fact names what the record shows.
-  const held = heldForHolder(events, r.offerId, leg);
-  if (refund.kind === 'measured' && (freed === null || freed.amount === 0n) && held === null) return [...legs, nothingLeg(mine, copy)];
-  const expected = refund.kind === 'erc20' ? refund.amount : refund.kind === 'nft' ? refund.quantity : (freed?.amount ?? 0n) + (held?.amount ?? 0n);
-  const what = (v: bigint) => (leg.kind === 'nft' ? w.nft(leg.asset, leg.assetType, leg.tokenId, v) : w.amount(leg.asset, v, false));
-  const exact = (v: bigint) => (leg.kind === 'nft' ? w.nft(leg.asset, leg.assetType, leg.tokenId, v) : w.amount(leg.asset, v, true));
-  if (held === null) {
-    legs.push(freedLeg({ freed, expected, what, exact, label: freedLabel }, copy));
-    return legs;
+  // Each asset the offer can return is checked on its own, so an asset that
+  // did not come back is named beside the ones that did.
+  const wanted = refundLegs(o, refund);
+  if (wanted.length === 0) return [...legs, { status: 'unknown', label: text('offerCancel.legReturnUnread'), reason: text('offerCancel.measuredCollateralUnread') }];
+  const out: LegOutcome[] = [];
+  for (const { leg, expected: sized } of wanted) {
+    const freed = freedInVault(logs, diamond, creator, leg.asset, OFFER_REFUND_CLASSES, { ref: r.offerId, ...(leg.kind === 'nft' ? { tokenId: leg.tokenId } : {}) });
+    // A return measured after the fact names what the record shows.
+    const held = heldForHolder(events, r.offerId, leg);
+    if (sized === null && (freed === null || freed.amount === 0n) && held === null) continue;
+    const expected = sized ?? (freed?.amount ?? 0n) + (held?.amount ?? 0n);
+    const what = (v: bigint) => (leg.kind === 'nft' ? w.nft(leg.asset, leg.assetType, leg.tokenId, v) : w.amount(leg.asset, v, false));
+    const exact = (v: bigint) => (leg.kind === 'nft' ? w.nft(leg.asset, leg.assetType, leg.tokenId, v) : w.amount(leg.asset, v, true));
+    if (held === null) {
+      out.push(freedLeg({ freed, expected, what, exact, label: freedLabel }, copy));
+      continue;
+    }
+    // #3744 — a clean-up that could not pay the offer token's holder keeps
+    // the asset in the creator's vault, held for that token, and records no
+    // outflow; only the holder's own collect step moves it. Said as held,
+    // with who collects it, never as nothing returned.
+    if (freed !== null && freed.amount > 0n) out.push({ status: 'done', label: freedLabel(what(freed.amount), freed.ownVault) });
+    const youHold = held.holder.toLowerCase() === viewer.toLowerCase();
+    const heldLabel = youHold
+      ? format('offerCancel.legHeldMine', { what: what(held.amount) })
+      : format('offerCancel.legHeld', { what: what(held.amount), holder: shortAddress(held.holder) });
+    const total = held.amount + (freed?.amount ?? 0n);
+    out.push(
+      total === expected
+        ? { status: 'done', label: heldLabel }
+        : { status: 'unknown', label: heldLabel, reason: format('offerCancel.heldOther', { amount: exact(total), expected: exact(expected) }) },
+    );
   }
-  // #3744 — a clean-up that could not pay the offer token's holder keeps the
-  // escrow in the creator's vault, held for that token, and records no
-  // outflow; only the holder's own collect step moves it. Said as held, with
-  // who collects it, never as nothing returned.
-  if (freed !== null && freed.amount > 0n) legs.push({ status: 'done', label: freedLabel(what(freed.amount), freed.ownVault) });
-  const youHold = held.holder.toLowerCase() === viewer.toLowerCase();
-  const heldLabel = youHold
-    ? format('offerCancel.legHeldMine', { what: what(held.amount) })
-    : format('offerCancel.legHeld', { what: what(held.amount), holder: shortAddress(held.holder) });
-  const total = held.amount + (freed?.amount ?? 0n);
-  legs.push(
-    total === expected
-      ? { status: 'done', label: heldLabel }
-      : { status: 'unknown', label: heldLabel, reason: format('offerCancel.heldOther', { amount: exact(total), expected: exact(expected) }) },
-  );
-  return legs;
+  // Nothing measured in any asset the offer could return.
+  return [...legs, ...(out.length === 0 ? [nothingLeg(mine, copy)] : out)];
 }
 
 /** What the cancel kept for the offer token's holder (`OfferRefundHeld`) in
@@ -417,17 +491,27 @@ function nothingLeg(mine: boolean, copy: Copy): LegOutcome {
 
 type RefundLeg = { kind: 'erc20'; asset: Hex } | { kind: 'nft'; asset: Hex; assetType: number; tokenId: bigint };
 
-/** What the finish card measures: the sized refund's asset, or, for one
- *  measured after the fact, the asset the offer itself can return: a
- *  lender's lending asset (an ERC-20 or its NFT), a rental request's
- *  prepay, or a borrowing request's collateral (an ERC-20 or its NFT). */
-export function refundLeg(o: CancelOffer, refund: Exclude<Refund, { kind: 'none' }>): RefundLeg {
-  if (refund.kind === 'erc20') return { kind: 'erc20', asset: refund.asset };
-  if (refund.kind === 'nft') return { kind: 'nft', asset: refund.asset, assetType: refund.assetType, tokenId: refund.tokenId };
+/** What the finish card measures: each asset of the sized refund with its
+ *  amount, or, for one measured after the fact (`expected` null), what the
+ *  offer itself can return: a lender's lending asset (an ERC-20 or its NFT),
+ *  a rental request's prepay, or a borrowing request's collateral (an ERC-20,
+ *  its NFT or every asset of its basket). Empty when the collateral could not
+ *  be read. */
+export function refundLegs(o: CancelOffer, refund: Exclude<Refund, { kind: 'none' }>): { leg: RefundLeg; expected: bigint | null }[] {
+  if (refund.kind === 'erc20') return [{ leg: { kind: 'erc20', asset: refund.asset }, expected: refund.amount }];
+  if (refund.kind === 'legs') return refund.legs.map((l) => ({ leg: { kind: 'erc20', asset: l.asset }, expected: l.amount }));
+  if (refund.kind === 'nft') return [{ leg: { kind: 'nft', asset: refund.asset, assetType: refund.assetType, tokenId: refund.tokenId }, expected: refund.quantity }];
+  const measured = (leg: RefundLeg) => ({ leg, expected: null });
   if (o.offerType === OFFER_LENDER)
-    return o.assetType === ERC20 ? { kind: 'erc20', asset: o.lendingAsset } : { kind: 'nft', asset: o.lendingAsset, assetType: o.assetType, tokenId: o.tokenId };
-  if (o.assetType !== ERC20) return { kind: 'erc20', asset: o.prepayAsset };
-  return o.collateralAssetType === ERC20
-    ? { kind: 'erc20', asset: o.collateralAsset }
-    : { kind: 'nft', asset: o.collateralAsset, assetType: o.collateralAssetType, tokenId: o.collateralTokenId };
+    return [measured(o.assetType === ERC20 ? { kind: 'erc20', asset: o.lendingAsset } : { kind: 'nft', asset: o.lendingAsset, assetType: o.assetType, tokenId: o.tokenId })];
+  if (o.assetType !== ERC20) return [measured({ kind: 'erc20', asset: o.prepayAsset })];
+  if (o.collateralKind === 'basket') return o.legs.map((l) => measured({ kind: 'erc20', asset: l.asset }));
+  if (o.collateralKind !== 'single') return [];
+  return [
+    measured(
+      o.collateralAssetType === ERC20
+        ? { kind: 'erc20', asset: o.collateralAsset }
+        : { kind: 'nft', asset: o.collateralAsset, assetType: o.collateralAssetType, tokenId: o.collateralTokenId },
+    ),
+  ];
 }

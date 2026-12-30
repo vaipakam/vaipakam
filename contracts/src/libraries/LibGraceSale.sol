@@ -5,21 +5,13 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibCollateralSettlement} from "./LibCollateralSettlement.sol";
-import {LibFacet} from "./LibFacet.sol";
 import {LibFallback} from "./LibFallback.sol";
+import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {LibSaleSizing} from "./LibSaleSizing.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibDefaultRoute} from "./LibDefaultRoute.sol";
-import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {SaleFloorFacet} from "../facets/SaleFloorFacet.sol";
-
-/// @dev The one entry {LibGraceSale.clearAnyoneOrderOrRequireNoIntent} reaches:
-///      `GraceSaleFacet.clearGraceSaleByAnyone`, declared here so the repay and
-///      cure facets that inline this library do not import the facet.
-interface IGraceSaleClear {
-    function clearGraceSaleByAnyone(uint256 loanId) external;
-}
 
 /**
  * @title LibGraceSale
@@ -40,10 +32,16 @@ interface IGraceSaleClear {
  *           need at the floor when the default would sell; the whole lot
  *           otherwise, falling from the lot's guarded value to the floor by
  *           its end when the price guard vouches a price, at the floor when
- *           there is none. While the guard vouches a price, it never answers
- *           below the lot's value less the forced-sale floor of the loan's
- *           tier (`SaleFloorFacet.saleFloorBps`, #3359); with the price
- *           distrusted or missing, only the live floor applies.
+ *           there is none. Its price is read one way ({readPrice}), by the
+ *           posting, the quote and the fill alike:
+ *           a price the guard vouches for: the order never answers below the
+ *           lot's value less the forced-sale floor of the loan's tier
+ *           (`SaleFloorFacet.saleFloorBps`, #3359);
+ *           no price source, on a loan both sides agreed to without a price:
+ *           the live floor alone;
+ *           anything else: the order waits. It is not posted, quoted or
+ *           filled, and one already posted can fill again once the price
+ *           reads.
  */
 library LibGraceSale {
     /// @notice How an order's lot was sized.
@@ -61,6 +59,34 @@ library LibGraceSale {
         WholeLotFalling,
         WholeLotAtFloor
     }
+
+    /// @notice What the price guard says about a loan's pair now, for an order
+    ///         anyone posted.
+    /// @dev Vouched: both assets have a price the guard vouches for.
+    ///      UnpricedByAgreement: an asset has no price source, and the loan
+    ///      was not priced at opening. Refused: a price is not vouched for,
+    ///      or an asset of a loan priced at opening has no source now
+    ///      (PRC-018), so the order waits.
+    enum PriceAnswer {
+        Vouched,
+        UnpricedByAgreement,
+        Refused
+    }
+
+    /// @notice {readPrice}'s answer: the rate when vouched for; the asset that
+    ///         stands in the way otherwise, and whether it has no source at
+    ///         all (`missing`) rather than a price nobody vouches for.
+    struct PriceReading {
+        PriceAnswer answer;
+        LibFallback.Rate rate;
+        address asset;
+        bool missing;
+    }
+
+    /// @dev The price an order by anyone needs is not vouched for now
+    ///      (`missing`: `asset` has no price source, on a loan priced at
+    ///      opening), so the order is not posted, quoted or filled until it is.
+    error GraceSalePriceDistrusted(uint256 loanId, address asset, bool missing);
 
     /// @notice The `route` of an order whose posting read no route (the
     ///         holder's own order).
@@ -85,19 +111,34 @@ library LibGraceSale {
 
     /**
      * @notice The order's price now for its whole lot, and the live floor.
+     *         An order by anyone whose price waits is refused by name
+     *         ({GraceSalePriceDistrusted}).
      * @return price The least the order accepts now.
      * @return floor The live floor now.
      * @return bound For an order by anyone, the lot's guarded value less the
-     *               tier's forced-sale floor (0 when the guard vouches no
+     *               tier's forced-sale floor (0 on a loan agreed without a
      *               price, and always 0 for the holder's own order).
      */
     function priceNow(uint256 loanId) internal view returns (uint256 price, uint256 floor, uint256 bound) {
+        PriceReading memory p;
+        (p, price, floor, bound) = tryPriceNow(loanId);
+        requireAnswer(loanId, p);
+    }
+
+    /// @notice {priceNow} without the refusal: while the price waits
+    ///         (`p.answer == Refused`) `price` and `bound` are 0.
+    function tryPriceNow(uint256 loanId)
+        internal
+        view
+        returns (PriceReading memory p, uint256 price, uint256 floor, uint256 bound)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.GraceSaleOrder storage o = s.graceSaleOrders[loanId];
         floor = floorNow(loanId);
         uint256 start = o.startTime;
         uint256 end = o.endTime;
         if (!o.byAnyone) {
+            // The holder's own order: the holder's price, no source read.
             if (block.timestamp <= start) {
                 price = o.startPrice;
             } else if (block.timestamp >= end) {
@@ -106,8 +147,11 @@ library LibGraceSale {
                 price = o.startPrice - ((o.startPrice - o.minPrice) * (block.timestamp - start)) / (end - start);
             }
             if (price < floor) price = floor;
-            return (price, floor, 0);
+            return (p, price, floor, 0);
         }
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        p = readPrice(loan);
+        if (p.answer == PriceAnswer.Refused) return (p, 0, floor, 0);
         price = floor;
         if (o.startPrice > floor && block.timestamp < end) {
             uint256 from = o.startPrice;
@@ -115,69 +159,71 @@ library LibGraceSale {
                 ? from
                 : from - ((from - floor) * (block.timestamp - start)) / (end - start);
         }
-        bound = guardedBound(s.loans[loanId], s.intentCommits[loanId].makerAmount);
-        if (bound > price) price = bound;
+        if (p.answer == PriceAnswer.Vouched) {
+            uint256 debt = LibEntitlement.currentBorrowBalance(loan) + LibVaipakam.calculateLateFee(loanId);
+            // The cover is the whole pledge's against the debt; the tolerance
+            // it allows is then applied to the lot sold (PRC-650).
+            uint256 bps = SaleFloorFacet(address(this)).saleFloorBps(loanId, debt).bps;
+            bound = LibSaleSizing.floorAtRate(p.rate, s.intentCommits[loanId].makerAmount, bps);
+            if (bound > price) price = bound;
+        }
     }
 
     /**
-     * @notice The lot's value at the guard's price now less the forced-sale
-     *         floor of the loan's tier, in principal units; 0 when the guard
-     *         vouches no price for the pair (missing or distrusted).
+     * @notice The one reading of the price for an order anyone posted (see
+     *         {PriceAnswer}): the posting plan, the price now, both amount
+     *         reads and the fill's check ask it. Never reverts on a price.
      */
-    function guardedBound(LibVaipakam.Loan storage loan, uint256 lot) internal view returns (uint256) {
-        (bool ok, LibFallback.Rate memory r) = vouchedRate(loan);
-        if (!ok) return 0;
-        uint256 debt = LibEntitlement.currentBorrowBalance(loan) + LibVaipakam.calculateLateFee(loan.id);
-        uint256 bps = SaleFloorFacet(address(this)).saleFloorBps(loan.id, lot, debt).bps;
-        return LibSaleSizing.floorAtRate(r, lot, bps);
+    function readPrice(LibVaipakam.Loan storage loan) internal view returns (PriceReading memory p) {
+        address collateral = LibLoanCollateral.asset(loan);
+        address principal = loan.principalAsset;
+        (OracleFacet.PriceStatus c, uint256 cPrice,) = OracleFacet(address(this)).getAssetPriceStatus(collateral);
+        (OracleFacet.PriceStatus q, uint256 qPrice,) = OracleFacet(address(this)).getAssetPriceStatus(principal);
+        // No source comes first, as in {LibFallback.tryOracleRate}: it cannot
+        // be waited out.
+        if (c == OracleFacet.PriceStatus.Unavailable || q == OracleFacet.PriceStatus.Unavailable) {
+            p.missing = true;
+            p.asset = c == OracleFacet.PriceStatus.Unavailable ? collateral : principal;
+            p.answer = LibVaipakam.loanPriced(loan) ? PriceAnswer.Refused : PriceAnswer.UnpricedByAgreement;
+            return p;
+        }
+        if (_unvouched(collateral, c, cPrice)) {
+            p.asset = collateral;
+        } else if (_unvouched(principal, q, qPrice)) {
+            p.asset = principal;
+        } else {
+            (, p.rate) = LibFallback.tryOracleRate(address(this), collateral, principal);
+            return p;
+        }
+        p.answer = PriceAnswer.Refused;
     }
 
-    /**
-     * @notice The pair's rate at the guard's price, or `ok = false` when
-     *         either leg has no price or a distrusted one. Never reverts on a
-     *         distrusted price.
-     */
-    function vouchedRate(LibVaipakam.Loan storage loan) internal view returns (bool ok, LibFallback.Rate memory r) {
-        if (distrusted(loan)) return (false, r);
-        return LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
+    /// @notice Refuses by name while the price an order by anyone needs waits.
+    function requireAnswer(uint256 loanId, PriceReading memory p) internal pure {
+        if (p.answer == PriceAnswer.Refused) revert GraceSalePriceDistrusted(loanId, p.asset, p.missing);
     }
 
     /**
      * @notice The route a time-based default of the loan would take now, or
-     *         `readable = false` when either leg's price is distrusted (the
-     *         default itself would refuse then). Never reverts on a
-     *         distrusted price.
+     *         `readable = false` when the default itself would refuse for
+     *         its prices ({PriceAnswer.Refused}). Never reverts on a price.
      */
     function routeNow(LibVaipakam.Loan storage loan)
         internal
         view
         returns (bool readable, LibDefaultRoute.Route route)
     {
-        if (distrusted(loan)) return (false, LibDefaultRoute.Route.Refused);
+        if (readPrice(loan).answer == PriceAnswer.Refused) return (false, LibDefaultRoute.Route.Refused);
         return (true, LibDefaultRoute.erc20Route(loan));
     }
 
-    /// @notice Whether the guard distrusts either leg's price now.
-    function distrusted(LibVaipakam.Loan storage loan) internal view returns (bool) {
-        (OracleFacet.PriceStatus c,,) = OracleFacet(address(this)).getAssetPriceStatus(LibLoanCollateral.asset(loan));
-        (OracleFacet.PriceStatus p,,) = OracleFacet(address(this)).getAssetPriceStatus(loan.principalAsset);
-        return c == OracleFacet.PriceStatus.Divergent || p == OracleFacet.PriceStatus.Divergent;
-    }
-
-    /**
-     * @notice The live-intent rule of every voluntary repayment and cure
-     *         (repay in full or in part, the periodic interest payment, adding
-     *         collateral): an order anyone posted in grace for the lender's
-     *         protection is torn down at once by the step that pays or cures
-     *         the loan; any other live intent order refuses the step
-     *         (`IntentPending`), as before, and its holder cancels it first.
-     * @dev    The teardown runs on `GraceSaleFacet` through one self-call, so
-     *         the facets that inline this library carry no teardown code.
-     */
-    function clearAnyoneOrderOrRequireNoIntent(uint256 loanId) internal {
-        if (LibVaipakam.storageSlot().intentCommits[loanId].orderHash == bytes32(0)) return;
-        if (!isForcedOrder(loanId)) revert IVaipakamErrors.IntentPending(loanId);
-        LibFacet.crossFacetCall(abi.encodeCall(IGraceSaleClear.clearGraceSaleByAnyone, (loanId)), bytes4(0));
+    /// @dev Whether `asset`'s price, read as (`status`, `price`), is not
+    ///      vouched for: its sources disagree, or it or the token's decimals
+    ///      can't be read.
+    function _unvouched(address asset, OracleFacet.PriceStatus status, uint256 price) private view returns (bool) {
+        if (status == OracleFacet.PriceStatus.Divergent || price == 0) return true;
+        (bool read,) = LibNumeraireValue.tryTokenDecimals(asset);
+        return !read;
     }
 
     /**
@@ -193,16 +239,5 @@ library LibGraceSale {
     function isForcedOrder(uint256 loanId) internal view returns (bool) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         return s.intentCommits[loanId].orderHash != bytes32(0) && s.graceSaleOrders[loanId].byAnyone;
-    }
-
-    /**
-     * @notice #3334 — whether a live intent commit stops a repayment or cure
-     *         of loan `loanId` (`IntentPending`): a commit the holder chose
-     *         does; an order by anyone does not, since the step takes it down
-     *         ({clearAnyoneOrderOrRequireNoIntent}). The previews read this so
-     *         they answer as the entries do.
-     */
-    function intentBlocksRepay(uint256 loanId) internal view returns (bool) {
-        return LibVaipakam.storageSlot().intentCommits[loanId].orderHash != bytes32(0) && !isForcedOrder(loanId);
     }
 }

@@ -39,13 +39,14 @@ const preview = (over: Partial<Record<string, unknown>> = {}) => {
   return [p.cadence, p.periodEndAt, p.graceEndsAt, p.expected, p.paid, p.shortfall, p.canSettleNow];
 };
 
-const slots = (o: { time?: number; preview?: unknown[]; enabled?: unknown; paused?: unknown } = {}) =>
+const slots = (o: { time?: number; preview?: unknown[]; enabled?: unknown; paused?: unknown; dueAt?: number } = {}) =>
   [
     ok(123n),
     ok(BigInt(o.time ?? END - 10)),
     ok(o.preview ?? preview()),
     o.enabled === 'fail' ? fail : ok(o.enabled ?? true),
     o.paused === 'fail' ? fail : ok(o.paused ?? false),
+    ok([0n, 0n, BigInt(o.dueAt ?? GRACE + 1), 0n]),
   ] as MulticallSlot[];
 
 const facts = (o: Parameters<typeof slots>[0] = {}): PeriodicFacts => {
@@ -55,8 +56,8 @@ const facts = (o: Parameters<typeof slots>[0] = {}): PeriodicFacts => {
 };
 
 describe('periodicReadPlan', () => {
-  it('reads the block, its time, the preview, the switch and the pause', () => {
-    expect(plan.map((e) => e.key)).toEqual(['block', 'time', 'preview', 'enabled', 'paused']);
+  it('reads the block, its time, the preview, the switch, the pause and the due date', () => {
+    expect(plan.map((e) => e.key)).toEqual(['block', 'time', 'preview', 'enabled', 'paused', 'deadlines']);
     expect(plan[2].contract.args).toEqual([7n]);
     expect(plan[0].contract.address).toBe(MC3);
     expect(plan[1].contract.address).toBe(MC3);
@@ -65,11 +66,11 @@ describe('periodicReadPlan', () => {
 
 describe('periodicFacts', () => {
   it('throws on a slot count that does not match the plan', () => {
-    expect(() => periodicFacts(plan, slots().slice(1))).toThrow(/plan of 5/);
+    expect(() => periodicFacts(plan, slots().slice(1))).toThrow(/plan of 6/);
   });
 
-  it('states nothing when the block, its time or the preview did not answer', () => {
-    for (const i of [0, 1, 2]) {
+  it('states nothing when the block, its time, the preview or the due date did not answer', () => {
+    for (const i of [0, 1, 2, 5]) {
       const s = slots();
       s[i] = fail;
       expect(periodicFacts(plan, s), `slot ${i}`).toBeUndefined();
@@ -107,8 +108,22 @@ describe('periodicView', () => {
   });
 
   it('says nothing about a period past grace the contract will not settle', () => {
-    // `canSettleNow` is false past grace only when the loan is not Active.
+    // Settlement runs and the period could be settled: the loan is not open.
     expect(periodicView(facts({ time: GRACE + 5 }))).toEqual({ kind: 'inactive' });
+  });
+
+  it('says a last period is paid with the loan, never by a sale', () => {
+    const last = { dueAt: GRACE };
+    expect(periodicView(facts({ ...last, time: END - 1 }))).toMatchObject({ phase: 'open', paidWithLoan: true });
+    for (const over of [{}, { enabled: false }, { paused: true }]) {
+      expect(periodicView(facts({ ...last, ...over, time: GRACE }))).toMatchObject({ phase: 'due', route: 'withLoan' });
+    }
+    expect(periodicView(facts({ time: END - 1 }))).toMatchObject({ paidWithLoan: false });
+  });
+
+  it('states a due period while the pause is on, when the contract would refuse', () => {
+    expect(periodicView(facts({ time: GRACE, paused: true }))).toMatchObject({ phase: 'due', route: 'paused' });
+    expect(periodicView(facts({ time: GRACE, enabled: false }))).toMatchObject({ phase: 'due', route: 'off' });
   });
 
   it('offers to record a due period that is fully paid', () => {

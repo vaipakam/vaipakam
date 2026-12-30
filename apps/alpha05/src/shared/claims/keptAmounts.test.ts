@@ -1,6 +1,6 @@
 import { encodeAbiParameters, encodeEventTopics, getAddress, type Abi, type Log } from 'viem';
 import { describe, expect, it } from 'vitest';
-import { OfferCancelFacetABI, VaultOutflowFacetABI } from '@vaipakam/contracts/abis';
+import { OfferCancelFacetABI } from '@vaipakam/contracts/abis';
 import { OPEN } from '../eligibility/types';
 import type { IndexerClient } from '../reads/world/indexerClient';
 import { collectedFrom, discoverKeptLines, keptLineId, keptLines, keptPollMs, keptRowShown, keptVerdict, type KeptLine, type KeptRow } from './keptAmounts';
@@ -12,7 +12,6 @@ const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
 const ME = '0x00000000000000000000000000000000000000aa' as Hex;
 const OTHER = '0x00000000000000000000000000000000000000bb' as Hex;
 const WETH = getAddress('0x00000000000000000000000000000000000000e1');
-const VAULT = '0x00000000000000000000000000000000000000c1' as Hex;
 
 const copy = { text: (k: string) => k, format: (k: string, v?: Record<string, string>) => `${k}${v ? JSON.stringify(v) : ''}` } as never;
 const words = { what: (_l: KeptLine, v: bigint) => `${v}` };
@@ -131,8 +130,10 @@ describe('collecting a kept amount', () => {
   });
 
   it('keeps each account’s collection under its own key', () => {
-    expect(keptKey(line(), null)).toBe(`claim.keptAmount.9-${WETH.toLowerCase()}-0`);
-    expect(keptKey(line(), OTHER)).toBe(`claim.keptAmount.${OTHER}-9-${WETH.toLowerCase()}-0`);
+    const scope = { chainId: 84532, diamond: DIAMOND, account: ME };
+    const at = `@84532:${DIAMOND.toLowerCase()}:${ME.toLowerCase()}`;
+    expect(keptKey(scope, line(), null)).toBe(`claim.keptAmount.9-${WETH.toLowerCase()}-0${at}`);
+    expect(keptKey(scope, line(), OTHER)).toBe(`claim.keptAmount.${OTHER}-9-${WETH.toLowerCase()}-0${at}`);
   });
 });
 
@@ -149,30 +150,19 @@ function event(abi: Abi, name: string, args: Record<string, unknown>): Log {
     data: encodeAbiParameters(plain, plain.map((i) => args[i.name]) as never),
   } as unknown as Log;
 }
-const collected = (over: Record<string, unknown> = {}) => event(OfferCancelFacetABI as Abi, 'OfferRefundCollected', { positionToken: 9n, holder: ME, asset: WETH, tokenId: 0n, amount: 500n, ...over });
-const moved = (delivered: bigint, class_ = 20, ref = 0n): Log => {
-  const abi = VaultOutflowFacetABI as Abi;
-  const ev = abi.find((e) => e.type === 'event' && e.name === 'VaultOutflow') as unknown as { inputs: { name: string; type: string }[] };
-  const args: Record<string, unknown> = { class_, ref, asset: WETH, tokenId: 0n, delivered, amount: 500n, vault: VAULT, to: VAULT };
-  for (const i of ev.inputs) if (!(i.name in args)) args[i.name] = i.type === 'address' ? ME : i.type === 'bool' ? false : i.type.startsWith('bytes') ? `0x${'00'.repeat(Number(i.type.slice(5)) || 0)}` : /^uint(8|16|32)$/.test(i.type) ? 0 : 0n;
-  return event(abi, 'VaultOutflow', args);
-};
+const collected = (over: Record<string, unknown> = {}) => event(OfferCancelFacetABI as Abi, 'OfferRefundCollected', { positionToken: 9n, holder: ME, asset: WETH, tokenId: 0n, amount: 500n, received: 500n, ...over });
 
 describe('what the transaction collected', () => {
   it('is what arrived in the holder’s vault, by the protocol’s own record', () => {
-    expect(collectedFrom([collected(), moved(500n)], DIAMOND, line(), ME)).toEqual({ amount: 500n });
-    expect(measureKept(review(), [collected(), moved(500n)], DIAMOND, words, copy).map((l) => l.status)).toEqual(['done']);
+    expect(collectedFrom([collected()], DIAMOND, line(), ME)).toEqual({ amount: 500n });
+    expect(measureKept(review(), [collected()], DIAMOND, words, copy).map((l) => l.status)).toEqual(['done']);
     // A token that charges on a transfer: less arrived, and it is said.
-    expect(measureKept(review(), [collected(), moved(490n)], DIAMOND, words, copy)[0]!.status).toBe('unknown');
+    expect(measureKept(review(), [collected({ received: 490n })], DIAMOND, words, copy)[0]!.status).toBe('unknown');
   });
 
   it('is not done when the record names another token, holder or asset, or none', () => {
-    for (const logs of [[], [moved(500n)], [collected({ positionToken: 8n }), moved(500n)], [collected({ holder: OTHER }), moved(500n)], [collected({ tokenId: 1n }), moved(500n)]])
-      expect(measureKept(review(), logs, DIAMOND, words, copy)[0]!.status).toBe('not-done');
-  });
-
-  it('never states an amount the record does not give', () => {
-    expect(collectedFrom([collected(), moved(500n, 19), moved(500n, 20, 4n)], DIAMOND, line(), ME)).toEqual({ amount: null });
+    for (const logs of [[], [collected({ positionToken: 8n })], [collected({ holder: OTHER })], [collected({ tokenId: 1n })]])
+      expect(measureKept(review(), logs, DIAMOND, words, copy)[0]!.status).toBe('unknown');
   });
 });
 

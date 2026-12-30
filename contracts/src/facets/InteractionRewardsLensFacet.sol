@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
+import {LibScanPage} from "../libraries/LibScanPage.sol";
 import {LibVpfiRecycle} from "../libraries/LibVpfiRecycle.sol";
 import {LibRewardSanctions} from "../libraries/LibRewardSanctions.sol";
 import {LibRewardEntryProgress} from "../libraries/LibRewardEntryProgress.sol";
@@ -569,16 +570,15 @@ contract InteractionRewardsLensFacet {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage all = s.userRewardEntryIds[user];
         total = all.length;
-        uint256 end = offset + limit;
-        if (end > total) end = total;
+        (uint256 start, uint256 end) = LibScanPage.window(total, offset, limit);
         uint256 n;
-        for (uint256 i = offset; i < end; ) {
+        for (uint256 i = start; i < end; ) {
             if (LibInteractionRewards.isEntryLive(s.rewardEntries[all[i]])) { unchecked { ++n; } }
             unchecked { ++i; }
         }
         ids = new uint256[](n);
         uint256 k;
-        for (uint256 i = offset; i < end && k < n; ) {
+        for (uint256 i = start; i < end && k < n; ) {
             uint256 id = all[i];
             if (LibInteractionRewards.isEntryLive(s.rewardEntries[id])) {
                 ids[k] = id;

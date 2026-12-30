@@ -128,6 +128,15 @@ import {LibOracleFreshness} from "./LibOracleFreshness.sol";
  *              day, through the batching of note 4a, or the remover applies
  *              it at once. The owner sets the cap within
  *              [`MIN_ADDER_DAILY_ADDITION_CAP`, `MAX_ADDER_DAILY_ADDITION_CAP`];
+ *            - an adder may declare at most `adderDeclaredDelistingCap`
+ *              delistings outstanding for a new publication. The number is
+ *              what later delisting proposals are measured against, so an
+ *              automated key may not set it to anything it likes. The remover
+ *              records a publication that calls for more;
+ *            - a remover may take an adder's right away at once
+ *              (`stopAdder`): who undoes a key's work may stop the key. Only
+ *              the owner appoints one. The remover can apply publications
+ *              itself meanwhile;
  *            - no update, from anyone, may record a publication dated after
  *              the chain's own UTC date. OFAC dates a file in US Eastern
  *              time, which is never ahead of UTC, so a genuine file always
@@ -224,12 +233,24 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
     /// @notice Addresses adders listed on `adderAdditionsDay`.
     uint32 public adderAdditionsOnDay;
 
+    /// @notice The most delistings an adder may declare outstanding for a
+    ///         new publication (note 4b). The remover is not limited.
+    uint32 public adderDeclaredDelistingCap;
+
     /// @notice The cap a new list starts with (note 4b).
     uint32 public constant DEFAULT_ADDER_DAILY_ADDITION_CAP = 100;
     /// @notice The lowest cap the owner may set.
     uint32 public constant MIN_ADDER_DAILY_ADDITION_CAP = 10;
     /// @notice The highest cap the owner may set.
     uint32 public constant MAX_ADDER_DAILY_ADDITION_CAP = 1000;
+
+    /// @notice The range and the start of `adderDeclaredDelistingCap`, the
+    ///         same figures as for the listings of one day.
+    uint32 public constant DEFAULT_ADDER_DECLARED_DELISTING_CAP = 100;
+    /// @notice The lowest declared-delisting cap the owner may set.
+    uint32 public constant MIN_ADDER_DECLARED_DELISTING_CAP = 10;
+    /// @notice The highest declared-delisting cap the owner may set.
+    uint32 public constant MAX_ADDER_DECLARED_DELISTING_CAP = 1000;
 
     /// @notice An adder was appointed or removed.
     /// @custom:event-category informational/admin
@@ -278,11 +299,22 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
     ///         4a). Emitted on every update, so a return to 0 is visible too.
     /// @custom:event-category informational/config
     event ChangesPending(uint64 indexed version, uint32 additions, uint32 delistings);
-    /// @notice An update consumed that authorization.
     /// @custom:event-category informational/config
     /// @notice The owner set the adders' daily listing cap (note 4b).
     event AdderDailyAdditionCapSet(uint32 cap);
 
+    /// @notice The owner set how many delistings an adder may declare
+    ///         outstanding for a new publication (note 4b).
+    /// @custom:event-category informational/config
+    event AdderDeclaredDelistingCapSet(uint32 cap);
+
+    /// @notice An adder's right was taken away through `stopAdder`.
+    /// @custom:event-category informational/admin
+    event AdderStopped(address indexed account, address indexed by);
+
+    /// @notice An update consumed a rollback authorization: it recorded a
+    ///         publication that is not newer than the recorded one (note 1a).
+    /// @custom:event-category informational/config
     event PublicationRollbackApplied(
         uint64 indexed version, uint32 fromDate, bytes32 fromHash, uint32 toDate, bytes32 toHash
     );
@@ -327,6 +359,15 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
     error AdderDailyCapExceeded(uint256 additions, uint256 leftToday);
     /// @notice A daily cap outside the allowed range.
     error AdderDailyCapOutOfRange(uint32 cap);
+    /// @notice An adder declared more delistings outstanding for a new
+    ///         publication than it may (note 4b); the remover can record it.
+    error AdderDeclaredDelistingsExceeded(uint32 declared, uint32 cap);
+    /// @notice A declared-delisting cap outside the allowed range.
+    error AdderDeclaredDelistingCapOutOfRange(uint32 cap);
+    /// @notice Only a remover or the owner may stop an adder.
+    error NotStopper(address caller);
+    /// @notice The account to stop is not an adder.
+    error NotAdder(address account);
     /// @notice A publication dated after the chain's UTC date (note 4b).
     error PublicationDatedInFuture(uint32 publicationDate, uint32 today);
 
@@ -337,6 +378,8 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
     constructor(address owner_, address secondary_) Ownable(owner_) ComposedSanctionsList(secondary_) {
         adderDailyAdditionCap = DEFAULT_ADDER_DAILY_ADDITION_CAP;
         emit AdderDailyAdditionCapSet(DEFAULT_ADDER_DAILY_ADDITION_CAP);
+        adderDeclaredDelistingCap = DEFAULT_ADDER_DECLARED_DELISTING_CAP;
+        emit AdderDeclaredDelistingCapSet(DEFAULT_ADDER_DECLARED_DELISTING_CAP);
     }
 
     // ── Roles ─────────────────────────────────────────────────────────
@@ -346,6 +389,26 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
         if (account == address(0)) revert ZeroAddress();
         isAdder[account] = enabled;
         emit AdderSet(account, enabled);
+    }
+
+    /// @notice Take an adder's right away at once (note 4b). A remover or
+    ///         the owner; only the owner appoints one again.
+    function stopAdder(address account) external {
+        if (!isRemover[msg.sender] && msg.sender != owner()) revert NotStopper(msg.sender);
+        if (!isAdder[account]) revert NotAdder(account);
+        isAdder[account] = false;
+        emit AdderSet(account, false);
+        emit AdderStopped(account, msg.sender);
+    }
+
+    /// @notice Set how many delistings an adder may declare outstanding for
+    ///         a new publication (note 4b).
+    function setAdderDeclaredDelistingCap(uint32 cap) external onlyOwner {
+        if (cap < MIN_ADDER_DECLARED_DELISTING_CAP || cap > MAX_ADDER_DECLARED_DELISTING_CAP) {
+            revert AdderDeclaredDelistingCapOutOfRange(cap);
+        }
+        adderDeclaredDelistingCap = cap;
+        emit AdderDeclaredDelistingCapSet(cap);
     }
 
     /// @notice Set how many addresses an adder may list per UTC day (note 4b).
@@ -461,6 +524,9 @@ contract SanctionsList is ComposedSanctionsList, Ownable2Step {
         // authorization, and declares its counts afresh (note 4a).
         bool repeat = publicationDate == sourcePublicationDate && sourceHash_ == sourceHash
             && toAdd.length <= pendingAdditions && toRemove.length <= pendingDelistings;
+        if (!repeat && !remover && delistingsLeft > adderDeclaredDelistingCap) {
+            revert AdderDeclaredDelistingsExceeded(delistingsLeft, adderDeclaredDelistingCap);
+        }
         _checkPublicationOrder(version, publicationDate, sourceHash_, repeat);
         uint256 nAdd = toAdd.length;
         for (uint256 i; i < nAdd; ++i) {

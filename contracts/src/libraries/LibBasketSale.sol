@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanFees} from "./LibLoanFees.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
@@ -8,6 +9,7 @@ import {LibFallback} from "./LibFallback.sol";
 import {LibSaleSizing} from "./LibSaleSizing.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibForcedSalePlan} from "./LibForcedSalePlan.sol";
+import {LibLiquidationForm} from "./LibLiquidationForm.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {SaleFloorFacet} from "../facets/SaleFloorFacet.sol";
 import {IBasketInKindHost} from "../interfaces/IBasketInKindHost.sol";
@@ -26,7 +28,8 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
  *
  *         THE RULES (design note §3.4, Security's conditions 2-5):
  *         - ORDER: the chain's, never the caller's. The deepest close-out
- *           tier first (`OracleFacet.getCloseOutLiquidityTier`), ties to the
+ *           tier first, as the floor reads it
+ *           (`OracleFacet.getEffectiveCloseOutLiquidityTier`), ties to the
  *           larger value at the oracle, ties again to the lower leg index.
  *         - FLOOR: each leg under the one basket floor,
  *           `SaleFloorFacet.basketLegFloorBps`: the tier is the higher of the
@@ -38,6 +41,12 @@ import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
  *           the order, each leg covers what is still uncovered at its floor:
  *           the least amount of it whose floor covers the rest, or all of it
  *           when none does. Legs after the one that covers sell nothing.
+ *         - ONE QUOTE MARGIN: a caller may quote above the least so far as the
+ *           whole sale stays within the need plus 2%
+ *           (`LibForcedSalePlan.QUOTE_MARGIN_BPS`), judged at the floors, as
+ *           a one-asset sale is judged. The most a leg may sell therefore
+ *           does not move with what an earlier leg happened to raise, and the
+ *           margin is counted once however many legs are sold.
  *         - ONE REWARD: the reward's rate cap is the protocol's, lowered by
  *           the LOWEST per-asset cap among the basket's legs, and the reward
  *           is paid once, on the whole close-out's proceeds against the whole
@@ -65,9 +74,12 @@ library LibBasketSale {
     /// @param tier     The close-out tier the order read.
     /// @param floorBps The leg's own sale floor (largest accepted slippage).
     /// @param sell     The least amount of the leg the plan sells (0: none).
-    /// @param maxSell  The largest quote accepted for the leg: `sell` plus the
-    ///                 quote margin, never above `pledged`; `sell` when the
-    ///                 leg is sold whole or not at all.
+    /// @param maxSell  The largest quote accepted for the leg ({sizeLeg}):
+    ///                 with it, everything the call sells, each amount at its
+    ///                 own floor, is worth at most the need plus the quote
+    ///                 margin. Never above `pledged`; `sell` when the leg is
+    ///                 sold whole or not at all. A holder's own sale accepts
+    ///                 a quote up to it but sells at most `sell`.
     /// @param floor    The worst-case proceeds of `sell` at the floor.
     struct LegPlan {
         uint8 index;
@@ -127,23 +139,12 @@ library LibBasketSale {
     /// @param loan The basket loan.
     /// @param debt What the sale settles (`LibForcedSalePlan.debtFor`).
     function planFor(LibVaipakam.Loan storage loan, uint256 debt) internal view returns (Plan memory p) {
-        return planAt(loan, LibLoanCollateral.legs(loan), debt, 0);
-    }
-
-    /// @notice The terminal plan over `legs` (the loan's legs, at the amounts
-    ///         given), with `raised` of the need already raised by earlier
-    ///         sales in the same call. The reducing form's escalation plans
-    ///         its close through this, on the legs as the reduce left them.
-    function planAt(
-        LibVaipakam.Loan storage loan,
-        LibVaipakam.BasketLeg[] memory legs,
-        uint256 debt,
-        uint256 raised
-    ) internal view returns (Plan memory p) {
         p.debt = debt;
-        p.bonusCapBps = bonusCapBps(loan, legs);
-        p.need = debt + _charges(loan, debt, p.bonusCapBps);
-        _walk(loan, legs, p, raised, RULE_FLOOR);
+        p.bonusCapBps = LibLoanFees.rewardCapBps(loan);
+        p.need = debt
+            + Math.mulDiv(debt, loan.liquidationHandlingFeeBps, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
+            + Math.mulDiv(debt, p.bonusCapBps, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
+        _walk(loan, p, RULE_FLOOR);
     }
 
     /// @notice #4537 C3b — the plan of a step the borrower-position holder
@@ -163,60 +164,46 @@ library LibBasketSale {
     {
         p.debt = need;
         p.need = need;
-        _walk(loan, LibLoanCollateral.legs(loan), p, 0, floorBps);
+        _walk(loan, p, floorBps);
     }
 
-    /// @notice #4537 C2b — the plan of the reducing form: the debt slice is
-    ///         the loan's debt now times the close factor in force
-    ///         (`cfgMaxPartialLiquidationCloseFactorBps`, the one setting the
-    ///         single-asset partial reads), and the need is that slice plus
-    ///         the handling fee and the largest reward on it, plus the late
-    ///         fee on it past the due date. The chain sizes it; the caller
-    ///         gives no size.
-    /// @param loan The basket loan.
-    function planReduce(LibVaipakam.Loan storage loan) internal view returns (Plan memory p) {
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
-        p.debt = Math.mulDiv(
-            LibEntitlement.currentBorrowBalance(loan),
-            LibVaipakam.cfgMaxPartialLiquidationCloseFactorBps(),
-            LibVaipakam.BASIS_POINTS,
-            Math.Rounding.Ceil
-        );
-        p.bonusCapBps = bonusCapBps(loan, legs);
-        p.need = p.debt + _charges(loan, p.debt, p.bonusCapBps)
-            + LibVaipakam.lateFeeOnPrincipal(loan, p.debt, block.timestamp);
-        _walk(loan, legs, p, 0, RULE_FLOOR);
+    /// @notice The plan of a part sale that pays `slice` of the loan's debt
+    ///         and leaves it open. The chain sizes the slice
+    ///         ({ILiquidationForm.liquidationForm}); the caller gives none.
+    ///         The need is the slice with its charges, the late fee on it
+    ///         included ({LibLiquidationForm.needFor}).
+    /// @param loan  The basket loan.
+    /// @param slice The part of the debt the sale pays.
+    function planReduce(LibVaipakam.Loan storage loan, uint256 slice) internal view returns (Plan memory p) {
+        p.debt = slice;
+        p.bonusCapBps = LibLoanFees.rewardCapBps(loan);
+        p.need = LibLiquidationForm.needFor(loan, slice);
+        _walk(loan, p, RULE_FLOOR);
     }
 
     /// @dev `_walk`'s floor argument meaning "each leg's floor is the one
     ///      basket floor rule" (`SaleFloorFacet.basketLegFloorBps`).
     uint256 private constant RULE_FLOOR = type(uint256).max;
 
-    /// @dev The handling fee and the largest reward on `debt`, rounded up.
-    function _charges(LibVaipakam.Loan storage loan, uint256 debt, uint256 capBps) private view returns (uint256) {
-        return Math.mulDiv(debt, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
-            + Math.mulDiv(debt, capBps, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
-    }
-
-    /// @dev Order `legs`, read each leg's floor, and size the legs in order
-    ///      against the need less `raised`, each at its floor: the one basket
-    ///      floor rule when `fixedFloorBps` is `RULE_FLOOR`, else that bound
-    ///      for every leg (a holder's own step).
+    /// @dev Order the loan's legs, read each leg's floor, and size the legs in
+    ///      order against the need ({sizeLeg}), each at its floor, as if each
+    ///      raised only that: the one basket floor rule when `fixedFloorBps`
+    ///      is `RULE_FLOOR`, else that bound for every leg (a holder's own
+    ///      step).
     function _walk(
         LibVaipakam.Loan storage loan,
-        LibVaipakam.BasketLeg[] memory legs,
         Plan memory p,
-        uint256 raised,
         uint256 fixedFloorBps
     ) private view {
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
         (uint8[] memory ord, uint8[] memory tiers, uint8 unpriced) = order(legs, loan.id);
         // The floor's cushion is the whole loan's, as on a single-asset loan.
         uint256 cushionDebt = Math.max(p.debt, LibEntitlement.currentBorrowBalance(loan));
         p.legs = new LegPlan[](legs.length);
-        // The cushion values the basket this plan sells from, which on a
-        // reduce's close is what the reduce left, not what is stored now.
         uint256[] memory amounts = amountsOf(legs);
-        uint256 left = p.need > raised ? p.need - raised : 0;
+        // As if each leg raised only its floor, so both running totals of
+        // {sizeLeg} are the same figure.
+        uint256 raised;
         for (uint256 k; k < ord.length; ++k) {
             LibVaipakam.BasketLeg memory leg = legs[ord[k]];
             LegPlan memory lp = p.legs[k];
@@ -224,8 +211,8 @@ library LibBasketSale {
             lp.asset = leg.asset;
             lp.pledged = leg.amount;
             lp.tier = tiers[ord[k]];
-            // A leg with no price is planned to no sale: with need left, the
-            // sale stops there and the loan goes to the in-kind close-out.
+            // A leg with no price is planned to no sale. With need left, a
+            // close stops there and goes to the in-kind close-out.
             lp.unpriced = (unpriced >> ord[k]) & 1 == 1;
             if (leg.amount == 0 || lp.unpriced) continue;
             // The one basket floor: the leg's stamped tier at least, its own
@@ -233,135 +220,61 @@ library LibBasketSale {
             lp.floorBps = fixedFloorBps != RULE_FLOOR
                 ? fixedFloorBps
                 : SaleFloorFacet(address(this)).basketLegFloorBps(loan.id, ord[k], amounts, cushionDebt).bps;
-            if (left == 0) continue;
-            left = (sizeLeg(loan, lp, left) || lp.floor >= left) ? 0 : left - lp.floor;
+            if (raised >= p.need) continue;
+            sizeLeg(loan, lp, p.need, raised, raised);
+            raised += lp.floor;
         }
-        p.covered = left == 0;
-    }
-
-    /// @notice Size one leg's sale against `left`, the part of the need still
-    ///         unraised: the least amount whose floor covers `left` (with the
-    ///         quote margin above it, capped at the leg), or the whole leg when
-    ///         even all of it does not. Writes `sell`, `maxSell` and `floor`,
-    ///         and returns whether the leg covers `left`.
-    /// @dev The plan calls it with what is left after the earlier legs' floors;
-    ///      the sale calls it again with what is left after the earlier legs'
-    ///      actual proceeds, so a later leg sells only for what remains.
-    function sizeLeg(LibVaipakam.Loan storage loan, LegPlan memory lp, uint256 left)
-        internal
-        view
-        returns (bool covers)
-    {
-        LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), lp.asset, loan.principalAsset);
-        uint256 sell;
-        uint256 floor;
-        (covers, sell, floor) = LibSaleSizing.sizeSaleAtRate(rate, left, lp.pledged, lp.floorBps);
-        if (covers) {
-            lp.sell = sell;
-            lp.floor = floor;
-            lp.maxSell = sell + (sell * LibForcedSalePlan.QUOTE_MARGIN_BPS) / LibVaipakam.BASIS_POINTS;
-            if (lp.maxSell > lp.pledged) lp.maxSell = lp.pledged;
-        } else {
-            lp.sell = lp.pledged;
-            lp.maxSell = lp.pledged;
-            lp.floor = LibSaleSizing.floorAtRate(rate, lp.pledged, lp.floorBps);
-        }
-    }
-
-    /// @notice The reward's rate cap for a basket: the protocol's cap stamped
-    ///         on the loan, lowered by the lowest per-asset cap among ALL its
-    ///         legs (sold or not), so the need and the reward paid read one
-    ///         figure whichever legs a sale ends up selling.
-    function bonusCapBps(LibVaipakam.Loan storage loan, LibVaipakam.BasketLeg[] memory legs)
-        internal
-        view
-        returns (uint256 bps)
-    {
-        bps = LibVaipakam.effectiveMaxLiquidatorIncentiveBps(loan);
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        for (uint256 i; i < legs.length; ++i) {
-            uint256 assetCap = s.assetRiskParams[legs[i].asset].liqBonusBps;
-            if (assetCap != 0 && bps > assetCap) bps = assetCap;
-        }
-    }
-
-    /// @notice The reward's rate for the whole close-out: the shared
-    ///         execution-quality curve (`LibEntitlement`'s), on the total
-    ///         proceeds against the total oracle value of what was sold,
-    ///         capped at {bonusCapBps}. Paid once; the 3%-of-min(proceeds,
-    ///         debt) bound is the curve's own ceiling.
-    /// @param capBps   {bonusCapBps} for the loan.
-    /// @param proceeds Everything the close-out's leg sales raised.
-    /// @param expected The oracle value of every amount sold.
-    function rewardBps(uint256 capBps, uint256 proceeds, uint256 expected) internal view returns (uint256 bps) {
-        uint256 maxSlippageBps = LibVaipakam.cfgMaxLiquidationSlippageBps();
-        uint256 realized;
-        if (proceeds < expected && expected != 0) {
-            realized = ((expected - proceeds) * LibVaipakam.BASIS_POINTS) / expected;
-            if (realized > maxSlippageBps) realized = maxSlippageBps;
-        }
-        bps = maxSlippageBps - realized;
-        if (bps > capBps) bps = capBps;
-    }
-
-    // ─── The reducing form (#4537 C2b) ───────────────────────────────────
-
-    /// @notice How the reduce's proceeds `raised` divide, by the single-asset
-    ///         partial's rule, and the health they would leave.
-    /// @param covers    Whether `raised` pays the segment's interest with its
-    ///                  charges (otherwise the reduce cannot be booked).
-    /// @param repaid    Interest plus principal retired (`I + x`).
-    /// @param lateFee   The late fee on `x`.
-    /// @param bonus     The caller's reward on `repaid`.
-    /// @param fee       The handling fee (the rest of `raised`).
-    /// @param debtAfter The debt the loan would carry after.
-    /// @param hf        The basket health factor at the legs given and
-    ///                  `debtAfter` (part A2's one valuation).
-    struct ReduceSplit {
-        bool covers;
-        uint256 repaid;
-        uint256 lateFee;
-        uint256 bonus;
-        uint256 fee;
-        uint256 debtAfter;
-        uint256 hf;
+        p.covered = raised >= p.need;
     }
 
     /**
-     * @notice How the reduce's proceeds `raised` would divide at reward rate
-     *         `bonusBps`, and the basket health they would leave at leg
-     *         amounts `legAmounts` (stored leg order). The one rule the sale's
-     *         per-leg check, its booking and `BasketReduceFacet.previewBasketReduce` read.
-     * @dev The split is the single-asset partial's (`RiskFacet`): with `I`
-     *      the segment's interest due, `b` the reward rate, `f` the handling
-     *      fee and `l` the late-fee rate now, `k = BPS + b + f`, the principal
-     *      retired is `x = (raised * BPS - I * k) / (k + l)`; the reward and
-     *      the handling fee are on `I + x` only. When `raised` does not pay
-     *      `I` with its charges, `covers` is false and the debt after is the
-     *      interest left unpaid on top of the principal.
+     * @notice Size one leg's sale, given what the call's earlier sales came
+     *         to. Writes `sell`, `maxSell` and `floor`.
+     *         - Least: the least amount whose floor covers what is still
+     *           unraised, `need - raised`; the whole leg when even all of it
+     *           does not.
+     *         - Most: the least amount whose floor covers `need` plus the
+     *           quote margin, less `assured`; the whole leg when even all of
+     *           it does not. So everything the call sells, each amount at its
+     *           own floor, is worth at most the need plus the margin.
+     * @dev The one place a basket leg is sized. The plan calls it as if every
+     *      earlier leg raised only its floor; the sale calls it again with
+     *      what the earlier legs actually raised. Only the least moves with
+     *      `raised`: a most that moved with it too would refuse a quote built
+     *      before the call whenever an earlier leg sold a little better than
+     *      its floor. The most is sized for its own figure, never scaled up
+     *      from the least, whose rounding would be scaled with it. Both
+     *      subtractions stop at zero.
+     * @param need    What the whole call must raise.
+     * @param raised  What its sales have raised so far (below `need`).
+     * @param assured The floors of those sales. Never above `raised`, because
+     *                a sale below its floor does not settle.
      */
-    function reduceSplit(
+    function sizeLeg(
         LibVaipakam.Loan storage loan,
-        uint256[] memory legAmounts,
-        uint256 interestDue,
+        LegPlan memory lp,
+        uint256 need,
         uint256 raised,
-        uint256 bonusBps
-    ) internal view returns (ReduceSplit memory sp) {
-        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
-        if (raised * LibVaipakam.BASIS_POINTS < interestDue * k) {
-            uint256 paid = (raised * LibVaipakam.BASIS_POINTS) / k;
-            sp.debtAfter = loan.principal + interestDue - paid;
-        } else {
-            sp.covers = true;
-            uint256 x = (raised * LibVaipakam.BASIS_POINTS - interestDue * k)
-                / (k + LibVaipakam.loanLateFeeBpsAt(loan, block.timestamp));
-            sp.lateFee = LibVaipakam.lateFeeOnPrincipal(loan, x, block.timestamp);
-            sp.repaid = interestDue + x;
-            sp.bonus = (sp.repaid * bonusBps) / LibVaipakam.BASIS_POINTS;
-            sp.fee = raised - sp.repaid - sp.lateFee - sp.bonus;
-            sp.debtAfter = x >= loan.principal ? 0 : loan.principal - x;
+        uint256 assured
+    ) internal view {
+        LibFallback.Rate memory rate = LibFallback.oracleRate(address(this), lp.asset, loan.principalAsset);
+        bool covers;
+        (covers, lp.sell, lp.floor) =
+            LibSaleSizing.sizeSaleAtRate(rate, Math.saturatingSub(need, raised), lp.pledged, lp.floorBps);
+        if (!covers) {
+            lp.sell = lp.pledged;
+            lp.maxSell = lp.pledged;
+            lp.floor = LibSaleSizing.floorAtRate(rate, lp.pledged, lp.floorBps);
+            return;
         }
-        (sp.hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(loan.id, legAmounts, sp.debtAfter);
+        need += (need * LibForcedSalePlan.QUOTE_MARGIN_BPS) / LibVaipakam.BASIS_POINTS;
+        (covers, lp.maxSell,) =
+            LibSaleSizing.sizeSaleAtRate(rate, Math.saturatingSub(need, assured), lp.pledged, lp.floorBps);
+        if (!covers) lp.maxSell = lp.pledged;
+        // The most is at least the least by construction (`assured` never
+        // passes `raised`); held here too, because an empty range would stop
+        // a liquidation.
+        else if (lp.maxSell < lp.sell) lp.maxSell = lp.sell;
     }
 
     /**
@@ -380,7 +293,7 @@ library LibBasketSale {
         uint256 raised,
         uint256 bonusBps
     ) internal view returns (uint256 hf) {
-        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + LibVaipakam.effectiveLiquidationHandlingFeeBps(loan);
+        uint256 k = LibVaipakam.BASIS_POINTS + bonusBps + loan.liquidationHandlingFeeBps;
         uint256 paid = Math.min(debt, (raised * LibVaipakam.BASIS_POINTS) / k);
         uint256 balance = LibEntitlement.currentBorrowBalanceOf(loan);
         (hf,,) = IBasketHealth(address(this)).basketHealthFactorOf(
@@ -424,9 +337,4 @@ library LibBasketSale {
         (due,) = LibEntitlement.splitSettledInterest(loan, LibEntitlement.grossBorrowInterest(loan));
     }
 
-    /// @dev The target health a reduce stops selling at (1e18 scale): the
-    ///      single-asset partial liquidation's ceiling, read once per leg.
-    function targetHf() internal view returns (uint256) {
-        return LibVaipakam.cfgPartialLiqTargetHfCeilingBps() * (LibVaipakam.HF_SCALE / LibVaipakam.BASIS_POINTS);
-    }
 }

@@ -73,14 +73,14 @@ export function useTermsGate(key: string, chain: SupportedChain | null, own: Own
         also ? at.read((c, b) => readAcceptanceOf(c, diamond, account, also.version, b)) : Promise.resolve(null),
         at.read((c, b) => readTerms(c, diamond, account, b)),
       ]);
-      if (!record || record.hash !== reviewed.hash) return [{ status: 'not-done', label, reason: text('terms.legMissing') }];
+      if (!record || record.hash !== reviewed.hash) return [{ status: 'not-done', label, reason: text('terms.legMissing'), proof: 'read-back' }];
       const legs: LegOutcome[] = [{ status: 'done', label }];
       if (also) {
         const alsoLabel = format('terms.legAccepted', { version: String(also.version) });
-        legs.push(alsoRecord && alsoRecord.hash === also.hash ? { status: 'done', label: alsoLabel } : { status: 'not-done', label: alsoLabel, reason: text('terms.legMissing') });
+        legs.push(alsoRecord && alsoRecord.hash === also.hash ? { status: 'done', label: alsoLabel } : { status: 'not-done', label: alsoLabel, reason: text('terms.legMissing'), proof: 'read-back' });
       }
       if (now.kind === 'needed' && now.version !== reviewed.version) {
-        legs.push({ status: 'not-done', label: format('terms.legAccepted', { version: String(now.version) }), reason: format('terms.legNewer', { version: String(now.version) }) });
+        legs.push({ status: 'not-done', label: format('terms.legAccepted', { version: String(now.version) }), reason: format('terms.legNewer', { version: String(now.version) }), proof: 'read-back' });
       }
       return legs;
     },

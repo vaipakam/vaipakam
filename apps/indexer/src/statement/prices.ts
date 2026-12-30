@@ -31,7 +31,7 @@ import { describeFailure } from '@vaipakam/lib/errorDescription';
 import { MULTICALL3_ADDRESS } from '@vaipakam/lib/multicall';
 import { anyTransportFailure } from '@vaipakam/lib/protocolKnobs';
 import { extractRevertName } from '@vaipakam/lib/revertData';
-import { rulesFor, type AssetRef, type Args } from './rowTable';
+import { itemsOf, rulesFor, type AssetRef, type Args } from './rowTable';
 
 /** The D1 surface this module uses (structural, so tests can pass a fake). */
 export interface PriceDb {
@@ -105,7 +105,9 @@ export function blockPriceAssets(
     if (a) out.add(a);
   };
   for (const log of logs) {
-    for (const rule of rulesFor(log.eventName)) resolve(rule.asset, log.args, rule.loanArg);
+    for (const rule of rulesFor(log.eventName)) {
+      for (const args of itemsOf(rule, log.args)) resolve(rule.asset, args, rule.loanArg);
+    }
   }
   return [...out].sort();
 }

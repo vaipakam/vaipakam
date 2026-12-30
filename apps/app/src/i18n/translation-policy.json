@@ -506,6 +506,44 @@
         "de",
         "fr"
       ]
+    },
+    "copy.loanChange.fromTo": {
+      "reason": "An arrow between two values, with no words in it. The Arabic one points the way Arabic is read.",
+      "source": "{{from}} → {{to}}",
+      "locales": [
+        "ar",
+        "de",
+        "es",
+        "fr",
+        "hi",
+        "ja",
+        "ko",
+        "ta",
+        "zh"
+      ],
+      "values": {
+        "ar": "{{from}} ← {{to}}"
+      }
+    },
+    "copy.loanChange.them": {
+      "reason": "A name and the colon after it, with no words of its own: the side named is translated where it is written.",
+      "source": "{{side}}:",
+      "locales": [
+        "ar",
+        "de",
+        "es",
+        "fr",
+        "hi",
+        "ja",
+        "ko",
+        "ta",
+        "zh"
+      ],
+      "values": {
+        "fr": "{{side}} :",
+        "ja": "{{side}}：",
+        "zh": "{{side}}："
+      }
     }
   }
 }

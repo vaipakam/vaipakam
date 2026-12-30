@@ -99,6 +99,17 @@
   },
   {
     "type": "error",
+    "name": "CutFacetHasNoCode",
+    "inputs": [
+      {
+        "name": "facet",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "FillInProgress",
     "inputs": [
       {
@@ -165,5 +176,10 @@
         "internalType": "uint256"
       }
     ]
+  },
+  {
+    "type": "error",
+    "name": "ZeroOwner",
+    "inputs": []
   }
 ]

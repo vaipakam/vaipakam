@@ -457,7 +457,7 @@ const launchList = {
     ['A_ENABLED', { reason: 'liveness', step: 'C.a()' }],
     ['P_ENABLED', { reason: 'with-feature', feature: 'setPeriodicInterestEnabled(bool)', step: 'C.p()' }],
   ]),
-  parents: new Map([['REWARD_ENTRY_SETTLE_ENABLED', 'REWARD_HORIZON_HEARTBEAT_ENABLED']]),
+  parents: new Map([['REWARD_ENTRY_SETTLE_ENABLED', new Map([['rewardHorizonHeartbeat', 'REWARD_HORIZON_HEARTBEAT_ENABLED']])]]),
 };
 const armedProblems = (d, launch) => validate(d, { ...ctx, ...(launch ? { launch } : {}) }).filter((x) => /required on a main network|arms a step|writes nothing without/.test(x));
 
@@ -476,9 +476,9 @@ test('a main network must arm every required keeper flag; a test network need no
 test('the committed list is what a main network is held to', () => {
   const { required } = keeperLaunchList();
   assert.deepEqual([...required.keys()].sort(), [
-    'AUTOMATION_NOTICE_ENABLED', 'AUTO_EXTEND_ENABLED', 'CLAIM_RUN_ENABLED', 'CONFIDENCE_READING_ENABLED', 'CROSS_CHECK_READING_ENABLED', 'EXIT_RUNNER_ENABLED', 'EXPIRED_TEARDOWN_ENABLED',
-    'FALLBACK_END_ENABLED', 'FALLBACK_FINISH_ENABLED', 'GRACE_DEFAULT_ENABLED', 'GRACE_SALE_ENABLED', 'HELD_RECOMMIT_ENABLED', 'KEEPER_ENABLED', 'PERIODIC_SETTLE_ENABLED',
-    'POSITION_UPKEEP_ENABLED', 'PREPAY_AUTO_LIST_ENABLED', 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED', 'PRICE_CHECKPOINT_ENABLED', 'PROTECTED_ACCOUNT_ENABLED', 'PROTECTED_ALERTS_ENABLED',
+    'AUTOMATION_NOTICE_ENABLED', 'AUTO_EXTEND_ENABLED', 'BASKET_SERVICING_ENABLED', 'CLAIM_RUN_ENABLED', 'CONFIDENCE_READING_ENABLED', 'CROSS_CHECK_READING_ENABLED', 'EXIT_RUNNER_ENABLED', 'EXPIRED_TEARDOWN_ENABLED',
+    'FALLBACK_END_ENABLED', 'FALLBACK_FINISH_ENABLED', 'GRACE_DEFAULT_ENABLED', 'GRACE_SALE_ENABLED', 'GRACE_SETTLE_IN_KIND_ENABLED', 'HELD_RECOMMIT_ENABLED', 'KEEPER_ENABLED', 'PARKED_RELEASE_ENABLED', 'PAUSE_RECORD_ENABLED', 'PERIODIC_SETTLE_ENABLED',
+    'POSITION_UPKEEP_ENABLED', 'PREPAY_AUTO_LIST_ENABLED', 'PREPAY_SALE_SANCTIONS_SYNC_ENABLED', 'PRICE_CHECKPOINT_ENABLED', 'PRICE_SILENCE_ENABLED', 'PROTECTED_ACCOUNT_ENABLED', 'PROTECTED_ALERTS_ENABLED',
     'PROTECTED_LOCK_ENABLED', 'PROTOCOL_UPKEEP_ENABLED', 'RATE_RECORD_ENABLED', 'RATE_REFERENCE_UPDATE_ENABLED', 'SANCTIONS_FLAG_REFRESH_ENABLED', 'SEQUENCER_RECORD_ENABLED', 'STANDING_PAYMENTS_ENABLED', 'STANDING_TOPUP_ENABLED',
     'TERMS_ALERT_ENABLED', 'VAULT_BEACON_UPKEEP_ENABLED',
   ]);
@@ -548,10 +548,10 @@ test('every network keeps a feature off while no keeper runs a step it needs', (
   advances.keeperGap = { '#3760': ' ' };
   assert.equal(gaps().length, 3, 'and a reason in it');
   advances.keeperGap = stated;
-  const baskets = d.settings.find((s) => s.setter === 'setBasketsEnabled(bool)');
-  baskets.value = 'true';
+  const auctions = d.settings.find((s) => s.setter === 'setRateAuctionEnabled(bool)');
+  auctions.value = 'true';
   assert.ok(gaps().length >= 3, 'each switch needs its own');
-  baskets.value = 'false';
+  auctions.value = 'false';
   assert.ok(validate(d, { ...ctx, launch: { required: new Map(), parents: new Map(), gaps: [] } }).some((x) => /keeperGap names #3760, which is no open keeper gap/.test(x)), 'a closed gap leaves the file');
   d.network = 'mainnet';
   assert.equal(gaps().length, 3, 'a main network can state no exception');
@@ -560,7 +560,7 @@ test('every network keeps a feature off while no keeper runs a step it needs', (
   assert.match(gaps(l)[0], /setAdvancesEnabled\(bool\): on for \S+, and no keeper runs C\.pay\(\) yet \(#9\)/);
   d.settings.find((s) => s.setter === 'setAdvancesEnabled(bool)').value = 'false';
   assert.deepEqual(gaps(l), []);
-  assert.deepEqual(gaps(), [], 'baskets and rate auctions are off in the committed file');
+  assert.deepEqual(gaps(), [], 'rate auctions are off in the committed file');
   for (const { feature } of keeperLaunchList().gaps) assert.ok(ctx.switches.has(feature), feature);
 });
 

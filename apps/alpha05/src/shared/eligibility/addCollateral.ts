@@ -6,9 +6,8 @@
  * before signing stays the protocol's own last word.
  *
  * What it holds, and why:
- * - a pending order the holder placed on the borrower position: the
- *   protocol refuses a top-up while one is committed. An order anyone posted
- *   in the grace period does not hold: the top-up takes it down;
+ * - a pending order on the borrower position that refuses the top-up
+ *   (`orderStopsStep`); any other comes down with it;
  * - any wallet but the borrower position's holder: the protocol takes a
  *   top-up from that holder only;
  * - a loan that is neither running nor in fallback: there is nothing to
@@ -47,9 +46,9 @@ export interface AddCollateralInputs {
    *  (the position moved after it was placed); absent or null when no
    *  order is pending or it was not read. */
   swapOrderDead?: boolean | null;
-  /** Whether the pending order was posted by anyone in the grace period;
-   *  null when none is pending or it was not read. */
-  orderByAnyone?: boolean | null;
+  /** Whether the pending order comes down for this step (true) or refuses it
+   *  (false); null when none is pending or it was not read. */
+  orderGivesWay?: boolean | null;
   /** The collateral's `LibVaipakam.AssetType`. */
   collateralAssetType: number;
   /** The loan's one collateral token; zero on a basket loan. */

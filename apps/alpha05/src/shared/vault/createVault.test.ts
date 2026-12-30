@@ -54,6 +54,6 @@ describe('measureCreateVault', () => {
   it('a record for another wallet, or from another contract, is not this vault', () => {
     expect(createdVault([created(OTHER, VAULT)], DIAMOND, ME)).toBeNull();
     expect(createdVault([created(ME, VAULT, OTHER)], DIAMOND, ME)).toBeNull();
-    expect(measureCreateVault([], DIAMOND, ME, copy)[0]).toMatchObject({ status: 'not-done', reason: 'vault.notCreated' });
+    expect(measureCreateVault([], DIAMOND, ME, copy)[0]).toMatchObject({ status: 'unknown', reason: 'vault.notCreated' });
   });
 });

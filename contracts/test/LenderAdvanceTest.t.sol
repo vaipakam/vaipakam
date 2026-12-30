@@ -1,17 +1,28 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
+import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {ILastSale} from "../src/interfaces/ILastSale.sol";
+import {LastSaleFacet} from "../src/facets/LastSaleFacet.sol";
+import {ILastSale} from "../src/interfaces/ILastSale.sol";
+import {IPriceSilence} from "../src/interfaces/IPriceSilence.sol";
+import {LibTestPriceGuard} from "./helpers/LibTestPriceGuard.sol";
 import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {InstantMarketBase} from "./InstantMarketTest.t.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderAdvanceRuleFacet} from "../src/facets/LenderAdvanceRuleFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
+import {ClaimPartsFacet} from "../src/facets/ClaimPartsFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {FeeLevelsFacet} from "../src/facets/FeeLevelsFacet.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {InstantTakeoverFacet} from "../src/facets/InstantTakeoverFacet.sol";
@@ -28,6 +39,7 @@ import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {TreasuryFacet} from "../src/facets/TreasuryFacet.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {LibLenderSide} from "../src/libraries/LibLenderSide.sol";
+import {LibInKindRate} from "../src/libraries/LibInKindRate.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {SellerClaimFacet} from "../src/facets/SellerClaimFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -39,9 +51,12 @@ import {MockRateReferenceLink} from "./mocks/MockRateReferenceLink.sol";
 import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
+import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {NumeraireValueFacet} from "../src/facets/NumeraireValueFacet.sol";
+import {LibFallback} from "../src/libraries/LibFallback.sol";
+import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {LibPriceGuard} from "../src/libraries/LibPriceGuard.sol";
 import {Vm} from "forge-std/Vm.sol";
@@ -55,6 +70,10 @@ import {LibAdvancePayAuth} from "../src/libraries/LibAdvancePayAuth.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultLedger} from "../src/vault/VaultLedger.sol";
+import {LibVaultLienTypes as LT} from "../src/vault/LibVaultLienTypes.sol";
 
 /// @dev Test-only: drives the fallback's two final-claim steps through the one
 ///      writer library, as ClaimFacet does before and after the one retry.
@@ -72,6 +91,11 @@ contract LenderSideHarnessFacet is DiamondReentrancyGuard {
 
     function harnessSettleInKind(uint256 loanId, uint256 amount) external returns (uint256) {
         return LibLenderSide.settleFinalInKind(LibVaipakam.storageSlot(), loanId, amount);
+    }
+
+    /// @dev The rate the fallback's entry records for the loan's end.
+    function harnessRecordRate(uint256 loanId, address asset, uint256 num, uint256 den) external {
+        LibInKindRate.record(LibVaipakam.storageSlot(), loanId, asset, LibFallback.Rate({num: num, den: den}));
     }
 
     /// @dev A lender leg parked in `payer`'s vault (0 clears it).
@@ -114,6 +138,11 @@ contract LenderSideHarnessFacet is DiamondReentrancyGuard {
     function harnessFallbackPending(uint256 loanId) external {
         LibVaipakam.storageSlot().loans[loanId].status = LibVaipakam.LoanStatus.FallbackPending;
     }
+
+    /// @dev The loan ended in a default.
+    function harnessDefaulted(uint256 loanId) external {
+        LibVaipakam.storageSlot().loans[loanId].status = LibVaipakam.LoanStatus.Defaulted;
+    }
 }
 
 /**
@@ -138,6 +167,19 @@ contract AdvanceRuleHarnessFacet {
     function harnessSlotMinRate(address owner, address lend, address coll, uint8 slot, uint256 rate) external {
         LibVaipakam.storageSlot().lenderIntent[owner][lend][coll][slot].minRateBps = rate;
     }
+
+    function harnessSlotTerms(
+        address owner, address lend, address coll, uint8 slot, bool byTime, uint32 longestDays, uint16 maxLtvBps
+    ) external {
+        LibVaipakam.LenderIntent storage intent = LibVaipakam.storageSlot().lenderIntent[owner][lend][coll][slot];
+        intent.acceptsProRata = byTime;
+        intent.maxDurationDays = longestDays;
+        intent.maxInitLtvBps = maxLtvBps;
+    }
+
+    function harnessHeldWaiting(uint256 loanId, uint256 count) external {
+        LibVaipakam.storageSlot().parkedHeldCount[loanId] = count;
+    }
 }
 
 /// @dev The advance's single-use payout authorization, driven directly.
@@ -156,6 +198,7 @@ contract LenderAdvanceTest is InstantMarketBase {
     uint256 internal constant PRINCIPAL = 1000 ether;
     uint16 internal constant LOAN_RATE = 500;
     uint16 internal constant ADVANCE_RATE = 800;
+    bool private harnessCut;
 
     uint256 internal loanId;
     uint256 internal tokenId;
@@ -163,10 +206,7 @@ contract LenderAdvanceTest is InstantMarketBase {
     /// @dev `lender`'s slot lends PRINCIPAL to `taker`; `lender2` funds a slot
     ///      on the same pair and consents to advance on loans.
     function _open() internal {
-        address[] memory paa = new address[](2);
-        paa[0] = mockERC20;
-        paa[1] = mockCollateralERC20;
-        ConfigFacet(address(diamond)).setPaaAssets(paa);
+        LibTestAccessLevel.mockFirst(address(diamond), mockERC20, mockCollateralERC20);
         vm.prank(owner);
         LenderAdvanceFacet(address(diamond)).setAdvancesEnabled(true);
 
@@ -208,7 +248,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         _open();
         uint256 amount = 500 ether;
         LenderAdvanceFacet.AdvancePreview memory p =
-            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+            LenderAdvanceRuleFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
         assertEq(p.refusals.length, 0, "preview open");
         uint256 holderBefore = _vaultBal(lender, mockERC20);
         uint256 slotBefore = _vaultBal(lender2, mockERC20);
@@ -226,6 +266,26 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.slotOwner, lender2);
     }
 
+    /// @dev The fee is a loan's own fee on the amount, for the days left to
+    ///      the loan's due date: it falls as the days pass.
+    function test_openingFee_isForTheDaysLeft() public {
+        _open();
+        uint256 amount = 500 ether;
+        uint256 last = type(uint256).max;
+        for (uint256 i; i < 3; ++i) {
+            (uint256 due,,,) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
+            uint256 left = (due - vm.getBlockTimestamp() + 1 days - 1) / 1 days;
+            (uint256 fee,,) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(amount, left);
+            LenderAdvanceFacet.AdvancePreview memory p =
+                LenderAdvanceRuleFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+            assertGt(p.fee, 0, "a fee");
+            assertEq(p.fee, fee, "a loan's own fee for the days left");
+            assertLt(p.fee, last, "fewer days, less fee");
+            last = p.fee;
+            vm.warp(vm.getBlockTimestamp() + 5 days);
+        }
+    }
+
     /// @dev #3396 second treasury-legs ruling — the advance's opening fee,
     ///      refused by the treasury, stays in the slot owner's vault for it,
     ///      and the advance opens.
@@ -233,7 +293,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         _open();
         uint256 amount = 500 ether;
         LenderAdvanceFacet.AdvancePreview memory p =
-            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+            LenderAdvanceRuleFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
         assertGt(p.fee, 0, "the fixture charges a fee");
         RefuseTreasury.refuse(address(diamond));
         _take(amount);
@@ -361,6 +421,76 @@ contract LenderAdvanceTest is InstantMarketBase {
         LenderCashOutFacet.CashOptions memory o =
             LenderCashOutFacet(address(diamond)).cashOptions(tokenId, lender, 0);
         assertEq(uint8(o.openRoute), uint8(LenderCashOutFacet.OpenRoute.None), "the lock lifted");
+    }
+
+    /// @dev #3379 B3 part 2c-3b — the holder's vault, whose lending balance
+    ///      funded the loan, counts the advance as principal back, and the
+    ///      part the holder repays from their own money as owed again.
+    function test_advance_isBookedInTheFundingVault() public {
+        _open();
+        LT.Funded memory f = _funded();
+        assertEq(f.drew, PRINCIPAL, "the holder's slot funded the loan");
+        assertEq(f.advanced, 0);
+        _take(300 ether);
+        assertEq(_funded().advanced, 300 ether, "the advance is principal back");
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        (, uint256 interest) = _advance();
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        assertEq(_funded().advanced, 200 ether, "interest changes nothing; principal repaid is owed again");
+        assertEq(_funded().renewed, 0);
+    }
+
+    /// @dev #3379 B3 part 2c-3b — the advance is owed to the slot owner's
+    ///      lending balance until it is paid, by the holder or by the loan.
+    function test_advance_isOwedToTheSlotOwnersBalance() public {
+        _open();
+        assertEq(_owedOut(lender2), 0);
+        _take(300 ether);
+        assertEq(_owedOut(lender2), 300 ether, "out with the holder");
+
+        (, uint256 interest) = _advance();
+        vm.prank(lender);
+        LenderSideFacet(address(diamond)).repayAdvance(loanId, interest + 100 ether);
+        assertEq(_owedOut(lender2), 200 ether, "the holder paid part");
+
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        assertEq(_owedOut(lender2), 0, "the loan paid the rest");
+    }
+
+    /// @dev #3379 B3 part 2c-3b — a part repayment that pays the advance
+    ///      first is still the loan's principal arriving for the lender side:
+    ///      the funding vault counts all of it as back, and nets the advance,
+    ///      so none of it can be renewed as the holder's principal.
+    function test_advance_partRepaymentArrivesWhole() public {
+        _open();
+        _take(300 ether);
+        _harness();
+        LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
+        _fundTaker(2000 ether);
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayPartial(loanId, 200 ether);
+        LT.Funded memory f = _funded();
+        assertEq(f.back, 200 ether, "all of it arrived");
+        assertEq(f.advanced, 300 ether, "the advance is already principal back");
+        assertEq(f.renewed, 0);
+    }
+
+    function _owedOut(address who) internal returns (uint256) {
+        address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who);
+        return abi.decode(
+            VaipakamVaultImplementation(v).ledger(abi.encodeCall(VaultLedger.owedOutOf, (mockERC20))), (uint256)
+        );
+    }
+
+    function _funded() internal returns (LT.Funded memory) {
+        address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
+        return abi.decode(
+            VaipakamVaultImplementation(v).ledger(abi.encodeCall(VaultLedger.fundedOf, (loanId))), (LT.Funded)
+        );
     }
 
     /// @dev A second advance on the same loan starts a fresh record; the
@@ -622,6 +752,63 @@ contract LenderAdvanceTest is InstantMarketBase {
         received; // the advance's proceeds were in the holder's vault before the repayment
     }
 
+    /// @notice A last sale's money pays the advance first, whole; every unit
+    ///         the buyer paid is the treasury's, the slot owner's, the
+    ///         holder's or the borrower's side's.
+    function test_lastSalePaysTheAdvanceFirst() public {
+        vm.warp(vm.getBlockTimestamp() + 365 days); // room for a record that began before the loan
+        _open();
+        uint256 amount = 300 ether;
+        _take(amount);
+        (,,, uint256 graceEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
+        vm.warp(graceEnd + 1);
+        IPriceSilence.SilenceRecord memory rec = IPriceSilence.SilenceRecord({
+            recordedAt: uint64(graceEnd - 33 days),
+            confirmedAt: uint64(graceEnd - 5 days),
+            countedFor: 33 days,
+            waitFor: 30 days,
+            saleFor: 72 hours,
+            source: address(0x50CE),
+            ended: true,
+            halvings: 10
+        });
+        vm.mockCall(
+            LibTestPriceGuard.guardOf(address(diamond)),
+            abi.encodeWithSelector(IPriceSilence.silenceRecord.selector, mockCollateralERC20),
+            abi.encode(rec)
+        );
+        LastSaleFacet sale = LastSaleFacet(address(diamond));
+        sale.startLastSale(loanId);
+        vm.warp(vm.getBlockTimestamp() + 48 hours);
+
+        uint256 price = ILastSale(address(diamond)).lastSale(loanId).priceNow;
+        address buyer = makeAddr("lastSaleBuyer");
+        ERC20Mock(mockERC20).mint(buyer, price);
+        uint256 before = _allMoney();
+        vm.startPrank(buyer);
+        ERC20(mockERC20).approve(address(diamond), price);
+        sale.buyAtLastSale(loanId, price, new uint256[](1));
+        vm.stopPrank();
+        assertEq(_allMoney() - before, price, "every unit is somebody's");
+
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertGe(a.setAside, amount, "set aside for the advance as it arrived");
+        LenderSideFacet(address(diamond)).payAdvance(loanId);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        (a,) = _advance();
+        assertFalse(a.open, "closed");
+        assertEq(a.shortfall, 0, "paid whole");
+        assertEq(_allMoney() - before, price, "the claims move money, and lose none");
+    }
+
+    /// @dev The lending asset with everybody a last sale can pay: the test
+    ///      Diamond is its own treasury.
+    function _allMoney() internal view returns (uint256) {
+        return ERC20(mockERC20).balanceOf(address(diamond)) + _vaultBal(lender, mockERC20)
+            + _vaultBal(lender2, mockERC20) + _vaultBal(taker, mockERC20);
+    }
+
     // ─── §6.4 / §6.6 A moved holder, and a flagged slot owner ───────────
 
     function _moveHolder() internal returns (address moved) {
@@ -695,8 +882,12 @@ contract LenderAdvanceTest is InstantMarketBase {
     // ─── §6.6 / §10.10 The fallback's in-kind split (design ruling 2) ───
 
     function _harness() internal {
+        if (harnessCut) return;
+        harnessCut = true;
         LenderSideHarnessFacet h = new LenderSideHarnessFacet();
-        bytes4[] memory sel = new bytes4[](10);
+        bytes4[] memory sel = new bytes4[](12);
+        sel[11] = h.harnessDefaulted.selector;
+        sel[10] = h.harnessRecordRate.selector;
         sel[0] = h.harnessRowInKind.selector;
         sel[1] = h.harnessSetFinalAmount.selector;
         sel[2] = h.harnessSettleInKind.selector;
@@ -723,13 +914,16 @@ contract LenderAdvanceTest is InstantMarketBase {
                 lenderPrincipalDue: 0,
                 treasuryPrincipalDue: 0,
                 active: true,
-                retryAttempted: false,
-                rateNum: rateNum,
-                rateDen: rateDen,
                 lenderBonusDue: 0
             })
         );
+        LenderSideHarnessFacet(address(diamond)).harnessRecordRate(loanId, mockCollateralERC20, rateNum, rateDen);
         LenderSideHarnessFacet(address(diamond)).harnessRowInKind(loanId, mockCollateralERC20, slice);
+    }
+
+    /// @dev The rate this loan's end in kind is divided at, as recorded.
+    function _rate() internal view returns (bool recorded, uint256 num, uint256 den) {
+        return LenderSideFacet(address(diamond)).getInKindRate(loanId, mockCollateralERC20);
     }
 
     /// @dev Before the one retry nothing is split: the row is recorded and
@@ -776,14 +970,15 @@ contract LenderAdvanceTest is InstantMarketBase {
         LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, taker);
         LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 2000 ether);
         (LibVaipakam.Advance memory a,) = _advance();
-        assertTrue(a.open, "nothing split while parked");
-        assertTrue(a.inKindRateRead, "the fallback's rate is fixed at its in-kind end");
-        _closeSnapshot(2, 1);
+        assertFalse(a.open, "the loan has ended, so the advance is closed");
+        assertEq(a.inKindSetAside, 0, "nothing split while parked");
+        assertEq(a.shortfall, owed, "all of it is stated as short until then");
+        _closeSnapshot();
 
         LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, address(0)); // released
         uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
         (a,) = _advance();
-        assertFalse(a.open, "split on arrival");
+        assertEq(a.shortfall, 0, "covered on arrival");
         assertEq(a.inKindSetAside, owed * 2, "at the fallback's 2 per 1, not the oracle's rate");
         assertEq(kept, 2000 ether - owed * 2);
     }
@@ -796,15 +991,16 @@ contract LenderAdvanceTest is InstantMarketBase {
         _fallback(0, 0, 2000 ether);
         LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, taker);
         LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 2000 ether);
-        _closeSnapshot(0, 0);
+        _closeSnapshot();
         LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, address(0));
         LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
-        (LibVaipakam.Advance memory a,) = _advance();
-        assertEq(a.inKindRateNum, 0, "still no price");
-        assertEq(a.inKindRateDen, 0, "still no price");
+        (bool recorded, uint256 num, uint256 den) = _rate();
+        assertTrue(recorded, "the record stands");
+        assertEq(num, 0, "still no price");
+        assertEq(den, 0, "still no price");
     }
 
-    function _closeSnapshot(uint256 rateNum, uint256 rateDen) internal {
+    function _closeSnapshot() internal {
         TestMutatorFacet(address(diamond)).setFallbackSnapshotRaw(
             loanId,
             LibVaipakam.FallbackSnapshot({
@@ -814,9 +1010,6 @@ contract LenderAdvanceTest is InstantMarketBase {
                 lenderPrincipalDue: 0,
                 treasuryPrincipalDue: 0,
                 active: false,
-                retryAttempted: true,
-                rateNum: rateNum,
-                rateDen: rateDen,
                 lenderBonusDue: 0
             })
         );
@@ -868,7 +1061,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(a.inKindSetAside, owed * 2, "collateral worth what is owed, at the fallback's 2 per 1");
         (, uint256 kept,) = ClaimViewFacet(address(diamond)).getClaimableAmount(loanId, true);
         assertEq(kept, row - owed * 2, "the holder keeps the rest of the row");
-        (,,,,, bool active,) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (,,,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertFalse(active, "the fallback record is retired");
     }
 
@@ -904,7 +1097,7 @@ contract LenderAdvanceTest is InstantMarketBase {
     /// @dev An emergency pause of either asset refuses a new advance.
     function test_refusedWhileAssetPaused() public {
         _open();
-        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, mockCollateralERC20));
         LenderAdvanceFacet(address(diamond)).takeAdvance(
@@ -962,7 +1155,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         _open();
         _take(300 ether);
         vm.warp(vm.getBlockTimestamp() + 20 days);
-        (uint256 earnedBefore,,,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
+        (uint256 earnedBefore,,,,,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
         assertGt(earnedBefore, 0, "the holder earned interest");
         _harness();
         LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
@@ -970,7 +1163,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         RepayFacet(address(diamond)).repayPartial(loanId, 10 ether);
         (LibVaipakam.Advance memory a,) = _advance();
         assertGt(a.setAside, 0, "the advance took the arrival");
-        (uint256 earnedAfter,,,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
+        (uint256 earnedAfter,,,,,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
         assertEq(earnedAfter, 0, "paid through the advance, nothing left parked");
     }
 
@@ -984,18 +1177,21 @@ contract LenderAdvanceTest is InstantMarketBase {
         LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, taker);
         uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
         (LibVaipakam.Advance memory a,) = _advance();
-        assertTrue(a.open, "still open while the leg is parked");
+        assertFalse(a.open, "the loan has ended, so the advance is closed");
+        assertGe(a.shortfall, 300 ether, "stated as short until the leg arrives");
         assertEq(a.inKindSetAside, 0, "nothing split before it arrives");
         assertEq(kept, 2000 ether);
-        assertTrue(a.inKindRateRead, "the default's rate is recorded when its claim is written");
-        uint256 den = a.inKindRateDen;
+        (bool recorded, uint256 num, uint256 den) = _rate();
+        assertTrue(recorded, "the default's rate is recorded when its claim is written");
 
         LenderSideHarnessFacet(address(diamond)).harnessParkLeg(loanId, address(0)); // released
         kept = LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
         (a,) = _advance();
-        assertFalse(a.open, "split on arrival");
+        assertGt(a.inKindSetAside, 0, "split on arrival");
         assertEq(a.inKindSetAside + kept, 2000 ether, "split once");
-        assertEq(a.inKindRateDen, den, "at the rate recorded at the default");
+        (, uint256 num2, uint256 den2) = _rate();
+        assertEq(den2, den, "at the rate recorded at the default");
+        assertEq(num2, num, "at the rate recorded at the default");
     }
 
     /// @dev A default that delivers the collateral directly (no fallback) is
@@ -1012,8 +1208,9 @@ contract LenderAdvanceTest is InstantMarketBase {
         uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
         (LibVaipakam.Advance memory a,) = _advance();
         assertFalse(a.open, "closed by the split");
-        assertGt(a.inKindRateDen, 0, "priced at the default");
-        uint256 expected = (owed * a.inKindRateNum + a.inKindRateDen - 1) / a.inKindRateDen;
+        (, uint256 num, uint256 den) = _rate();
+        assertGt(den, 0, "priced at the default");
+        uint256 expected = (owed * num + den - 1) / den;
         assertEq(a.inKindSetAside, expected, "collateral worth what is owed");
         assertEq(kept, 2000 ether - expected, "the holder keeps the rest");
         // The position read names what the claim is in, not only how much.
@@ -1044,8 +1241,9 @@ contract LenderAdvanceTest is InstantMarketBase {
             if (ok) {
                 sawSuccess = true;
                 (LibVaipakam.Advance memory a,) = _advance();
-                assertTrue(a.inKindRateRead, "read recorded");
-                assertGt(a.inKindRateDen, 0, "a completed step is priced");
+                (bool recorded,, uint256 den) = _rate();
+                assertTrue(recorded, "read recorded");
+                assertGt(den, 0, "a completed step is priced");
                 assertLt(a.inKindSetAside, 2000 ether, "never the whole slice while priced");
             } else {
                 sawRefusal = true; // reverted whole: nothing recorded
@@ -1061,7 +1259,8 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertEq(bytes4(ret2), LibPriceGuard.PriceReadOutOfGas.selector, "refused by name");
         vm.revertToState(snap2);
         (LibVaipakam.Advance memory after_,) = _advance();
-        assertFalse(after_.inKindRateRead, "nothing recorded");
+        (bool rec,,) = _rate();
+        assertFalse(rec, "nothing recorded");
         assertTrue(after_.open, "the advance stands");
     }
 
@@ -1081,8 +1280,10 @@ contract LenderAdvanceTest is InstantMarketBase {
         LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
     }
 
-    /// @dev A genuine "no price" answer is final: the advance takes the whole
-    ///      slice, as the rule says, and the read is not repeated.
+    /// @dev A loan priced at opening waits for its price (#5020). For a loan
+    ///      agreed as unpriced a genuine "no price" answer is final: the
+    ///      advance takes the whole slice, as the rule says, and the read is
+    ///      not repeated.
     function test_directInKindUnavailablePriceIsFinal() public {
         _open();
         _take(300 ether);
@@ -1093,10 +1294,17 @@ contract LenderAdvanceTest is InstantMarketBase {
             abi.encodeWithSelector(OracleFacet.getAssetPriceStatus.selector, mockCollateralERC20),
             abi.encode(OracleFacet.PriceStatus.Unavailable, uint256(0), uint8(0))
         );
+        vm.expectRevert(abi.encodeWithSelector(LibFallback.CloseOutPriceMissing.selector, mockCollateralERC20));
+        LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
+
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.collateralLiquidity = LibVaipakam.LiquidityStatus.Illiquid;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
         uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 2000 ether);
         (LibVaipakam.Advance memory a,) = _advance();
-        assertTrue(a.inKindRateRead, "recorded as read");
-        assertEq(a.inKindRateDen, 0, "no price");
+        (bool recorded,, uint256 den) = _rate();
+        assertTrue(recorded, "recorded as read");
+        assertEq(den, 0, "no price");
         assertEq(a.inKindSetAside, 2000 ether, "the whole slice");
         assertEq(kept, 0, "nothing for the holder");
     }
@@ -1164,17 +1372,30 @@ contract LenderAdvanceTest is InstantMarketBase {
     ///      is refused the advance, and the refusal read names it (§6.2:
     ///      neither party may be locked).
     function test_holderLockRefusesTheAdvance() public {
+        _holderLockRefusesTheAdvance(false);
+    }
+
+    /// @dev The same with the vault locked and the platform side not applied.
+    function test_holderLockRefusesTheAdvance_vaultLocked() public {
+        _holderLockRefusesTheAdvance(true);
+    }
+
+    function _holderLockRefusesTheAdvance(bool vaultLock) internal {
         _open();
-        vm.prank(lender);
-        LibTestPositionNFT.core(address(diamond)).lock();
-        bytes memory locked = abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, lender);
+        LibTestProtection.hold(address(diamond), lender, vaultLock);
+        bytes memory locked = abi.encodeWithSelector(
+            vaultLock
+                ? LibProtectedAccount.ProtectedVaultLocked.selector
+                : LibProtectedAccount.PositionNftsLocked.selector,
+            lender
+        );
         vm.prank(lender);
         vm.expectRevert(locked);
         LenderAdvanceFacet(address(diamond)).takeAdvance(
             tokenId, lender2, 0, 300 ether, ADVANCE_RATE, 0, uint64(vm.getBlockTimestamp() + 1 hours)
         );
         SaleExitVerdictFacet.SaleRefusal[] memory r =
-            LenderAdvanceFacet(address(diamond)).advanceRefusals(loanId, lender, 300 ether);
+            LenderAdvanceRuleFacet(address(diamond)).advanceRefusals(loanId, lender, 300 ether);
         bool named;
         for (uint256 i; i < r.length; ++i) {
             if (keccak256(r[i].reason) == keccak256(locked)) named = true;
@@ -1406,7 +1627,7 @@ contract LenderAdvanceTest is InstantMarketBase {
             }
         }
         assertTrue(locked, "the advance lock is named");
-        MetricsFacet.NFTPositionSummary memory sm = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        PositionWorthFacet.NFTPositionSummary memory sm = PositionWorthFacet(address(diamond)).getNFTPositionSummary(tokenId);
         assertTrue(sm.advanceOpen, "summary open");
         assertEq(sm.advanceOwed, w.advanceOwed, "summary owed");
     }
@@ -1420,7 +1641,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         PositionWorthFacet.PositionWorth memory w = _worth(tokenId);
         assertFalse(w.claimKnown, "unknown until split");
         assertEq(w.claimableNow.amount, 0, "never the whole row");
-        MetricsFacet.NFTPositionSummary memory sm = MetricsFacet(address(diamond)).getNFTPositionSummary(tokenId);
+        PositionWorthFacet.NFTPositionSummary memory sm = PositionWorthFacet(address(diamond)).getNFTPositionSummary(tokenId);
         assertTrue(sm.claimSplitPending, "summary says why");
         assertEq(sm.claimableAmount, 0, "summary never the whole row");
     }
@@ -1430,11 +1651,11 @@ contract LenderAdvanceTest is InstantMarketBase {
     function test_positionTokenRefusedAsDepositAndSlotAsset() public {
         _open();
         address record = VaipakamNFTFacet(address(diamond)).positionNFT();
+        LibTestPositionNFT.waitOutCooldown(address(diamond), tokenId);
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
         vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
-        VaultDepositoryFacet(address(diamond)).depositToVault(
-            uint8(LibVaipakam.AssetType.ERC721), record, tokenId, 1
-        );
+        vm.expectRevert(abi.encodeWithSelector(VaipakamNFTFacet.PositionToVault.selector, vault));
+        IERC721(record).safeTransferFrom(lender, vault, tokenId);
         vm.prank(lender);
         vm.expectRevert(IVaipakamErrors.PositionTokenNotAccepted.selector);
         VaultDepositoryFacet(address(diamond)).depositToVault(
@@ -1451,7 +1672,9 @@ contract LenderAdvanceTest is InstantMarketBase {
 
     function _ruleHarness() internal {
         AdvanceRuleHarnessFacet h = new AdvanceRuleHarnessFacet();
-        bytes4[] memory sel = new bytes4[](3);
+        bytes4[] memory sel = new bytes4[](5);
+        sel[3] = h.harnessSlotTerms.selector;
+        sel[4] = h.harnessHeldWaiting.selector;
         sel[0] = h.harnessAutoExtendLender.selector;
         sel[1] = h.harnessSlotLendUntil.selector;
         sel[2] = h.harnessSlotMinRate.selector;
@@ -1461,7 +1684,7 @@ contract LenderAdvanceTest is InstantMarketBase {
     }
 
     function _refusals(address slotOwner, uint256 amount) internal view returns (SaleExitVerdictFacet.SaleRefusal[] memory) {
-        return LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, slotOwner, 0, amount).refusals;
+        return LenderAdvanceRuleFacet(address(diamond)).previewAdvance(tokenId, lender, slotOwner, 0, amount).refusals;
     }
 
     /// @dev The reason `want` is among `rs`, encoded exactly.
@@ -1488,15 +1711,8 @@ contract LenderAdvanceTest is InstantMarketBase {
 
     function test_refusal_pairNotEligible() public {
         _open();
-        address[] memory paa = new address[](1);
-        paa[0] = mockERC20;
-        ConfigFacet(address(diamond)).setPaaAssets(paa);
-        // Off the blue-chip list and below the top liquidity tier.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSignature("getEffectiveLiquidityTier(address)", mockCollateralERC20),
-            abi.encode(uint8(1))
-        );
+        // The collateral drops to the second level.
+        LibTestAccessLevel.mock(address(diamond), mockCollateralERC20, LibVaipakam.RiskAccessLevel.BroadLiquid);
         assertTrue(
             _hasReason(
                 _refusals(lender2, 200 ether),
@@ -1529,6 +1745,33 @@ contract LenderAdvanceTest is InstantMarketBase {
         SaleExitVerdictFacet.SaleRefusal[] memory rs = _refusals(lender2, 200 ether);
         assertTrue(_hasSelector(rs, LenderAdvanceFacet.AdvanceLoanPastDue.selector));
         vm.expectPartialRevert(LenderAdvanceFacet.AdvanceLoanPastDue.selector);
+        _take(200 ether);
+    }
+
+    /// @notice No advance is given while the guard's record that a price source
+    ///         of the loan is silent stands, for the collateral and for the
+    ///         lending asset, ended or not. Once the record is gone it is.
+    function test_refusal_priceSourceSilent() public {
+        _open();
+        address guard = LibTestPriceGuard.guardOf(address(diamond));
+        address[2] memory assets = [mockCollateralERC20, mockERC20];
+        IPriceSilence.SilenceRecord memory rec;
+        rec.recordedAt = uint64(vm.getBlockTimestamp() - 1 days);
+        for (uint256 i; i < 4; ++i) {
+            address asset = assets[i % 2];
+            rec.ended = i > 1;
+            bytes memory read = abi.encodeWithSelector(IPriceSilence.silenceRecord.selector, asset);
+            vm.mockCall(guard, read, abi.encode(rec));
+            bytes memory want = abi.encodeWithSelector(
+                LenderAdvanceFacet.AdvancePriceSourceSilent.selector, loanId, asset, rec.recordedAt
+            );
+            assertTrue(_hasReason(_refusals(lender2, 200 ether), want), "the preview states it");
+            vm.expectRevert(want);
+            _take(200 ether);
+            IPriceSilence.SilenceRecord memory none;
+            vm.mockCall(guard, read, abi.encode(none));
+        }
+        assertEq(_refusals(lender2, 200 ether).length, 0, "open again");
         _take(200 ether);
     }
 
@@ -1594,6 +1837,108 @@ contract LenderAdvanceTest is InstantMarketBase {
         _take(200 ether);
     }
 
+    // ─── #4530 The slot's own terms ──────────────────────────────────────
+
+    uint32 internal constant LONG = 365;
+
+    /// @dev Set the funding slot's own terms: interest by time, longest term
+    ///      in days, LTV limit.
+    function _slotTerms(bool byTime, uint32 longestDays, uint16 maxLtvBps) internal {
+        AdvanceRuleHarnessFacet(address(diamond)).harnessSlotTerms(
+            lender2, mockERC20, mockCollateralERC20, 0, byTime, longestDays, maxLtvBps
+        );
+    }
+
+    /// @dev One basis point under the loan's LTV is refused by name, on the
+    ///      preview and on the advance; at the LTV the advance opens.
+    function test_slotLtvLimit_refusedAbove_opensAt() public {
+        _open();
+        _ruleHarness();
+        uint256 ltv = RiskFacet(address(diamond)).calculateLTV(loanId);
+        _slotTerms(true, LONG, uint16(ltv - 1));
+        bytes memory want = abi.encodeWithSelector(LenderAdvanceFacet.AdvanceLtvAboveSlot.selector, ltv, ltv - 1);
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want), "preview names it");
+        vm.expectRevert(want);
+        _take(200 ether);
+
+        _slotTerms(true, LONG, uint16(ltv));
+        assertEq(_refusals(lender2, 200 ether).length, 0);
+        assertGt(_take(200 ether), 0);
+    }
+
+    /// @dev A due date later than the slot's longest term from now is refused.
+    function test_slotLongestTerm_refusedPast() public {
+        _open();
+        _ruleHarness();
+        _slotTerms(true, 1, MAX_INIT_LTV_BPS);
+        (,, uint256 maturity,) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
+        bytes memory want = abi.encodeWithSelector(
+            LenderAdvanceFacet.AdvanceTermPastSlot.selector, maturity, vm.getBlockTimestamp() + 1 days
+        );
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    /// @dev A slot that lends for full-term interest only funds no advance.
+    function test_slotFullTermOnly_refused() public {
+        _open();
+        _ruleHarness();
+        _slotTerms(false, LONG, MAX_INIT_LTV_BPS);
+        bytes memory want = abi.encodeWithSelector(LibIntentFill.LenderIntentFullTermRequired.selector);
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    /// @dev Two of the slot's limits fail at once: the preview lists both, and
+    ///      the advance reverts with the first one the preview lists.
+    function test_twoLimitsFail_sameOrderOnBoth() public {
+        _open();
+        _ruleHarness();
+        _slotTerms(true, 1, 1);
+        SaleExitVerdictFacet.SaleRefusal[] memory rs = _refusals(lender2, 200 ether);
+        assertEq(rs.length, 2);
+        assertEq(bytes4(rs[0].reason), LenderAdvanceFacet.AdvanceTermPastSlot.selector);
+        assertEq(bytes4(rs[1].reason), LenderAdvanceFacet.AdvanceLtvAboveSlot.selector);
+        vm.expectRevert(rs[0].reason);
+        _take(200 ether);
+    }
+
+    /// @dev No advance opens while an earlier payment still waits for the
+    ///      position's holder in its payer's vault.
+    function test_paymentStillWaiting_refused() public {
+        _open();
+        _ruleHarness();
+        AdvanceRuleHarnessFacet(address(diamond)).harnessHeldWaiting(loanId, 1);
+        bytes memory want = abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, loanId, 1);
+        assertTrue(_hasReason(_refusals(lender2, 200 ether), want));
+        vm.expectRevert(want);
+        _take(200 ether);
+    }
+
+    /// @dev The advance states since when the lent money had waited: the same
+    ///      figure the slot's own read gives.
+    function test_advanceStatesHowLongTheMoneyWaited() public {
+        _open();
+        uint64 since = LendingBalanceFacet(address(diamond)).getSlotWaitingSince(
+            lender2, mockERC20, mockCollateralERC20, 0
+        );
+        assertGt(since, 0);
+        vm.recordLogs();
+        _take(200 ether);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        bool found;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != LenderAdvanceFacet.AdvanceTaken.selector) continue;
+            (,,,,,, uint64 waitingSince) =
+                abi.decode(logs[i].data, (uint8, address, uint256, uint256, uint256, uint256, uint64));
+            assertEq(waitingSince, since);
+            found = true;
+        }
+        assertTrue(found, "AdvanceTaken");
+    }
+
     function test_refusal_rateOutOfRange() public {
         _open();
         _ruleHarness();
@@ -1641,7 +1986,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         _open();
         uint256 amount = 200 ether;
         LenderAdvanceFacet.AdvancePreview memory p =
-            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+            LenderAdvanceRuleFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
         assertGt(p.fee, 0, "a fee is taken");
         vm.prank(lender);
         vm.expectRevert(
@@ -1678,11 +2023,12 @@ contract LenderAdvanceTest is InstantMarketBase {
 
         uint256 amount = 200 ether;
         LenderAdvanceFacet.AdvancePreview memory p =
-            LenderAdvanceFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
+            LenderAdvanceRuleFacet(address(diamond)).previewAdvance(tokenId, lender, lender2, 0, amount);
         assertEq(p.refusals.length, 0, "open");
         vm.expectEmit(true, true, true, true, address(diamond));
         emit LenderAdvanceFacet.AdvanceTaken(
-            loanId, lender, lender2, 0, mockERC20, amount, p.rateBps, p.fee, p.received
+            loanId, lender, lender2, 0, mockERC20, amount, p.rateBps, p.fee, p.received,
+            LendingBalanceFacet(address(diamond)).getSlotWaitingSince(lender2, mockERC20, mockCollateralERC20, 0)
         );
         _take(amount);
     }
@@ -1787,64 +2133,221 @@ contract LenderAdvanceTest is InstantMarketBase {
         IERC20(mockERC20).approve(address(diamond), type(uint256).max);
     }
 
-    /// @dev Codex #4405 r1 (1): a part repayment parks while an advance is
-    ///      open, the borrower then repays the rest, and the parked money
-    ///      arrives last. The final payment pays the advance at once but does
-    ///      not close it: the close waits, the parked payment pays the rest of
-    ///      the advance first when it arrives, and only then does it close.
-    ///      Nothing is written off and the holder gets only what is left.
-    function test_parkedPaymentPaysTheAdvanceBeforeItsEnd() public {
-        _open();
-        uint256 amount = 300 ether;
-        _take(amount);
+    /// @dev A part repayment of `amount` the lender's vault refuses: it waits
+    ///      in the payer's. Payments go through again afterwards.
+    function _partWaits(uint256 amount) internal returns (uint256 waiting) {
         _harness();
         LenderSideHarnessFacet(address(diamond)).harnessAllowPartial(loanId);
         _fundTaker(2000 ether);
-        vm.warp(vm.getBlockTimestamp() + 5 days);
-
         _refuseTakerPayments();
         vm.prank(taker);
-        RepayFacet(address(diamond)).repayPartial(loanId, 800 ether);
+        RepayFacet(address(diamond)).repayPartial(loanId, amount);
         (LibVaipakam.ParkedLeg memory leg, uint256 open) =
             SettlementLegFacet(address(diamond)).getParkedHeldLeg(loanId, taker);
-        assertEq(open, 1, "the part repayment parked");
-        assertGt(leg.amount, 0, "with its amount");
-        (LibVaipakam.Advance memory a,) = _advance();
-        assertEq(a.setAside, 0, "nothing reached the advance yet");
-
+        assertEq(open, 1, "the part repayment waits");
+        waiting = leg.amount;
+        assertGt(waiting, 0, "with its amount");
         _acceptTakerPayments();
-        vm.expectEmit(true, true, false, true, address(diamond));
-        emit LenderSideFacet.AdvanceEndWaitsForParked(loanId, lender2, 1);
+    }
+
+    function _releaseHeld() internal {
+        vm.prank(makeAddr("anyone"));
+        SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(loanId, taker);
+    }
+
+    function _held() internal view returns (uint256 amount) {
+        (, amount,,) = ClaimViewFacet(address(diamond)).getHeldForLender(loanId);
+    }
+
+    /// @dev What an advance has been set aside altogether, in the lending
+    ///      asset, wherever it sits.
+    function _allAside(LibVaipakam.Advance memory a) internal pure returns (uint256) {
+        return a.setAside + a.heldElsewhere;
+    }
+
+    /// @dev A part repayment waits while an advance is open, and the borrower
+    ///      repays the rest. The loan has ended, so the advance closes at once
+    ///      with what the final payment left unpaid stated as short, and the
+    ///      holder's claim is open; the waiting payment pays that shortfall
+    ///      first when it arrives, and only the rest is the holder's. The
+    ///      totals are those of both payments arriving together.
+    function test_waitingPaymentPaysTheStatedShortfallFirst() public {
+        _open();
+        uint256 amount = 300 ether;
+        _take(amount);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        uint256 waiting = _partWaits(800 ether);
+        (LibVaipakam.Advance memory a, uint256 interest) = _advance();
+        assertEq(a.setAside, 0, "nothing reached the advance yet");
+        uint256 owed = a.principalOwed + interest;
+
         vm.prank(taker);
         RepayFacet(address(diamond)).repayLoan(loanId);
         (a,) = _advance();
-        assertTrue(a.open, "the advance stays open while a payment is parked");
-        assertEq(a.endWaits, 1, "its cash end waits");
-        assertEq(a.shortfall, 0, "nothing written off on the final payment alone");
-        assertGt(a.setAside, 0, "the final payment paid the advance at once, so its interest stops on it");
-        uint256 owedAtFinal = a.principalOwed;
-        assertGt(owedAtFinal, 0, "the final payment alone left part of the advance owed");
+        assertFalse(a.open, "the loan has ended, and the advance with it");
+        uint256 atEnd = a.setAside;
+        assertGt(atEnd, 0, "the final payment paid the advance first");
+        assertGt(a.shortfall, 0, "it did not cover it");
+        assertEq(atEnd + a.shortfall, owed, "and the rest is stated");
+        assertEq(a.shortfallInterest, 0, "interest was paid first");
 
+        // Nothing in the claim is the holder's yet, and a payment waits.
+        vm.expectRevert(abi.encodeWithSelector(ClaimPartsFacet.ClaimPartsRefused.selector, loanId, mockERC20));
         vm.prank(lender);
-        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, loanId, 1));
         ClaimFacet(address(diamond)).claimAsLender(loanId);
 
-        vm.prank(makeAddr("anyone"));
-        SettlementLegFacet(address(diamond)).releaseParkedHeldLeg(loanId, taker);
+        // Time costs the advance nothing more once the loan has ended.
+        vm.warp(vm.getBlockTimestamp() + 40 days);
+        uint256 short = a.shortfall;
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LenderSideFacet.AdvancePaidFromPosition(loanId, mockERC20, 0, short, 0, 0);
+        _releaseHeld();
         (a,) = _advance();
-        assertFalse(a.open, "the end is booked by the last release");
-        assertEq(a.endWaits, 0, "no end waits any more");
-        assertEq(a.shortfall, 0, "the parked payment covered the advance");
-        assertGe(a.setAside, amount, "the advance was set aside in full first");
+        assertEq(a.shortfall, 0, "covered");
+        assertEq(_held(), waiting - short, "only the rest is the holder's");
 
+        uint256 before = _vaultBal(lender, mockERC20);
         uint256 slotBefore = _vaultBal(lender2, mockERC20);
-        LenderSideFacet(address(diamond)).payAdvance(loanId);
-        assertGt(_vaultBal(lender2, mockERC20) - slotBefore, amount, "the slot owner is paid in full");
-
-        uint256 holderBefore = _vaultBal(lender, mockERC20);
         vm.prank(lender);
         ClaimFacet(address(diamond)).claimAsLender(loanId);
-        assertGe(_vaultBal(lender, mockERC20), holderBefore, "the holder claims what is left");
+        assertGt(_vaultBal(lender2, mockERC20) - slotBefore, short, "the slot owner has it, less the cut");
+        assertEq(before - _vaultBal(lender, mockERC20), owed, "what was set aside, and nothing of the holder's");
+        // The lender side is done: the borrower's own claim closes the loan.
+        vm.prank(_loan(loanId).borrower);
+        ClaimFacet(address(diamond)).claimAsBorrower(loanId);
+        assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Settled), "nothing waits any more");
+    }
+
+    /// @dev The advance closed without covering its interest: the waiting
+    ///      payment pays the interest first, and the treasury's cut of that
+    ///      interest is taken as if it had been paid in time.
+    function test_waitingPaymentPaysShortInterestFirst() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        uint256 waiting = _partWaits(800 ether);
+        (LibVaipakam.Advance memory a, uint256 interest) = _advance();
+        uint256 principal = a.principalOwed;
+        LenderSideHarnessFacet(address(diamond)).harnessDefaulted(loanId);
+        LenderSideHarnessFacet(address(diamond)).harnessRowInKind(loanId, mockERC20, 0);
+        LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 0);
+        (a,) = _advance();
+        assertFalse(a.open);
+        assertEq(a.shortfall, principal + interest);
+        assertEq(a.shortfallInterest, interest);
+
+        vm.expectEmit(true, true, false, true, address(diamond));
+        emit LenderSideFacet.AdvancePaidFromPosition(loanId, mockERC20, interest, principal, 0, 0);
+        _releaseHeld();
+        (a,) = _advance();
+        assertEq(a.shortfall, 0);
+        assertEq(a.shortfallInterest, 0);
+        assertEq(a.interestPaid, interest);
+        assertEq(a.setAsideInterest, interest, "the part the treasury's cut is taken on");
+        assertEq(_held(), waiting - principal - interest);
+    }
+
+    /// @dev The loan ends in kind at a recorded rate with a payment waiting:
+    ///      the collateral covers what it is worth, the event states the rest
+    ///      as short, and the waiting payment covers exactly that.
+    function test_inKindEndWithAPaymentWaiting() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        uint256 waiting = _partWaits(800 ether);
+        (LibVaipakam.Advance memory a, uint256 interest) = _advance();
+        uint256 owed = a.principalOwed + interest;
+        _fallback(2, 1, 100 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessDefaulted(loanId);
+        uint256 kept = LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 100 ether);
+        (a,) = _advance();
+        assertEq(kept, 0, "the collateral pays the advance first");
+        assertEq(a.inKindSetAside, 100 ether);
+        assertFalse(a.open);
+        assertEq(a.shortfall, owed - 50 ether, "100 of collateral at 2 per 1 covers 50");
+
+        _closeSnapshot();
+        _releaseHeld();
+        (a,) = _advance();
+        assertEq(a.shortfall, 0, "the waiting payment covers the rest");
+        assertEq(_allAside(a), owed - 50 ether);
+        assertEq(_held(), waiting - (owed - 50 ether), "and the holder has what is left");
+    }
+
+    /// @dev The same with no price recorded: the whole slice settles the
+    ///      advance, so the waiting payment is the holder's whole.
+    function test_inKindEndWithoutAPrice_waitingPaymentIsTheHolders() public {
+        _open();
+        _take(300 ether);
+        uint256 waiting = _partWaits(800 ether);
+        _fallback(0, 0, 100 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessDefaulted(loanId);
+        LenderSideHarnessFacet(address(diamond)).harnessSettleInKind(loanId, 100 ether);
+        _closeSnapshot();
+        _releaseHeld();
+        (LibVaipakam.Advance memory a,) = _advance();
+        assertEq(a.inKindSetAside, 100 ether);
+        assertEq(_allAside(a), 0, "nothing more is owed to it");
+        assertEq(_held(), waiting);
+    }
+
+    /// @dev A loan still in the fallback has not ended: its claim row is only
+    ///      recorded, the advance stays open, and a payment that arrives
+    ///      meanwhile pays it as on any open loan, with nothing stated short.
+    function test_curedFallbackLeavesTheAdvanceOpen() public {
+        _open();
+        _take(300 ether);
+        uint256 waiting = _partWaits(100 ether);
+        _fallback(2, 1, 2000 ether);
+        LenderSideHarnessFacet(address(diamond)).harnessFallbackPending(loanId);
+        LenderSideHarnessFacet(address(diamond)).harnessSetFinalAmount(loanId, 1900 ether);
+        (LibVaipakam.Advance memory a, uint256 interest) = _advance();
+        uint256 owed = a.principalOwed + interest;
+        assertTrue(a.open, "not ended");
+        _releaseHeld();
+        (a, interest) = _advance();
+        assertTrue(a.open, "part paid, still open");
+        assertEq(a.principalOwed + interest, owed - waiting, "all of it paid the advance");
+        assertEq(a.shortfall, 0, "nothing written off");
+        assertEq(a.inKindSetAside, 0, "nothing split");
+    }
+
+    /// @dev The final payment itself waits. The advance closes at the loan's
+    ///      end with all of it stated short, and the payment covers it when
+    ///      it comes; a slot owner flagged meanwhile is paid only once clear.
+    function test_finalPaymentWaits_advanceClosesAndIsPaidOnArrival() public {
+        _open();
+        _take(300 ether);
+        vm.warp(vm.getBlockTimestamp() + 5 days);
+        _harness();
+        _fundTaker(2000 ether);
+        (LibVaipakam.Advance memory a, uint256 interest) = _advance();
+        uint256 owed = a.principalOwed + interest;
+        _refuseTakerPayments();
+        vm.prank(taker);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        _acceptTakerPayments();
+        assertGt(SettlementLegFacet(address(diamond)).getParkedLenderLeg(loanId).amount, 0, "it waits");
+        (a,) = _advance();
+        assertFalse(a.open, "the loan has ended");
+        assertEq(a.shortfall, owed, "all of it short until the payment comes");
+        assertEq(a.setAside, 0);
+
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(lender2, true);
+        vm.warp(vm.getBlockTimestamp() + 10 days);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+        (a,) = _advance();
+        assertEq(a.shortfall, 0, "covered on arrival, with no interest after the end");
+        assertEq(_allAside(a), owed, "kept for the flagged slot owner");
+        vm.expectRevert(abi.encodeWithSelector(LibAdvance.AdvancePayeeFlagged.selector, loanId, lender2));
+        LenderSideFacet(address(diamond)).payAdvance(loanId);
+        m.setFlagged(lender2, false);
+        LenderSideFacet(address(diamond)).payAdvance(loanId);
+        (a,) = _advance();
+        assertEq(_allAside(a), 0, "paid once clear");
     }
 
     /// @dev Codex #4405 r1 (2): an interest payment parks, then a seller
@@ -1867,6 +2370,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         assertGt(leg.interestNet, 0, "net of the yield fee");
 
         address seller = makeAddr("seller");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(seller); // a payment never creates it
         uint256 owed = leg.interestGross / 2;
         LenderSideHarnessFacet(address(diamond)).harnessSellerClaim(loanId, seller, owed);
 
@@ -1878,7 +2382,7 @@ contract LenderAdvanceTest is InstantMarketBase {
         uint256 toSeller = _vaultBal(seller, mockERC20);
         assertGt(toSeller, 0, "the seller is paid first");
         assertLe(toSeller, owed, "never more than the seller is owed");
-        (,,, LibVaipakam.SellerInterestClaim[] memory open) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
+        (,,, LibVaipakam.SellerInterestClaim[] memory open,,) = SellerClaimFacet(address(diamond)).getInterestLedger(loanId);
         assertEq(open.length, 0, "the claim is paid off");
         (, uint256 heldAfter,,) = ClaimViewFacet(address(diamond)).getHeldForLender(loanId);
         assertEq(heldAfter - heldBefore, arrived - toSeller, "the holder's store books only the rest");

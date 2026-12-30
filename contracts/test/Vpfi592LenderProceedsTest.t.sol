@@ -71,6 +71,9 @@ contract Vpfi592LenderProceedsTest is SetupTest {
     /// @dev Point `ownerOf(lenderTokenId)` at `owner_` and no-op the void NFT
     ///      cross-facet calls for the scaffolded (no real NFT) loan.
     function _mockLenderNft(address owner_) internal {
+        // The lender has a vault: a payment never makes one for its payee, it
+        // would wait in the payer's vault instead.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(owner_);
         LibTestPositionNFT.mockHolder(address(diamond), LENDER_TOKEN_ID, owner_);
         vm.mockCall(
             address(diamond),
@@ -134,7 +137,7 @@ contract Vpfi592LenderProceedsTest is SetupTest {
         // unstake reverts — the proceeds cannot be front-run out.
         vm.prank(storedLender);
         vm.expectRevert();
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(PRINCIPAL);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(PRINCIPAL, storedLender, PRINCIPAL);
 
         // The current holder claims → reservation released atomically, proceeds
         // paid out to the holder.
@@ -224,7 +227,7 @@ contract Vpfi592LenderProceedsTest is SetupTest {
 
         vm.prank(storedLender);
         vm.expectRevert();
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(1000);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(1000, storedLender, 1000);
 
         address newHolder = makeAddr("newInKindHolder");
         _mockLenderNft(newHolder);
@@ -361,7 +364,7 @@ contract Vpfi592LenderProceedsTest is SetupTest {
         // The stored borrower cannot front-run-unstake the reserved surplus.
         vm.prank(borrower);
         vm.expectRevert();
-        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(reserved);
+        VPFIDiscountFacet(address(diamond)).withdrawVPFIFromVault(reserved, borrower, reserved);
 
         // The current borrower-position holder (== `borrower` per the mock)
         // claims → reservation released atomically with the surplus payout.

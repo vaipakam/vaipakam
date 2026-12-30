@@ -4,6 +4,8 @@ pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibBatchCredit} from "./LibBatchCredit.sol";
+import {LibEncumbrance} from "./LibEncumbrance.sol";
+import {IReadyTrim} from "../interfaces/IReadyTrim.sol";
 
 /**
  * @title LibDepositoryLedger
@@ -32,10 +34,12 @@ import {LibBatchCredit} from "./LibBatchCredit.sol";
  *         or queued), and the owner spending free vault balance through
  *         another route (a vault-backed signed offer, the part of an
  *         auto-extension charge drawn beyond its reserve), which this ledger
- *         must cover. VPFI spent from the vault (an unstake, a
- *         fee paid in VPFI) is not debited here; those two routes are bounded
- *         by the vault's free balance, which every reservation lowers, and a
- *         stale VPFI figure can reach only the owner's own free VPFI.
+ *         must cover. An unstake is a depository withdraw, and a perk is an
+ *         owner's spend like any other. The two fees in the platform's token
+ *         the payer agreed to (the Full tariff, the notification fee) are not
+ *         refused by this ledger: each calls {capAtFree} after its payment,
+ *         so it never says more than what is left. A fee the platform takes out of
+ *         a loan's own money was never credited here and touches nothing here.
  *
  *         Written only through this library; storage is
  *         `LibVaipakam.Storage.depositoryHolding`, with the per-owner asset
@@ -67,9 +71,20 @@ library LibDepositoryLedger {
     ///         The first credit of `asset` for `user` also lists it in
     ///         `depositoryAssets`, so a deposited asset no loan or offer
     ///         names can still be found.
+    /// @dev    The one place an account's own balance rises. A Ready balance
+    ///         is lowered to what is recorded until now first
+    ///         (`ReadyBalanceFacet.trimReady`), so what a fee or a missing
+    ///         cover took from it never comes back with later money. Asked
+    ///         only where a Ready record was ever used for the token.
     function credit(address user, address asset, uint256 tokenId, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (tokenId == 0) {
+            LibVaipakam.ReadyAsset storage x = s.readyAsset[user][asset];
+            if (x.touched | x.epoch | x.pendingAskedAt != 0) {
+                IReadyTrim(address(this)).trimReady(user, asset);
+            }
+        }
         s.depositoryHolding[user][asset][tokenId] += amount;
         // "And withdraw": counted for the open batch's caller (#3745).
         LibBatchCredit.onCredit(user, asset, tokenId, amount);
@@ -114,5 +129,15 @@ library LibDepositoryLedger {
             m[tokenId] = h - amount;
         }
         LibBatchCredit.onDebit(user, asset, tokenId, amount);
+    }
+
+    /// @notice After a payment that this ledger does not refuse, lower the
+    ///         owner's holding of the ERC-20 `asset` to what is free in their
+    ///         vault, when it says more.
+    function capAtFree(address user, address asset) internal {
+        uint256 h = holding(user, asset, 0);
+        if (h == 0) return;
+        uint256 free = LibEncumbrance.vaultFree(user, true, asset, 0);
+        if (h > free) debit(user, asset, 0, h - free);
     }
 }

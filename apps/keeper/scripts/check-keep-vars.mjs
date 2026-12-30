@@ -7,8 +7,8 @@
  * truth for environment configuration: on deploy it DELETES every var that is
  * not in the file before setting the ones that are. So any value managed only
  * in the Cloudflare dashboard is wiped by an ordinary deploy — for the keeper
- * that is `HF_SCALE`, the `LIQ_*` confidence thresholds,
- * `SPLIT_MIN_IMPROVEMENT_BPS` and `PARTIAL_LIQ_MIN_HF_BPS`; for the agent,
+ * that is `HF_SCALE`, the `LIQ_*` confidence thresholds
+ * and `SPLIT_MIN_IMPROVEMENT_BPS`; for the agent,
  * `RECIPIENT_VALIDATING_TOKENS` and `OPENSEA_OFFERS_MAX_PAGES`. Losing them
  * reverts liquidation behaviour to defaults silently, at the moment it starts
  * mattering.

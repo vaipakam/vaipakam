@@ -26,7 +26,7 @@ Scope: a Base Sepolia fresh deployment wipes the old `BASE_SEPOLIA_DIAMOND_ADDRE
 
 All commands run from `contracts/`.
 
-> **Admin handover ordering.** Steps 1–11 run from the `PRIVATE_KEY` EOA because it needs `ADMIN_ROLE` / `ORACLE_ADMIN_ROLE` / `VAULT_ADMIN_ROLE` to land every `Configure*.s.sol`. Step 11.5 (*Hand over admin to timelock*) is **one-way** — after it runs, every `Configure*` invocation must be scheduled through the `TimelockController` (the standard wait, 7 days on a production chain). Always land the full config sweep and run smoke tests under the EOA first; hand over last.
+> **Admin handover ordering.** Steps 1–11 run from the `PRIVATE_KEY` EOA because it needs `ADMIN_ROLE` / `VAULT_ADMIN_ROLE` to land every `Configure*.s.sol`. Step 11.5 (*Hand over admin to timelock*) is **one-way** — after it runs, every `Configure*` invocation must be scheduled through the `TimelockController` (the standard wait, 7 days on a production chain). Always land the full config sweep and run smoke tests under the EOA first; hand over last.
 
 > **Address propagation.** As of the Track-B refactor, every `Deploy*.s.sol`
 > writes its outputs to `deployments/base-sepolia/addresses.json` and every
@@ -105,8 +105,8 @@ set what that phase checks.
 
 Phase 7a's swap failover replaces the legacy single-0x liquidation
 path with a registered chain of `ISwapAdapter` contracts. Production
-deploys four adapters per chain in priority order: ZeroEx → OneInch
-→ UniV3 → BalancerV2.
+deploys three adapters per chain in priority order: ZeroEx → OneInch
+→ UniV3.
 
 For testnet, Base Sepolia has no real 0x / 1inch deployment, so we
 register a `MockZeroExLegacyAdapter` that wraps the existing
@@ -127,9 +127,9 @@ cast send $BASE_SEPOLIA_DIAMOND_ADDRESS \
   --rpc-url $BASE_SEPOLIA_RPC_URL --private-key $DEPLOYER_PK
 ```
 
-For mainnet, deploy each of the four production adapters
+For mainnet, deploy each of the three production adapters
 (`ZeroExAggregatorAdapter` / `OneInchAggregatorAdapter` /
-`UniV3Adapter` / `BalancerV2Adapter`) with the chain-correct router
+`UniV3Adapter`) with the chain-correct router
 addresses, then `addSwapAdapter` each in order. **A diamond with
 zero adapters reverts every liquidation — this step blocks any
 `triggerLiquidation` / `triggerDefault` action.**
@@ -358,52 +358,10 @@ cast send $BASE_SEPOLIA_VPFI_TOKEN "setMinter(address)" $BASE_SEPOLIA_DIAMOND_AD
 
 ---
 
-## 4. Configure VPFI buy (Base only)
+## 4. (no step)
 
-> **DO NOT RUN THIS AS PART OF A DEPLOYMENT (#884).** Everything in this
-> section is retained history, not a step. Two separate reasons, and either
-> one is sufficient:
->
-> 1. **The launch posture is peg-UNSET.** `DiamondConfigSpell` deliberately
->    does not run `ConfigureVPFIBuy` unless an operator opts in for that run
->    (`--configure-vpfi-peg` on the deploy wrapper, or `CONFIGURE_VPFI_PEG=1`
->    — the literal `1`, nothing else). Invoking the script by hand, as the
->    command below does, walks straight around that gate and leaves the
->    deployment priced. With the peg set, the lender's yield-fee discount
->    becomes VPFI-payment-authoritative instead of a direct reduction — a
->    different product, not a tuning difference.
-> 2. **Most of what this section configures no longer exists.**
->    `VPFI_BUY_GLOBAL_CAP`, `VPFI_BUY_PER_WALLET_CAP` and `VPFI_BUY_ENABLED`
->    appear nowhere in `contracts/`; `getVPFIBuyConfig()` is not on any
->    facet; and `DeployVPFIBuyReceiver.s.sol` (§5) is deleted. They went with
->    the #687-A excision. `ConfigureVPFIBuy.s.sol` survives, but only as the
->    discount-price step — it reads `VPFI_BUY_WEI_PER_VPFI` and writes
->    `.vpfiDiscountWeiPerVpfi`. The name is a fossil.
->
-> The surrounding prose describing a buy path is retained as a record of the
-> original bring-up and is tracked as known excision residue; it is not a
-> description of anything the platform does now. For what the deploy actually
-> runs, follow [`DeploymentRunbook.md`](DeploymentRunbook.md).
-
-Populate `.env`: `VPFI_BUY_WEI_PER_VPFI=1000000000000000`, `VPFI_BUY_GLOBAL_CAP=2300000000000000000000000`, `VPFI_BUY_PER_WALLET_CAP=30000000000000000000000`, `VPFI_BUY_ENABLED=true`, `BASE_SEPOLIA_VPFI_DISCOUNT_ETH_PRICE_ASSET` (= WETH).
-
-The fixed-rate buy path follows `docs/FunctionalSpecs/TokenomicsTechSpec.md` §8 / §8a:
-buyers pay ETH, VPFI is delivered to the buyer's wallet, and any
-wallet-to-vault deposit is a separate explicit action. Do not run the
-buy smoke test until §7 has configured `LOCAL_EID=40245`; direct buys
-bucket the per-wallet cap under the Diamond's `localEid`.
-
-```bash
-forge script script/ConfigureVPFIBuy.s.sol \
-  --rpc-url $BASE_SEPOLIA_RPC_URL --broadcast
-```
-
-Verify:
-```bash
-cast call $BASE_SEPOLIA_DIAMOND_ADDRESS "getVPFIBuyConfig()(uint256,uint256,uint256,bool)" \
-  --rpc-url $BASE_SEPOLIA_RPC_URL
-# → (1e15, 2_300_000e18, 30_000e18, true)
-```
+A step that priced VPFI stood here. The platform sets no price for VPFI, so
+there is nothing to run.
 
 ---
 
@@ -612,7 +570,7 @@ cast send $BASE_SEPOLIA_DIAMOND_ADDRESS "closeDay()" \
 
 ## 11.5. Hand over admin to timelock (one-way)
 
-Only run after smoke tests (§11) pass. After this step, every admin setter — `OracleAdminFacet.*`, `VaultAdminFacet.*`, role grants, `OwnershipFacet.transferOwnership` — must be scheduled through the `TimelockController` with at least the delay `timelock.requiredDelay(...)` reports: the standard wait, since only the Diamond's unpause calls are on the restart list. (There is no `AdminFacet.setTreasury` since #3569: the treasury moves only by new vault code on the `VaultBeacon`, see [UpgradeSafety.md](UpgradeSafety.md), "Moving the treasury".)
+Only run after smoke tests (§11) pass. After this step, every admin setter — `OracleAdminFacet.*`, `VaultAdminFacet.*`, role grants, `OwnershipFacet.transferOwnership` — must be scheduled through the `TimelockController` with at least the delay `timelock.requiredDelay(...)` reports: the standard wait, since only the Diamond's unpause calls that name the pause in force are on the restart list. (There is no `AdminFacet.setTreasury` since #3569: the treasury moves only by new vault code on the `VaultBeacon`, see [UpgradeSafety.md](UpgradeSafety.md), "Moving the treasury".)
 
 Populate `.env`: `TIMELOCK_PROPOSER` (governance multi-sig address), `PAUSER_ADDRESS` (the Pauser multi-sig; it becomes the Timelock's independent canceller), `EMERGENCY_REVOKER_ADDRESS` (the governance multi-sig), `TIMELOCK_EXECUTOR=0x0000000000000000000000000000000000000000` (open execution after delay), `TIMELOCK_MIN_DELAY=172800` (48h, restarts and approved urgent fixes), `TIMELOCK_STANDARD_DELAY=604800` (7 days, everything else).
 

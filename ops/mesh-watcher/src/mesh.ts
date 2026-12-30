@@ -11,6 +11,7 @@
 import { pickChain, rotationOrder, type TickScope } from './rotation';
 import type { Abi, Address, PublicClient } from 'viem';
 import {
+  ADMIN_ABI,
   REPATRIATION_ABI,
   REWARD_RECONCILIATION_ABI,
   REWARD_AGGREGATOR_ABI,
@@ -410,6 +411,19 @@ export function backingSnapshotUnavailableGap(
   };
 }
 
+/** Build the gap for an unreadable count of sale venues. */
+export function saleVenuesUnavailableGap(chainId: number, err: unknown): CoverageGap {
+  const failure = classify(err, 'swapVenuesOn');
+  return {
+    chainId,
+    reason: 'view-unavailable',
+    source: 'own-sale-venues',
+    detail:
+      `swapVenuesOn() could not be read on chain ${chainId} — ${describeFailure(failure)}.\n\n` +
+      `How many sale venues are on is UNKNOWN this tick, so nothing here would say that the last one went off. Read it by hand, and refresh the AdminFacet or this Worker's ABI copy.`,
+  };
+}
+
 export function compositionUnavailableGap(
   chainId: number,
   err: unknown,
@@ -434,10 +448,10 @@ export async function readLocalLedger(target: ChainTarget): Promise<LocalRead> {
   // reservation that a single claim moves together.
   const block = await target.client.getBlock();
   const blockNumber = block.number;
-  // Seven views in ONE batch at that block ({@link readViews}). The first
-  // three are required; each of the other four is a NEWER facet's selector,
+  // Eight views in ONE batch at that block ({@link readViews}). The first
+  // three are required; each of the other five is a NEWER facet's selector,
   // so its own failure costs only the checks that need it (below).
-  const [custodyR, retirementR, governorR, compositionR, repatR, reconciliationR, backingR] =
+  const [custodyR, retirementR, governorR, compositionR, repatR, reconciliationR, backingR, venuesR] =
     await readViews(
       target.client,
       target.diamond,
@@ -449,6 +463,7 @@ export async function readLocalLedger(target: ChainTarget): Promise<LocalRead> {
         { functionName: 'getRepatriationPosition', abi: REPATRIATION_ABI },
         { functionName: 'getReconciliationTotals', abi: REWARD_RECONCILIATION_ABI },
         { functionName: 'getRecycleBackingSnapshotV2', abi: REWARD_CUSTODY_ABI },
+        { functionName: 'swapVenuesOn', abi: ADMIN_ABI },
       ],
       blockNumber,
     );
@@ -564,6 +579,17 @@ export async function readLocalLedger(target: ChainTarget): Promise<LocalRead> {
     viewGaps.push(backingSnapshotUnavailableGap(target.chainId, backingR!.error));
   }
 
+  // How many sale venues are on. UNKNOWN on any failure: a zero substitute
+  // would page that no sale can run, and silence would hide that nobody is
+  // counting.
+  let saleVenues: { on: bigint; registered: bigint } | undefined;
+  if (venuesR!.ok) {
+    const v = venuesR!.value as readonly [bigint, bigint];
+    saleVenues = { on: v[0], registered: v[1] };
+  } else {
+    viewGaps.push(saleVenuesUnavailableGap(target.chainId, venuesR!.error));
+  }
+
   return {
     ledger: {
     // The freshness brand is applied by `observeMesh` after validation —
@@ -582,6 +608,7 @@ export async function readLocalLedger(target: ChainTarget): Promise<LocalRead> {
     repatriatedOut,
     reattribution,
     backing,
+    saleVenues,
     observedAt: block.timestamp,
     },
     gaps: viewGaps,

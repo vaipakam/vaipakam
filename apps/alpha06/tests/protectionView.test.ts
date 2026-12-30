@@ -14,6 +14,7 @@ const snapshot = (): Parameters<typeof protectionView>[0] => ({
   backup: [backup, zeroAddress, 0n, false, 0n],
   pending: [0, 0n, 0n, 0n, 0n],
   claim: [false, 0, 0, 0n, zeroAddress, 0n, 0n, 0n, 0n],
+  dates:new Map([[2,[101n,110n]], [3,[102n,110n]], [4,[101n,110n]]]),
   movable: undefined,
 })
 test('whole days inside the read bounds, including non-day network boundaries', () => {
@@ -71,6 +72,10 @@ test('lock, recovery and application are distinct from scheduled changes', () =>
   assert.equal(protectionView(s).canEnableClaims, false)
   assert.equal(protectionView(s).state, 'Locked')
   assert.equal(protectionView(s).canApply, true)
+  s.now = 110n
+  assert.equal(protectionView(s).canApply,true)
+  s.now = 111n
+  assert.equal(protectionView(s).canApply,false)
   s.backup[3] = true
   assert.equal(protectionView(s).state, 'Recovered')
   s.account = backup
@@ -124,4 +129,12 @@ test('market access distinguishes a missing connection, a pending read and a ref
       assert.notEqual(labels[5], 'Refresh access', lang)
     }
   }
+})
+
+test('missing dates disable only the affected application', () => {
+  const s = snapshot()
+  s.now = 104n
+  s.pending = [172800, 101n, 0n, 102n, 0n]
+  s.dates.delete(2)
+  assert.deepEqual(protectionView(s).changes.map(c => [c.id, c.due]), [[2, false], [3, true]])
 })

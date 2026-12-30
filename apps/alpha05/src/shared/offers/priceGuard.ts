@@ -34,10 +34,12 @@ import type { Refusal } from '../eligibility/types';
 import { ASSET_ERC20 } from '../positions/model';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
 import type { Receipt } from '../receipt/types';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatUtc } from '../ui/format';
 import { readOfferDetail } from './offerDetail';
+import type { StoredOffer } from './acceptTerms';
+import { isSingle } from './offerCollateral';
 import { mayChangeOffer } from './reads';
 
 type Hex = `0x${string}`;
@@ -152,6 +154,12 @@ export interface GuardFacts {
   readAt: number;
 }
 
+/** Whether an offer can carry a guard: a loan of a token against one token.
+ *  A guard measures one rate, so an offer against several assets has none. */
+export function guardable(o: StoredOffer): boolean {
+  return o.assetType === ASSET_ERC20 && isSingle(o) && o.collateralAssetType === ASSET_ERC20;
+}
+
 export async function readGuardFacts(c: PublicClient, diamond: Hex, offerId: bigint, account: Hex): Promise<GuardFacts> {
   const d = await readOfferDetail(c, diamond, offerId);
   const [guard, paused, block, mayChange] = await Promise.all([
@@ -166,7 +174,7 @@ export async function readGuardFacts(c: PublicClient, diamond: Hex, offerId: big
     creator: offer?.creator ?? null,
     mayChange,
     open: d.kind === 'offer' ? d.state === 'open' : null,
-    erc20Pair: offer === null ? null : offer.assetType === ASSET_ERC20 && offer.collateralAssetType === ASSET_ERC20,
+    erc20Pair: offer === null ? null : guardable(offer),
     guard,
     paused,
     chainNow: Number(block.timestamp),
@@ -285,7 +293,7 @@ export function measureGuard(r: GuardReview, logs: readonly Log[], diamond: Hex,
   const { text, format } = copy;
   const label = r.bps === 0 ? text('priceGuard.legCleared') : format('priceGuard.legSet', { limit: bpsPercent(r.bps) });
   return [
-    guardRecorded(logs, diamond, r.facts.offerId, r.bps) ? { status: 'done', label } : { status: 'not-done', label, reason: text('priceGuard.legMissing') },
+    guardRecorded(logs, diamond, r.facts.offerId, r.bps) ? { status: 'done', label } : missing(label, text('priceGuard.legMissing')),
   ];
 }
 

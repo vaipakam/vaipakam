@@ -27,6 +27,11 @@
         "internalType": "enum ForcedSaleFacet.ForcedSaleKind"
       },
       {
+        "name": "slice",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
         "name": "quotedSell",
         "type": "uint256",
         "internalType": "uint256"
@@ -121,6 +126,16 @@
             "name": "fallbackDeferred",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "loanOpen",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "treasuryInterest",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }
@@ -140,6 +155,11 @@
         "name": "kind",
         "type": "uint8",
         "internalType": "enum ForcedSaleFacet.ForcedSaleKind"
+      },
+      {
+        "name": "slice",
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
         "name": "quotedSell",
@@ -236,6 +256,16 @@
             "name": "fallbackDeferred",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "loanOpen",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "treasuryInterest",
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }

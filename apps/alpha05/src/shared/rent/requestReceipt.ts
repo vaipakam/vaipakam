@@ -16,6 +16,7 @@ import { formatBps, formatSpan, formatUtc } from '../ui/format';
 import { listedNftName } from './listReceipt';
 import { requestCost, requestNeedsApproval, requestPromptCount, requestTokenNote, type RequestReview } from './requestReview';
 import { rentalRiskKey } from '../risk/keyRisks';
+import { renterRecordRow } from './renterRecord';
 
 type Hex = `0x${string}`;
 
@@ -50,6 +51,7 @@ export function requestReceipt(r: RequestReview, meta: TokenMetaMap | null, copy
     textRow('rent.rowGrace', format('rent.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),
     textRow('rent.rowLateFee', text('rent.lateFee'), true),
     textRow('rent.rowCollateral', text('rent.noCollateral'), true),
+    renterRecordRow(r.renterRecord, 'renter', copy),
     textRow('rent.rowPositions', text('rentRequest.positions'), false),
     d.expiresAt === 0n
       ? textRow('rentRequest.rowExpiry', text('request.expiryNever'), true)

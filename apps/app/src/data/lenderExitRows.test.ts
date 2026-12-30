@@ -130,7 +130,6 @@ describe('the verdict decides availability (#1841)', () => {
     ['NotNFTOwner', f.notHolder],
     ['KeeperAccessRequired', f.notHolder],
     ['InvalidSaleOffer', f.rental],
-    ['OffsetActiveOnLoan', o.listUnavailableOffsetPending],
     ['SaleLoanPastMaturity', copy.lenderExit.pastDue],
     ['SaleRelistCooldownActive', f.relistCooldown],
     ['SalePositionNotConsolidatable', f.heldVpfi],
@@ -138,7 +137,6 @@ describe('the verdict decides availability (#1841)', () => {
     ['SalePositionBelowSolvencyFloor', f.admissionBlocked],
     ['SaleLtvAboveAdmissionCap', f.admissionBlocked],
     ['SaleInheritsWeakerRiskTerms', f.admissionBlocked],
-    ['SaleInheritsWorseFeeTerms', f.admissionBlocked],
     ['SaleLegUnpriceable', f.admissionUnpriceable],
     ['SaleAdmissionCodeUnknown', f.admissionUnknown],
   ])('words %s', (error, text) => {

@@ -2,8 +2,10 @@
 pragma solidity ^0.8.29;
 
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
+import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {LibLaunchCrossChainReadiness} from "./LibLaunchCrossChainReadiness.sol";
+import {IOnChainVenue} from "../interfaces/IOnChainVenue.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {Strings} from "@openzeppelin/contracts/utils/Strings.sol";
 
@@ -27,6 +29,9 @@ interface ILaunchReadableDiamond {
     function getVPFIToken() external view returns (address);
     function getVaultBeacon() external view returns (address);
     function getRiskAccessUnlockCooldown() external view returns (uint64);
+    function getRiskAccessGateEnabled() external view returns (bool);
+    function assetRiskLevel(address asset) external view returns (uint8);
+    function isFeeRiseWaiting() external view returns (bool);
     function getFusionLimitOrderProtocol() external view returns (address);
     function getCollateralListingExecutor() external view returns (address);
     function hasRole(bytes32 role, address account) external view returns (bool);
@@ -144,6 +149,7 @@ interface ILaunchListingExecutor {
 interface ILaunchPriceGuard {
     function weth() external view returns (address);
     function feedRegistry() external view returns (address);
+    function sequencerFeed() external view returns (address);
     // forge-lint: disable-next-line(mixed-case-function)
     function PAD_DENOMINATOR() external view returns (address);
     // forge-lint: disable-next-line(mixed-case-function)
@@ -244,6 +250,25 @@ library LibLaunchReadiness {
         ///      runbook. The zero value is {KeeperSendIntent.Undeclared}, so
         ///      a launch that forgets to declare is NOT CHECKED, not met.
         KeeperSendIntent keeperSend;
+        /// @dev Whether payments that wait are looked after: a payment a
+        ///      token refused stays in the paying side's vault, recorded for
+        ///      whom it is owed to, until someone sends it on. Anyone may, but
+        ///      a main network launches only with the keeper doing it and the
+        ///      apps telling the party. Neither can be read from the chain, so
+        ///      this is the operator's declaration for the Governance Safe to
+        ///      review against the runbook. The zero value is
+        ///      {WaitingPaymentsIntent.Undeclared}: NOT CHECKED, not met.
+        WaitingPaymentsIntent waitingPayments;
+    }
+
+    /// @notice How a launch declares that payments a token refused are looked
+    ///         after. `Served`: the keeper's passes that send them on are
+    ///         armed for this network, and the apps tell the party that a
+    ///         payment waits. `NotServed`: either is missing.
+    enum WaitingPaymentsIntent {
+        Undeclared,
+        Served,
+        NotServed
     }
 
     /// @notice How a launch declares the keeper sends its confidence
@@ -313,18 +338,21 @@ library LibLaunchReadiness {
 
     /// @notice The price and route requirements, in the order {compose}
     ///         places them: the price feed, the swap route, the WETH quote
-    ///         route, the feed registry, then the confidence read reach.
+    ///         route, the feed registry, the confidence read reach, the
+    ///         sequencer uptime feed, then the access levels.
     /// @dev A group of its own only so that {LaunchGate} can host it in a
     ///      companion contract ({LaunchPriceChecks}), as it does the
     ///      cross-chain pair: the whole list in one contract exceeds EIP-170.
     ///      {check} reads it in-line, so the script and the gate read the
     ///      same rows in the same order.
-    function priceChecks(address diamond, Declared memory declared) internal view returns (Check[5] memory p) {
+    function priceChecks(address diamond, Declared memory declared) internal view returns (Check[7] memory p) {
         p[0] = _priceFeed(diamond, declared.weth);
         p[1] = _swapRoute(diamond);
         p[2] = _wethQuoteRoute(diamond);
         p[3] = _feedRegistry(diamond, declared.feedRegistry);
         p[4] = _readReach(diamond);
+        p[5] = _sequencerFeed(diamond);
+        p[6] = _accessLevels(diamond);
     }
 
     /// @notice The ONE list: the Diamond's own requirements read here, with
@@ -338,12 +366,12 @@ library LibLaunchReadiness {
     ///        {LibLaunchCrossChainReadiness.checks} returns them.
     /// @param price The price and route rows, as {priceChecks} returns them
     ///        ({LaunchGate} passes the ones its second companion read).
-    function compose(address diamond, Declared memory declared, Check[2] memory crossChain, Check[5] memory price)
+    function compose(address diamond, Declared memory declared, Check[2] memory crossChain, Check[7] memory price)
         internal
         view
         returns (Check[] memory checks)
     {
-        checks = new Check[](17);
+        checks = new Check[](21);
         checks[0] = _treasury(diamond);
         checks[1] = _sanctions(diamond);
         checks[2] = price[0];
@@ -361,6 +389,10 @@ library LibLaunchReadiness {
         checks[14] = _urgentRouteOff(diamond, declared.urgentApprovers);
         checks[15] = price[4];
         checks[16] = _keeperSend(declared.keeperSend);
+        checks[17] = _waitingPayments(declared.waitingPayments);
+        checks[18] = _noFeeRiseWaiting(diamond);
+        checks[19] = price[5];
+        checks[20] = price[6];
     }
 
     /// @notice Whether every check was answered and met.
@@ -430,6 +462,21 @@ library LibLaunchReadiness {
         }
     }
 
+    /// @dev A network opens at the fees it shows. An announced rise that has
+    ///      not applied yet would reach loans opened after its date, so the
+    ///      launch waits until it applies or is withdrawn. On a testnet the
+    ///      row states it and is met.
+    function _noFeeRiseWaiting(address diamond) private view returns (Check memory c) {
+        c.label = "no fee rise is waiting";
+        try ILaunchReadableDiamond(diamond).isFeeRiseWaiting() returns (bool waiting) {
+            c.checkable = true;
+            c.met = !waiting || TestnetChains.isTestnet(block.chainid);
+            c.detail = waiting ? "a fee rise is announced and not in force yet" : "every fee is in force";
+        } catch {
+            c.detail = "isFeeRiseWaiting() unreadable";
+        }
+    }
+
     /// @dev #4454 — the band and the probe slippage must keep a 0.05% pool's
     ///      whole reach within one pool's read bound
     ///      (`LibPoolRange.READ_CEILING`), or a confidence reading could stop
@@ -469,6 +516,22 @@ library LibLaunchReadiness {
         c.detail = intent == KeeperSendIntent.PrivateVaried
             ? "declared private, varied times"
             : "declared public: a mainnet needs private sends";
+    }
+
+    /// @dev Payments a token refused are sent on by the keeper and shown to
+    ///      the party. Declared, not read: see {Declared.waitingPayments}. A
+    ///      testnet is met with any declaration.
+    function _waitingPayments(WaitingPaymentsIntent intent) private view returns (Check memory c) {
+        c.label = "waiting payments looked after";
+        if (intent == WaitingPaymentsIntent.Undeclared) {
+            c.detail = "not declared";
+            return c;
+        }
+        c.checkable = true;
+        c.met = intent == WaitingPaymentsIntent.Served || TestnetChains.isTestnet(block.chainid);
+        c.detail = intent == WaitingPaymentsIntent.Served
+            ? "declared: the keeper sends them on, the apps say so"
+            : "declared not served: a mainnet needs the keeper passes and the apps' notice";
     }
 
     /// @dev #3431 — every vault pays or approves only the endpoints fixed in
@@ -991,28 +1054,41 @@ library LibLaunchReadiness {
 
     /// @dev A liquidation with no working swap adapter has nowhere to sell.
     ///      `addSwapAdapter` checks only for zero and duplicates, so a
-    ///      registration is counted only when it is enabled, has code, and
-    ///      answers `ISwapAdapter.adapterName()` with a non-empty string — an
-    ///      EOA or an unrelated contract registered by mistake is not a route.
+    ///      registration is counted only when it is on, has code, and answers
+    ///      `ISwapAdapter.adapterName()` with a non-empty string — an EOA or
+    ///      an unrelated contract registered by mistake is not a route.
+    ///
+    ///      One venue may be turned off in an incident, and an outside quote
+    ///      service may fail. So a mainnet needs two that are on, one of them
+    ///      selling with chain data alone ({IOnChainVenue}). A testnet needs
+    ///      one.
     function _swapRoute(address diamond) private view returns (Check memory c) {
         c.label = "swap route registered";
+        bool testnet = TestnetChains.isTestnet(block.chainid);
         try ILaunchReadableDiamond(diamond).getSwapAdapters() returns (address[] memory adapters) {
-            c.checkable = true;
+            uint256 on;
+            bool onChain;
             for (uint256 i; i < adapters.length; ++i) {
                 try ILaunchReadableDiamond(diamond).isSwapAdapterDisabled(adapters[i]) returns (bool disabled) {
-                    if (!disabled && _answersAdapterName(adapters[i])) {
-                        c.met = true;
-                        break;
-                    }
+                    if (disabled || !_answersAdapterName(adapters[i])) continue;
+                    ++on;
+                    onChain = onChain || _sellsWithoutOutsideQuote(adapters[i]);
                 } catch {
-                    c.checkable = false;
                     c.detail = "isSwapAdapterDisabled() unreadable";
                     return c;
                 }
             }
-            c.detail = c.met
-                ? "at least one enabled swap adapter answering adapterName()"
-                : "no enabled swap adapter that is a contract answering adapterName(): run the swap-adapters phase";
+            c.checkable = true;
+            c.met = testnet ? on != 0 : on > 1 && onChain;
+            c.detail = on == 0
+                ? "no swap adapter that is on and answers adapterName(): run the swap-adapters phase"
+                : string.concat(
+                    Strings.toString(on),
+                    " swap adapter(s) on, ",
+                    onChain ? "one or more" : "none",
+                    " selling without an outside quote service",
+                    testnet ? "" : " (a mainnet needs two on, one of them such)"
+                );
         } catch {
             c.detail = "getSwapAdapters() unreadable";
         }
@@ -1073,6 +1149,76 @@ library LibLaunchReadiness {
         c.detail = listed
             ? "the quote-asset list names assets besides WETH, but the Diamond prices none of them now (no feed for it in the feed registry, a stale or distrusted round, or unreadable decimals), and the tier search skips a quote it cannot price, so WETH would resolve to liquidity tier 0: wire the quote's price feed in the configure phase"
             : "the quote-asset list names no asset besides WETH, so WETH would resolve to liquidity tier 0: run the configure phase with a stable quote (<CHAIN>_PAA_QUOTE_ASSETS)";
+    }
+
+    /// @dev PRC-529, PRC-661 — a mainnet opens with the access levels on, and
+    ///      with WETH and at least one other quote asset in the first level.
+    ///      The first level follows each asset's measured, confirmed tier and
+    ///      names no asset, so a network whose readings have not run yet
+    ///      would open with nothing a new account may borrow or pledge. The
+    ///      level is asked of the Diamond's own rule, never worked out here.
+    ///      A testnet reports the same facts and is met.
+    function _accessLevels(address diamond) private view returns (Check memory c) {
+        c.label = "access levels on, first level open";
+        ILaunchReadableDiamond d = ILaunchReadableDiamond(diamond);
+        try d.getRiskAccessGateEnabled() returns (bool on) {
+            if (!on) {
+                return _levelVerdict(c, false, "the access levels are off (setRiskAccessGateEnabled)");
+            }
+        } catch {
+            c.detail = "getRiskAccessGateEnabled() unreadable";
+            return c;
+        }
+        (bool found, address weth) = _guardWeth(diamond);
+        if (!found) {
+            c.detail = "the Diamond's price guard or its WETH is unreadable (getPriceGuard)";
+            return c;
+        }
+        (bool answered, bool first) = _inFirstLevel(d, weth);
+        if (!answered) {
+            c.detail = "assetRiskLevel() unreadable";
+            return c;
+        }
+        if (!first) return _levelVerdict(c, false, "WETH is not in the first level: its readings have not confirmed the tier yet");
+        address[] memory quotes;
+        try d.getPaaAssets() returns (address[] memory q) {
+            quotes = q;
+        } catch {
+            c.detail = "getPaaAssets() unreadable";
+            return c;
+        }
+        for (uint256 i; i < quotes.length; ++i) {
+            if (quotes[i] == address(0) || quotes[i] == weth) continue;
+            (answered, first) = _inFirstLevel(d, quotes[i]);
+            if (!answered) {
+                c.detail = "assetRiskLevel() unreadable";
+                return c;
+            }
+            if (first) {
+                return _levelVerdict(
+                    c, true, "the access levels are on; WETH and a quote asset are in the first level"
+                );
+            }
+        }
+        return _levelVerdict(
+            c, false, "no quote asset besides WETH is in the first level: their readings have not confirmed the tier yet"
+        );
+    }
+
+    /// @dev {_accessLevels}'s answer, once the chain gave one.
+    function _levelVerdict(Check memory c, bool met, string memory detail) private view returns (Check memory) {
+        c.checkable = true;
+        c.met = met || TestnetChains.isTestnet(block.chainid);
+        c.detail = detail;
+        return c;
+    }
+
+    /// @dev Whether the Diamond admits `asset` to the first level. A read
+    ///      that fails is no answer, which leaves the row NOT CHECKED.
+    function _inFirstLevel(ILaunchReadableDiamond d, address asset) private view returns (bool answered, bool first) {
+        try d.assetRiskLevel(asset) returns (uint8 level) {
+            return (true, level == uint8(LibVaipakam.RiskAccessLevel.BlueChipOnly));
+        } catch {}
     }
 
     /// @dev #2880 — every asset but WETH is priced through the chain's feed
@@ -1140,6 +1286,56 @@ library LibLaunchReadiness {
         }
     }
 
+    /// @notice The published L2 sequencer uptime feed of `chainId`, and
+    ///         whether that is known: zero for a main network with no
+    ///         sequencer. An unlisted chain is not known.
+    /// @dev    The published addresses are the feed's proxies on Arbitrum One,
+    ///         Base and OP Mainnet; the fork test reads each on its network.
+    function publishedSequencerFeed(uint256 chainId) internal pure returns (bool known, address feed) {
+        if (chainId == 42161) return (true, 0xFdB631F5EE196F0ed6FAa767959853A9F217697D);
+        if (chainId == 8453) return (true, 0xBCF85224fc0756B9Fa45aA7892530B47e10b6433);
+        if (chainId == 10) return (true, 0x371EAD81c9102C9BF4874A9075FFFf170F2Ee389);
+        // Ethereum, BNB Chain and Polygon PoS have no sequencer.
+        known = chainId == 1 || chainId == 56 || chainId == 137;
+    }
+
+    /// @dev PRC-135: a network with a sequencer launches only with its
+    ///      published uptime feed in the price guard, and one without launches
+    ///      with none. Whether that feed says up now is the price row's
+    ///      question. A testnet may run any feed, or none, and is reported.
+    function _sequencerFeed(address diamond) private view returns (Check memory c) {
+        c.label = "sequencer uptime feed is the published one";
+        address feed;
+        try ILaunchReadableDiamond(diamond).getPriceGuard() returns (address g) {
+            try ILaunchPriceGuard(g).sequencerFeed() returns (address f) {
+                feed = f;
+            } catch {
+                c.detail = "the price guard's sequencerFeed() is unreadable";
+                return c;
+            }
+        } catch {
+            c.detail = "the Diamond's price guard is unreadable (getPriceGuard)";
+            return c;
+        }
+        if (TestnetChains.isTestnet(block.chainid)) {
+            (c.checkable, c.met) = (true, true);
+            c.detail = feed == address(0) ? "a testnet with no feed set" : "a testnet with a feed set";
+            return c;
+        }
+        (bool known, address published) = publishedSequencerFeed(block.chainid);
+        if (!known) {
+            c.detail = "no published answer is listed for this chain id: add it to publishedSequencerFeed";
+            return c;
+        }
+        c.checkable = true;
+        c.met = feed == published;
+        c.detail = c.met
+            ? (published == address(0) ? "none, and this network has no sequencer" : "the price guard reads it")
+            : published == address(0)
+                ? "this network has no sequencer, but the price guard reads a feed (its SequencerFeed entry)"
+                : "the price guard reads another feed, or none (its SequencerFeed entry)";
+    }
+
     /// @dev #3272 — the price guard's feed registry and the two keys its
     ///      price read asks the registry under: the predominant denominator
     ///      (the numeraire's own on retail) and the ETH denominator of the
@@ -1193,6 +1389,14 @@ library LibLaunchReadiness {
         if (!ok) return false;
         (bool wellFormed, uint256 len) = dynamicLength(ret, false);
         return wellFormed && len != 0;
+    }
+
+    /// @dev Whether `adapter` states that it needs no outside quote service.
+    ///      No answer, or any other answer, is "it needs one".
+    function _sellsWithoutOutsideQuote(address adapter) private view returns (bool) {
+        (bool ok, bytes memory ret) =
+            adapter.staticcall{gas: PROBE_GAS}(abi.encodeCall(IOnChainVenue.sellsWithoutOutsideQuote, ()));
+        return ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1;
     }
 
     /// @dev Whether `oracle` answers `question(subject)` with exactly one

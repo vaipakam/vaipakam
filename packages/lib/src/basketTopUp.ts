@@ -47,7 +47,7 @@ export interface TopUpBounds {
 export interface TopUpLeg {
   asset: string;
   amount: bigint;
-  /** Whether the protocol prices this asset (`checkLiquidity` = Liquid);
+  /** Whether the protocol prices this asset (`liquidityAnswer`);
    *  null when the read failed. Only a priced leg can hold a reserve. */
   priced: boolean | null;
 }

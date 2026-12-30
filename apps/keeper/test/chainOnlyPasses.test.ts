@@ -47,6 +47,7 @@ function armedEnv(uses: string[]): WorkerEnv {
   for (const k of [
     'KEEPER_ENABLED',
     'GRACE_DEFAULT_ENABLED',
+    'GRACE_SETTLE_IN_KIND_ENABLED',
     'PERIODIC_SETTLE_ENABLED',
     'EXIT_RUNNER_ENABLED',
     'AUTO_EXTEND_ENABLED',

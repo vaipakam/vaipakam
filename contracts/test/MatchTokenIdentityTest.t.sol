@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -128,22 +129,43 @@ contract MatchTokenIdentityTest is SetupTest {
         p.fillMode = LibVaipakam.FillMode.Partial;
     }
 
-    function test_rentalOfAnotherLentTokenIsRefused() public {
+    /// @dev A match lends ERC-20 tokens only: a pair of rental offers that
+    ///      agree on everything is refused by the preview and by the match,
+    ///      and each side keeps what it has.
+    function test_rentalPair_ERC1155_refused() public {
+        ERC1155Mock units = new ERC1155Mock();
+        units.mint(lender, 7, 10);
+        vm.prank(lender);
+        units.setApprovalForAll(address(diamond), true);
+        LibVaipakam.CreateOfferParams memory p = _rentalParams(LibVaipakam.OfferType.Lender, 7);
+        p.lendingAsset = address(units);
+        p.assetType = LibVaipakam.AssetType.ERC1155;
+        p.quantity = 5;
+        _assertRentalPairRefused(p);
+        assertEq(units.balanceOf(lender, 7), 5);
+    }
+
+    function test_rentalPair_ERC721_refused() public {
         nft.mint(lender, 7);
-        nft.mint(lender, 8);
         vm.prank(lender);
         nft.setApprovalForAll(address(diamond), true);
+        _assertRentalPairRefused(_rentalParams(LibVaipakam.OfferType.Lender, 7));
+    }
 
+    function _assertRentalPairRefused(LibVaipakam.CreateOfferParams memory p) internal {
         vm.prank(lender);
-        uint256 lenderOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
-            _rentalParams(LibVaipakam.OfferType.Lender, 7), type(uint64).max
-        );
+        uint256 lenderOffer = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        p.offerType = LibVaipakam.OfferType.Borrower;
         vm.prank(borrower);
-        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), 
-            _rentalParams(LibVaipakam.OfferType.Borrower, 8), type(uint64).max
-        );
+        uint256 borrowerOffer = LibTestOfferPost.poster().createOffer(address(diamond), p, type(uint64).max);
+        assertEq(uint8(_code(lenderOffer, borrowerOffer)), uint8(LibOfferMatch.MatchError.RentalNotMatchable));
 
-        assertEq(uint8(_code(lenderOffer, borrowerOffer)), uint8(LibOfferMatch.MatchError.AssetMismatch));
+        vm.warp(vm.getBlockTimestamp() + ConfigFacet(address(diamond)).getMinTermsAgeSec());
+        vm.roll(block.number + 1);
+        uint256 rent = IERC20(mockERC20).balanceOf(borrower);
+        vm.expectRevert(LibOfferMatchExecute.RentalNotMatchable.selector);
+        OfferMatchFacet(address(diamond)).matchOffers(lenderOffer, borrowerOffer);
+        assertEq(IERC20(mockERC20).balanceOf(borrower), rent);
     }
 
     // ── The executed match refuses it too ───────────────────────────────────

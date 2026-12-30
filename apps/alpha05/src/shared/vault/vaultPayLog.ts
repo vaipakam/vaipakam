@@ -10,7 +10,7 @@ import { parseEventLogs, type Abi, type Log } from 'viem';
 import { AddCollateralFacetABI, VaultRepayFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess } from '../copy/useCopy';
 import type { AnchoredReader } from '../tx/anchored';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { formatUtc } from '../ui/format';
 
 type Hex = `0x${string}`;
@@ -55,14 +55,14 @@ export function addedFromVault(logs: readonly Log[], diamond: Hex, loanId: bigin
  * figure outside the two is stated as not known to be right.
  */
 export async function repaidFromVaultLeg(
-  p: { logs: readonly Log[]; diamond: Hex; loanId: bigint; payer: Hex; repaid: boolean; low: bigint; high: bigint; by: bigint },
+  p: { logs: readonly Log[]; diamond: Hex; loanId: bigint; payer: Hex; low: bigint; high: bigint; by: bigint },
   at: AnchoredReader,
   say: { amount: (v: bigint) => string; exact: (v: bigint) => string },
   copy: Pick<CopyAccess, 'text' | 'format'>,
 ): Promise<LegOutcome> {
   const { text, format } = copy;
   const paid = repaidFromVault(p.logs, p.diamond, p.loanId, p.payer)?.amount ?? null;
-  if (paid === null) return { status: p.repaid ? 'unknown' : 'not-done', label: text('vaultPay.legPaidUnread'), reason: text('vaultPay.paidUnread') };
+  if (paid === null) return missing(text('vaultPay.legPaidUnread'), text('vaultPay.paidUnread'));
   const label = format('vaultPay.legPaid', { amount: say.amount(paid) });
   if (paid >= p.low && paid <= p.high) return { status: 'done', label };
   const confirmedAt = paid > p.high ? await at.read((c, b) => c.getBlock({ ...b })).then((x) => x.timestamp, () => null) : null;

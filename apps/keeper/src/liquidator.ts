@@ -39,33 +39,34 @@
 
 import { turnsOf } from './itemTurns';
 import { type Abi, type Address } from 'viem';
+import { basketUnreadReason } from './basketGuard';
+import { LoanSkips } from './loanSkips';
+import { observeSaleHolds } from './saleHold';
+import { basketRoutes } from './basketSale';
+import { reportScan } from './stepStatus';
+import { summarizeFailure } from '@vaipakam/lib/errorDescription';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
-import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
+import { MetricsFacetABI } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
-import { batchedRead } from './batchRead';
+import { UnreadThisRun } from './batchRead';
+import { answeredAsBasket, pageAsCloseOut } from './closeOutRead';
 import { HF_LIQUIDATION_THRESHOLD } from './hfLine';
 import { getChainConfigs } from './env';
 import { resolveSenderPool } from './senderPool';
 import { readCutoffMs, runIndex } from './runWindow';
 import { pagedWalk } from './rotate';
 import { liquidationSender, maybeAutonomousLiquidate, passIsArmed, resetKeeperDedupe, subStepArmed } from './keeper';
-import { runMatchAvailability } from './matchAvailabilityPass';
 import { recordHfBandNotifications, type HfReading } from './hfBandNotifications';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { readClient } from './providers';
 
 const METRICS_ABI: Abi = MetricsFacetABI as Abi;
-const RISK_ABI: Abi = RiskFacetABI as Abi;
 
 /** Every tick: autonomous liquidation is protocol safety. */
 export const PASS_CADENCE_SEC = 60;
 /** Pagination size for `getActiveLoansPaginated`. */
 const SCAN_PAGE = 200n;
-/** Multicall batch size for `calculateHealthFactor` reads — keeps each
- *  HTTP body bounded while still folding a busy book into a handful of
- *  RPC roundtrips. */
-const HF_MULTICALL_CHUNK = 100;
 /** Default cap on `triggerLiquidation` submissions per tick per chain —
  *  bounds the keeper's gas spend so a sudden cluster of underwater loans
  *  can't burn the whole allowance in one cron pass. #4783: the operator may
@@ -168,10 +169,12 @@ export async function runLiquidator(env: Env, tick: PassTick): Promise<void> {
   // chain after it. Each chain has its own RPC and its own nonce lane.
   const bandQueue: { chain: ChainConfig; scan: ChainScan }[] = [];
   const run = runIndex(tick, PASS_CADENCE_SEC * 1000);
+  // One line a run, not one per chain or loan.
+  const basketServicing = subStepArmed(env, 'liquidator', 'basket liquidation', 'BASKET_SERVICING_ENABLED');
   await Promise.all(
     getChainConfigs(env).map(async (chain) => {
       try {
-        const scan = await liquidatePassForChain(env, chain, tick.deadlineMs, run);
+        const scan = await liquidatePassForChain(env, chain, tick.deadlineMs, run, basketServicing);
         bandQueue.push({ chain, scan });
       } catch (err) {
         console.error(
@@ -180,28 +183,25 @@ export async function runLiquidator(env: Env, tick: PassTick): Promise<void> {
       }
     }),
   );
+  // #4537: the basket liquidation's own public row, from a scan that got
+  // through the book, off the liquidation path like the bands.
+  const observedAt = Math.floor(Date.now() / 1000);
+  await Promise.all(
+    bandQueue
+      .filter(({ chain, scan }) => scan.complete && chain.diamond)
+      .map(({ chain }) => reportScan(env.DB, chain.id, chain.diamond as string, 'basket liquidation', observedAt, basketServicing, null, 60)),
+  );
   for (const { chain, scan } of bandQueue) {
     await hfBandPass(env, chain, scan.readings);
-  }
-  // Third phase (#4142), read-only and off the liquidation path like the band
-  // pass: the internal match availability look, at each chain's scan block.
-  if (bandQueue.length > 0 && subStepArmed(env, 'liquidator', 'match-availability', 'MATCH_AVAILABILITY_ENABLED')) {
-    await Promise.all(
-      bandQueue.map(({ chain, scan }) =>
-        scan.block === null
-          ? Promise.resolve()
-          : runMatchAvailability(env, chain, scan.readings, scan.block, tick.deadlineMs),
-      ),
-    );
   }
 }
 
 /** What one chain's scan leaves for the second phase: every successful HF
- *  reading, and the block the scan was pinned to (null when it could not be
- *  read), at which the match availability look (#4142) reads. */
+ *  reading. */
 interface ChainScan {
   readings: HfReading[];
-  block: bigint | null;
+  /** Whether the whole active list was read. */
+  complete: boolean;
 }
 
 /** Scan + submit for one chain. Returns EVERY successful HF reading
@@ -217,6 +217,8 @@ async function liquidatePassForChain(
   deadlineMs: number,
   /** This run's index ({@link runIndex}), which picks the page the scan starts at. */
   run = 0,
+  /** Whether this keeper serves basket loans (`BASKET_SERVICING_ENABLED`). */
+  basketServicing = false,
 ): Promise<ChainScan> {
   // The scan stops here, leaving the liquidations it found time to be sent
   // (#2572 r5, `runWindow.ts` rule 3). A scan cut short acts on what it read
@@ -246,7 +248,7 @@ async function liquidatePassForChain(
     console.error(
       `[keeper] liquidator chain=${chain.name} getBlockNumber failed: ${redactedError(err, { stack: false }).slice(0, 200)}`,
     );
-    return { readings: [], block: null };
+    return { readings: [], complete: false };
   }
 
   let total: bigint;
@@ -261,7 +263,7 @@ async function liquidatePassForChain(
     console.error(
       `[keeper] liquidator chain=${chain.name} getActiveLoansCount failed: ${redactedError(err, { stack: false }).slice(0, 200)}`,
     );
-    return { readings: [], block: pinnedBlock };
+    return { readings: [], complete: false };
   }
   if (total === 0n) {
     // A healthy chain with nothing to do STILL emits completion (Codex #1924
@@ -273,7 +275,7 @@ async function liquidatePassForChain(
     // No active loan, so nothing remembered can still be active.
     knownIlliquidLoans(chain.id, diamond).clear();
     logScanComplete(chain, 0, 0, 0, 0);
-    return { readings: [], block: pinnedBlock };
+    return { readings: [], complete: true };
   }
 
   // Page the loan-id list.
@@ -329,13 +331,13 @@ async function liquidatePassForChain(
   }
   if (ids.length === 0) {
     if (pagesComplete) logScanComplete(chain, 0, 0, 0, 0);
-    return { readings: [], block: pinnedBlock };
+    return { readings: [], complete: pagesComplete };
   }
   const candidates = ids.filter((id) => !illiquid.has(id));
 
-  // Batch-read HF via Multicall3 (deployed at the canonical address on
-  // every viem-known chain), through the keeper's one batched reader, which
-  // falls back to serial reads when the aggregate call itself is rejected.
+  // Every health factor is read as a liquidation would read it
+  // (`closeOutRead.ts`), so a loan is not passed over while its price rests
+  // on one source and a liquidation of it can go ahead.
   //
   // EVERY successful reading is kept (`readings`), not just the
   // liquidatable subset: the HF-band inbox pass (#1213 PR 2b) reuses
@@ -355,56 +357,76 @@ async function liquidatePassForChain(
   // loan went unevaluated, and the completion marker must not claim the chain
   // was scanned (Codex #1924 r19).
   let unevaluated = 0;
+  // #4537 D1: basket skips are kept through the run and alerted once at its end.
+  const skips = new LoanSkips('liquidator', chain.id);
   // Read illiquid at the scan's block but not yet known to be so at finality.
   const seenIlliquid: bigint[] = [];
-  for (let i = 0; i < candidates.length; i += HF_MULTICALL_CHUNK) {
-    if (Date.now() >= readCutoff) {
-      // Unread rather than failed, so not counted as unevaluated; the scan
-      // is simply not complete, and the moving walk start reaches them later.
-      pagesComplete = false;
-      console.log(
-        `[keeper] liquidator chain=${chain.name} read cutoff reached during HF reads; ${candidates.length - i} loan(s) left for the next run`,
-      );
-      break;
+  // `pageAsCloseOut` owns the page size and what a page that failed becomes.
+  const results = await pageAsCloseOut(
+    client,
+    diamond,
+    candidates.map((id) => ({ id, kind: 'HealthFactor' })),
+    `liquidator chain=${chain.name} health factors`,
+    pinnedBlock,
+    readCutoff,
+  );
+  let left = 0;
+  candidates.forEach((id, j) => {
+    const r = results[j]!;
+    const basket = answeredAsBasket(r);
+    if (r.status === 'success' && typeof r.result === 'bigint') {
+      readings.push(basket ? { id, hf: r.result, basket } : { id, hf: r.result });
+      return;
     }
-    const chunk = candidates.slice(i, i + HF_MULTICALL_CHUNK);
-    const contracts = chunk.map((id) => ({
-      address: diamond,
-      abi: RISK_ABI,
-      functionName: 'calculateHealthFactor' as const,
-      args: [id] as const,
-    }));
-    // `batchedRead` owns the batching rules this pass used to carry inline
-    // (#2579): the explicit Multicall3 address a chainless client needs
-    // (#1946), one `aggregate3` per chunk (`batchSize: 0`, #1965 r2), and
-    // telling a rejected aggregate from the entries' own reverts, including in
-    // a one-entry chunk.
-    const results = await batchedRead(
-      client,
-      contracts,
-      `liquidator chain=${chain.name} chunk ${i}/${candidates.length}`,
-      pinnedBlock,
-    );
-    for (let j = 0; j < chunk.length; j++) {
-      const r = results[j];
-      if (r.status === 'success' && typeof r.result === 'bigint') {
-        readings.push({ id: chunk[j], hf: r.result });
-        continue;
-      }
-      const kind = classifyHfReadFailure(r?.error);
-      if (kind === 'illiquid') seenIlliquid.push(chunk[j]);
-      // Illiquid, or a zero-collateral rental: no health factor by design,
-      // so its absence from `readings` is the design working. Only the rest
-      // is a gap in the scan.
-      if (hasNoHealthFactorByDesign(kind)) noHealthFactor += 1;
-      else unevaluated += 1;
+    // Not reached before the cutoff: unread rather than failed, so not counted
+    // as unevaluated; the scan is simply not complete, and the moving walk
+    // start reaches these later.
+    if (r.error instanceof UnreadThisRun) {
+      left += 1;
+      return;
     }
+    if (basket) {
+      // A basket with a leg the contract cannot price has no health figure.
+      // It is borrowed against, so that is a gap in the watch, never a loan
+      // with no risk, and it is alerted as one.
+      skips.note(id, basketUnreadReason('health-factor watch', summarizeFailure(r.error)));
+      unevaluated += 1;
+      return;
+    }
+    const kind = classifyHfReadFailure(r.error);
+    if (kind === 'illiquid') seenIlliquid.push(id);
+    // Illiquid, or a zero-collateral rental: no health factor by design,
+    // so its absence from `readings` is the design working. Only the rest
+    // is a gap in the scan.
+    if (hasNoHealthFactorByDesign(kind)) noHealthFactor += 1;
+    else unevaluated += 1;
+  });
+  if (left > 0) {
+    pagesComplete = false;
+    console.log(`[keeper] liquidator chain=${chain.name} read cutoff reached during HF reads; ${left} loan(s) left for the next run`);
   }
   if (unevaluated > 0) {
     console.error(
-      `[keeper] liquidator chain=${chain.name} ${unevaluated}/${ids.length} loan(s) unevaluated (HF read failed) — scan incomplete`,
+      `[keeper] liquidator chain=${chain.name} ${unevaluated}/${ids.length} loan(s) unevaluated (HF read failed${skips.size > 0 ? `; ${skips.size} of them basket loans whose health could not be read` : ''}) — scan incomplete`,
     );
   }
+  // #4960: this run read the network, so the holds on failing sales count the
+  // time and drop the loans no longer due. After the liquidations, like the
+  // rest of the bookkeeping below.
+  const seenAt = Math.floor(Date.now() / 1000);
+  const observeHolds = async () => {
+    if (readings.length + noHealthFactor === 0) return;
+    await observeSaleHolds(env, chain.id, diamond, seenAt, {
+      active: pagesComplete ? new Set(ids) : null,
+      healthy: readings.filter((r) => r.hf >= HF_LIQUIDATION_THRESHOLD).map((r) => r.id),
+    });
+  };
+  // Sent after the liquidations, like the rest of the bookkeeping below.
+  const flushBasket = async () => {
+    if (skips.size === 0) return;
+    const alerted = await skips.flush(env, deadlineMs);
+    console.log(`[keeper] liquidator chain=${chain.name} loan-skips=${skips.size} alert=${alerted}`);
+  };
   // Remembering what this run saw is bookkeeping, so it runs AFTER the
   // liquidations, never between the scan and them (#2579 r2): a slow
   // finality read must not spend the time reserved for sending. Past the run's
@@ -415,8 +437,10 @@ async function liquidatePassForChain(
   const atRisk = readings.filter((r) => r.hf < HF_LIQUIDATION_THRESHOLD);
   if (atRisk.length === 0) {
     if (pagesComplete && unevaluated === 0) logScanComplete(chain, readings.length, 0, 0, noHealthFactor);
+    await flushBasket();
+    await observeHolds();
     await remember();
-    return { readings, block: pinnedBlock };
+    return { readings, complete: pagesComplete };
   }
   // Lowest HF first — the keeper's gas budget goes to the most-at-risk
   // loans first when the submit cap is hit. A loan tried lately and still at
@@ -468,7 +492,8 @@ async function liquidatePassForChain(
       continue;
     }
     turns.tried(r.id.toString());
-    const submitted = await maybeAutonomousLiquidate(env, chain, r.id, r.hf, client, deadlineMs);
+    const submitted = await maybeAutonomousLiquidate(env, chain, r.id, r.hf, client, deadlineMs, skips,
+      basketServicing ? (keeper) => basketRoutes(env, { chainId: chain.id, diamond, keeper }) : undefined);
     if (submitted) {
       submits += 1;
       perWallet.set(wallet, (perWallet.get(wallet) ?? 0) + 1);
@@ -477,8 +502,10 @@ async function liquidatePassForChain(
   if (pagesComplete && unevaluated === 0) {
     logScanComplete(chain, readings.length, atRisk.length, submits, noHealthFactor);
   }
+  await flushBasket();
+  await observeHolds();
   await remember();
-  return { readings, block: pinnedBlock };
+  return { readings, complete: pagesComplete };
 }
 
 /**
@@ -517,28 +544,18 @@ async function rememberIlliquidAtFinality(
     );
     return;
   }
-  for (let i = 0; i < seen.length; i += HF_MULTICALL_CHUNK) {
-    if (Date.now() >= deadline) return;
-    const chunk = seen.slice(i, i + HF_MULTICALL_CHUNK);
-    const results = await batchedRead(
-      client,
-      chunk.map((id) => ({
-        address: diamond,
-        abi: RISK_ABI,
-        functionName: 'calculateHealthFactor' as const,
-        args: [id] as const,
-      })),
-      `liquidator chain=${chain.name} finality check ${i}/${seen.length}`,
-      finalized,
-      'unread',
-    );
-    for (let j = 0; j < chunk.length; j++) {
-      const r = results[j];
-      if (r?.status === 'failure' && classifyHfReadFailure(r.error) === 'illiquid') {
-        memory.add(chunk[j]);
-      }
-    }
-  }
+  const results = await pageAsCloseOut(
+    client,
+    diamond,
+    seen.map((id) => ({ id, kind: 'HealthFactor' })),
+    `liquidator chain=${chain.name} finality check`,
+    finalized,
+    deadline,
+  );
+  seen.forEach((id, j) => {
+    const r = results[j]!;
+    if (r.status === 'failure' && classifyHfReadFailure(r.error) === 'illiquid') memory.add(id);
+  });
 }
 
 /**

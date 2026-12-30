@@ -24,7 +24,7 @@ import { ConfigFacetABI, FeeLevelsFacetABI, VPFIDiscountAccumulatorFacetABI } fr
 import { VPFI_DISCOUNT_ABI } from '../consent/feeDiscount';
 import { answerOrNull } from '../reads/answer';
 import { readVpfiHome } from './vpfiFacts';
-import { lifTermsOf, type LifTerms } from '../offers/initiationFee';
+import { LIF_YEAR_DAYS, lifRateText, lifTermsOf, type LifTerms } from '../offers/initiationFee';
 
 type Hex = `0x${string}`;
 
@@ -268,9 +268,9 @@ export interface TierRow {
   toIncluded: boolean;
   discount: string;
   capped: boolean;
-  /** The discounted initiation-fee rate for terms up to the base term. */
+  /** The discounted initiation-fee rate for a loan of the first period. */
   lif: string;
-  /** The discounted rate at the one-year point (and a year beyond it). */
+  /** The discounted rate for a loan of one year. */
   lifYear: string;
   yieldFee: string;
 }
@@ -294,8 +294,8 @@ export function tierRows(t: Pick<TierTable, 'tiers' | 'lif' | 'yieldFeeBps'>): T
       ...band,
       discount: discountPercent(cappedBps(bps)),
       capped: bps > MAX_DISCOUNT_BPS,
-      lif: discountedFee(t.lif.firstPeriodBps, bps),
-      lifYear: discountedFee(t.lif.yearlyBps, bps),
+      lif: lifRateText(t.lif, t.lif.firstPeriodDays, cappedBps(bps)),
+      lifYear: lifRateText(t.lif, LIF_YEAR_DAYS, cappedBps(bps)),
       yieldFee: discountedFee(t.yieldFeeBps, bps),
     };
   });

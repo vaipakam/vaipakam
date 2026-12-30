@@ -172,14 +172,14 @@ contract WeirdErc20MatrixTest is SetupTest {
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(WeirdERC20Mock.AddressFrozen.selector, lender));
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
-            lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, owed, lender
+            lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, owed, lender, owed
         );
         assertEq(_tracked(lender, mockERC20), owed, "the repayment waits in the lender's vault");
 
         w.setFrozen(lender, false);
         vm.prank(lender);
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
-            lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, owed, lender
+            lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, owed, lender, owed
         );
         assertEq(_tracked(lender, mockERC20), 0, "and pays out once the freeze lifts");
     }
@@ -317,6 +317,7 @@ contract WeirdErc20MatrixTest is SetupTest {
         _scaffold(true);
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
         l.interestRateBps = 1_000;
+        l.treasuryFeeBps = 1_000;
         TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
         vm.warp(block.timestamp + 10 days);
         address treasury = AdminFacet(address(diamond)).getTreasury();
@@ -373,6 +374,7 @@ contract WeirdErc20MatrixTest is SetupTest {
         _scaffold(true);
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
         l.interestRateBps = 1_000;
+        l.treasuryFeeBps = 1_000;
         TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
         vm.warp(block.timestamp + 10 days);
         address treasury = AdminFacet(address(diamond)).getTreasury();

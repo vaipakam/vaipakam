@@ -1,5 +1,8 @@
 /** `OfferAcceptFacet.AcceptError`, by enum position: the protocol's first
  *  refusal of an acceptance, as `previewAccept` reports it. */
+/** The one refusal the taker can clear in the same transaction: making the
+ *  other side's vault first. */
+export const PAYEE_NO_VAULT = 'PayeeHasNoVault';
 export const ACCEPT_ERRORS = [
   'None',
   'OfferAlreadyAccepted',
@@ -80,6 +83,18 @@ export const ACCEPT_ERRORS = [
   'SignedOfferListTimeWithoutBoth',
   'SignedOfferOpenTimeNotAfterListTime',
   'SignedOfferListNotYetOpen',
+  // A signed order whose signer's vault was loosened since, or whose
+  // price-move limit has a form no guard can take.
+  'SignedOfferSettingsChanged',
+  'SignedOfferPriceLimitMalformed',
+  // The lent token's own limit on what open loans owe in it.
+  'LendingLimitReached',
+  // A token no longer counts as liquid, or illiquid, as the maker agreed.
+  'AssetsNotAsAgreed',
+  // A listed loan whose sale would be refused as it completes.
+  'SaleCannotComplete',
+  // A borrower's side held by a wallet with no vault to receive the amount.
+  PAYEE_NO_VAULT,
 ] as const;
 /** The app's own refusal beside the protocol's: the opening screen can't be
  *  read, so an acceptance is refused though the preview, which reports only

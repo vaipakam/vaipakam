@@ -22,7 +22,7 @@ import type { Abi, PublicClient } from 'viem';
 import { FeeEntitlementFacetABI, VPFIDiscountAccumulatorFacetABI } from '@vaipakam/contracts/abis';
 import { refusalFromError } from '../eligibility/refusal';
 import { isContractAnswer } from '../reads/answer';
-import { readFeeDiscountConsent, readDeliveryMode, type DeliveryMode } from '../consent/feeDiscount';
+import { readFeeDiscountConsent } from '../consent/feeDiscount';
 
 type Hex = `0x${string}`;
 
@@ -54,8 +54,6 @@ export interface LenderDiscountRead {
   hold: LenderHoldView | 'absent';
   /** The wallet's fee-discount setting. */
   consent: boolean | null;
-  /** How the discount is delivered on this deployment. */
-  mode: DeliveryMode | null;
   /** Whether the lender side of this loan carries the Full fee tariff. */
   fullTariff: boolean | null;
 }
@@ -63,13 +61,12 @@ export interface LenderDiscountRead {
 export async function readLenderDiscount(c: PublicClient, diamond: Hex, loanId: bigint, lender: Hex): Promise<LenderDiscountRead> {
   const blockNumber = await c.getBlockNumber();
   const at = { blockNumber };
-  const [hold, consent, mode, fullTariff] = await Promise.all([
+  const [hold, consent, fullTariff] = await Promise.all([
     readHold(c, diamond, loanId, lender, blockNumber),
     readFeeDiscountConsent(c, diamond, lender, at).catch(() => null),
-    readDeliveryMode(c, diamond, at).catch(() => null),
     readLenderFullTariff(c, diamond, loanId, blockNumber).catch(() => null),
   ]);
-  return { hold, consent, mode, fullTariff };
+  return { hold, consent, fullTariff };
 }
 
 async function readLenderFullTariff(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber: bigint): Promise<boolean> {

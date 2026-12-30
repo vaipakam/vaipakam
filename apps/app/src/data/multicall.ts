@@ -25,6 +25,11 @@ export {
  *  `MulticallTooLarge`, so callers split or cap at this size. */
 export const MAX_MULTICALL_CALLS = 30;
 
+/** Steps a card puts in one batch: one item is left free, because a batch
+ *  that adds money states the vault's settings version as its first item
+ *  (`contracts/settingsVersion.ts`). */
+export const STEPS_PER_BATCH = MAX_MULTICALL_CALLS - 1;
+
 /** Encode Diamond calls as best-effort multicall items. */
 export function encodeBestEffort(
   calls: readonly { functionName: string; args: readonly unknown[] }[],
@@ -39,8 +44,9 @@ export function encodeBestEffort(
   }));
 }
 
-/** Split into batches the facet accepts, order kept. */
-export function chunkForMulticall<T>(items: readonly T[], size = MAX_MULTICALL_CALLS): T[][] {
+/** Split into batches the facet accepts, the version's item included, order
+ *  kept. */
+export function chunkForMulticall<T>(items: readonly T[], size = STEPS_PER_BATCH): T[][] {
   const out: T[][] = [];
   for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
   return out;

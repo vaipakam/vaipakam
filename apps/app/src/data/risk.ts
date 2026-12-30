@@ -1,15 +1,17 @@
 /**
- * Loan risk reads — RiskFacet's `calculateHealthFactor(loanId)` /
- * `calculateLTV(loanId)`, and on the position page the collateral price
- * the liquidation price is derived from (#2531). Both risk reads REVERT for
- * loans whose legs aren't priceable (illiquid); that's not an error, it's
- * the protocol saying "no automatic liquidation applies here", and the UI
- * copy reflects exactly that instead of showing a spinner forever.
+ * Loan risk reads: the health factor and loan-to-value as a close-out of
+ * the loan would read them now (`previewAsCloseOut`), and on the position
+ * page the collateral price the liquidation price is derived from (#2531)
+ * and whether the figures rest on one price source. A loan whose legs
+ * opened without a price has no ratio; that's not an error, it's the
+ * protocol saying "no automatic liquidation applies here", and the UI copy
+ * reflects exactly that. A price that can't be used NOW is the other case:
+ * the read fails, the screen says so, and it keeps asking.
  *
  * Every read is one Multicall3 aggregate (`loanRiskReads.ts`), so the
  * health factor, the LTV and the price behind the liquidation price share
- * one block, and a revert is told from a provider failure by the slot's
- * own status rather than by error class.
+ * one block, and the loan's own answers are told from a provider failure
+ * by where they sit, not by error class.
  *
  * The health factor is 1e18-scaled; the LTV is in basis points.
  */
@@ -40,24 +42,27 @@ export interface LoanRiskRead {
   isError: boolean;
 }
 
-/** `collateral`, when given, adds the liquidation price to the read. Only
- *  the position page passes it; list rows read the health factor alone. */
+/** `detail` is the position page's: it adds the price basis to the read, and
+ *  with a `collateral` the liquidation price. List rows pass neither. */
 export function useLoanRisk(
   loanId: number | undefined,
   enabled: boolean,
-  collateral?: RiskCollateral,
+  detail?: { collateral?: RiskCollateral },
 ): LoanRiskRead {
+  const collateral = detail?.collateral;
+  const priceBasis = detail !== undefined;
   const { readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
 
   const query = useQuery({
-    // The collateral is part of the key because it changes the plan.
+    // The details asked for are part of the key: they change the plan.
     queryKey: [
       'loanRisk',
       readChain.chainId,
       loanId,
       collateral?.asset.toLowerCase() ?? '',
       collateral?.decimals ?? '',
+      priceBasis,
     ],
     enabled: enabled && loanId !== undefined && Boolean(publicClient),
     // Stop polling once a loan is known unpriceable — that
@@ -75,16 +80,14 @@ export function useLoanRisk(
         diamond: readChain.diamondAddress as `0x${string}`,
         loanId: BigInt(loanId!),
         collateral,
+        priceBasis,
       });
-      // ONLY an on-chain revert means "illiquid legs — HF doesn't
-      // apply", and inside the aggregate that is exactly a slot whose
-      // status is `failure`. Anything else (RPC outage, timeout, rate
-      // limit) rejects `readAggregate` and surfaces as a query ERROR,
-      // never as priced:false — otherwise a flaky RPC shows a liquid,
-      // possibly liquidatable loan as "no automatic liquidation applies",
-      // and stops polling it. (viem's own `multicall` with `allowFailure`
-      // cannot tell the two apart: it fails every slot of a request that
-      // did not complete.)
+      // ONLY the protocol's own "this loan has no ratio" reads as
+      // priced:false (`loanRiskFromSlots`). An RPC outage rejects
+      // `readAggregate`, and a price that can't be used now throws in the
+      // mapper: both surface as a query ERROR and keep polling — otherwise
+      // a possibly liquidatable loan would show as "no automatic
+      // liquidation applies".
       const slots = await readAggregate(
         publicClient!,
         plan.map((e) => e.contract),
@@ -104,8 +107,9 @@ export interface HealthView {
   badge: 'ok' | 'warn' | 'danger';
   /** e.g. "1.82" */
   ratio: string;
-  /** The loan-to-value, which the protocol reports in basis points, e.g. "55%". */
-  ltvPct: string;
+  /** The loan-to-value, which the protocol reports in basis points, e.g. "55%";
+   *  null when it has none for this loan. */
+  ltvPct: string | null;
   /** How far the collateral's VALUE can fall before liquidation
    *  (health factor 1.0) — e.g. "45%". Health scales linearly with
    *  collateral value, so the drop is 1 − 1/HF; null when already
@@ -132,7 +136,7 @@ export function healthView(risk: LoanRisk): HealthView {
     label,
     badge,
     ratio: (Number(hf) / 1e18).toFixed(2),
-    ltvPct: formatBpsAsPercent(Number(risk.ltvBps)),
+    ltvPct: risk.ltv === null ? null : formatBpsAsPercent(Number(risk.ltv)),
     // Suppressed below 1% — "falls about 0%" next to a non-liquidatable
     // badge reads as a contradiction exactly for the borrower hovering
     // at the line, who needs clarity most.
@@ -142,6 +146,15 @@ export function healthView(risk: LoanRisk): HealthView {
       return pct >= 1 ? `${pct}%` : null;
     })(),
   };
+}
+
+/** The Advanced line beside the health badge. A loan the protocol has no
+ *  loan-to-value for states its health factor alone. */
+export function healthDetailText(view: HealthView): string {
+  const drop = view.dropToLiquidationPct ? copy.risk.advancedDetailDrop(view.dropToLiquidationPct) : '';
+  return view.ltvPct === null
+    ? copy.risk.advancedDetailHealth(view.ratio, drop)
+    : copy.risk.advancedDetail(view.ratio, view.ltvPct, drop);
 }
 
 /**

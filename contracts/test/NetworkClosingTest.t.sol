@@ -237,6 +237,31 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         assertFalse(closing);
     }
 
+    /// A reopening that names its closing never lifts a later switch-on, a
+    /// repeat while already closing included; the plain switch-off names none.
+    function test_Reopen_NamesTheClosingItLifts() public {
+        uint64 before = _l().getNetworkClosingCount();
+        _l().setNetworkClosing(true);
+        _l().setNetworkClosing(true);
+        assertEq(_l().getNetworkClosingCount(), before + 2);
+
+        vm.expectRevert(abi.encodeWithSelector(LegalFacet.NetworkClosingCountMoved.selector, before + 1, before + 2));
+        _l().reopenNetworkIfClosingCount(before + 1);
+        (bool closing,) = _l().getNetworkClosing();
+        assertTrue(closing);
+
+        vm.prank(address(0xBEEF));
+        vm.expectRevert();
+        _l().reopenNetworkIfClosingCount(before + 2);
+
+        vm.expectEmit(false, false, false, true, address(diamond));
+        emit NetworkClosingSet(false, 0);
+        _l().reopenNetworkIfClosingCount(before + 2);
+        (closing,) = _l().getNetworkClosing();
+        assertFalse(closing);
+        assertEq(_l().getNetworkClosingCount(), before + 2, "reopening moves no count");
+    }
+
     /// One event both ways; a repeat switch-on keeps the first time; the view
     /// reads it; switching off clears it.
     function test_Switch_EventIdempotenceAndView() public {
@@ -376,7 +401,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         );
         _expectClosing(since);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, 1 ether);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, 1 ether);
     }
 
     function test_Extension_Refused() public {
@@ -534,7 +559,7 @@ contract NetworkClosingTest is SetupTest, NetworkClosingBase {
         );
         uint256 before = ERC20(mockERC20).balanceOf(lender);
         VaultDepositoryFacet(address(diamond)).withdrawFromVault(
-            lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether, lender
+            lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether, lender, 50 ether
         );
         vm.stopPrank();
         assertEq(ERC20(mockERC20).balanceOf(lender) - before, 50 ether, "withdrawn to the wallet");
@@ -622,7 +647,7 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _newBorrower(string memory name) internal returns (address b) {
@@ -722,7 +747,10 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         uint64 since = _close();
         LibOfferMatch.IntentPreviewResult memory r = _preview(cp);
         assertFalse(r.ok, "the preview refuses");
-        assertEq(uint8(r.matchError), uint8(LibOfferMatch.MatchError.NetworkClosing), "and says why");
+        // The preview builds the lender side with the fill's own step, so it
+        // carries the very refusal the fill reverts with.
+        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.LenderSideRefused), "at that step");
+        assertEq(r.refusal, abi.encodeWithSelector(LibTerms.NetworkClosing.selector, since), "and says why");
         vm.prank(solver);
         _expectClosing(since);
         OfferMatchIntentFacet(address(diamond)).matchIntent(
@@ -886,7 +914,7 @@ contract NetworkClosingFallbackTest is CustodyInvariantBase {
         );
 
         vm.prank(custodyLenders[0]);
-        ClaimFacet(address(diamond)).claimAsLenderWithRetry(id, _route());
+        ClaimFacet(address(diamond)).claimAsLender(id);
         LibVaipakam.LoanStatus st = LoanFacet(address(diamond)).getLoanDetails(id).status;
         assertTrue(
             st == LibVaipakam.LoanStatus.Defaulted || st == LibVaipakam.LoanStatus.Settled,

@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanFees} from "./LibLoanFees.sol";
+import {LibLiquidationForm} from "./LibLiquidationForm.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibFallback} from "./LibFallback.sol";
+import {LibFallbackCustody} from "./LibFallbackCustody.sol";
 import {LibSaleSizing} from "./LibSaleSizing.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibPeriodicInterest} from "./LibPeriodicInterest.sol";
@@ -43,7 +46,7 @@ library LibForcedSalePlan {
             // exactly when `triggerDefault` would sell, by the one rule both
             // read. The unpriced fallback, the in-kind move and a refused
             // default sell nothing, so they need no quote and no price here.
-            return block.timestamp > LibLoanClock.graceEnd(loan) &&
+            return LibLoanClock.pastGrace(loan) &&
                 loan.assetType == LibVaipakam.AssetType.ERC20 &&
                 LibDefaultRoute.erc20Route(loan) == LibDefaultRoute.Route.Sale;
         }
@@ -70,37 +73,100 @@ library LibForcedSalePlan {
         view
         returns (ForcedSaleFacet.ForcedSalePlan memory plan, LibFallback.Rate memory rate)
     {
+        return _plan(
+            loan,
+            debt,
+            debt
+                + Math.mulDiv(debt, loan.liquidationHandlingFeeBps, LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
+                + Math.mulDiv(debt, maxBonusBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
+        );
+    }
+
+    /// @dev The plan for a part sale that pays `slice` of `loan`'s debt and
+    ///      leaves it open: sized to the slice with its charges, the late fee
+    ///      on it included ({LibLiquidationForm.needFor}).
+    function planPart(LibVaipakam.Loan storage loan, uint256 slice)
+        internal
+        view
+        returns (ForcedSaleFacet.ForcedSalePlan memory plan, LibFallback.Rate memory rate)
+    {
+        return _plan(loan, slice, LibLiquidationForm.needFor(loan, slice));
+    }
+
+    /// @dev Either plan: a sale paying `debt`, which must raise `need`.
+    function _plan(LibVaipakam.Loan storage loan, uint256 debt, uint256 need)
+        private
+        view
+        returns (ForcedSaleFacet.ForcedSalePlan memory plan, LibFallback.Rate memory rate)
+    {
         uint256 pledged = LibLoanCollateral.amount(loan);
         // #3359 — the one floor rule, read by self-call so it exists once.
         // Its cushion is measured against the whole loan's debt, never only
         // what this sale covers: a periodic sale covers one period's
-        // shortfall, which says nothing about how well the loan is cushioned.
+        // shortfall and a part sale one slice, which says nothing about how well the loan is cushioned.
         // A terminal sale's `debt` already is the whole balance plus the late
         // fee, so the larger of the two serves every kind.
-        uint256 cap = SaleFloorFacet(address(this))
-            .saleFloorBps(loan.id, pledged, Math.max(debt, LibEntitlement.currentBorrowBalance(loan))).bps;
-        plan.floorBps = cap;
+        plan.floorBps = SaleFloorFacet(address(this))
+            .saleFloorBps(loan.id, Math.max(debt, LibEntitlement.currentBorrowBalance(loan))).bps;
         plan.debt = debt;
-        plan.need = debt
-            + Math.mulDiv(debt, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil)
-            + Math.mulDiv(debt, maxBonusBps(loan), LibVaipakam.BASIS_POINTS, Math.Rounding.Ceil);
+        plan.need = need;
+        rate = _size(loan, plan, pledged);
+    }
+
+    /// @dev The plan for the lender's second try of a sale on a loan in the
+    ///      fallback state (`ForcedSaleKind.FallbackRetry`): all zero unless
+    ///      the record is live and custody is left. It settles what the loan
+    ///      owes now (principal, interest not yet paid, late fee) and the
+    ///      handling charge on it, with no reward for a caller, and may draw
+    ///      on the custody row alone: a top-up added since is never sold. The
+    ///      floor and the sizing are every forced sale's.
+    function retryPlan(LibVaipakam.Loan storage loan)
+        internal
+        view
+        returns (ForcedSaleFacet.ForcedSalePlan memory plan)
+    {
+        uint256 row = LibFallbackCustody.held(loan.id);
+        if (
+            loan.status != LibVaipakam.LoanStatus.FallbackPending
+                || !LibVaipakam.storageSlot().fallbackSnapshot[loan.id].active || row == 0
+        ) return plan;
+        plan.debt = LibEntitlement.currentBorrowBalance(loan) + LibVaipakam.calculateLateFee(loan.id);
+        plan.need = plan.debt
+            + Math.mulDiv(
+                plan.debt,
+                loan.liquidationHandlingFeeBps,
+                LibVaipakam.BASIS_POINTS,
+                Math.Rounding.Ceil
+            );
+        plan.floorBps = SaleFloorFacet(address(this)).saleFloorBps(loan.id, plan.need).bps;
+        _size(loan, plan, row);
+    }
+
+    /// @dev Sizes `plan` to its need at the oracle rate, out of at most
+    ///      `available`: the least covering amount with the quote margin on
+    ///      top, or all of it when it can't cover.
+    function _size(
+        LibVaipakam.Loan storage loan,
+        ForcedSaleFacet.ForcedSalePlan memory plan,
+        uint256 available
+    ) private view returns (LibFallback.Rate memory rate) {
         rate = LibFallback.oracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
         (plan.covered, plan.sell, plan.floor) =
-            LibSaleSizing.sizeSaleAtRate(rate, plan.need, pledged, cap);
+            LibSaleSizing.sizeSaleAtRate(rate, plan.need, available, plan.floorBps);
         if (plan.covered) {
             plan.maxSell = plan.sell + (plan.sell * QUOTE_MARGIN_BPS) / LibVaipakam.BASIS_POINTS;
-            if (plan.maxSell > pledged) plan.maxSell = pledged;
+            if (plan.maxSell > available) plan.maxSell = available;
         } else {
-            plan.sell = pledged;
-            plan.floor = LibSaleSizing.floorAtRate(rate, pledged, cap);
-            plan.maxSell = pledged;
+            plan.sell = available;
+            plan.floor = LibSaleSizing.floorAtRate(rate, available, plan.floorBps);
+            plan.maxSell = available;
         }
     }
 
     /// @dev `bMax`: the protocol's largest keeper bonus, lowered by the
     ///      collateral's own ceiling when one is set — the one cap
-    ///      ({LibEntitlement.maxIncentiveBps}) the bonus paid is held to.
+    ///      ({LibLoanFees.rewardCapBps}) the bonus paid is held to.
     function maxBonusBps(LibVaipakam.Loan storage loan) internal view returns (uint256) {
-        return LibEntitlement.maxIncentiveBps(loan);
+        return LibLoanFees.rewardCapBps(loan);
     }
 }

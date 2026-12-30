@@ -37,12 +37,15 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {RefinancePayoffPermitHelper} from "./helpers/RefinancePayoffPermitHelper.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
+import {LibFeeLevels} from "../src/libraries/LibFeeLevels.sol";
 
 /// @title ReferralShareTest — #3722
 /// @notice The referral of the initiation fee (`ReferralFeeShareDesign.md`,
-///         #4226). On a 10,000 loan for 30 days the fee is 20. A bound wallet
-///         inside its period is charged 18 (the invited reduction, 10% of 20,
-///         is not charged) and its inviter's wallet receives 1.8, 10% of the
+///         #4226). The fee is pinned here at 0.1% for the first 30 days and 0.9%
+///         a year after, so a 10,000 loan for 30 days pays exactly 10. A bound
+///         wallet inside its period is charged 9 (the invited reduction, 10%
+///         of 10, is not charged) and its inviter's wallet receives 0.9, 10% of the
 ///         fee charged. A direct accept names no matcher (its caller is a
 ///         party), so the remainder is 16.2, split half and half between the
 ///         treasury and the reserve.
@@ -60,10 +63,10 @@ contract ReferralShareTest is SetupTest {
     );
 
     uint256 internal constant PRINCIPAL = 10_000 ether;
-    uint256 internal constant FEE = 20 ether;
-    uint256 internal constant CUT = 2 ether;
-    uint256 internal constant CHARGED = 18 ether;
-    uint256 internal constant SHARE = 1.8 ether;
+    uint256 internal constant FEE = 10 ether;
+    uint256 internal constant CUT = 1 ether;
+    uint256 internal constant CHARGED = 9 ether;
+    uint256 internal constant SHARE = 0.9 ether;
 
     address internal treasury;
     address internal inviter;
@@ -75,6 +78,10 @@ contract ReferralShareTest is SetupTest {
         LibTestVaultBeacon.setTreasury(address(diamond), treasury);
         inviter = makeAddr("inviter");
         ref = ReferralFacet(address(diamond));
+        // Whole figures: the default fee for 30 days is held to its yearly
+        // limit and comes to a fraction (FeeLevelsTest covers the defaults).
+        vm.prank(owner);
+        LibTestFees.setLoanInitiationFee(address(diamond), 10, 30, 90, 180);
         // The 395-day cases (one year past the first period) need a longer
         // admitted term than the default year.
         ConfigFacet(address(diamond)).setMaxOfferDurationDays(730);
@@ -222,6 +229,7 @@ contract ReferralShareTest is SetupTest {
         }
         address integ = makeAddr("integ");
         address payout = makeAddr("integPayout");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(payout); // a registration needs it
         IntegratorFacet(address(diamond)).setIntegrator(integ, payout, 0, "Acme", new address[](0));
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(ReferralFacet.ReferralInviterInvalid.selector, payout));
@@ -246,10 +254,15 @@ contract ReferralShareTest is SetupTest {
         assertEq(period, 180);
         assertEq(sumMax, 5000);
 
-        vm.expectRevert(abi.encodeWithSelector(ReferralFacet.InvalidReferralRates.selector, uint256(3001), uint256(0)));
-        ref.setReferralRates(3001, 0);
-        vm.expectRevert(abi.encodeWithSelector(ReferralFacet.InvalidReferralRates.selector, uint256(0), uint256(3001)));
-        ref.setReferralRates(0, 3001);
+        FeeLevelsFacet levels = FeeLevelsFacet(address(diamond));
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                FeeLevelsFacet.FeeOutOfRange.selector, LibFeeLevels.Fee.InvitedReduction, 0, 3001, 0, 3000
+            )
+        );
+        levels.setInvitedReductionBps(3001);
+        vm.expectRevert(abi.encodeWithSelector(LibFeeShares.SliceAboveLimit.selector, uint256(3001), uint256(3000)));
+        ref.setInviterShareBps(3001);
         vm.expectRevert(abi.encodeWithSelector(ReferralFacet.InvalidReferralPeriod.selector, uint256(29)));
         ref.setReferralPeriodDays(29);
         vm.expectRevert(abi.encodeWithSelector(ReferralFacet.InvalidReferralPeriod.selector, uint256(366)));
@@ -258,7 +271,8 @@ contract ReferralShareTest is SetupTest {
         // The three paid slices stay within 50% together: 10% + 10% + 30%.
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(1000);
         IntegratorFacet(address(diamond)).setIntegratorDefaultRate(1000);
-        ref.setReferralRates(0, 3000);
+        LibTestFees.setInvitedReductionBps(address(diamond), 0);
+        ref.setInviterShareBps(3000);
         ref.setReferralPeriodDays(30);
         (cutBps, shareBps, period,) = ref.getReferralSettings();
         assertEq(cutBps, 0, "zero is a rate");
@@ -271,7 +285,9 @@ contract ReferralShareTest is SetupTest {
         address stranger = makeAddr("stranger");
         vm.startPrank(stranger);
         vm.expectRevert();
-        ref.setReferralRates(1, 1);
+        levels.setInvitedReductionBps(1);
+        vm.expectRevert();
+        ref.setInviterShareBps(1);
         vm.expectRevert();
         ref.setReferralPeriodDays(60);
         vm.stopPrank();
@@ -283,9 +299,7 @@ contract ReferralShareTest is SetupTest {
         return abi.encodeWithSelector(LibFeeShares.SlicesAboveLimit.selector, m, i, v, 5000);
     }
 
-    event ReferralRatesSet(
-        address indexed by, uint16 oldCutBps, uint16 oldShareBps, uint16 newCutBps, uint16 newShareBps
-    );
+    event InviterShareSet(address indexed by, uint16 oldShareBps, uint16 newShareBps);
     event ReferralPeriodSet(address indexed by, uint16 oldPeriodDays, uint16 newPeriodDays);
 
     /// The defaults sum to exactly 50%: a matcher slice one point higher is
@@ -305,10 +319,13 @@ contract ReferralShareTest is SetupTest {
     /// counts toward the 50%.
     function test_sum_referralSetterAtTheEdge() public {
         vm.expectRevert(_sumErr(2000, 2000, 1001));
-        ref.setReferralRates(1000, 1001);
+        ref.setInviterShareBps(1001);
+        // The reduction rises to its most (the borrower pays less, so at
+        // once) with the three slices already at their limit.
+        FeeLevelsFacet(address(diamond)).setInvitedReductionBps(3000);
         vm.expectEmit(true, false, false, true, address(diamond));
-        emit ReferralRatesSet(address(this), 1000, 1000, 3000, 1000);
-        ref.setReferralRates(3000, 1000);
+        emit InviterShareSet(address(this), 1000, 900);
+        ref.setInviterShareBps(900);
         (uint256 cutBps,,,) = ref.getReferralSettings();
         assertEq(cutBps, 3000);
         vm.expectEmit(true, false, false, true, address(diamond));
@@ -327,7 +344,7 @@ contract ReferralShareTest is SetupTest {
             if (w == 0) {
                 try levels.setLifMatcherFeeBps(v) {} catch {}
             } else if (w == 1) {
-                try ref.setReferralRates(v, v) {} catch {}
+                try ref.setInviterShareBps(v) {} catch {}
             } else {
                 try integ.setIntegratorDefaultRate(v) {} catch {}
             }
@@ -448,7 +465,8 @@ contract ReferralShareTest is SetupTest {
     }
 
     function test_rateZero_nothingTakenOffNothingPaid() public {
-        ref.setReferralRates(0, 0);
+        LibTestFees.setInvitedReductionBps(address(diamond), 0);
+        ref.setInviterShareBps(0);
         _bind();
         uint256 offerId = _lenderOffer(30);
         vm.recordLogs();
@@ -459,33 +477,34 @@ contract ReferralShareTest is SetupTest {
     }
 
     /// Both rates at 30% (with the matcher's and integrator's slices lowered
-    /// to fit): the cut is 6, the fee charged 14 and the share 4.2, 30% of
+    /// to fit): the cut is 3, the fee charged 7 and the share 2.1, 30% of
     /// the fee charged. No slice depends on another.
     function test_ratesAtMost_cutAndShare() public {
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(1000);
         IntegratorFacet(address(diamond)).setIntegratorDefaultRate(1000);
-        ref.setReferralRates(3000, 3000);
+        LibTestFees.setInvitedReductionBps(address(diamond), 3000);
+        ref.setInviterShareBps(3000);
         _bind();
         uint256 offerId = _lenderOffer(30);
         uint256 t0 = _treasuryBal();
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit ReferralShareSettled(_nextLoanId(), borrower, inviter, mockERC20, offerId, 6 ether, 4.2 ether, LibReferral.Outcome.Paid);
+        emit ReferralShareSettled(_nextLoanId(), borrower, inviter, mockERC20, offerId, 3 ether, 2.1 ether, LibReferral.Outcome.Paid);
         _accept(offerId);
-        assertEq(_vaultBal(borrower), PRINCIPAL - 14 ether);
-        assertEq(_inviterBal(), 4.2 ether);
-        assertEq(_treasuryBal() - t0, 9.8 ether);
+        assertEq(_vaultBal(borrower), PRINCIPAL - 7 ether);
+        assertEq(_inviterBal(), 2.1 ether);
+        assertEq(_treasuryBal() - t0, 4.9 ether);
     }
 
-    /// The remainder with a referral is split half and half: 16.2, of which
-    /// the reserve's part is 8.1.
+    /// The remainder with a referral is split half and half: 8.1, of which
+    /// the reserve's part is 4.05.
     function test_remainderSplit_withReferral() public {
         TreasuryFeeFacet tf = TreasuryFeeFacet(address(diamond));
         _bind();
         uint256 r0 = tf.getReservePartHeldByTreasury(mockERC20);
         uint256 t0 = _treasuryBal();
         _accept(_lenderOffer(30));
-        assertEq(_treasuryBal() - t0, 16.2 ether);
-        assertEq(tf.getReservePartHeldByTreasury(mockERC20) - r0, 8.1 ether);
+        assertEq(_treasuryBal() - t0, 8.1 ether);
+        assertEq(tf.getReservePartHeldByTreasury(mockERC20) - r0, 4.05 ether);
     }
 
     /// The inviter is the loan's lender: no slice reaches a party to the
@@ -517,6 +536,7 @@ contract ReferralShareTest is SetupTest {
             _params(LibVaipakam.OfferType.Borrower, 30), type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), offerId);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(invited); // a payment never makes it
         LibTestPositionNFT.move(
             address(diamond), OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId, invited
         );
@@ -543,7 +563,8 @@ contract ReferralShareTest is SetupTest {
         _holdDiscount(borrower, 4500);
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(1000);
         IntegratorFacet(address(diamond)).setIntegratorDefaultRate(1000);
-        ref.setReferralRates(3000, 3000);
+        LibTestFees.setInvitedReductionBps(address(diamond), 3000);
+        ref.setInviterShareBps(3000);
         _bind();
         uint256 offerId = _lenderOffer(395);
         vm.expectEmit(true, true, true, true, address(diamond));
@@ -568,7 +589,7 @@ contract ReferralShareTest is SetupTest {
     /// A zero fee (every rate set to zero) charges nothing: no cut, no
     /// share, no event.
     function test_zeroFee_nothing() public {
-        FeeLevelsFacet(address(diamond)).setLoanInitiationFee(0, 30, 0);
+        LibTestFees.setLoanInitiationFee(address(diamond), 0, 30, 0, 0);
         _bind();
         uint256 offerId = _lenderOffer(30);
         vm.recordLogs();
@@ -651,7 +672,8 @@ contract ReferralShareTest is SetupTest {
     function test_rateChange_appliesToLoansOpenedAfter() public {
         _bind();
         _accept(_lenderOffer(30));
-        ref.setReferralRates(0, 0);
+        LibTestFees.setInvitedReductionBps(address(diamond), 0);
+        ref.setInviterShareBps(0);
         assertEq(_inviterBal(), SHARE, "already paid");
         uint256 v0 = _vaultBal(borrower);
         _accept(_lenderOffer(30));

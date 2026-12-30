@@ -1,129 +1,86 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
 import {PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/utils/PausableUpgradeable.sol";
+
+import {GuardianRole} from "./GuardianRole.sol";
 
 /**
  * @title GuardianPausable
  * @author Vaipakam Developer Team
- * @notice Two-role emergency-pause pattern for Vaipakam's cross-chain
- *         contracts.
+ * @notice The emergency pause of Vaipakam's cross-chain contracts: the
+ *         messenger, the VPFI tokens, the reward messenger, and the
+ *         remittance and return contracts. It names no message provider, so
+ *         it stays when the provider changes.
  *
- *         This is the provider-neutral pause base for every cross-chain
- *         contract in `contracts/src/crosschain/` (the CCIP messenger,
- *         the VPFI mirror token, the pool rate governor, the reward
- *         messenger, the remittance receivers and senders). Pause semantics are a
- *         cross-chain concern, not a transport-layer one — naming the base
- *         after the transport (as the deleted pre-T-068 `LZGuardianPausable`
- *         did) tied an emergency lever to a vendor that the protocol no
- *         longer uses. The neutral base survives transport swaps unchanged.
+ *         The guardian or the owner pauses, at once. Only the owner lifts a
+ *         pause, after the governance Timelock's standard wait. The guardian
+ *         exists because a wait is too long to stop an attack: in the April
+ *         2026 cross-chain bridge exploit a pause after 46 minutes held back
+ *         about $200M.
  *
- *         Owner (timelock-gated multi-sig) can:
- *           - rotate the guardian,
- *           - pause,
- *           - unpause.
- *         All of these travel the full 48h governance path.
- *
- *         Guardian (a smaller incident-response multi-sig with no timelock)
- *         can only pause. It exists to close the detect-to-freeze gap that
- *         a 48h timelock would otherwise introduce — the April 2026
- *         cross-chain bridge exploit showed that a 46-minute pause blocked
- *         ~$200M of follow-up drain, which would have been impossible
- *         under a timelock-only model.
- *
- *         Unpause is deliberately kept owner-only. A compromised or
- *         impatient guardian must not be able to race the incident team
- *         to re-enable a live contract; recovery goes through governance.
- *
- * @dev Uses ERC-7201 namespaced storage so the guardian slot is immune to
- *      inheritance-order shifts if the containing contract's base
- *      contracts ever grow new state across an upgrade.
+ *         {unpauseIfPauseCount} is the ordinary way back: it names the pause
+ *         it lifts, so one queued for an earlier incident can't reopen the
+ *         contract in a later one. The bare {unpause} stays for a pause that
+ *         is renewed again and again, which moves the count each time.
  */
-abstract contract GuardianPausable is
-    Initializable,
-    OwnableUpgradeable,
-    PausableUpgradeable
-{
-    /// @custom:storage-location erc7201:vaipakam.crosschain.guardian
-    struct GuardianStorage {
-        address guardian;
+abstract contract GuardianPausable is PausableUpgradeable, GuardianRole {
+    /// @custom:storage-location erc7201:vaipakam.crosschain.pausecount
+    struct PauseCountStorage {
+        /// @dev How many times this contract has been paused, a pause of an
+        ///      already paused contract included.
+        uint64 count;
     }
 
-    // keccak256(abi.encode(uint256(keccak256("vaipakam.crosschain.guardian")) - 1)) & ~bytes32(uint256(0xff))
-    bytes32 private constant GUARDIAN_STORAGE_LOCATION =
-        0x2fcadf9fe92d2705f396d20ca865111ef4d0ad16b69441736aae3865fde40e00;
+    // keccak256(abi.encode(uint256(keccak256("vaipakam.crosschain.pausecount")) - 1)) & ~bytes32(uint256(0xff))
+    bytes32 private constant PAUSE_COUNT_STORAGE_LOCATION =
+        0xee14a57b825442b332492b2b579abfc13c7b7be3b8f3a6f05f1bcd6072c4a300;
 
-    function _getGuardianStorage()
-        private
-        pure
-        returns (GuardianStorage storage $)
-    {
+    function _getPauseCountStorage() private pure returns (PauseCountStorage storage $) {
         assembly {
-            $.slot := GUARDIAN_STORAGE_LOCATION
+            $.slot := PAUSE_COUNT_STORAGE_LOCATION
         }
     }
 
-    /// @notice Emitted whenever the guardian address rotates. Indexed so
-    ///         off-chain monitoring can alert on any transition (a silent
-    ///         guardian swap during a live incident is itself a red flag).
+    /// @notice This contract was paused; `count` is the pause an unpause must
+    ///         name. Emitted for a repeated pause too.
     /// @custom:event-category informational/admin
-    event GuardianUpdated(
-        address indexed previousGuardian,
-        address indexed newGuardian
-    );
+    event PauseCounted(uint64 indexed count, address indexed by);
 
-    /// @notice Reverts when a guardian-gated entry point is called by an
-    ///         address that holds neither role.
-    error NotGuardianOrOwner(address caller);
+    /// @notice {unpauseIfPauseCount} found the count moved: the contract was
+    ///         paused again in between, and this unpause must not clear that.
+    error PauseCountMoved(uint64 expected, uint64 live);
 
-    /// @dev Initializer for subclasses. Forwards to `__Pausable_init`; the
-    ///      guardian slot stays zero until `setGuardian` is called post-
-    ///      deploy (deliberately — a contract deploying to a new chain
-    ///      should explicitly designate its guardian rather than inherit
-    ///      the deployer EOA by accident).
+    /// @dev Initializer for subclasses.
     function _guardianPausableInit() internal onlyInitializing {
         __Pausable_init();
     }
 
-    /// @notice Current guardian address. Zero means "no guardian", in which
-    ///         case only the owner (timelock) can pause.
-    function guardian() public view returns (address) {
-        return _getGuardianStorage().guardian;
+    /// @notice Pause this contract. Guardian or owner. Pausing it while it is
+    ///         already paused is a new pause: it moves the count, so an
+    ///         unpause queued for the earlier one can't lift it.
+    function pause() external onlyGuardianOrOwner {
+        uint64 count = ++_getPauseCountStorage().count;
+        if (!paused()) _pause();
+        emit PauseCounted(count, msg.sender);
     }
 
-    /// @notice Install a new guardian. Owner-only, so this travels the
-    ///         timelock. Setting to the zero address disables the
-    ///         emergency-pause surface entirely, leaving only owner-side
-    ///         pauses — intended for the eventuality of governance
-    ///         graduating from Safe+timelock to a fuller DAO where the
-    ///         guardian role has been replaced by something else.
-    /// @param newGuardian Address to install. Zero is permitted.
-    function setGuardian(address newGuardian) external onlyOwner {
-        GuardianStorage storage $ = _getGuardianStorage();
-        address previous = $.guardian;
-        $.guardian = newGuardian;
-        emit GuardianUpdated(previous, newGuardian);
+    /// @notice Lift the pause, whichever pause is in force. Owner only.
+    function unpause() external onlyOwner {
+        _unpause();
     }
 
-    /// @dev Extracted modifier body — the modifier itself stays a thin
-    ///      wrapper so each call site in subclasses inlines one function
-    ///      call instead of the full check, deduping bytecode. `internal`
-    ///      (not `private`) so the inlined modifier body in subclasses
-    ///      can reach it.
-    function _checkGuardianOrOwner() internal view {
-        address g = _getGuardianStorage().guardian;
-        if (msg.sender != g && msg.sender != owner()) {
-            revert NotGuardianOrOwner(msg.sender);
-        }
+    /// @notice Lift the pause ONLY if {pauseCount} still equals
+    ///         `expectedCount`, the count read when the decision was made. A
+    ///         pause raised since then makes it revert. Owner only.
+    function unpauseIfPauseCount(uint64 expectedCount) external onlyOwner {
+        uint64 live = _getPauseCountStorage().count;
+        if (live != expectedCount) revert PauseCountMoved(expectedCount, live);
+        _unpause();
     }
 
-    /// @dev Authorizes either the guardian or the owner. Applied to
-    ///      `pause()` in the concrete contracts; intentionally NOT applied
-    ///      to `unpause()` — see contract-level docstring for the rationale.
-    modifier onlyGuardianOrOwner() {
-        _checkGuardianOrOwner();
-        _;
+    /// @notice How many times this contract has been paused.
+    function pauseCount() external view returns (uint64) {
+        return _getPauseCountStorage().count;
     }
 }

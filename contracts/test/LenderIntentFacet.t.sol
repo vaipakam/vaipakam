@@ -137,7 +137,7 @@ contract LenderIntentFacetTest is SetupTest {
 
         // Withdraw the other balance to 0 → de-lists (depleted, slot active).
         vm.prank(user);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(user, mockCollateralERC20, 2_000 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(user, mockCollateralERC20, 2_000 ether, user, 2_000 ether);
         assertEq(_fundedCount(), 0, "depleted balance de-listed");
 
         // Re-fund → re-lists.

@@ -28,6 +28,7 @@ import {
   type TopUpLeg,
   type TopUpStep,
 } from '@vaipakam/lib/basketTopUp';
+import { refillLive, refillStatus } from '@vaipakam/lib/reserveRefillView';
 import { copy } from '../content/copy';
 import { ConfirmReceipt } from './ConfirmReceipt';
 import { ReserveWithdraw, exactAmountText } from './AutoExtendCard';
@@ -53,6 +54,7 @@ import {
   useBasketTopUp,
   type BasketTopUpRead,
 } from '../data/basketTopUp';
+import { useReserveRefill } from '../data/reserveRefill';
 import { captureTxError } from '../lib/errors';
 import { formatTokenAmount, parseExactUnits, shortAddress } from '../lib/format';
 
@@ -80,6 +82,7 @@ const SKIP_REASON: Readonly<Record<number, Exclude<keyof typeof b.skip, 'other'>
   13: 'cannotCover',
   14: 'topUpFirst',
   15: 'newlyHeld',
+  16: 'onePriceSource',
 };
 
 /** Why the protocol's plan says a top-up run now would move nothing. */
@@ -184,6 +187,10 @@ function BasketTopUpBody({
   const [targetInput, setTargetInput] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+
+  // #4534 — naming another asset ends a refill rule: said before the pick.
+  const refill = useReserveRefill(loanId, mode === 'leg').data;
+  const legEndsRefill = refill?.kind === 'ready' && refillLive(refillStatus(refill));
 
   const parsedAmount = meta ? parseExactUnits(amountInput, meta.decimals) : 'invalid';
   const amount = typeof parsedAmount === 'bigint' && parsedAmount > 0n ? parsedAmount : null;
@@ -375,6 +382,7 @@ function BasketTopUpBody({
           <fieldset className="stack" style={{ gap: 8, marginTop: 8, border: 0, padding: 0 }}>
             <legend>{b.pickLeg}</legend>
             <p className="muted">{b.pickLegHint}</p>
+            {legEndsRefill ? <Banner kind="info">{copy.reserveRefill.legWarning}</Banner> : null}
             {steps.legChoices.map((l) => (
               <LegChoice key={l.asset} leg={l} checked={pick !== null && pick.toLowerCase() === l.asset.toLowerCase()} onPick={() => setPick(l.asset as Address)} disabled={busy} />
             ))}

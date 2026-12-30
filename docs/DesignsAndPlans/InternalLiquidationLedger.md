@@ -1,5 +1,13 @@
 # Internal-liquidation ledger — design proposal (pre-implementation)
 
+> **How a match starts now.** Only `triggerInternalMatchLiquidation` matches
+> loans, in its own transaction, for the loans its caller names. Liquidation,
+> default and claim never look for a match, there is no priority window and no
+> on-chain search for a counterpart; bots find pairs off chain and try the match
+> before the loan's normal route. A named loan is due when it is unhealthy, past
+> its grace end or in the fallback state. The parts below that describe an
+> automatic attempt, the window or the search are kept as history.
+
 **Status**: Design doc, alternatives stage. No code shipped.
 **Item**: B.2 in
 `docs/internal/PendingTasks-2026-05-14.md` (a private record since #2764).

@@ -21,7 +21,17 @@ export function directAuth(key: Address): VaultProtectionAuth {
 }
 
 /** `VaultProtection.SETTINGS_*`, the `action` of `cancelSetting`. */
-export const VAULT_SETTING = { delay: 2, disable: 3, unlock: 4 } as const;
+export const VAULT_SETTING = { delay: 2, disable: 3, unlock: 4, replaceDelay: 5, positionUnlock: 10 } as const;
+/** The `kind` of `applyChange`, `changeDates` and `changeAskedAt`: every
+ *  change that waits and that the owner then applies. `who` names the payout
+ *  address or the signer, and is the zero address for a setting. */
+export const VAULT_CHANGE = {
+  ...VAULT_SETTING,
+  destinationAdd: 6,
+  signerAdd: 7,
+  signerRemove: 8,
+  claim: 9,
+} as const;
 /** `VaultProtection.SIGNER_*`, the `action` of `signerChange`. */
 export const VAULT_SIGNER = { add: 1, accept: 2, remove: 3, cancel: 4 } as const;
 /** `VaultProtection.REPLACE_*`, the `action` of `replacement`. */

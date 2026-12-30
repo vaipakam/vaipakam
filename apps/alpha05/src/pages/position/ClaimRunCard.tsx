@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -41,14 +42,15 @@ type Hex = `0x${string}`;
 const SIDES = ['lender', 'borrower'] as const;
 
 /** The store key the step on one loan side keeps its state under. */
-export function claimRunKey(loanId: bigint, side: ClaimSide): string {
-  return `position.claimRun.${loanId.toString()}.${side}`;
+export function claimRunKey(scope: FlowScope, loanId: bigint, side: ClaimSide): string {
+  return flowKey('position.claimRun', scope, `${loanId.toString()}.${side}`);
 }
 
 /** The step open on the side: the action it was opened with, stored until
  *  the reader closes its finish card, so a step in flight keeps its panel. */
 function useClaimRunHeld(loanId: bigint, side: ClaimSide): { action: ClaimRunAction | null; setAction: (a: ClaimRunAction | null) => void } {
-  const [action, setAction] = useStoredValue<ClaimRunAction>(`${claimRunKey(loanId, side)}:open`);
+  const flowScope = useFlowScope();
+  const [action, setAction] = useStoredValue<ClaimRunAction>(`${claimRunKey(flowScope, loanId, side)}:open`);
   return { action, setAction };
 }
 
@@ -97,7 +99,7 @@ function useSide(loanId: bigint, side: ClaimSide, v: LoanView, diamond: Hex, own
   const facts = read.data ?? { enabled: null, consent: null, manager: null };
   const state = claimRunState(
     facts,
-    { side, status: Number(v.loan.status), holderNow, open: claim === null ? null : sideOpen(side, claim, Number(v.loan.assetType)) },
+    { side, status: Number(v.loan.status), holderNow, open: claim === null ? null : sideOpen(side, claim) },
     own.account,
   );
   return { state, held };
@@ -183,7 +185,8 @@ function RunFlow({
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = claimRunKey(loanId, side);
+  const flowScope = useFlowScope();
+  const flowKey = claimRunKey(flowScope, loanId, side);
   const [review, setReview] = useStoredValue<ClaimRunReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

@@ -13,9 +13,9 @@ The registry splits its signers (#2880):
 | Role | Who | May |
 | --- | --- | --- |
 | owner | the admin, then the governance timelock | propose any change, including high, new and custom categories and every rate entry; appoint proposers; veto |
-| guardian | the Pauser Safe | veto any pending proposal |
-| proposer | this service's key | propose low- and medium-category price entries; withdraw its own proposals |
-| anyone | | execute a pending proposal once its delay has passed |
+| guardian | the Pauser Safe | veto any pending proposal, one or a list; switch a proposer off at once |
+| proposer | this service's key | propose low- and medium-category price entries, with at most 4 proposals waiting; withdraw its own proposals |
+| anyone | | execute a pending proposal once its delay has passed, for 14 days from then |
 
 Every proposal waits the registry's delay (7 to 14 days on a production
 chain) before it can execute, and the Pauser Safe may veto it in that time.
@@ -34,8 +34,11 @@ Once a day, for every configured chain, one after another, it:
    token it may touch, and plans with
    `packages/contracts/scripts/feed-registry-diff.mjs`;
 4. withdraws each of its own pending proposals the plan no longer makes
-   exactly as proposed, executes each of its own whose delay has passed, and
-   proposes the rest, at most 64 changes a proposal. A change the registry
+   exactly as proposed, or that the registry will never execute because one
+   of its pairs was changed after it was made, executes each of its own whose
+   delay has passed, and proposes the rest, at most 64 changes a proposal and
+   while the key has fewer than 4 proposals waiting. What finds no place is
+   named in the report, alerts, and is proposed by a later run. A change the registry
    refuses on its own checks (a feed not live, a pair name that does not
    match) is dropped, named in the report, and the rest is proposed;
 5. reports to the journal, to `last-run.json`, and to the ops Telegram chat
@@ -60,7 +63,9 @@ file binds its replacement.
 
 It never proposes, and reports instead:
 
-- **for the owner:** a high, new or custom category, written or replaced
+- **for the owner:** a high, new or custom category; any change of a token
+  that has such an entry or a rate entry in the registry, in whatever quote;
+  and a new pair name for an existing entry
   (the registry refuses these from a proposer). Rate entries are not in any
   bindings file and the service never touches them;
 - **for the multisig:** a change or removal of a token with open loans,
@@ -137,8 +142,18 @@ A run that worked ends its journal with its report and writes
 not enable the timer.
 
 **Disarming:** `systemctl disable --now vaipakam-feed-registry.timer` stops
-new runs. `setProposer(<key>, false)` voids every pending proposal the key
-made, for good.
+new runs. `setProposer(<key>, false)`, the owner's step, voids every pending
+proposal the key made, for good.
+
+**If the key may be known to someone else:** the Pauser Safe calls
+`stopProposer(<key>)` on each chain's registry. It works at once: the key
+proposes nothing more, everything it has waiting reads as void and can't be
+carried out, and only the owner can appoint a proposer again, which revives
+nothing. The registry can't prove that a feed is Chainlink's own or which risk
+class Chainlink gives it, so a proposal is always compared with Chainlink's
+directory by address before its wait ends, on a main network by a watcher
+separate from this service; `waitingProposals(<key>)` lists
+what a key has waiting, and `vetoMany` vetoes a list in one call.
 
 ## 5. Operating it
 

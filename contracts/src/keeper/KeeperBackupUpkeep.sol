@@ -102,7 +102,7 @@ interface IBackupSteps {
  *         (`lagSecOf`) and that lag plus `actWindowSec` after that time. The
  *         lag is per step because our keeper's passes run on different
  *         cadences (one minute to one hour) and one step's own window closes:
- *         the grace auto-listing is open only inside a grace that can be one
+ *         the grace-period NFT sale is open only inside a grace that can be one
  *         hour. Every check first takes the notes inside their run window,
  *         the one whose window closes first first, so a full queue still
  *         reaches each note while it can run. A noted candidate that is no
@@ -159,7 +159,7 @@ contract KeeperBackupUpkeep is IAutomationCompatible, Ownable2Step {
         RecycleSkippedDayValue, // 11 per day, due only while it returns > 0
         BeaconExecuteCurrentVersion, // 12 once
         BeaconExecuteRevoke, // 13 once
-        ReleasePayout, // 14 per queued payout: releasePayout(id)
+        ReleasePayout, // 14 per queued payout: releasePayout(id); one that arrives short stays refused until its owner acts
         CancelDeadRouteOffer // 15 per active offer: cancelOffer(id), only while its route is dead
     }
 
@@ -188,7 +188,7 @@ contract KeeperBackupUpkeep is IAutomationCompatible, Ownable2Step {
 
     uint32 public constant MIN_LAG_SEC = 10 minutes;
     uint32 public constant MAX_LAG_SEC = 7 days;
-    /// @notice Longest lag for the grace auto-listing, which the protocol
+    /// @notice Longest lag for the grace-period NFT sale, which the protocol
     ///         accepts only before grace ends. The shortest grace it allows is
     ///         one hour, so this leaves at least half of it for finding the
     ///         loan and running the step.
@@ -230,7 +230,7 @@ contract KeeperBackupUpkeep is IAutomationCompatible, Ownable2Step {
     /// @notice Bit i set = step i is armed. Zero at deployment.
     uint256 public enabledSteps;
     /// @notice How long each step must stay due before the backup runs it,
-    ///         by step id. One hour, except the grace auto-listing (15
+    ///         by step id. One hour, except the grace-period NFT sale (15
     ///         minutes, see `MAX_GRACE_LIST_LAG_SEC`); our keeper's slowest
     ///         passes run hourly.
     uint32[STEP_COUNT] public lagSecOf;
@@ -315,7 +315,7 @@ contract KeeperBackupUpkeep is IAutomationCompatible, Ownable2Step {
         forwarder = forwarder_;
     }
 
-    /// @notice Set one step's lag. The grace auto-listing's is capped lower
+    /// @notice Set one step's lag. The grace-period NFT sale's is capped lower
     ///         (`MAX_GRACE_LIST_LAG_SEC`), since its own window closes.
     function setLag(uint8 step, uint32 lagSec_) external onlyOwner {
         if (step >= STEP_COUNT) revert UnknownStep(step);

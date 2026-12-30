@@ -2,12 +2,14 @@
 pragma solidity ^0.8.29;
 
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketSaleTestHost} from "./BasketSaleTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
+import {LibBasketHolderStep} from "../src/libraries/LibBasketHolderStep.sol";
 import {LibBasketSale} from "../src/libraries/LibBasketSale.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -32,6 +34,40 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Vm} from "forge-std/Vm.sol";
+
+/// @dev Puts the basket at whole-unit figures and reads the reduce sizing.
+contract CoarseUnitsHost {
+    function coarseBasket(uint256 loanId, uint256 principal, uint256 legA, uint256 legB, uint16 lineBps) external {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        loan.principal = principal;
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        LibLoanCollateral.reduceLeg(loan, 0, legs[0].amount - legA);
+        LibLoanCollateral.reduceLeg(loan, 1, legs[1].amount - legB);
+        s.loanBasketLegStamps[loanId][0].liquidationLineBps = lineBps;
+        s.loanBasketLegStamps[loanId][1].liquidationLineBps = lineBps;
+    }
+
+    function reduceNeedOf(uint256 loanId, uint256 target, uint256 tolBps)
+        external
+        view
+        returns (uint256 need, uint256 hf, bytes memory refusal)
+    {
+        return LibBasketHolderStep.reduceNeed(LibVaipakam.storageSlot().loans[loanId], target, tolBps);
+    }
+
+    function planOf(uint256 loanId, uint256 need, uint256 tolBps) external view returns (uint256 left0, uint256 left1, uint256 floors) {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(loan);
+        LibBasketSale.Plan memory p = LibBasketSale.planHolder(loan, need, tolBps);
+        uint256[2] memory left = [legs[0].amount, legs[1].amount];
+        for (uint256 k; k < p.legs.length; ++k) {
+            left[p.legs[k].index] -= p.legs[k].sell;
+            floors += p.legs[k].floor;
+        }
+        return (left[0], left[1], floors);
+    }
+}
 
 /// @title BasketExitTest
 /// @notice #4537 part C3c — the exit instruction on a basket loan: the
@@ -231,9 +267,11 @@ contract BasketExitTest is SetupTest {
             if (logs[i].topics[0] != BasketExitFacet.BasketExitRun.selector) continue;
             ++n;
             assertEq(address(uint160(uint256(logs[i].topics[2]))), borrower, "run: names the holder");
-            (,,,,,, runner,,) = abi.decode(
-                logs[i].data, (uint8, uint256, uint256, uint64, uint64, uint256, address, bool, uint8)
+            bool alone;
+            (,,,,,, runner,,, alone) = abi.decode(
+                logs[i].data, (uint8, uint256, uint256, uint64, uint64, uint256, address, bool, uint8, bool)
             );
+            assertFalse(alone, "run: both price sources stood");
         }
     }
 
@@ -263,11 +301,13 @@ contract BasketExitTest is SetupTest {
         _set(LibVaipakam.EXIT_FORM_CLOSE, true);
     }
 
-    /// @notice The other standing instructions have no basket run, so none
-    ///         is set on a basket borrowing.
-    function test_otherInstructions_refusedOnABasket() public {
+    /// @notice The payment instructions are not refused for the basket: this
+    ///         loan has no interest period, and that is what is refused.
+    function test_payInterest_refusedForThePeriodNotTheBasket() public {
         vm.prank(borrower);
-        vm.expectPartialRevert(LibLoanCollateral.BasketNotSupported.selector);
+        vm.expectRevert(
+            abi.encodeWithSelector(StandingInstructionFacet.StandingInstructionNotOffered.selector, LOAN, uint8(2))
+        );
         StandingInstructionFacet(address(diamond)).setStandingInstructions(
             0, LOAN, StandingInstructionFacet.InstructionInput(0, 0, true, false, 0)
         );
@@ -388,6 +428,33 @@ contract BasketExitTest is SetupTest {
         _unreadableList(LibVaipakam.EXIT_FORM_REDUCE);
     }
 
+    /// @notice A held holder's exit is skipped by name, whichever lock holds
+    ///         it, and runs once the account is open.
+    function test_close_heldHolder_skipped_thenRuns() public {
+        _set(LibVaipakam.EXIT_FORM_CLOSE, true);
+        _drop();
+        uint256 open = vm.snapshotState();
+        for (uint256 i; i < 2; ++i) {
+            LibTestProtection.hold(address(diamond), borrower, i == 1);
+            BasketSaleFacet.LegQuotes memory q;
+            assertEq(_preview().skip, LibStandingInstructions.SKIP_ACCOUNT_LOCKED, "preview names the skip");
+            vm.expectEmit(true, true, false, true, address(diamond));
+            emit BasketExitFacet.StandingInstructionSkipped(
+                LOAN, 4, LibStandingInstructions.SKIP_ACCOUNT_LOCKED, 0, RUNNER
+            );
+            vm.prank(RUNNER);
+            BasketExitFacet(address(diamond)).runBasketExit(LOAN, q, uint64(block.timestamp + 1 hours));
+            assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing changed");
+            vm.revertToState(open);
+        }
+        // The snapshot does not undo a mocked call; the vault reads for itself again.
+        LibTestProtection.unmock(address(diamond), borrower);
+        BasketSaleFacet.LegQuotes memory quotes = _quotes(_preview().plan);
+        vm.prank(RUNNER);
+        BasketExitFacet(address(diamond)).runBasketExit(LOAN, quotes, uint64(block.timestamp + 1 hours));
+        assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Repaid), "loan closed");
+    }
+
     /// @notice At or above the level the run is refused by name.
     function test_close_aboveLevel_refused() public {
         _set(LibVaipakam.EXIT_FORM_CLOSE, true);
@@ -505,6 +572,45 @@ contract BasketExitTest is SetupTest {
         vm.expectPartialRevert(IBasketSaleEvents.BasketExitTargetUnreachable.selector);
         BasketExitFacet(address(diamond)).runBasketReduce(LOAN, q, uint64(block.timestamp + 1 hours));
         assertEq(uint8(_status()), uint8(LibVaipakam.LoanStatus.Active), "nothing changed");
+    }
+
+    /// @notice Whole-unit assets: a debt of 50 against legs of 35 and 20
+    ///         worth 1.02 each. The sizing walks past the rounded needs that
+    ///         stay under the target and states one the sale's own figures
+    ///         reach, without retiring the loan.
+    function test_reduceNeed_wholeUnits_reachesTheTarget() public {
+        CoarseUnitsHost host = new CoarseUnitsHost();
+        bytes4[] memory sel = new bytes4[](3);
+        sel[0] = CoarseUnitsHost.coarseBasket.selector;
+        sel[1] = CoarseUnitsHost.reduceNeedOf.selector;
+        sel[2] = CoarseUnitsHost.planOf.selector;
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: address(host), action: IDiamondCut.FacetCutAction.Add, functionSelectors: sel
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+
+        address[3] memory assets = [mockERC20, mockCollateralERC20, tokB];
+        for (uint256 i; i < 3; ++i) {
+            vm.mockCall(assets[i], abi.encodeCall(ERC20Mock.decimals, ()), abi.encode(uint8(0)));
+        }
+        mockOraclePrice(mockERC20, 1e8, 8);
+        _price(mockCollateralERC20, 1.02e8);
+        _price(tokB, 1.02e8);
+        vm.warp(startTs);
+        CoarseUnitsHost(address(diamond)).coarseBasket(LOAN, 50, 35, 20, 9000);
+
+        uint256 target = 1.08e18;
+        (uint256 need, uint256 hf, bytes memory refusal) =
+            CoarseUnitsHost(address(diamond)).reduceNeedOf(LOAN, target, 100);
+        assertLt(hf, target, "below the target now");
+        assertEq(refusal.length, 0, "a reachable target is not refused");
+        (uint256 a, uint256 b, uint256 floors) = CoarseUnitsHost(address(diamond)).planOf(LOAN, need, 100);
+        assertLt(floors, 50, "the loan stays open");
+        uint256[] memory left = new uint256[](2);
+        (left[0], left[1]) = (a, b);
+        (uint256 after_,,) = IBasketHealth(address(diamond)).basketHealthFactorOf(LOAN, left, 50 - floors);
+        assertGe(after_, target, "the figures reach the target");
     }
 
     /// @notice The plan is a view anyone may read; it refuses a loan that is

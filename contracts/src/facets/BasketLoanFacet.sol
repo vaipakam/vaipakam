@@ -1,24 +1,28 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanFees} from "../libraries/LibLoanFees.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibBasketStage} from "../libraries/LibBasketStage.sol";
 import {LibBasketValue} from "../libraries/LibBasketValue.sol";
+import {LibBasketSaleTerms} from "../libraries/LibBasketSaleTerms.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibCarried} from "../libraries/LibCarried.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {BasketFacet} from "./BasketFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
-import {CadenceAdmissionFacet} from "./CadenceAdmissionFacet.sol";
+import {LibBasketCadence} from "../libraries/LibBasketCadence.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibBasketAcceptTerms} from "../libraries/LibBasketAcceptTerms.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
-import {LibCollateralStamp} from "../libraries/LibCollateralStamp.sol";
 
 /**
  * @title  BasketLoanFacet
@@ -124,6 +128,13 @@ contract BasketLoanFacet is IVaipakamErrors {
     function openBasketCollateral(uint256 loanId, uint256 offerId) external returns (uint256 healthFactor) {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        // The buyer of a listed position opens nothing: the loan it buys holds
+        // the basket. The signed legs, checked against that loan before any
+        // value moved ({takeBasketCollateralIn}), are used up here.
+        if (s.saleOfferToLoanId[offerId] != 0) {
+            LibBasketStage.take(offerId);
+            return 0;
+        }
         LibVaipakam.Offer storage offer = s.offers[offerId];
         LibVaipakam.Loan storage loan = s.loans[loanId];
 
@@ -132,7 +143,7 @@ contract BasketLoanFacet is IVaipakamErrors {
         _admit(legs, lendingAsset);
         uint16[] memory minLines = new uint16[](legs.length);
         for (uint256 i; i < legs.length; ++i) {
-            legs[i].openingCapBps = LibBasketValue.openingCapBps(legs[i].asset, legs[i].lenderCapBps);
+            legs[i].openingCapBps = LibBasketValue.openingCapBps(legs[i].asset, lendingAsset, legs[i].lenderCapBps);
             minLines[i] = legs[i].minLineBps;
         }
         // The one opening rule (A2), BEFORE anything is recorded or liened:
@@ -147,11 +158,27 @@ contract BasketLoanFacet is IVaipakamErrors {
             }
         }
         LibLoanCollateral.openBasket(loan, legs, lendingAsset);
+        for (uint256 i; i < legs.length; ++i) {
+            LibLoanFees.limitByLeg(loan, legs[i].asset);
+        }
         // Each leg's tier and liquidation line, recorded once; a line below
         // the borrower's bound for that leg refuses the opening (#4475).
         LibBasketValue.stampLegs(loanId, minLines);
         LibEncumbrance.createBasketCollateralLien(loanId);
-        _admitCadence(loan, legs);
+        LibRevert.bubble(
+            LibBasketCadence.refusal(
+                LibCarried.CadenceTerms({
+                    lendingAsset: loan.principalAsset,
+                    assetType: loan.assetType,
+                    collateralAsset: address(0), // set per leg
+                    collateralAssetType: LibVaipakam.AssetType.ERC20,
+                    durationDays: loan.durationDays,
+                    cadence: loan.periodicInterestCadence,
+                    principal: loan.principal
+                }),
+                legs
+            )
+        );
     }
 
     /**
@@ -171,6 +198,15 @@ contract BasketLoanFacet is IVaipakamErrors {
     function takeBasketCollateralIn(uint256 offerId, address borrower) external {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[offerId];
+        uint256 soldLoanId = LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
+        if (soldLoanId != 0) {
+            // A sale listing: no collateral moves. The loan's legs, live, must
+            // be the ones the buyer signed, each asset not paused.
+            LibVaipakam.Loan storage sold = LibVaipakam.storageSlot().loans[soldLoanId];
+            LibBasketSaleTerms.requireSigned(sold, LibBasketStage.peek(offerId));
+            LibFacet.requireLoanAssetsNotPaused(sold);
+            return;
+        }
         LibVaipakam.BasketLeg[] memory legs = _compose(offer, LibBasketStage.peek(offerId));
         if (offer.offerType == LibVaipakam.OfferType.Lender) {
             for (uint256 i; i < legs.length; ++i) {
@@ -199,6 +235,9 @@ contract BasketLoanFacet is IVaipakamErrors {
     function basketTransactionValue(uint256 offerId, uint256 lendingAmount) external view returns (uint256 value) {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[offerId];
+        // A sale listing is worth the position bought: the loan's own figure.
+        uint256 soldLoanId = LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
+        if (soldLoanId != 0) return NumeraireValueFacet(address(this)).getLiquidLoanValue(soldLoanId);
         // The legs are checked against the offer and admitted before any of
         // them is priced, so a leg the offer does not allow (or a switch
         // turned off) is refused by name, never as a missing price.
@@ -262,11 +301,15 @@ contract BasketLoanFacet is IVaipakamErrors {
      *         clear, each leg's line bound is checked as the opening stamps
      *         it, and the first leg below its bound is returned in `refusal`
      *         as `BasketLegLineBelowBound`, with the verdict's power and
-     *         health factor kept. The principal is the
+     *         health factor kept; then the loan's periodic-interest cadence
+     *         is asked for each leg, as the opening asks it last, and its
+     *         refusal is returned the same way. The principal is the
      *         one a direct accept opens at (a lender's `amountMax`, a
      *         borrower's `amount`). Not checked here: the acceptor's
      *         signature and nonce, the offer being open, funding, and the
      *         illiquid acknowledgement (no illiquid leg is admitted).
+     *         A listing of an open basket loan's position is previewed against
+     *         that loan instead ({_previewSale}).
      *         Block codes: 0 = clear or gate off, 1 = tier too low,
      *         2 = illiquid pair needs a standing consent, 3 = strict-mode
      *         mid-tier pair needs a fresh acknowledgement.
@@ -283,6 +326,9 @@ contract BasketLoanFacet is IVaipakamErrors {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage offer = s.offers[offerId];
         if (!LibLoanCollateral.isBasket(offer)) revert NotABasketOffer(offerId);
+        if (s.saleOfferToLoanId[offerId] != 0) {
+            return _previewSale(s.saleOfferToLoanId[offerId], acceptor, LibBasketAcceptTerms.toLegs(legs));
+        }
         LibVaipakam.BasketLeg[] memory composed = _compose(offer, LibBasketAcceptTerms.toLegs(legs));
         uint256 n = composed.length;
         p.assets = new address[](n);
@@ -317,23 +363,29 @@ contract BasketLoanFacet is IVaipakamErrors {
             return p;
         }
         for (uint256 i; i < n; ++i) {
-            composed[i].openingCapBps = LibBasketValue.openingCapBps(composed[i].asset, composed[i].lenderCapBps);
+            composed[i].openingCapBps =
+                LibBasketValue.openingCapBps(composed[i].asset, offer.lendingAsset, composed[i].lenderCapBps);
         }
-        (p.powerValue, p.healthFactor, p.refusal) = LibBasketValue.basketOpeningVerdict(
-            composed,
-            offer.lendingAsset,
-            offer.offerType == LibVaipakam.OfferType.Lender ? offer.amountMax : offer.amount
-        );
-        if (p.refusal.length == 0) p.refusal = _lineBoundRefusal(composed);
+        uint256 principal = offer.offerType == LibVaipakam.OfferType.Lender ? offer.amountMax : offer.amount;
+        (p.powerValue, p.healthFactor, p.refusal) =
+            LibBasketValue.basketOpeningVerdict(composed, offer.lendingAsset, principal);
+        if (p.refusal.length == 0) p.refusal = _lineBoundRefusal(composed, offer.lendingAsset);
+        if (p.refusal.length == 0) {
+            p.refusal = LibBasketCadence.refusal(LibBasketCadence.termsOf(offer, principal), composed);
+        }
     }
 
     /// @dev The opening's per-leg line bound (BasketFacet.stampBasketLegs,
-    ///      #4475, PRC-625): each leg's line is its live tier's liquidation
-    ///      line, which must not be below the borrower's bound for it. The
+    ///      #4475, PRC-625): each leg's line is the one the stamp would
+    ///      record, which must not be below the borrower's bound for it. The
     ///      first leg that fails, as the stamp would refuse it; empty if none.
-    function _lineBoundRefusal(LibVaipakam.BasketLeg[] memory legs) private view returns (bytes memory) {
+    function _lineBoundRefusal(LibVaipakam.BasketLeg[] memory legs, address lendingAsset)
+        private
+        view
+        returns (bytes memory)
+    {
         for (uint256 i; i < legs.length; ++i) {
-            uint16 line = uint16(LibVaipakam.cfgTierLiquidationLtvBps(LibCollateralStamp.effectiveTier(legs[i].asset)));
+            (,, uint16 line) = BasketFacet(address(this)).basketLegOpeningCap(legs[i].asset, lendingAsset, 0);
             if (line < legs[i].minLineBps) {
                 return abi.encodeWithSelector(
                     BasketFacet.BasketLegLineBelowBound.selector, legs[i].asset, line, legs[i].minLineBps
@@ -341,6 +393,57 @@ contract BasketLoanFacet is IVaipakamErrors {
             }
         }
         return "";
+    }
+
+    /// @dev {previewBasketAccept} for a listed position: the loan's live legs,
+    ///      the buyer's block for each pair (the exiting seller is exempt), the
+    ///      loan's borrowing power and health factor now, and in `refusal` a
+    ///      paused asset or the position no longer fit for a new lender. A leg
+    ///      that does not fit what the buyer would sign reverts by name, as a
+    ///      leg an offer does not allow does.
+    function _previewSale(uint256 loanId, address acceptor, LibVaipakam.BasketLeg[] memory signed)
+        private
+        view
+        returns (BasketAcceptPreview memory p)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        LibBasketSaleTerms.requireSigned(loan, signed);
+        LibVaipakam.BasketLeg[] memory held = LibLoanCollateral.basketLegs(loanId);
+        uint256 n = held.length;
+        p.assets = LibLoanCollateral.assets(loan);
+        p.holderBlock = new uint8[](n);
+        p.acceptorBlock = new uint8[](n);
+        uint256[] memory amounts = new uint256[](n);
+        bool gated = LibVaipakam.cfgRiskAccessGateEnabled();
+        LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
+            lendAsset: loan.principalAsset,
+            lendType: loan.assetType,
+            lendTokenId: loan.tokenId,
+            collAsset: address(0),
+            collType: LibVaipakam.AssetType.ERC20,
+            collTokenId: 0,
+            prepayAsset: loan.prepayAsset
+        });
+        for (uint256 i; i < n; ++i) {
+            amounts[i] = held[i].amount;
+            if (p.refusal.length == 0 && LibFacet.isAssetPaused(held[i].asset)) {
+                p.refusal = abi.encodeWithSelector(IVaipakamErrors.AssetPaused.selector, held[i].asset);
+            }
+            if (gated) {
+                pair.collAsset = held[i].asset;
+                p.acceptorBlock[i] = LibRiskAccess.previewActorBlock(s, acceptor, pair);
+            }
+        }
+        if (p.refusal.length != 0) return p;
+        (bool ok, bytes memory r) =
+            LibPriceRead.trySelfRead(abi.encodeCall(SaleExitVerdictFacet.requireSaleAdmission, (loanId)));
+        if (!ok) {
+            p.refusal = r;
+            return p;
+        }
+        (p.powerValue,) = BasketFacet(address(this)).basketBorrowingPowerOf(loanId, amounts);
+        (p.healthFactor,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
     }
 
     /// @dev The loan's legs from the offer's record and the acceptor's side.
@@ -402,23 +505,6 @@ contract BasketLoanFacet is IVaipakamErrors {
         asPosted = new LibVaipakam.BasketLeg[](legs.length);
         for (uint256 i; i < legs.length; ++i) {
             asPosted[i] = LibVaipakam.BasketLeg(legs[i].asset, legs[i].amount, 0, 0, 0);
-        }
-    }
-
-    /// @dev The loan's cadence admitted for every leg by the one cadence rule.
-    function _admitCadence(LibVaipakam.Loan storage loan, LibVaipakam.BasketLeg[] memory legs) private view {
-        for (uint256 i; i < legs.length; ++i) {
-            CadenceAdmissionFacet(address(this)).requireOriginationCadenceAdmitted(
-                LibCarried.CadenceTerms({
-                    lendingAsset: loan.principalAsset,
-                    assetType: loan.assetType,
-                    collateralAsset: legs[i].asset,
-                    collateralAssetType: LibVaipakam.AssetType.ERC20,
-                    durationDays: loan.durationDays,
-                    cadence: loan.periodicInterestCadence,
-                    principal: loan.principal
-                })
-            );
         }
     }
 }

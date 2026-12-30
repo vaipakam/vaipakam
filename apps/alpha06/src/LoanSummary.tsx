@@ -87,7 +87,7 @@ export function LoanSummary({ s }: { s: State }) {
           <dl>
             <div>
               <dt>{t('Fee on interest at opening')}</dt>
-              <dd>{loan.treasuryFeeBpsAtInit ? pct(loan.treasuryFeeBpsAtInit) : t('Unavailable')}</dd>
+              <dd>{loan.treasuryFeeBps != null ? pct(loan.treasuryFeeBps) : t('Unavailable')}</dd>
             </div>
             <div>
               <dt>{t('Earlier sellers owed first')}</dt>

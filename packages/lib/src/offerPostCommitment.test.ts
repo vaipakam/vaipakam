@@ -17,8 +17,11 @@ import {
   OFFER_POST_TYPES,
   PERMIT2,
   PROOF_PERMIT,
+  PROOF_SEND,
   PROOF_SIG,
   TAKEOVER_POST_TYPES,
+  commitmentHash,
+  nftSendData,
   offerPostCommitment,
   offerStake,
   permitCanCarry,
@@ -39,6 +42,12 @@ function solString(name: string): string {
   const m = SOL.match(new RegExp(`string internal constant ${name} =([\\s\\S]*?);`));
   if (!m) throw new Error(`no ${name} in LibVaultCommitmentTypes.sol`);
   return [...m[1]!.matchAll(/"([^"]*)"/g)].map((x) => x[1]).join('');
+}
+
+/** The vault's Permit2 witness string for one kind: the header fields, then
+ *  the kind's own list (`witnessOf` in LibVaultCommitmentTypes.sol). */
+function witnessString(name: string, fields: string): string {
+  return `${name} witness)${name}(${solString('HEADER_TEXT')}${fields})TokenPermissions(address token,uint256 amount)`;
 }
 
 function encodeType(primary: string, fields: readonly { name: string; type: string }[]): string {
@@ -104,10 +113,10 @@ describe('type strings match the contract', () => {
   it('the Permit2 witness strings', () => {
     const tp = 'TokenPermissions(address token,uint256 amount)';
     expect(`OfferPost witness)${encodeType('OfferPost', OFFER_POST_TYPES.OfferPost)}${tp}`).toBe(
-      solString('OFFER_POST_WITNESS'),
+      witnessString('OfferPost', solString('OFFER_TEXT')),
     );
     expect(`TakeoverPost witness)${encodeType('TakeoverPost', TAKEOVER_POST_TYPES.TakeoverPost)}${tp}`).toBe(
-      solString('TAKEOVER_POST_WITNESS'),
+      witnessString('TakeoverPost', `,uint256 loanId${solString('OFFER_TEXT')}`),
     );
   });
 });
@@ -132,6 +141,7 @@ describe('struct hash equals the vault rebuild', () => {
     );
     const expected = keccak256(concat([keccak256(toHex(solString('OFFER_POST_TYPE'))), words]));
     expect(hashStruct({ data: c.message, primaryType: 'OfferPost', types: c.types })).toBe(expected);
+    expect(commitmentHash(c)).toBe(expected);
   });
 
   it('TakeoverPost names the loan after the header', () => {
@@ -152,6 +162,32 @@ describe('struct hash equals the vault rebuild', () => {
     );
     const expected = keccak256(concat([keccak256(toHex(solString('TAKEOVER_POST_TYPE'))), words]));
     expect(hashStruct({ data: c.message, primaryType: 'TakeoverPost', types: c.types })).toBe(expected);
+  });
+});
+
+describe('the data of an NFT sent to its owner\'s vault', () => {
+  const arrival = readFileSync(
+    fileURLToPath(new URL('../../../contracts/src/vault/VaultNftArrival.sol', import.meta.url)),
+    'utf8',
+  );
+  const p = params();
+  const c = offerPostCommitment(p, offerStake(p), { nonce: 7n, deadline: 99n });
+  const word = (n: number) => n.toString(16).padStart(64, '0');
+
+  it('is empty, or the one commitment, while the settings were never loosened', () => {
+    expect(nftSendData(null, 0n)).toBe('0x');
+    expect(nftSendData(c, 0n)).toBe(commitmentHash(c));
+  });
+
+  it('states the settings version after the commitment, or after zero for none', () => {
+    expect(nftSendData(null, 3n)).toBe(`0x${word(0)}${word(3)}`);
+    expect(nftSendData(c, 3n)).toBe(`${commitmentHash(c)}${word(3)}`);
+  });
+
+  it('has the two lengths the vault takes, and the proof kind it knows', () => {
+    expect(arrival).toMatch(/length == 32/);
+    expect(arrival).toMatch(/length == 64/);
+    expect(SOL + arrival).toMatch(new RegExp(`PROOF_SEND = ${PROOF_SEND};`));
   });
 });
 
@@ -178,6 +214,15 @@ describe('offerStake mirrors LibOfferCreate.creatorStake', () => {
     expect(
       offerStake(params({ offerType: 1, collateralAsset: NFT, collateralAssetType: 2, collateralTokenId: 3n, collateralQuantity: 5n })),
     ).toEqual({ asset: NFT, erc20: false, tokenId: 3n, amount: 5n });
+  });
+  it('borrower NFT collateral kept by a refinance request sets nothing aside', () => {
+    const refi = params({
+      offerType: 1, refinanceTargetLoanId: 5n,
+      collateralAsset: NFT, collateralAssetType: 2, collateralTokenId: 3n, collateralQuantity: 5n,
+    });
+    expect(() => offerStake(refi)).toThrow(/carry-over/);
+    expect(offerStake(refi, { carryOver: true })).toEqual({ asset: NFT, erc20: false, tokenId: 3n, amount: 0n });
+    expect(offerStake(refi, { carryOver: false }).amount).toBe(5n);
   });
   it('borrower ERC-20 collateral: collateralAmountMax, else collateralAmount; carry-over sets nothing aside', () => {
     expect(offerStake(params({ offerType: 1 })).amount).toBe(2n);
@@ -208,8 +253,9 @@ describe('proof typed data', () => {
     // Permit2's own hash: typehash over the witness string, then the fields.
     const typeHash = keccak256(
       toHex(
-        `PermitWitnessTransferFrom(TokenPermissions permitted,address spender,uint256 nonce,uint256 deadline,${solString(
-          'OFFER_POST_WITNESS',
+        `PermitWitnessTransferFrom(TokenPermissions permitted,address spender,uint256 nonce,uint256 deadline,${witnessString(
+          'OfferPost',
+          solString('OFFER_TEXT'),
         )}`,
       ),
     );

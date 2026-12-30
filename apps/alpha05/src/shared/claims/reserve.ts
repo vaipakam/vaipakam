@@ -13,7 +13,9 @@
  * the loan ends). Each reserve stays the depositor's: it is not free balance
  * while reserved, it is never moved by anyone else, and the depositor can
  * take back what is unused whatever its loans' states and whether or not
- * they still own the borrowing.
+ * they still own the borrowing. One case keeps it there: while the owner's
+ * account or position tokens are locked, it goes on paying the borrowing's
+ * open loans, so it comes back only after they end or the lock does.
  *
  * Everything here is read from the chain. The index only names the
  * borrowings a wallet funded or withdrew a reserve for (candidates widen,
@@ -23,8 +25,9 @@
  * A replaced account's reserves are its own still; the wallet that replaced
  * it takes them back for it, into that account's vault.
  */
-import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { BorrowingFacetABI, LoanFacetABI, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
+import { parseEventLogs, type Abi, type ContractFunctionReturnType, type Log, type PublicClient } from 'viem';
+import { BorrowingFacetABI, LoanFacetABI, ProtectedAccountFacetABI, StandingInstructionFacetABI, StandingInstructionPlanFacetABI } from '@vaipakam/contracts/abis';
+import type planTyped from '../abi/typed/StandingInstructionPlanFacet';
 import type { CopyAccess } from '../copy/useCopy';
 import { closed, OPEN, unknownVerdict, type Refusal, type Verdict } from '../eligibility/types';
 import type { LoanDetails } from '../positions/loanView';
@@ -41,6 +44,7 @@ export const STANDING = StandingInstructionFacetABI as Abi;
 const PLAN = StandingInstructionPlanFacetABI as Abi;
 const BORROWING = BorrowingFacetABI as Abi;
 const LOAN = LoanFacetABI as Abi;
+const PROTECTED = ProtectedAccountFacetABI as Abi;
 
 /** The two reserve kinds, as `withdrawBorrowingReserve` takes them. */
 export const RESERVE_PAYMENT = 0;
@@ -105,15 +109,17 @@ export interface ReserveRow {
   reserve: BorrowingReserve | null;
   /** Null when the borrowing's loan list could not be read. */
   loans: BorrowingLoan[] | null;
+  /** Whether a lock or a recovery of the borrowing owner's account, or a
+   *  lock of its position tokens, holds its settings (`raiseHoldOf`). Null
+   *  when unread. */
+  ownerHeld: boolean | null;
 }
 
-interface ReserveViewTuple {
-  owner: Hex;
-  paymentAsset: Hex;
-  paymentReserve: bigint;
-  collateralAsset: Hex;
-  collateralReserve: bigint;
-}
+/** The view's fields this read stands on, from the compiled ABI. */
+type ReserveViewTuple = Pick<
+  ContractFunctionReturnType<typeof planTyped, 'view', 'getBorrowingReserve'>,
+  'owner' | 'paymentAsset' | 'paymentReserve' | 'collateralAsset' | 'collateralReserve'
+>;
 
 /** One borrowing's reserve of `kind`, every read at one block
  *  (`blockNumber`, or the head). */
@@ -130,7 +136,8 @@ export async function readReserveRow(c: PublicClient, diamond: Hex, borrowingId:
             return { loanId, loan, counts: drop === null ? null : Number(drop) === 0 };
           }),
         );
-  return { borrowingId, kind, reserve: view ? reserveOfKind(view, kind) : null, loans };
+  const hold = view === null ? null : BigInt(view.owner) === 0n ? 0 : await read<number>(PROTECTED, 'raiseHoldOf', [view.owner]);
+  return { borrowingId, kind, reserve: view ? reserveOfKind(view, kind) : null, loans, ownerHeld: hold === null ? null : Number(hold) !== 0 };
 }
 
 /** Both reserves of one borrowing, at one block: one row per kind. */
@@ -174,6 +181,17 @@ export function reserveDrawable(row: ReserveRow, wallet: Hex): boolean | null {
   return unread ? null : false;
 }
 
+/** Whether the reserve stays where it is because its owner's account is held
+ *  while a loan still counts in the borrowing: the reserve goes on paying
+ *  that loan (`LibBorrowing.requireReserveReleasable`). Null when an input is
+ *  unread. */
+export function reserveHeld(row: ReserveRow): boolean | null {
+  if (row.ownerHeld === false) return false;
+  const open = row.loans === null ? null : row.loans.some((l) => l.counts === true) ? true : row.loans.some((l) => l.counts === null) ? null : false;
+  if (open === false) return false;
+  return row.ownerHeld === null || open === null ? null : true;
+}
+
 /** Whether the row belongs on the list: a reserve left, or a read that
  *  failed (said so, never dropped). */
 export function reserveRowShown(row: ReserveRow): boolean {
@@ -187,8 +205,9 @@ export function reserveRowShown(row: ReserveRow): boolean {
  * pause stops); whether the caller manages the account the reserve belongs
  * to (`acting`, from `actingFor`: its own wallet, or the one that replaced
  * it); the sanctions screen on the caller, which refuses a flagged wallet
- * and, in an outage, one confirmed flagged before (RB-FROZEN); then whether
- * anything is reserved. `managed` is the account when the reader acts for one
+ * and, in an outage, one confirmed flagged before (RB-FROZEN); whether
+ * anything is reserved; and whether the reserve must stay for a loan that is
+ * still open while its owner's account is locked (`reserveHeld`). `managed` is the account when the reader acts for one
  * they manage, for the words only.
  */
 export function reserveVerdict(row: ReserveRow, paused: boolean | null, acting: Acting, copy: Pick<CopyAccess, 'text'>, readAt: number, frozen?: FrozenState, managed: Hex | null = null): Verdict {
@@ -203,6 +222,9 @@ export function reserveVerdict(row: ReserveRow, paused: boolean | null, acting: 
   if (bar !== null) return closed([frozenRefusal(bar, copy)], null, readAt, 'own');
   if (row.reserve === null) return unknownVerdict(text('reserve.unread'));
   if (row.reserve.reserved === 0n) return refuse('LoanReserveZeroAmount', text('reserve.nothing'));
+  const held = reserveHeld(row);
+  if (held === null) return unknownVerdict(text('reserve.unread'));
+  if (held) return refuse('LockedReservePaysOpenLoan', text('reserve.heldForLoan'));
   return { ...OPEN, readAt, rail: 'own' };
 }
 
@@ -212,6 +234,7 @@ export function reserveRowKey(row: ReserveRow): string {
     `kind${row.kind}`,
     row.reserve ? `${row.reserve.owner.toLowerCase()}:${row.reserve.asset.toLowerCase()}=${row.reserve.reserved}` : 'unread',
     row.loans === null ? 'unread' : row.loans.map((l) => `${l.loanId}:${l.loan ? l.loan.status : '?'}:${l.counts === null ? '?' : l.counts ? 1 : 0}`).join(','),
+    row.ownerHeld === null ? 'held?' : row.ownerHeld ? 'held' : 'free',
   ].join('|');
 }
 

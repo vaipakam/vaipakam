@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IERC721Errors} from "@openzeppelin/contracts/interfaces/draft-IERC6093.sol";
 import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {OwnerEpoch} from "../src/governance/OwnerEpoch.sol";
+import {LibChangeLapse} from "../src/libraries/LibChangeLapse.sol";
 import {PositionNFT, IPositionRenderer, IPositionTransferCheck} from "../src/PositionNFT.sol";
 
 /// @dev Stands in for the Diamond: the minter, the renderer and the
@@ -203,7 +205,7 @@ contract PositionNFTTest is Test {
         nft.lock();
         nft.requestUnlock();
         vm.stopPrank();
-        (, , uint256 at, , ) = nft.lockOf(alice);
+        (, , uint256 at, , , , ) = nft.lockOf(alice);
         assertEq(at, block.timestamp + 2 days);
         vm.expectRevert(abi.encodeWithSelector(PositionNFT.TooEarly.selector, at));
         nft.executeUnlock(alice);
@@ -222,12 +224,88 @@ contract PositionNFTTest is Test {
         assertFalse(nft.isLocked(alice));
     }
 
+    /// @notice An unlock may be applied for {PositionNFT.LAPSE} after its wait
+    ///         and no longer; a lapsed one is asked again without a cancel and
+    ///         waits in full.
+    function test_anUnlockLapses_andIsAskedAgain() public {
+        uint256 t0 = vm.getBlockTimestamp();
+        vm.startPrank(alice);
+        nft.setLockDelay(2 days);
+        nft.lock();
+        nft.requestUnlock();
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.UnlockPending.selector, alice));
+        nft.requestUnlock();
+        vm.stopPrank();
+        uint256 last = t0 + 2 days + nft.LAPSE();
+        (,, uint256 at,,, uint256 lapses,) = nft.lockOf(alice);
+        assertEq(at, t0 + 2 days);
+        assertEq(lapses, last);
+
+        // The last moment still counts.
+        uint256 snap = vm.snapshotState();
+        vm.warp(last);
+        vm.prank(alice);
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.UnlockPending.selector, alice));
+        nft.requestUnlock();
+        vm.prank(bob);
+        nft.executeUnlock(alice);
+        assertFalse(nft.isLocked(alice));
+        vm.revertToState(snap);
+
+        vm.warp(last + 1);
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.Lapsed.selector, last));
+        nft.executeUnlock(alice);
+        assertTrue(nft.isLocked(alice), "nothing changed");
+        // A page of what waits is still read past it.
+        assertEq(_pendingUnlockHolders().length, 1);
+
+        vm.prank(alice);
+        nft.requestUnlock();
+        uint256 again = last + 1 + 2 days;
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.TooEarly.selector, again));
+        nft.executeUnlock(alice);
+        vm.warp(again);
+        nft.executeUnlock(alice);
+        assertFalse(nft.isLocked(alice));
+        assertEq(nft.pendingUnlockCount(), 0);
+    }
+
+    /// @notice The same for a shorter lock delay that waits.
+    function test_aLoweringLapses_andIsAskedAgain() public {
+        uint256 t0 = vm.getBlockTimestamp();
+        vm.startPrank(alice);
+        nft.setLockDelay(3 days);
+        nft.setLockDelay(1 days);
+        vm.stopPrank();
+        uint256 last = t0 + 3 days + nft.LAPSE();
+        (,,,,,, uint256 lapses) = nft.lockOf(alice);
+        assertEq(lapses, last);
+        uint256 snap = vm.snapshotState();
+        vm.warp(last);
+        nft.executeLockDelay(alice);
+        (, uint256 delay,,,,,) = nft.lockOf(alice);
+        assertEq(delay, 1 days);
+        vm.revertToState(snap);
+
+        vm.warp(last + 1);
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.Lapsed.selector, last));
+        nft.executeLockDelay(alice);
+        vm.prank(alice);
+        nft.setLockDelay(1 days);
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.TooEarly.selector, last + 1 + 3 days));
+        nft.executeLockDelay(alice);
+        vm.warp(last + 1 + 3 days);
+        nft.executeLockDelay(alice);
+        (, delay,,,,,) = nft.lockOf(alice);
+        assertEq(delay, 1 days);
+    }
+
     function test_aLoweringWaitsTheOldDelay_andAnyRaiseDropsIt() public {
         vm.startPrank(alice);
         nft.setLockDelay(5 days);
         nft.setLockDelay(1 days); // a lowering: waits 5 days
         vm.stopPrank();
-        (, uint256 delay, , uint256 lowerDelay, uint256 lowerAt) = nft.lockOf(alice);
+        (, uint256 delay, , uint256 lowerDelay, uint256 lowerAt, , ) = nft.lockOf(alice);
         assertEq(delay, 5 days);
         assertEq(lowerDelay, 1 days);
         assertEq(lowerAt, block.timestamp + 5 days);
@@ -237,7 +315,7 @@ contract PositionNFTTest is Test {
         nft.raiseLockDelay(alice, 5 days);
         vm.prank(alice);
         nft.setLockDelay(6 days);
-        (, delay, , , lowerAt) = nft.lockOf(alice);
+        (, delay, , , lowerAt, , ) = nft.lockOf(alice);
         assertEq(delay, 6 days);
         assertEq(lowerAt, 0, "a raise drops the lowering");
         // A new lowering matures after the delay that held it.
@@ -245,7 +323,7 @@ contract PositionNFTTest is Test {
         nft.setLockDelay(0);
         vm.warp(block.timestamp + 6 days);
         nft.executeLockDelay(alice);
-        (, delay, , , ) = nft.lockOf(alice);
+        (, delay, , , , , ) = nft.lockOf(alice);
         assertEq(delay, 0);
     }
 
@@ -260,7 +338,7 @@ contract PositionNFTTest is Test {
         nft.raiseLockDelay(alice, cap + 1);
         vm.prank(alice);
         nft.setLockDelay(max);
-        (, uint256 delay, , , ) = nft.lockOf(alice);
+        (, uint256 delay, , , , , ) = nft.lockOf(alice);
         assertEq(delay, max, "the holder may go to the max");
     }
 
@@ -275,7 +353,7 @@ contract PositionNFTTest is Test {
         nft.requestUnlock();
         vm.prank(address(diamond));
         nft.voidPending(alice);
-        (, , uint256 at, , ) = nft.lockOf(alice);
+        (, , uint256 at, , , , ) = nft.lockOf(alice);
         assertEq(at, 0, "voided");
         vm.prank(address(diamond));
         vm.expectRevert(abi.encodeWithSelector(PositionNFT.NoUnlockPending.selector, alice));
@@ -292,7 +370,7 @@ contract PositionNFTTest is Test {
     // ─── Pending sets (keeper reads) ─────────────────────────────────────
 
     function _pendingUnlockHolders() internal view returns (address[] memory h) {
-        (h, ) = nft.pendingUnlocks(0, 100);
+        (h, , ) = nft.pendingUnlocks(0, 100);
     }
 
     /// @notice Every path that opens or closes a pending unlock keeps the set
@@ -308,12 +386,13 @@ contract PositionNFTTest is Test {
             vm.stopPrank();
         }
         assertEq(nft.pendingUnlockCount(), 3);
-        (address[] memory h, uint256[] memory at) = nft.pendingUnlocks(1, 1);
+        (address[] memory h, uint256[] memory at, uint256[] memory last) = nft.pendingUnlocks(1, 1);
         assertEq(h.length, 1);
         assertEq(at[0], block.timestamp + 1 days);
-        (h, ) = nft.pendingUnlocks(5, 10);
+        assertEq(last[0], at[0] + nft.LAPSE());
+        (h, , ) = nft.pendingUnlocks(5, 10);
         assertEq(h.length, 0, "past the end reads empty");
-        (h, ) = nft.pendingUnlocks(1, type(uint256).max);
+        (h, , ) = nft.pendingUnlocks(1, type(uint256).max);
         assertEq(h.length, 2, "an overflowing limit stops at the end");
 
         vm.prank(alice);
@@ -354,9 +433,10 @@ contract PositionNFTTest is Test {
         nft.setLockDelay(0);
         vm.stopPrank();
         assertEq(nft.pendingDelayChangeCount(), 2);
-        (address[] memory h, uint256[] memory d, uint256[] memory at) = nft.pendingDelayChanges(0, 10);
+        (address[] memory h, uint256[] memory d, uint256[] memory at, uint256[] memory last) = nft.pendingDelayChanges(0, 10);
         assertEq(h.length, 2);
         for (uint256 i; i < 2; ++i) {
+            assertEq(last[i], at[i] + nft.LAPSE());
             if (h[i] == alice) {
                 assertEq(d[i], 1 days);
                 assertEq(at[i], block.timestamp + 3 days);
@@ -381,6 +461,74 @@ contract PositionNFTTest is Test {
     }
 
     // ─── Components ──────────────────────────────────────────────────────
+
+    /// What the old owner asked for is void once the new one has accepted.
+    function test_aChangeOfOwnerVoidsAPendingReplacement() public {
+        PositionNFT.Component r = PositionNFT.Component.Renderer;
+        MockPositionDiamond next = new MockPositionDiamond();
+        address newOwner = makeAddr("newOwner");
+        uint256 wait = nft.MIN_COMPONENT_DELAY();
+        vm.startPrank(timelock);
+        nft.proposeComponent(r, address(next));
+        nft.transferOwnership(newOwner);
+        vm.stopPrank();
+        assertEq(nft.waitingChanges(), 1, "the offer alone voids nothing");
+        vm.prank(newOwner);
+        nft.acceptOwnership();
+        (, uint256 at) = nft.pendingComponentOf(r);
+        assertEq(at, 0);
+        assertEq(nft.waitingChanges(), 0);
+        skip(wait);
+        vm.expectRevert(abi.encodeWithSelector(OwnerEpoch.ChangeFromEarlierOwner.selector, uint64(1), uint64(2)));
+        nft.executeComponent(r);
+        vm.prank(guardian);
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.NoProposal.selector, r));
+        nft.cancelComponent(r);
+        vm.prank(newOwner);
+        nft.proposeComponent(r, address(next)); // it stands in nobody's way
+        assertEq(nft.waitingChanges(), 1);
+        skip(wait);
+        nft.executeComponent(r);
+        assertEq(nft.renderer(), address(next));
+        assertEq(nft.waitingChanges(), 0);
+    }
+
+    /// @dev A replacement runs up to the last second of its 14 days. After
+    ///      it, it is refused by name, reads as none, can be cancelled, and
+    ///      can be asked for again with a full wait; the count of waiting
+    ///      changes stays right.
+    function test_aPendingReplacementLapses() public {
+        PositionNFT.Component c = PositionNFT.Component.TransferCheck;
+        uint256 ready = vm.getBlockTimestamp() + nft.MIN_COMPONENT_DELAY();
+        vm.prank(timelock);
+        nft.proposeComponent(c, address(0));
+        vm.warp(ready + 14 days);
+        (, uint256 at) = nft.pendingComponentOf(c);
+        assertEq(at, ready, "open through its last second");
+
+        vm.warp(ready + 14 days + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, ready + 14 days));
+        nft.executeComponent(c);
+        (, at) = nft.pendingComponentOf(c);
+        assertEq(at, 0, "reads as none");
+        assertEq(nft.waitingChanges(), 1);
+
+        vm.prank(timelock);
+        nft.proposeComponent(c, address(0));
+        assertEq(nft.waitingChanges(), 1, "replaced, not added");
+        ready = vm.getBlockTimestamp() + nft.MIN_COMPONENT_DELAY();
+        vm.warp(ready + 14 days + 1);
+        vm.prank(guardian);
+        nft.cancelComponent(c);
+        assertEq(nft.waitingChanges(), 0);
+
+        vm.prank(timelock);
+        nft.proposeComponent(c, address(0));
+        vm.warp(vm.getBlockTimestamp() + nft.MIN_COMPONENT_DELAY());
+        nft.executeComponent(c);
+        assertEq(nft.transferCheck(), address(0));
+        assertEq(nft.waitingChanges(), 0);
+    }
 
     function test_componentChangeWaitsTheDelay_guardianCancels() public {
         MockPositionDiamond next = new MockPositionDiamond();

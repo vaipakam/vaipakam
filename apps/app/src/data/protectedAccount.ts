@@ -19,7 +19,9 @@
 import {
   protectedAccountFromVault,
   VAULT_PROTECTION_VIEWS_ABI,
+  VAULT_REPLACEMENT_READS_ABI,
   type DiamondProtection,
+  type VaultChangeDates,
   type VaultProtectionPending,
   type VaultProtectionState,
   type VaultReplacementTally,
@@ -27,6 +29,8 @@ import {
 } from '@vaipakam/lib/protectedAccountView';
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
+import { BaseError, ContractFunctionRevertedError } from 'viem';
+import { VAULT_CHANGE } from '@vaipakam/lib/vaultProtectionAuth';
 import { formatRequestCode } from '@vaipakam/lib/requestCode';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { VaipakamVaultImplementationABI } from '@vaipakam/contracts/abis';
@@ -77,37 +81,69 @@ export interface PendingPayoutRow {
   recipient: `0x${string}`;
   tokenId: bigint;
   amount: bigint;
+  /** The least of `amount` that has to arrive: a release that would bring
+   *  less is refused. */
+  leastArrives: bigint;
   /** Whether the release needs a co-signature, by the release's own rule
    *  (`payoutNeedsCosign`, Codex #3489 r2): the account's co-sign setting
    *  while it has a signer, or an unverified allowlisted destination (#3415).
    *  Null when that read failed. */
   needsCosign: boolean | null;
+  /** Whether a release now would close the row without paying it
+   *  (`payoutReleaseCancels`, the release's own rule). Null when unread. */
+  endsUnpaid: boolean | null;
 }
 
-/** The PositionNFT holder lock on an account's own tokens (#3205):
- *  `unlockAt` is a pending unlock and `lowerAt` a pending
- *  lowering of `delay` to `lowerDelay` (0 = none pending). */
+/** A change that waits: from when its owner may apply it, and the last moment
+ *  it may be applied. Once that has passed it is gone and is asked again; the
+ *  contracts then read it as none (0 and 0). */
+export interface WaitingChange {
+  readyAt: bigint;
+  lapsesAt: bigint;
+  /** The wait this change sets, for one that sets a wait. */
+  seconds?: number;
+}
+
+/** The settings whose change waits at the account's vault, by the name of
+ *  its `VAULT_CHANGE` kind. */
+export type WaitingSetting = 'delay' | 'disable' | 'unlock' | 'replaceDelay' | 'claim' | 'positionUnlock';
+export const WAITING_SETTINGS: readonly WaitingSetting[] = [
+  'delay',
+  'disable',
+  'unlock',
+  'replaceDelay',
+  'claim',
+  'positionUnlock',
+];
+
+/** The PositionNFT holder lock on an account's own tokens (#3205). `unlock`
+ *  and `lower` are the wallet's own changes waiting at the token contract;
+ *  an account whose vault decides (`vaultDecides`) asks there instead. */
 export interface HolderLockState {
   locked: boolean;
   delay: bigint;
-  unlockAt: bigint;
+  unlock: WaitingChange | null;
   lowerDelay: bigint;
-  lowerAt: bigint;
+  lower: WaitingChange | null;
+  /** The account's own vault holds the tokens now: the account is locked, or
+   *  was replaced or recovered. */
+  vaultHolds: boolean;
+  /** The vault doesn't answer the token contract, so the tokens stay. */
+  vaultUnread: boolean;
+  /** The unlock is asked and applied at the vault. Null when unread. */
+  vaultDecides: boolean | null;
 }
 
 export interface SignerEntry {
   signer: `0x${string}`;
-  /** Active signers carry no pending addition; a pending removal matures
-   *  at `removeAt` (0 = none). */
-  removeAt: bigint;
+  /** The signer's removal, while one waits. */
+  removal: WaitingChange | null;
 }
 
-/** A pending allowlist or signer addition, listed by the contract per
- *  change epoch (a voided one is not listed). It matures at `at` and must be
- *  applied within one further delay, after which it has expired. */
-export interface PendingAddition {
+/** A waiting payout address or signer. One that has lapsed, or that a lock
+ *  has ended, is not listed. */
+export interface PendingAddition extends WaitingChange {
   address: `0x${string}`;
-  at: bigint;
   /** Signer additions only: the nominee accepted from its own key. */
   accepted?: boolean;
 }
@@ -115,7 +151,10 @@ export interface PendingAddition {
 export interface ReplacementState {
   nominee: `0x${string}`;
   proposedBy: `0x${string}`;
+  /** From when the nominee may complete the move (0 = not yet approved), and
+   *  the last moment it may. */
   readyAt: bigint;
+  lapsesAt: bigint;
   round: number;
   /** Approvals by the signers active now (`vault.replacementTally()`). */
   approvals: number;
@@ -143,10 +182,18 @@ export interface ProtectedAccountSnapshot {
   pendingAllowlist: PendingAddition[] | null;
   pendingSigners: PendingAddition[] | null;
   payouts: PendingPayoutRow[] | null;
+  /** Every setting change waiting at the vault; null when unread, so that a
+   *  change nobody asked for is never left out in silence. */
+  waiting: Partial<Record<WaitingSetting, WaitingChange>> | null;
   /** The account's PositionNFT holder lock (#3205); null when unread. */
   holderLock: HolderLockState | null;
   replacement: ReplacementState | null;
   escapeOpen: boolean | null;
+  /** The vault is locked and the platform has not applied that lock yet: the
+   *  vault's own hold stands, what waits on the platform is not cancelled
+   *  there until `applyProtection` runs. False when nothing waits; null when
+   *  unread. */
+  platformWaits: boolean | null;
   delayBounds: { min: number; max: number } | null;
   /** #3246 part 2 — the recovery address (where a clawback pays): the one in
    *  force (null = none), a pending one and when it comes into force (0 =
@@ -159,6 +206,19 @@ export interface ProtectedAccountSnapshot {
 }
 
 const ZERO = '0x0000000000000000000000000000000000000000';
+
+/** The vault's `replacementProposal()`, positional. */
+type ReplacementProposal = readonly [
+  nominee: `0x${string}`,
+  proposedBy: `0x${string}`,
+  readyAt: bigint,
+  round: number,
+  lapsesAt: bigint,
+];
+
+/** A contract's pair of dates as a waiting change; 0 is none. */
+const waitingChange = (readyAt: bigint, lapsesAt: bigint): WaitingChange | null =>
+  BigInt(readyAt) === 0n ? null : { readyAt: BigInt(readyAt), lapsesAt: BigInt(lapsesAt) };
 
 /** Chain time now, from the snapshot's block time plus elapsed wall time. */
 export function chainNowOf(s: Pick<ProtectedAccountSnapshot, 'chainNowSec' | 'fetchedAtMs'>, nowSec: number): bigint {
@@ -188,6 +248,24 @@ export function payoutStatus(
 }
 
 /**
+ * Whether the platform still has something of the vault's posture to apply:
+ * the step itself is tried. It runs only when there is something to do, and
+ * says so by name when there is not; any other failure is no answer.
+ */
+export async function platformSideWaits(tryApply: () => Promise<unknown>): Promise<boolean | null> {
+  try {
+    await tryApply();
+    return true;
+  } catch (e) {
+    const reverted =
+      e instanceof BaseError
+        ? (e.walk((x) => x instanceof ContractFunctionRevertedError) as ContractFunctionRevertedError | null)
+        : null;
+    return reverted?.data?.errorName === 'ChangeNotRequested' ? false : null;
+  }
+}
+
+/**
  * What the connected signer may do about a payout's co-signature. The
  * contract keeps each signer's own signature, so one that is already in does
  * not close the row to another signer: it still matters if the first signer
@@ -207,17 +285,11 @@ export function cosignOffer(
   return row.cosigned ? 'another' : 'first';
 }
 
-/** A pending timed change is due once its time has passed (0 = none). */
-export function isDue(at: bigint, chainNow: bigint): boolean {
-  return at !== 0n && chainNow >= at;
-}
-
-/** Where a pending addition stands: still waiting, ready to apply, or
- *  expired (not applied within one further delay after it matured, as the
- *  contract refuses it then). */
-export function additionStatus(at: bigint, delaySeconds: number, chainNow: bigint): 'waiting' | 'ready' | 'expired' {
-  if (chainNow < at) return 'waiting';
-  return chainNow > at + BigInt(delaySeconds) ? 'expired' : 'ready';
+/** Where a waiting change stands: still waiting, ready for its owner to
+ *  apply, or lapsed (its last moment has passed; the contract refuses it). */
+export function changeStatus(c: WaitingChange, chainNow: bigint): 'waiting' | 'ready' | 'lapsed' {
+  if (chainNow < c.readyAt) return 'waiting';
+  return chainNow > c.lapsesAt ? 'lapsed' : 'ready';
 }
 
 /** Whether `who` is the account's manager: the account itself, or its
@@ -306,8 +378,8 @@ export function hasReplacement(r: ReplacementState | null): boolean {
 export const MIN_RECOVERY_SIGNERS = 3;
 
 /**
- * Where an open replacement proposal stands, by the rule
- * `ProtectedAccountFacet.finalizeReplacement` applies:
+ * Where an open replacement proposal stands, by the rule the vault's
+ * `completeReplacement` applies:
  * - `collecting`: a signer-led proposal still gathering its majority;
  * - `quorumLost`: it reached its majority once, but the signers active NOW
  *   no longer give it one (too few signers, or too few of the current
@@ -315,11 +387,12 @@ export const MIN_RECOVERY_SIGNERS = 3;
  * - `nomineeIsSigner`: the nominee has since become a signer, which the
  *   contract refuses at completion;
  * - `scheduled`: it will be completable from `readyAt`;
- * - `due`: completable now.
+ * - `due`: completable now, by the new wallet itself, until `lapsesAt`;
+ * - `lapsed`: its last moment has passed.
  * A proposal by the account's manager needs no signer approval.
  * `null` when the signer list could not be read: the stage is unknown.
  */
-export type ReplacementStage = 'collecting' | 'quorumLost' | 'nomineeIsSigner' | 'scheduled' | 'due';
+export type ReplacementStage = 'collecting' | 'quorumLost' | 'nomineeIsSigner' | 'scheduled' | 'due' | 'lapsed';
 
 export function replacementStage(
   repl: ReplacementState,
@@ -337,7 +410,8 @@ export function replacementStage(
     return repl.readyAt > 0n ? 'quorumLost' : 'collecting';
   }
   if (repl.readyAt === 0n) return 'collecting';
-  return chainNow >= repl.readyAt ? 'due' : 'scheduled';
+  const at = changeStatus(repl, chainNow);
+  return at === 'waiting' ? 'scheduled' : at === 'ready' ? 'due' : 'lapsed';
 }
 
 /**
@@ -389,9 +463,11 @@ function useProtectedAccountQueryOptions() {
         pendingAllowlist: null,
         pendingSigners: null,
         payouts: null,
+        waiting: null,
         holderLock: null,
         replacement: null,
         escapeOpen: null,
+        platformWaits: null,
         delayBounds: null,
         recovery: null,
         chainNowSec: block.timestamp,
@@ -408,14 +484,22 @@ function useProtectedAccountQueryOptions() {
           args: args as unknown[],
           blockNumber: block.number,
         }) as Promise<T>;
-      // The vault views not yet in the exported ABI (inline fragments).
-      const readVaultViews = <T,>(vault: `0x${string}`, functionName: 'protectionPending' | 'replacementTally') =>
+      // What waits there, the signers and payout addresses one by one, and the
+      // replacement: the vault answers these too, from its own reads.
+      const readVaultViews = <T,>(vault: `0x${string}`, functionName: string, args: readonly unknown[] = []) =>
         publicClient!.readContract({
           address: vault,
           abi: VAULT_PROTECTION_VIEWS_ABI,
           functionName,
+          args: args as unknown[],
           blockNumber: block.number,
         }) as Promise<T>;
+      /** `kind`'s waiting change, null when none waits, undefined unread. */
+      const waitingAt = async (vault: `0x${string}`, kind: number, who: `0x${string}` = ZERO) => {
+        const d = await soft(readVaultViews<VaultChangeDates>(vault, 'changeDates', [kind, who]));
+        if (!d) return undefined;
+        return waitingChange(d[0], d[1]);
+      };
       let protection: DiamondProtection;
       try {
         protection = await read<DiamondProtection>('getProtection', [target]);
@@ -443,27 +527,74 @@ function useProtectedAccountQueryOptions() {
       const allowlist: `0x${string}`[] | null = state ? [...state[6]] : vault === null ? [] : null;
 
       const none = <T,>(v: T) => Promise.resolve(v);
-      const [payoutIds, holderLockRaw, repl, escapeOpen, bounds, pending, tally, recoveryRaw] = await Promise.all([
-        soft(read<bigint[]>('getPendingPayoutIds', [target])),
+      const readNft = <T,>(functionName: string) =>
         soft(
           publicClient!.readContract({
             address: surface.nft,
             abi: POSITION_NFT_ABI,
-            functionName: 'lockOf',
+            functionName,
             args: [target!],
             blockNumber: block.number,
-          }) as Promise<readonly [boolean, bigint, bigint, bigint, bigint]>,
-        ),
+          }) as Promise<T>,
+        );
+      const [
+        payoutIds,
+        lockRaw,
+        hold,
+        vaultDecides,
+        repl,
+        escapeOpen,
+        bounds,
+        pending,
+        tally,
+        recoveryRaw,
+        settingsRaw,
+        replaceDelay,
+        claim,
+        platformWaits,
+      ] = await Promise.all([
+        soft(read<bigint[]>('getPendingPayoutIds', [target])),
+        readNft<readonly [boolean, bigint, bigint, bigint, bigint, bigint, bigint]>('lockOf'),
+        readNft<readonly [held: boolean, ownLock: boolean, vaultHolds: boolean, vaultUnread: boolean]>('holdOf'),
+        readNft<boolean>('vaultDecides'),
         vault === null
-          ? none([ZERO, ZERO, 0n, 0] as unknown as readonly [`0x${string}`, `0x${string}`, bigint, number])
-          : soft(readVault<readonly [`0x${string}`, `0x${string}`, bigint, number]>(vault, 'replacementProposal')),
+          ? none([ZERO, ZERO, 0n, 0, 0n] as ReplacementProposal)
+          : soft(readVaultViews<ReplacementProposal>(vault, 'replacementProposal')),
         soft(read<boolean>('isEscapeOpen')),
         soft(read<readonly [bigint, bigint]>('getProtectedDelayBounds')),
         vault === null
           ? none([[], []] as unknown as readonly [readonly `0x${string}`[], readonly `0x${string}`[]])
-          : soft(readVault<readonly [readonly `0x${string}`[], readonly `0x${string}`[]]>(vault, 'pendingAdditions')),
+          : soft(readVaultViews<readonly [readonly `0x${string}`[], readonly `0x${string}`[]]>(vault, 'pendingAdditions')),
         vault === null ? none([0n, 0n] as VaultReplacementTally) : soft(readVaultViews<VaultReplacementTally>(vault, 'replacementTally')),
         vault === null ? none(null) : soft(readVault<VaultProtectionRecovery>(vault, 'protectionRecovery')),
+        vault === null
+          ? none([] as (WaitingChange | null | undefined)[])
+          : Promise.all(WAITING_SETTINGS.map((k) => waitingAt(vault, VAULT_CHANGE[k]))),
+        vault === null
+          ? none(null)
+          : soft(
+              publicClient!.readContract({
+                address: vault,
+                abi: VAULT_REPLACEMENT_READS_ABI,
+                functionName: 'replacementDelayState',
+                blockNumber: block.number,
+              }) as Promise<readonly [inForce: number, wait: bigint, pending: number, pendingAt: bigint]>,
+            ),
+        vault === null
+          ? none(null)
+          : soft(readVaultViews<readonly [allowed: boolean, wait: number, pendingWait: number]>(vault, 'protectionRecoveryClaim')),
+        record.locked
+          ? platformSideWaits(() =>
+              publicClient!.simulateContract({
+                address: diamond,
+                abi: DIAMOND_ABI_VIEM,
+                functionName: 'applyProtection',
+                args: [target!],
+                account: target!,
+                blockNumber: block.number,
+              }),
+            )
+          : none(false),
       ]);
 
       // A list is known only if EVERY entry under it read: a partial queue
@@ -477,9 +608,9 @@ function useProtectedAccountQueryOptions() {
         ? await all(
             signerAddrs.map(async (signer) => {
               const c = await soft(
-                readVault<{ addAt: bigint; accepted: boolean; removeAt: bigint }>(vault!, 'signerEntry', [signer]),
+                readVaultViews<{ removeAt: bigint; lapsesAt: bigint }>(vault!, 'signerEntry', [signer]),
               );
-              return c ? { signer, removeAt: c.removeAt } : null;
+              return c ? { signer, removal: waitingChange(c.removeAt, c.lapsesAt) } : null;
             }),
           )
         : null;
@@ -488,16 +619,22 @@ function useProtectedAccountQueryOptions() {
       const pendAllow = pending
         ? await all(
             pending[0].map(async (address) => {
-              const e = await soft(readVault<{ readyAt: bigint }>(vault!, 'allowEntry', [address]));
-              return e ? { address, at: BigInt(e.readyAt) } : null;
+              const e = await soft(
+                readVaultViews<{ readyAt: bigint; lapsesAt: bigint }>(vault!, 'allowEntry', [address]),
+              );
+              return e ? { address, readyAt: BigInt(e.readyAt), lapsesAt: BigInt(e.lapsesAt) } : null;
             }),
           )
         : null;
       const pendSign = pending
         ? await all(
             pending[1].map(async (address) => {
-              const e = await soft(readVault<{ addAt: bigint; accepted: boolean }>(vault!, 'signerEntry', [address]));
-              return e ? { address, at: BigInt(e.addAt), accepted: e.accepted } : null;
+              const e = await soft(
+                readVaultViews<{ addAt: bigint; lapsesAt: bigint; accepted: boolean }>(vault!, 'signerEntry', [address]),
+              );
+              return e
+                ? { address, readyAt: BigInt(e.addAt), lapsesAt: BigInt(e.lapsesAt), accepted: e.accepted }
+                : null;
             }),
           )
         : null;
@@ -516,10 +653,14 @@ function useProtectedAccountQueryOptions() {
                 ]),
               );
               if (!r) return null;
-              const needs = await soft(read<boolean>('payoutNeedsCosign', [id]));
+              const [needs, endsUnpaid] = await Promise.all([
+                soft(read<boolean>('payoutNeedsCosign', [id])),
+                soft(read<boolean>('payoutReleaseCancels', [id])),
+              ]);
               return {
                 id,
                 needsCosign: needs,
+                endsUnpaid,
                 code: await code(id),
                 kind: Number(r.kind),
                 state: Number(r.state),
@@ -529,6 +670,7 @@ function useProtectedAccountQueryOptions() {
                 recipient: r.recipient,
                 tokenId: r.tokenId,
                 amount: r.amount,
+                leastArrives: r.leastArrives,
               };
             }),
           )
@@ -547,13 +689,27 @@ function useProtectedAccountQueryOptions() {
         pendingAllowlist: pendAllow,
         pendingSigners: pendSign,
         payouts: payouts?.sort((a, b) => (a.releaseAt < b.releaseAt ? -1 : 1)) ?? null,
-        holderLock: holderLockRaw
+        waiting: settingsRaw.some((w) => w === undefined)
+          ? null
+          : Object.fromEntries(
+              WAITING_SETTINGS.flatMap((k, i) => {
+                const change = settingsRaw[i];
+                if (!change) return [];
+                const seconds =
+                  k === 'delay' ? record.pendingDelay : k === 'replaceDelay' ? replaceDelay?.[2] : k === 'claim' ? claim?.[2] : undefined;
+                return [[k, seconds === undefined ? change : { ...change, seconds: Number(seconds) }] as const];
+              }),
+            ),
+        holderLock: lockRaw && hold
           ? {
-              locked: holderLockRaw[0],
-              delay: BigInt(holderLockRaw[1]),
-              unlockAt: BigInt(holderLockRaw[2]),
-              lowerDelay: BigInt(holderLockRaw[3]),
-              lowerAt: BigInt(holderLockRaw[4]),
+              locked: lockRaw[0],
+              delay: BigInt(lockRaw[1]),
+              unlock: waitingChange(lockRaw[2], lockRaw[5]),
+              lowerDelay: BigInt(lockRaw[3]),
+              lower: waitingChange(lockRaw[4], lockRaw[6]),
+              vaultHolds: hold[2],
+              vaultUnread: hold[3],
+              vaultDecides,
             }
           : null,
         replacement: repl && tally
@@ -562,11 +718,13 @@ function useProtectedAccountQueryOptions() {
               proposedBy: repl[1],
               readyAt: BigInt(repl[2]),
               round: Number(repl[3]),
+              lapsesAt: BigInt(repl[4]),
               approvals: Number(tally[0]),
               threshold: Number(tally[1]),
             }
           : null,
         escapeOpen,
+        platformWaits,
         delayBounds: bounds ? { min: Number(bounds[0]), max: Number(bounds[1]) } : null,
         recovery: recoveryRaw
           ? {

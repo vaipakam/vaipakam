@@ -10,9 +10,11 @@
  *   destination becomes usable after the account's delay, through `apply`,
  *   unless someone cancels it first.
  * - `cancel`: `cancelAllowlisted(destination)`, by the owner or a secondary
- *   signer.
- * - `apply`: `finalizeAllowlisted(destination)`, by anyone (no
- *   authorization), once the wait is over and within one further delay.
+ *   signer, until the request lapses.
+ * - `apply`: `applyChange(destinationAdd, destination)`, by the owner, once
+ *   the wait is over and no later than the date the vault gives. A request
+ *   not applied by then lapses: the vault reports no date for it, and it can
+ *   be asked for again at once.
  * - `remove`: `removeAllowlisted(destination)`, by the owner or a secondary
  *   signer, at once. A payout queued to that destination is cancelled by its
  *   release; its assets stay in the vault.
@@ -22,24 +24,23 @@
  * reader proved they control or saved, labelled, as an exchange's.
  */
 import { parseEventLogs, type Abi, type Log, type PublicClient } from 'viem';
-import { AdminFacetABI, VaultProtectionABI } from '@vaipakam/contracts/abis';
-import { directAuth, protectionCall } from '@vaipakam/lib/protectedAccountView';
+import { AdminFacetABI } from '@vaipakam/contracts/abis';
+import { directAuth, protectionCall, VAULT_CHANGE, VAULT_PROTECT_EVENTS_ABI } from '@vaipakam/lib/protectedAccountView';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { answerOrNull, isContractAnswer } from '../reads/answer';
 import { frozenState, readSanctionsPosture, type FrozenState } from '../sanctions/posture';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatSpan, formatUtc } from '../ui/format';
-import { readProtectedRecord, VAULT } from './payout';
+import { readProtectedRecord, VAULT, VAULT_READS } from './payout';
 import { PAYOUT, ROW_QUEUED, readQueueRow } from './queue';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
 const ADMIN = AdminFacetABI as Abi;
-const VAULT_PROTECTION = VaultProtectionABI as Abi;
 
 export type DestinationAction = 'add' | 'cancel' | 'apply' | 'remove';
 
@@ -47,7 +48,7 @@ export type DestinationAction = 'add' | 'cancel' | 'apply' | 'remove';
 export const DESTINATION_FUNCTION = {
   add: 'addAllowlisted',
   cancel: 'cancelAllowlisted',
-  apply: 'finalizeAllowlisted',
+  apply: 'applyChange',
   remove: 'removeAllowlisted',
 } as const satisfies Record<DestinationAction, string>;
 
@@ -67,8 +68,10 @@ export interface DestinationMode {
 
 export interface PendingDestination {
   destination: Hex;
-  /** When the wait ends (unix seconds). */
+  /** When the wait ends (unix seconds); 0 once the request has lapsed. */
   maturesAt: number;
+  /** The last moment it can be made active; 0 once it has lapsed. */
+  lapsesAt: number;
 }
 
 /** Everything the Protection page and a review read, at one block. */
@@ -103,19 +106,19 @@ export async function readDestinationFacts(c: PublicClient, diamond: Hex, accoun
   ]);
   const record = rec === 'absent' || rec === null ? null : rec;
   const vault = record?.vault ?? null;
-  // The vault's own reading of what is pending: its current-epoch list, and
-  // each entry's time (a voided one reads as not pending).
+  // The vault's own reading of what is pending: its current list (a voided
+  // request is not in it) and each entry's two dates, both 0 once it lapsed.
   let pending: PendingDestination[] | null = record === null ? null : [];
   if (vault !== null) {
-    const p = await answerOrNull(c.readContract({ address: vault, abi: VAULT, functionName: 'pendingAdditions', ...at }) as Promise<readonly [readonly Hex[], readonly Hex[]]>);
+    const p = await answerOrNull(c.readContract({ address: vault, abi: VAULT_READS, functionName: 'pendingAdditions', ...at }) as Promise<readonly [readonly Hex[], readonly Hex[]]>);
     if (p === null) pending = null;
     else {
       const entries = await Promise.all(
-        p[0].map((d) => answerOrNull(c.readContract({ address: vault, abi: VAULT, functionName: 'allowEntry', args: [d], ...at }) as Promise<{ readyAt: bigint | number; active: boolean }>)),
+        p[0].map((d) => answerOrNull(c.readContract({ address: vault, abi: VAULT_READS, functionName: 'allowEntry', args: [d], ...at }) as Promise<{ readyAt: bigint | number; lapsesAt: bigint | number; active: boolean }>)),
       );
       pending = entries.some((x) => x === null)
         ? null
-        : p[0].flatMap((d, i) => (entries[i]!.active || Number(entries[i]!.readyAt) === 0 ? [] : [{ destination: d, maturesAt: Number(entries[i]!.readyAt) }]));
+        : p[0].flatMap((d, i) => (entries[i]!.active ? [] : [{ destination: d, maturesAt: Number(entries[i]!.readyAt), lapsesAt: Number(entries[i]!.lapsesAt) }]));
     }
   }
   let queuedTo: Record<string, number> | null = null;
@@ -176,12 +179,21 @@ export function destinationClock(f: Pick<DestinationFacts, 'chainNow' | 'readAt'
 
 const same = (a: Hex, b: Hex) => a.toLowerCase() === b.toLowerCase();
 
-/** Where a waiting addition stands at `now`. */
+/** Where a waiting change stands at `now`: still waiting, ready to be put in
+ *  force, or lapsed. */
 export type PendingState = 'waiting' | 'ready' | 'expired';
 
-export function pendingState(p: PendingDestination, delaySeconds: number, now: number): PendingState {
-  if (now < p.maturesAt) return 'waiting';
-  return now > p.maturesAt + delaySeconds ? 'expired' : 'ready';
+/** The one reading of a waiting change's two dates, both of them the vault's
+ *  own (0 = it has lapsed). The last moment still counts as ready. */
+export function pendingState(p: { maturesAt: number; lapsesAt: number }, now: number): PendingState {
+  if (p.lapsesAt === 0 || now > p.lapsesAt) return 'expired';
+  return now < p.maturesAt ? 'waiting' : 'ready';
+}
+
+/** The requests that have not lapsed: only these hold a waiting place. An
+ *  unknown clock counts every one the vault still dates. */
+export function aliveRequests<T extends { maturesAt: number; lapsesAt: number }>(pending: readonly T[], now: number | null): T[] {
+  return pending.filter((p) => (now === null ? p.lapsesAt !== 0 : pendingState(p, now) !== 'expired'));
 }
 
 export interface DestinationReview {
@@ -196,12 +208,11 @@ export interface DestinationReview {
 }
 
 /** The vault call that runs `action`: `protect` with the encoded
- *  `VaultProtection` write, authorized directly by the sending wallet
- *  (`apply` takes no authorization). Null when the vault is unknown. */
+ *  `VaultProtection` write, authorized directly by the sending wallet. Null when the vault is unknown. */
 export function destinationCall(action: DestinationAction, account: Hex, destination: Hex, vault: Hex | null) {
   if (vault === null) return null;
   const fn = DESTINATION_FUNCTION[action];
-  const data = protectionCall(fn, action === 'apply' ? [destination] : [destination, directAuth(account)]);
+  const data = protectionCall(fn, [...(action === 'apply' ? [VAULT_CHANGE.destinationAdd] : []), destination, directAuth(account)]);
   return { address: vault, abi: VAULT, functionName: 'protect', args: [data] as const };
 }
 
@@ -251,20 +262,22 @@ export function destinationBlockers(r: DestinationReview, copy: Copy): string[] 
     if (listed === true) return [text('dest.alreadyListed')];
     if (m !== null && m.locked) return [text('dest.locked')];
     if (m !== null && now !== null && now < m.cooldownUntil) return [format('safety.cooldown', { at: formatUtc(m.cooldownUntil) })];
-    if (pend !== null && m !== null && now !== null && pendingState(pend, m.delaySeconds, now) !== 'expired')
+    if (pend !== null && now !== null && pendingState(pend, now) !== 'expired')
       return [format('dest.alreadyWaiting', { at: formatUtc(pend.maturesAt) })];
     if (f.destinations !== null && f.destinations.length >= MAX_DESTINATIONS) return [format('dest.full', { max: String(MAX_DESTINATIONS) })];
-    if (pend === null && f.pending !== null && f.pending.length >= MAX_DESTINATIONS) return [format('dest.pendingFull', { max: String(MAX_DESTINATIONS) })];
+    if (f.pending !== null && aliveRequests(f.pending, now).length >= MAX_DESTINATIONS) return [format('dest.pendingFull', { max: String(MAX_DESTINATIONS) })];
     if (r.screen === 'flagged') return [text('dest.flagged')];
   } else if (r.action === 'cancel') {
     if (f.pending !== null && pend === null) return [text('dest.notWaiting')];
+    if (pend !== null && now !== null && pendingState(pend, now) === 'expired') return [text('dest.expired')];
   } else if (r.action === 'apply') {
     if (f.pending !== null && pend === null) return [text('dest.notWaiting')];
     if (m !== null && m.locked) return [text('dest.locked')];
-    if (pend !== null && m !== null && now !== null) {
-      const s = pendingState(pend, m.delaySeconds, now);
+    if (m !== null && now !== null && now < m.cooldownUntil) return [format('safety.cooldown', { at: formatUtc(m.cooldownUntil) })];
+    if (pend !== null && now !== null) {
+      const s = pendingState(pend, now);
       if (s === 'waiting') return [format('dest.notYet', { at: formatUtc(pend.maturesAt) })];
-      if (s === 'expired') return [format('dest.expired', { at: formatUtc(pend.maturesAt + m.delaySeconds) })];
+      if (s === 'expired') return [text('dest.expired')];
     }
     if (f.destinations !== null && f.destinations.length >= MAX_DESTINATIONS) return [format('dest.full', { max: String(MAX_DESTINATIONS) })];
   } else if (listed === false) return [text('dest.notListed')];
@@ -295,7 +308,7 @@ export function measureDestination(r: DestinationReview, logs: readonly Log[], d
   const fromVault =
     vault === null
       ? []
-      : (parseEventLogs({ abi: VAULT_PROTECTION, logs: logs.filter((l) => l.address.toLowerCase() === vault), strict: false }) as unknown as { eventName: string; args: Args }[]);
+      : (parseEventLogs({ abi: VAULT_PROTECT_EVENTS_ABI, logs: logs.filter((l) => l.address.toLowerCase() === vault), strict: false }) as unknown as { eventName: string; args: Args }[]);
   const fromDiamond = (parseEventLogs({ abi: PAYOUT, logs: logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase()), strict: false }) as unknown as {
     eventName: string;
     args: Args;
@@ -304,18 +317,18 @@ export function measureDestination(r: DestinationReview, logs: readonly Log[], d
   const address = r.destination;
   if (r.action === 'add') {
     const asked = forDest('AllowlistAddRequested')[0];
-    if (!asked) return [{ status: 'not-done', label: text('dest.titleAdd'), reason: text('dest.notRecorded') }];
+    if (!asked) return [missing(text('dest.titleAdd'), text('dest.notRecorded'))];
     return [{ status: 'done', label: format('dest.legAsked', { address, at: formatUtc(BigInt(asked.args.readyAt as bigint)) }) }];
   }
   if (r.action === 'cancel') {
-    if (forDest('AllowlistAddCancelled').length === 0) return [{ status: 'not-done', label: text('dest.titleCancel'), reason: text('dest.notRecorded') }];
+    if (forDest('AllowlistAddCancelled').length === 0) return [missing(text('dest.titleCancel'), text('dest.notRecorded'))];
     return [{ status: 'done', label: format('dest.legCancelled', { address }) }];
   }
   if (r.action === 'apply') {
-    if (forDest('AllowlistAdded').length === 0) return [{ status: 'not-done', label: text('dest.titleApply'), reason: text('dest.notRecorded') }];
+    if (forDest('AllowlistAdded').length === 0) return [missing(text('dest.titleApply'), text('dest.notRecorded'))];
     return [{ status: 'done', label: format('dest.legAdded', { address }) }];
   }
-  if (forDest('AllowlistRemoved').length === 0) return [{ status: 'not-done', label: text('dest.titleRemove'), reason: text('dest.notRecorded') }];
+  if (forDest('AllowlistRemoved').length === 0) return [missing(text('dest.titleRemove'), text('dest.notRecorded'))];
   const legs: LegOutcome[] = [{ status: 'done', label: format('dest.legRemoved', { address }) }];
   const cancelled = fromDiamond.filter((e) => e.eventName === 'PayoutCancelled').length;
   if (cancelled > 0) legs.push({ status: 'done', label: format('safety.legCancelled', { count: String(cancelled) }) });

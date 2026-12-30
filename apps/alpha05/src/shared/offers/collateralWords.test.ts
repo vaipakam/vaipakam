@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { CopyAccess } from '../copy/useCopy';
-import { collateralWords, type CollateralTerms } from './collateralWords';
+import { collateralWords } from './collateralWords';
+import type { ListedCollateral } from './offerCollateral';
 import { TLIQ } from './testOffer';
 
 const format = ((k: string, v: Record<string, string>) => `${k}:${JSON.stringify(v)}`) as unknown as CopyAccess['format'];
-const base: CollateralTerms = { collateralAssetType: 0, collateralAsset: TLIQ, collateralAmount: 100n, collateralAmountMax: 100n, collateralTokenId: 0n, collateralQuantity: 0n };
+const base: Extract<ListedCollateral, { collateralKind: 'single' }> = { collateralKind: 'single', collateralAssetType: 0, collateralAsset: TLIQ, collateralAmount: 100n, collateralAmountMax: 100n, collateralTokenId: 0n, collateralQuantity: 0n };
 
 describe('collateralWords', () => {
   it('reads one amount as that amount', () => {

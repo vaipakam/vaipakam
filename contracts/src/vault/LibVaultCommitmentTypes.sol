@@ -47,11 +47,13 @@ library LibVaultCommitmentTypes {
     ///         acceptance only, a contract wallet's ERC-1271 approval of the
     ///         digest with an empty signature also passes, recorded as a
     ///         signature), its
-    ///         EIP-712 signature, or a Permit2 witness pull with the vault as
-    ///         the spender. Value 2 is reserved for the owner's own NFT send
-    ///         (B3 part 3) and is refused as unknown until then.
+    ///         EIP-712 signature, its own send of the NFT the commitment sets
+    ///         aside, or a Permit2 witness pull with the vault as the spender.
     uint8 internal constant PROOF_CALL = 0;
     uint8 internal constant PROOF_SIG = 1;
+    /// @notice The owner's own send of the NFT the commitment sets aside,
+    ///         with the commitment named in the send (VLT-182).
+    uint8 internal constant PROOF_SEND = 2;
     uint8 internal constant PROOF_PERMIT = 3;
 
     /// @notice The trailing argument of every opening entry: the proof, the
@@ -129,14 +131,41 @@ library LibVaultCommitmentTypes {
     ///         asset, and a header of nothing pulls nothing.
     uint8 internal constant KIND_BASKET_ACCEPT = 7;
 
+    /// @notice Agreeing to new terms for an open loan as one of its two sides
+    ///         (#4192): the header names nothing, then the loan, the side, the
+    ///         new rate, the days added, the loan as it stands, the last
+    ///         moment the agreement counts, the most that may leave this vault
+    ///         at the change, and the side's confirmation of a rate far from
+    ///         the average. Opens no lien and sets nothing aside. Proven by a
+    ///         call or a signature only: a header of nothing pulls nothing.
+    ///         8 is the refill rule's (#4534).
+    uint8 internal constant KIND_LOAN_CHANGE = 9;
+
+    /// @notice The fields of a `LoanChange` after the header.
+    uint256 internal constant LOAN_CHANGE_FIELDS = 8;
+
+    /// @notice #4534 — the owner's refill rule on a borrowing's collateral
+    ///         reserve (VLT-168): the header sets nothing aside (every field
+    ///         after the deadline zero), then the borrowing, the asset, the
+    ///         health factor the platform refills at and the one it refills
+    ///         towards, the free balance the owner keeps, the most per refill,
+    ///         the most per window (PRM-131, counted per asset across every
+    ///         row) and the end date. Records the rule on that borrowing's
+    ///         collateral `RESERVE` row; opens and widens nothing. The window
+    ///         and the spacing (PRM-131, PRM-132) are the vault's constants,
+    ///         not signed fields.
+    uint8 internal constant KIND_RESERVE_REFILL = 8;
+
     /// @notice The fields of `CreateOfferParams`, in its order.
     uint256 internal constant OFFER_FIELDS = 34;
     /// @notice The fields of an `Accept` after the header.
-    uint256 internal constant ACCEPT_FIELDS = 36;
+    uint256 internal constant ACCEPT_FIELDS = 37;
     /// @notice The fields of a `LendingBalance` after the header.
     uint256 internal constant LENDING_BALANCE_FIELDS = 3;
     /// @notice The fields of a `Reserve` after the header.
     uint256 internal constant RESERVE_FIELDS = 3;
+    /// @notice The fields of a `ReserveRefill` after the header.
+    uint256 internal constant RESERVE_REFILL_FIELDS = 8;
     /// @notice The leg slots of a `BasketAccept`, and the words of each.
     uint256 internal constant BASKET_LEG_SLOTS = 3;
     uint256 internal constant BASKET_LEG_WORDS = 4;
@@ -187,7 +216,7 @@ library LibVaultCommitmentTypes {
         ",address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull"
         ",uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator"
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
-        ",uint16 maxLiqDiscountBps,uint64 dueBy)";
+        ",uint16 maxLiqDiscountBps,uint64 dueBy,uint64 settingsVersion)";
 
     string internal constant BASKET_ACCEPT_TYPE =
         "BasketAccept(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
@@ -202,7 +231,8 @@ library LibVaultCommitmentTypes {
         ",address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash,bool acceptorFull"
         ",uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade,address integrator"
         ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
-        ",uint16 maxLiqDiscountBps,uint64 dueBy,address leg1Asset,uint256 leg1Amount,uint16 leg1CapBps"
+        ",uint16 maxLiqDiscountBps,uint64 dueBy,uint64 settingsVersion"
+        ",address leg1Asset,uint256 leg1Amount,uint16 leg1CapBps"
         ",uint16 leg1MinLineBps,address leg2Asset,uint256 leg2Amount,uint16 leg2CapBps"
         ",uint16 leg2MinLineBps,address leg3Asset,uint256 leg3Amount,uint16 leg3CapBps"
         ",uint16 leg3MinLineBps)";
@@ -214,6 +244,16 @@ library LibVaultCommitmentTypes {
         "Reserve(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
         ",uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)";
 
+    string internal constant LOAN_CHANGE_TYPE =
+        "LoanChange(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount,uint256 loanId,bool lenderSide,uint256 rateBps,uint256 addedDays"
+        ",bytes32 loanMark,uint64 until,uint256 maxPayment,bool rateFarFromAverageAcknowledged)";
+
+    string internal constant RESERVE_REFILL_TYPE =
+        "ReserveRefill(uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount,uint256 borrowingId,address asset,uint256 triggerHf,uint256 targetHf"
+        ",uint256 floor,uint256 maxPerRefill,uint256 maxPerWindow,uint64 endsAt)";
+
     bytes32 internal constant SET_ASIDE_TYPEHASH = keccak256(bytes(SET_ASIDE_TYPE));
     bytes32 internal constant OFFER_POST_TYPEHASH = keccak256(bytes(OFFER_POST_TYPE));
     bytes32 internal constant TAKEOVER_POST_TYPEHASH = keccak256(bytes(TAKEOVER_POST_TYPE));
@@ -221,67 +261,45 @@ library LibVaultCommitmentTypes {
     bytes32 internal constant BASKET_ACCEPT_TYPEHASH = keccak256(bytes(BASKET_ACCEPT_TYPE));
     bytes32 internal constant LENDING_BALANCE_TYPEHASH = keccak256(bytes(LENDING_BALANCE_TYPE));
     bytes32 internal constant RESERVE_TYPEHASH = keccak256(bytes(RESERVE_TYPE));
+    bytes32 internal constant LOAN_CHANGE_TYPEHASH = keccak256(bytes(LOAN_CHANGE_TYPE));
+    bytes32 internal constant RESERVE_REFILL_TYPEHASH = keccak256(bytes(RESERVE_REFILL_TYPE));
 
-    /// @notice The Permit2 witness type string for each kind: the kind's own
-    ///         type, named in the witness slot, then Permit2's
-    ///         `TokenPermissions`, in EIP-712's alphabetical order.
-    string internal constant SET_ASIDE_WITNESS =
-        "SetAside witness)SetAside(uint256 nonce,uint256 deadline,address setAsideAsset"
-        ",uint256 setAsideTokenId,uint256 setAsideAmount)TokenPermissions(address token"
-        ",uint256 amount)";
-    string internal constant OFFER_POST_WITNESS =
-        "OfferPost witness)OfferPost(uint256 nonce,uint256 deadline,address setAsideAsset"
-        ",uint256 setAsideTokenId,uint256 setAsideAmount,uint8 offerType,address lendingAsset"
-        ",uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount"
-        ",uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity"
+    /// @notice The fields of each Permit2 witness type ({witnessOf}), each
+    ///         list written once: the header every kind starts with, then what
+    ///         the kind adds to it.
+    string internal constant HEADER_TEXT =
+        "uint256 nonce,uint256 deadline,address setAsideAsset,uint256 setAsideTokenId"
+        ",uint256 setAsideAmount";
+    string internal constant OFFER_TEXT =
+        ",uint8 offerType,address lendingAsset,uint256 amount,uint256 interestRateBps"
+        ",address collateralAsset,uint256 collateralAmount,uint256 durationDays"
+        ",uint8 assetType,uint256 tokenId,uint256 quantity"
         ",bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType"
         ",uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay"
         ",uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax"
-        ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing"
-        ",bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest"
-        ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
-        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
-        "TokenPermissions(address token,uint256 amount)";
-
-    string internal constant TAKEOVER_POST_WITNESS =
-        "TakeoverPost witness)TakeoverPost(uint256 nonce,uint256 deadline,address setAsideAsset"
-        ",uint256 setAsideTokenId,uint256 setAsideAmount,uint256 loanId,uint8 offerType,address lendingAsset"
-        ",uint256 amount,uint256 interestRateBps,address collateralAsset,uint256 collateralAmount"
-        ",uint256 durationDays,uint8 assetType,uint256 tokenId,uint256 quantity"
-        ",bool creatorRiskAndTermsConsent,address prepayAsset,uint8 collateralAssetType"
-        ",uint256 collateralTokenId,uint256 collateralQuantity,bool allowsPartialRepay"
-        ",uint256 amountMax,uint256 interestRateBpsMax,uint256 collateralAmountMax"
-        ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode,bool allowsPrepayListing"
-        ",bool allowsParallelSale,uint256 refinanceTargetLoanId,bool useFullTermInterest"
-        ",uint8 lifecycleFlex,address integrator,uint8 linkKind,int16 linkMarginBps"
-        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
-        "TokenPermissions(address token,uint256 amount)";
-
-    string internal constant ACCEPT_WITNESS =
-        "Accept witness)Accept(uint256 nonce,uint256 deadline,address setAsideAsset"
-        ",uint256 setAsideTokenId,uint256 setAsideAmount,address offerCreator,bytes32 offerKey"
-        ",uint8 offerType,address lendingAsset,address collateralAsset,uint256 amount"
-        ",uint256 collateralAmount,uint256 interestRateBps,uint256 durationDays,uint256 tokenId"
-        ",uint256 collateralTokenId,uint256 quantity,uint256 collateralQuantity,uint8 assetType"
-        ",uint8 collateralAssetType,address prepayAsset,bool useFullTermInterest"
-        ",bool allowsPartialRepay,bool allowsPrepayListing,bool allowsParallelSale"
-        ",uint256 refinanceTargetLoanId,uint256 linkedLoanId,bytes32 parallelSaleOrderHash"
-        ",uint8 periodicInterestCadence,bool riskAndTermsConsent"
-        ",address acknowledgedIlliquidLendingAsset,address acknowledgedIlliquidCollateralAsset"
-        ",bytes32 riskTermsHash,bool acceptorFull,uint256 acceptorMaxCStar"
-        ",bool acceptorAllowFullDowngrade,address integrator,bool rateFarFromAverageAcknowledged"
-        ",uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy)"
-        "TokenPermissions(address token,uint256 amount)";
-
-    string internal constant LENDING_BALANCE_WITNESS =
-        "LendingBalance witness)LendingBalance(uint256 nonce,uint256 deadline,address setAsideAsset"
-        ",uint256 setAsideTokenId,uint256 setAsideAmount,uint256 renewCeiling,bool renewInterest"
-        ",uint64 renewUntil)"
-        "TokenPermissions(address token,uint256 amount)";
-    string internal constant RESERVE_WITNESS =
-        "Reserve witness)Reserve(uint256 nonce,uint256 deadline,address setAsideAsset"
-        ",uint256 setAsideTokenId,uint256 setAsideAmount,uint256 borrowingId,uint256 loanId,uint8 reserveKind)"
-        "TokenPermissions(address token,uint256 amount)";
+        ",uint8 periodicInterestCadence,uint64 expiresAt,uint8 fillMode"
+        ",bool allowsPrepayListing,bool allowsParallelSale"
+        ",uint256 refinanceTargetLoanId,bool useFullTermInterest,uint8 lifecycleFlex"
+        ",address integrator,uint8 linkKind,int16 linkMarginBps"
+        ",bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps"
+        ",uint16 maxLiqDiscountBps,uint64 dueBy";
+    string internal constant ACCEPT_TEXT =
+        ",address offerCreator,bytes32 offerKey,uint8 offerType,address lendingAsset"
+        ",address collateralAsset,uint256 amount,uint256 collateralAmount"
+        ",uint256 interestRateBps,uint256 durationDays,uint256 tokenId"
+        ",uint256 collateralTokenId,uint256 quantity,uint256 collateralQuantity"
+        ",uint8 assetType,uint8 collateralAssetType,address prepayAsset"
+        ",bool useFullTermInterest,bool allowsPartialRepay,bool allowsPrepayListing"
+        ",bool allowsParallelSale,uint256 refinanceTargetLoanId,uint256 linkedLoanId"
+        ",bytes32 parallelSaleOrderHash,uint8 periodicInterestCadence"
+        ",bool riskAndTermsConsent,address acknowledgedIlliquidLendingAsset"
+        ",address acknowledgedIlliquidCollateralAsset,bytes32 riskTermsHash"
+        ",bool acceptorFull,uint256 acceptorMaxCStar,bool acceptorAllowFullDowngrade"
+        ",address integrator,bool rateFarFromAverageAcknowledged"
+        ",uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,uint64 settingsVersion";
+    string internal constant LENDING_BALANCE_TEXT =
+        ",uint256 renewCeiling,bool renewInterest,uint64 renewUntil";
+    string internal constant RESERVE_TEXT = ",uint256 borrowingId,uint256 loanId,uint8 reserveKind";
 
     /// @notice An unknown kind.
     error CommitmentKindUnknown(uint8 kind);
@@ -297,6 +315,8 @@ library LibVaultCommitmentTypes {
         if (kind == KIND_ACCEPT) return (ACCEPT_TYPEHASH, HEADER_WORDS + ACCEPT_FIELDS);
         if (kind == KIND_LENDING_BALANCE) return (LENDING_BALANCE_TYPEHASH, HEADER_WORDS + LENDING_BALANCE_FIELDS);
         if (kind == KIND_RESERVE) return (RESERVE_TYPEHASH, HEADER_WORDS + RESERVE_FIELDS);
+        if (kind == KIND_LOAN_CHANGE) return (LOAN_CHANGE_TYPEHASH, HEADER_WORDS + LOAN_CHANGE_FIELDS);
+        if (kind == KIND_RESERVE_REFILL) return (RESERVE_REFILL_TYPEHASH, HEADER_WORDS + RESERVE_REFILL_FIELDS);
         if (kind == KIND_BASKET_ACCEPT) {
             return (BASKET_ACCEPT_TYPEHASH, BASKET_LEGS_AT + BASKET_LEG_SLOTS * BASKET_LEG_WORDS);
         }
@@ -309,7 +329,7 @@ library LibVaultCommitmentTypes {
         if (class_ == LT.NONE) return true;
         if (kind == KIND_OFFER_POST || kind == KIND_TAKEOVER_POST) return class_ == LT.OFFER_PRINCIPAL;
         if (kind == KIND_LENDING_BALANCE) return class_ == LT.LENDING_MANDATE;
-        if (kind == KIND_RESERVE) return class_ == LT.RESERVE;
+        if (kind == KIND_RESERVE || kind == KIND_RESERVE_REFILL) return class_ == LT.RESERVE;
         return false;
     }
 
@@ -342,6 +362,11 @@ library LibVaultCommitmentTypes {
             if (borrowingId != 0) return (true, LT.reserveRef(borrowingId, reserveKind));
             return (false, reserveKind);
         }
+        if (kind == KIND_RESERVE_REFILL) {
+            (,,,,, uint256 borrowingId) =
+                abi.decode(terms, (uint256, uint256, address, uint256, uint256, uint256));
+            return (true, LT.reserveRef(borrowingId, LT.REFILL_RESERVE_KIND));
+        }
         return (false, 0);
     }
 
@@ -354,14 +379,41 @@ library LibVaultCommitmentTypes {
             abi.decode(terms, (uint256, uint256, address, uint256, uint256, uint256, bool, uint64));
     }
 
-    /// @notice The lien class a commitment of `kind` holds what it sets aside
-    ///         for, when it is used without opening one (`NONE` = holds
-    ///         nothing). The vault opens that class's next new row under the
-    ///         commitment, in the same transaction, and refuses one that
-    ///         differs from what it names.
-    function heldClass(uint8 kind) internal pure returns (uint8) {
-        if (kind == KIND_ACCEPT || kind == KIND_BASKET_ACCEPT) return LT.COLLATERAL;
-        return LT.NONE;
+    /// @notice #4534 — the refill rule a `ReserveRefill` commitment's terms
+    ///         (already length-checked) name, with `commitment` set; the
+    ///         vault stamps the rest. A header that sets anything aside, or a
+    ///         word out of its type's range, is malformed.
+    function refillOf(bytes memory terms, bytes32 commitment) internal pure returns (LT.Refill memory r) {
+        uint256[13] memory w = abi.decode(terms, (uint256[13]));
+        if (w[2] != 0 || w[3] != 0 || w[4] != 0 || w[6] > type(uint160).max || w[12] > type(uint64).max) {
+            revert CommitmentTermsMalformed(KIND_RESERVE_REFILL, terms.length);
+        }
+        r.commitment = commitment;
+        r.asset = address(uint160(w[6]));
+        r.triggerHf = w[7];
+        r.targetHf = w[8];
+        r.floor = w[9];
+        r.maxPerRefill = w[10];
+        r.maxPerWindow = w[11];
+        r.endsAt = uint64(w[12]);
+    }
+
+    /// @notice The lien class a commitment of `kind` with `terms` holds what it
+    ///         sets aside for, when it is used without opening one (`NONE` =
+    ///         holds nothing). The vault opens that class's next new row under
+    ///         the commitment, in the same transaction, and refuses one that
+    ///         differs from what it names. An acceptance holds only for a
+    ///         BORROWER acceptor (`offerType` 0, word 7 of the terms): what a
+    ///         lender acceptor sets aside is the NFT it rents out, which no
+    ///         collateral lien covers.
+    function heldClass(uint8 kind, bytes memory terms) internal pure returns (uint8) {
+        if (kind == KIND_BASKET_ACCEPT) return LT.COLLATERAL;
+        if (kind != KIND_ACCEPT) return LT.NONE;
+        uint256 offerType;
+        assembly ("memory-safe") {
+            offerType := mload(add(add(terms, 0x20), mul(7, 0x20)))
+        }
+        return offerType == 0 ? LT.COLLATERAL : LT.NONE;
     }
 
     /// @notice The loan terms an `Accept` signs for the collateral lien it
@@ -447,13 +499,18 @@ library LibVaultCommitmentTypes {
 
     /// @notice The Permit2 witness type string of `kind`.
     function witnessOf(uint8 kind) internal pure returns (string memory) {
-        if (kind == KIND_SET_ASIDE) return SET_ASIDE_WITNESS;
-        if (kind == KIND_OFFER_POST) return OFFER_POST_WITNESS;
-        if (kind == KIND_TAKEOVER_POST) return TAKEOVER_POST_WITNESS;
-        if (kind == KIND_ACCEPT) return ACCEPT_WITNESS;
-        if (kind == KIND_LENDING_BALANCE) return LENDING_BALANCE_WITNESS;
-        if (kind == KIND_RESERVE) return RESERVE_WITNESS;
-        revert CommitmentKindUnknown(kind);
+        string memory name;
+        string memory fields;
+        if (kind == KIND_SET_ASIDE) name = "SetAside";
+        else if (kind == KIND_OFFER_POST) (name, fields) = ("OfferPost", OFFER_TEXT);
+        else if (kind == KIND_TAKEOVER_POST) (name, fields) = ("TakeoverPost", string.concat(",uint256 loanId", OFFER_TEXT));
+        else if (kind == KIND_ACCEPT) (name, fields) = ("Accept", ACCEPT_TEXT);
+        else if (kind == KIND_LENDING_BALANCE) (name, fields) = ("LendingBalance", LENDING_BALANCE_TEXT);
+        else if (kind == KIND_RESERVE) (name, fields) = ("Reserve", RESERVE_TEXT);
+        else revert CommitmentKindUnknown(kind);
+        return string.concat(
+            name, " witness)", name, "(", HEADER_TEXT, fields, ")TokenPermissions(address token,uint256 amount)"
+        );
     }
 
     /// @notice The EIP-712 struct hash of a commitment of `kind` with `terms`

@@ -3,12 +3,15 @@ pragma solidity ^0.8.29;
 
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
+import {LibInKindRate} from "../libraries/LibInKindRate.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultArrival} from "../libraries/LibVaultArrival.sol";
 import {LibPledgeRecord} from "../libraries/LibPledgeRecord.sol";
+import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
@@ -117,7 +120,7 @@ contract CollateralLienFacet is IBasketLienHost {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         address borrower = loan.borrower;
         LibSanctionedLock.beginMoveOut(s, borrower);
-        address vault = LibFacet.getOrCreateVault(borrower);
+        address vault = LibFacet.vaultOf(borrower);
         LibSanctionedLock.endMoveOut(s);
         LibVaultArrival.heldExact(borrower, vault, LibLoanCollateral.asset(loan), amount);
         LibEncumbrance.incrementCollateralLien(loanId, amount);
@@ -138,6 +141,29 @@ contract CollateralLienFacet is IBasketLienHost {
         LibEncumbrance.stateTerms(loanId, LibVaipakam.storageSlot().loans[loanId]);
     }
 
+    /// @notice The open loan `loanId` runs on new terms (an extension, or a
+    ///         change both sides agreed): state them on its standing lien.
+    ///         See {LibEncumbrance.restateTerms}.
+    function restateCollateralTerms(uint256 loanId) external onlyDiamondInternal {
+        LibEncumbrance.restateTerms(loanId);
+    }
+
+    /// @notice Keep the vault's record of `loanId`'s collateral lien on its
+    ///         loan: the principal still owed and the lender side's position
+    ///         token. The one host `LibLoanLien` self-calls. See
+    ///         {LibEncumbrance.followLoan}.
+    function followLoan(uint256 loanId) external onlyDiamondInternal {
+        LibEncumbrance.followLoan(loanId);
+    }
+
+    /// @notice Move loan `loanId`'s collateral lien, whole, to `newUser`'s
+    ///         vault, ahead of the collateral (a consolidation to the borrower
+    ///         position's holder). The one host that carries a lien between
+    ///         two vaults. See {LibEncumbrance.moveCollateralLien}.
+    function moveCollateralLien(uint256 loanId, address newUser) external onlyDiamondInternal {
+        LibEncumbrance.moveCollateralLien(loanId, newUser);
+    }
+
     /// @notice #4399 — the rare part of a change to an asset's pledged total:
     ///         a lien change while a count runs, and a release larger than the
     ///         total (PRC-635, PRC-637). See {LibPledgeRecord.step}.
@@ -153,7 +179,8 @@ contract CollateralLienFacet is IBasketLienHost {
     /// @notice Carry the old loan's collateral lien to the loan a carry-over
     ///         refinance opened, when the key is unchanged. Returns false,
     ///         changing nothing, when it differs. See
-    ///         {LibEncumbrance.rekeyCollateralLienOnRefinance}.
+    ///         {LibEncumbrance.rekeyCollateralLienOnRefinance}. Refuses while a
+    ///         listed lot of the old loan is away: the new loan would not find it.
     /// @dev    #3379 B3 — hosted here so RefinanceFacet, at the EIP-170
     ///         ceiling once lien changes became vault calls, carries a
     ///         self-call instead of the lien code.
@@ -162,6 +189,7 @@ contract CollateralLienFacet is IBasketLienHost {
         onlyDiamondInternal
         returns (bool)
     {
+        LibListingEscrow.requireLoanLotsHome(oldLoanId);
         return LibEncumbrance.rekeyCollateralLienOnRefinance(
             oldLoanId, newLoanId, LibVaipakam.storageSlot().loans[newLoanId]
         );
@@ -222,7 +250,14 @@ contract CollateralLienFacet is IBasketLienHost {
     ///         vault. The one host `LibLenderSide` self-calls each time it
     ///         writes the row. See {LibLenderSide.applyFinalReservation}.
     function reserveFinalClaim(uint256 loanId, uint256 kept, bool settled) external onlyDiamondInternal {
-        LibLenderSide.applyFinalReservation(LibVaipakam.storageSlot(), loanId, kept, settled);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibLenderSide.applyFinalReservation(s, loanId, kept, settled);
+        // A claim in collateral fixes the rate this end is divided at, in the
+        // step that writes it (an advance's own booking has done so already).
+        LibVaipakam.ClaimInfo memory row = s.lenderClaims[loanId];
+        if (row.assetType == LibVaipakam.AssetType.ERC20 && row.asset != s.loans[loanId].principalAsset) {
+            LibInKindRate.ensure(s, loanId, row.asset);
+        }
     }
 
     // ─── #4537 part B: a basket loan's lien ─────────────────────────────
@@ -285,7 +320,8 @@ contract CollateralLienFacet is IBasketLienHost {
     ///            leaves `from`'s vault free and arrives under the lien;
     ///         4. moves each leg through the vault outflow policy's
     ///            consolidation class only (`toConsolidatedHolder`), measuring
-    ///            what arrived;
+    ///            what arrived. A token that refuses the move reverts
+    ///            `BasketLegMoveRefused`, so no leg and no lien moves;
     ///         5. on a short arrival, lowers that leg's lien and its leg
     ///            record by the shortfall, so the lien and the loan state what
     ///            the holder's vault holds (the calling flow's checks then run
@@ -315,15 +351,38 @@ contract CollateralLienFacet is IBasketLienHost {
         for (uint256 i; i < legs.length; ++i) {
             uint256 amount = legs[i].amount;
             if (amount == 0) continue;
-            uint256 arrived = LibVaultOutflow.toConsolidatedHolder(
-                from, LibVaultOutflow.ERC20, legs[i].asset, 0, amount, loanId, loan.borrowerTokenId
-            );
+            // One attempt, so a token that refuses the move is named; any
+            // refusal reverts, and every leg stays with its lien.
+            (bool ok, bytes memory ret) =
+                LibLegAttempt.attempt(abi.encodeCall(this.moveBasketLeg, (loanId, legs[i].asset, amount)));
+            if (!ok) {
+                LibLegAttempt.requireTokenRefused(from, legs[i].asset, amount, ret);
+                revert BasketLegMoveRefused(loanId, legs[i].asset);
+            }
+            uint256 arrived = abi.decode(ret, (uint256));
             if (arrived < amount) {
                 LibEncumbrance.decrementBasketLegLien(loanId, i, amount - arrived);
                 LibLoanCollateral.reduceLeg(loan, i, amount - arrived);
             }
             emit BasketLegMoved(loanId, i, legs[i].asset, from, to, amount, arrived, OutflowReason.CONSOLIDATION);
         }
+    }
+
+    /// @notice One leg of {consolidateBasketLegs}: `amount` of `asset` from the
+    ///         stored borrower's vault to the borrower position holder's.
+    /// @dev    A self-call of its own so the consolidation can tell a token's
+    ///         refusal from any other failure; runs inside its move window.
+    /// @return arrived What the holder's vault received, measured.
+    function moveBasketLeg(uint256 loanId, address asset, uint256 amount)
+        external
+        override
+        onlyDiamondInternal
+        returns (uint256 arrived)
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        return LibVaultOutflow.toConsolidatedHolder(
+            loan.borrower, LibVaultOutflow.ERC20, asset, 0, amount, loanId, loan.borrowerTokenId
+        );
     }
 
     /// @dev The outflow policy pays the position token's holder, so the vault

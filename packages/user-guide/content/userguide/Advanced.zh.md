@@ -63,66 +63,6 @@ message-verification policy 被强化为 **3 required + 2 optional
 verifiers, threshold 1-of-2**。single-verifier default 会在 deploy
 gate 被拒绝。
 
-<a id="dashboard.fee-discount-consent"></a>
-
-### Fee-discount consent
-
-这是 wallet-level opt-in flag，把您持有的 VPFI 转化为 fee 折扣。
-**作为 borrower**，折扣是对 Loan Initiation Fee 的直接减免，在 loan 被
-accept 时以 lending asset 计收，不会从您的 vault 中扣除任何东西。
-**作为 lender**，利息费折扣在 settlement 时适用；若已配置 VPFI 价格参考，
-也可改为从您的 vault 中以 VPFI 结算，使您保留 lending asset 中的全额费用。
-Default：off。off 表示每笔 fee 的 100% 都用 principal asset 支付；
-on 则会应用 time-weighted discount。
-
-Tier ladder：
-
-| Tier | 最低 vault VPFI                          | 折扣                                |
-| ---- | ----------------------------------------- | ----------------------------------- |
-| 1    | ≥ `{liveValue:tier1Min}`                  | `{liveValue:tier1DiscountBps}`%     |
-| 2    | ≥ `{liveValue:tier2Min}`                  | `{liveValue:tier2DiscountBps}`%     |
-| 3    | ≥ `{liveValue:tier3Min}`                  | `{liveValue:tier3DiscountBps}`%     |
-| 4    | > `{liveValue:tier4Min}`                  | `{liveValue:tier4DiscountBps}`%     |
-
-您 deposit 或 withdraw VPFI 的瞬间，tier 会按您的 **post-change**
-vault balance 计算。真正收取的费率，是在 settlement 时按您当下的 tier
-得出的；不会再针对每笔 loan 自身的存续期单独取平均。真正的防护在 tier
-本身：它是您在最近一个不超过 30 天的窗口内日终 balance 的时间加权平均
-—— 该窗口是 protocol 的一项设置，从您当前持有开始之日算起，越近的日子
-权重越高 —— 随后这个平均还会被压低到自那次持有开始以来您曾经跌到的最低
-tier，这一步最多回看 30 天。
-
-**这是两段不同的回看，通常后一段更长。** 求平均的窗口可以配置，也可以
-设成短于 30 天；最低 tier 的回看并不跟随它，而是覆盖您当前持有的全部
-时间，上限 30 天。因此即使把求平均的窗口设为 14 天，20 天前的一次下跌
-仍会压住您的 tier，尽管它完全落在平均之外。
-
-在您**不间断地**持有大于零的 balance 达到规定的最少天数之前，您的 tier
-一直为零；这同样是 protocol 的设置。这个计时在 balance 由零变正时开始，
-只有当它重新归零才会重新计时 —— 往已有的持有里追加并不会重置它。
-
-因此 withdraw 会立即作用于您参与的每笔 open loan —— 没有让旧的 (更高)
-tier 继续适用的 grace window。这会关闭一种 exploit pattern：在 loan
-即将结束时临时 top up VPFI 以拿到 full-tier discount，然后几秒钟后
-withdraw。请注意是哪条规则关闭了它：长期持有者早已满足最短持有期，真正
-起作用的是最低 tier 规则 —— 这是平均值做不到的，因为平均值会被临近的
-top up 拉高，最小值不会。
-
-针对这一特定模式，现行规则比原来的更强。但它**并非在各方面**都更严格：
-由于最低 tier 的回看最多只到 30 天，一笔长期 loan 早期的低 tier 阶段
-终究会退出这段历史，而按整笔 loan 求平均则会一直保留它们。这次改动加强了
-对短暂 top up 的防御，也缩短了记忆。
-
-**以上针对的是 lender interest fee。** Borrower 的发起费费率在 loan 被 accept 时
-读取一次，此后 withdraw 或 top up 都不会改变它。
-
-discount 在 settlement 时适用于 lender interest fee，也适用于 borrower
-Loan Initiation Fee——就后者而言，它是**对您以 lending asset 支付的费用的直接减免**，在 loan 被 accept 时生效。不会从您的 vault 中扣除 VPFI 来支付该费用，之后也没有任何 rebate 可以 claim。
-
-> **如果您在等待 Loan Initiation Fee 的 rebate，请读这一段。** 早期模型会预先以 VPFI 收取全额费用，在 loan 存续期间托管，并在您 claim 时退回其中一部分。**该路径已被移除。** 从未有任何 loan 在这条路径上开立，因此没有任何 loan 为其 initiation fee 托管 VPFI，也没有待领的 rebate——等待它等于等待一笔不可能到账的钱。
-
-> **Network gas 与协议费用是分开的。** 上面的 discount 适用于 Vaipakam 的 **protocol fees**（interest fee `{liveValue:treasuryFeeBps}`%、Loan Initiation Fee）。每次 on-chain action 都需要的 **blockchain 网络 gas 费**（在 Base / Sepolia / Arbitrum 等链上 create offer / accept / repay / claim / withdraw 等操作时支付给 validators）不是协议费用。Vaipakam 从不收取，由网络收取。它无法按 tier 处理或 rebate，并且取决于 submission 时该链的拥堵情况，与 loan 大小或您的 VPFI tier 无关。
-
 <a id="dashboard.rewards-summary"></a>
 
 ### 您的 VPFI rewards
@@ -300,26 +240,6 @@ debit 到 custody — 即 duration × daily fee，加上 5% buffer。NFT
 ERC-1155 rental hook)，因此 renter 拥有使用权，但不能 transfer NFT
 本身。
 
-<a id="create-offer.collateral"></a>
-
-### Collateral
-
-offer 上的 collateral asset spec。两个 liquidity classes：
-
-- **Liquid** — 具有注册的 Chainlink price feed **以及**至少一个
-  Uniswap V3 / PancakeSwap V3 / SushiSwap V3 pool 在当前 tick 处
-  ≥ $1M depth。LTV 和 HF 计算适用；HF-based liquidation 会通过
-  4-DEX failover (0x → 1inch → Uniswap V3 → Balancer V2) 路由
-  collateral。
-- **Illiquid** — 不符合上述条件的任何东西。on-chain 上估值为
-  $0。无 HF 计算。default 时，全部 collateral 会转移给 lender。
-  双方必须在 offer creation / acceptance 时明确确认
-  illiquid-collateral risk，offer 才能成立。
-
-price oracle 在 primary Chainlink feed 之上，还有一个由三个独立
-sources (Tellor、API3、DIA) 组成的 secondary quorum，使用 soft
-2-of-N decision rule。Pyth 经评估后未采用。
-
 <a id="create-offer.collateral:lender"></a>
 
 #### 如果您是 lender
@@ -352,24 +272,6 @@ HF ≥ 1.5 gate 都必须用您提交的 basket 通过。
 个风险会如何以不同方式影响您。Vaipakam 是 non-custodial 的：没有
 admin key 可以撤销已经确认的 transaction。Pause levers 只存在于
 cross-chain-facing contracts 中，受 timelock 控制，也不能移动 assets。
-
-<a id="create-offer.risk-disclosures:lender"></a>
-
-#### 如果您是 lender
-
-- **Smart-contract risk** — contract 代码 runtime 不可变；已审
-  计但未经 formally verified。
-- **Oracle risk** — Chainlink staleness 或 pool-depth divergence
-  可能将 HF-based liquidation 延迟到 collateral 不再覆盖
-  principal 的点之后。secondary quorum (Tellor + API3 + DIA，
-  soft 2-of-N) 可以捕捉大幅 drift，但较小的 skew 仍可能削弱
-  recovery。
-- **Liquidation slippage** — 4-DEX failover 会 route 到它能找到的
-  最佳 execution，但不能保证特定价格。Recovery 是扣除 slippage 和
-  interest 上 `{liveValue:treasuryFeeBps}`% treasury cut 后的净额。
-- **Illiquid-collateral defaults** — collateral 在 default 时全
-  额转移给您。如果资产价值低于 principal 和 accrued interest，
-  您没有任何追索权。
 
 <a id="create-offer.risk-disclosures:borrower"></a>
 
@@ -573,72 +475,6 @@ GTT 报价，此到期是报价的原始 GTT 到期时间；出借人接受不�
 
 ## Claim Center
 
-<a id="claim-center.claims"></a>
-
-### Claimable Funds
-
-Claims 按设计是 pull-style — terminal events 会把 funds 留在
-protocol custody 中，由 position NFT holder 调用 claim 来移动它们。
-两种 claims 可以同时存在于同一个 wallet 中。下面的 role-specific
-tabs 会描述每一种。
-
-每次 claim 都会 atomically burn holder 的 position NFT。NFT _就是_
-bearer instrument — 在 claim 之前 transfer 它，就会把收取权交给新
-holder。
-
-<a id="claim-center.claims:lender"></a>
-
-#### 如果您是 lender
-
-lender claim 会返回：
-
-- 您的 principal 回到这条 chain 上的 wallet。
-- Accrued interest 减去 loan 创建时固定的 treasury cut (按当前
-  费率创建的 loan 为 `{liveValue:treasuryFeeBps}`%)。当 consent
-  打开时，cut 本身又被您的 time-weighted VPFI fee-discount
-  accumulator 减少。
-
-loan 一进入 terminal state (Settled、Defaulted 或 Liquidated) 即可
-claim。lender position NFT 会在同一 transaction 中 burn。
-
-<a id="claim-center.claims:borrower"></a>
-
-#### 如果您是 borrower
-
-borrower claim 根据 loan 如何 settle 来返回：
-
-- **Full repayment / preclose / refinance** — 您的 collateral
-  basket 回来。不会附带任何 Loan Initiation Fee rebate：您的折扣已在
-  accept 时直接从费用中扣除。
-- **结清该 loan 的 prepay sale** — collateral 归买家，不会退还给您。
-  您拿到的是售价减去 lender 应得、treasury 抽成以及 listing 上带的
-  卖方费用之后的金额，支付给持有 borrower position NFT 的人。
-- **swap-to-repay** — 为偿还债务而卖出您的 collateral，上限由您设定。
-  上限设得宽松时，消耗的可能多于债务严格所需；未被消耗的会回到您手中。
-  loan 自身 asset 的盈余通常会直接付给 borrower NFT 持有人，而不是作为
-  claim 等待——除非该持有人处于制裁冻结之下，那样它会以 claim 的形式
-  被扣留。
-- **HF-liquidation 或 default** — 仍请查看，可能还有 surplus。系统只取走
-  足以支付 liquidator、lender 和 treasury 的那部分价值，余下的会记为您的
-  claim。它的形式只取决于一件事：collateral 是被卖出，还是被交出。被卖出——
-  也就是经交易所路由出去——剩余会以 loan 的 principal asset 到您手中。
-  被交出，剩下的就是 collateral 本身，以 encumbered 状态留在您的
-  vault 中。交出它的路径不止一条，而且都与 loan 以哪种方式结束无关：liquidator 按折扣直接拿走，close-out 没有
-  送去交易所、而是在内部与一个反向 position 撮合，以及这笔卖出根本没能成交——那里 collateral 会到您手中——除非 lender 在 claim 时带来一份能成交的报价，那样就按 loan 的 asset
-  支付；而大多数 claim 根本不带报价。普通 liquidation 和时间型 default
-  都会在转向交易所之前先尝试这种内部撮合，所以这两条路径的结果都不是固定的——这正是应当去读
-  claim，而不是从结束方式去推断的原因。折扣式拿走反而是确定的，只是方向相反：它既不卖出也不撮合，留给您的始终是 collateral。至于部分 liquidation，它根本不是
-  close-out —— loan 仍然开着，也不会产生 claim。请查看 claim，而不要
-  假设是哪一种。非流动资产的 default 会拿走整个 basket，什么也不剩
-  ——在这条路径上这是规则，不是结果。
-
-borrower position NFT 是在您 claim 时 burn，而不是在 loan 结清时——因此
-liquidation 留下的 surplus 之后仍可领取。但 NFT 还在，本身并不证明有
-surplus：如果 liquidation 什么也没剩下，就没有可领取的东西，claim 会被拒绝，
-而 NFT 仍可能留着。请读 claim，而不是读 NFT。
-
----
-
 <a id="chapter.activity"></a>
 
 ## Activity
@@ -814,19 +650,6 @@ Illiquid collateral 没有 on-chain USD value；HF 和 LTV 会显示为
 双方在 offer creation 时已经通过 illiquid-risk acknowledgement 同意
 这一点。
 
-<a id="loan-details.collateral-risk:lender"></a>
-
-#### 如果您是 lender
-
-保障此 loan 的 collateral basket 就是您的保护。HF 高于 1.0 意味着
-position 相对 liquidation threshold 是 over-collateralised。当 HF
-向 1.0 drift 时，您的保护会变薄。一旦 HF 跌破 1.0，任何人 (包括您)
-都可以调用 liquidate，protocol 会通过 4-DEX failover 把 collateral
-route 成您的 principal asset。Recovery 是 slippage 之后的净额。
-
-对于 illiquid collateral，default 时 basket 会在 default time 全额
-转移给您 — 它在公开市场实际值多少，都由您承担。
-
 <a id="loan-details.collateral-risk:borrower"></a>
 
 #### 如果您是 borrower
@@ -865,40 +688,6 @@ locked" 等)。
 - **Trigger liquidation** — 当 HF 跌破 1.0 时。
 - **Mark defaulted** — 当 grace period 在未全额偿还的情况下到
   期时。
-
-<a id="loan-details.actions:lender"></a>
-
-#### 如果您是 lender
-
-- **Claim as lender** — 仅在 terminal state 可用。返回 principal 和 interest
-  减去 loan 创建时固定的 treasury cut (按当前费率创建的 loan 为
-  `{liveValue:treasuryFeeBps}`%；consent on 时，会再由您的
-  time-weighted VPFI interest-fee discount 降低)。会 burn lender position NFT。
-- **Initiate early withdrawal** — 以 asking price 把 lender position
-  NFT list 出售。完成销售的 buyer 会接管您这一侧；您获得 proceeds。
-  sale fill 前可以 cancel。
-- 可选地 delegate 给持有相关 action permission 的 keeper — 见 Keeper
-  Settings。
-
-<a id="loan-details.actions:borrower"></a>
-
-#### 如果您是 borrower
-
-- **Repay** — full 或 partial。Partial 会减少 outstanding 并提高 HF；
-  full 会触发 terminal settlement。
-- **Preclose direct** — 现在从您的 wallet 支付 outstanding amount，
-  并 release collateral。
-- **Preclose offset** — 通过 protocol 的 swap router 出售部分
-  collateral，用 proceeds repay，并返还剩余。两步：initiate，然后
-  complete。
-- **Refinance** — 为新 terms 发布 borrower offer；一旦 lender accept，
-  complete refinance 会 atomically swap loans，collateral 始终不离开
-  您的 vault。
-- **Claim as borrower** — 仅在 terminal state 可用。full repayment 时返还
-  collateral；default / liquidation 时也可能还有 surplus，因为系统只取走偿还债务
-  和了结它所需的那部分 collateral——参见上文的 Claim Center 一节。会 burn borrower position NFT。
-
----
 
 <a id="matching-opensea-offers-on-a-prepay-listing"></a>
 
@@ -1029,22 +818,6 @@ diamond 的结算瀑布都原子地在一个块中登陆。交易要么完全成
 
 示例：同样的 1000 USDC / 0.6 WETH 贷款，但 ETH 跌至 1500 美元/WETH。抵押品现价值 900 美元；债务为 1050 美元。出借人收到全部 0.6 WETH（价值 900 美元），国库为 0，借款人为 0。
 
-<a id="liquidation-mechanics.case-3"></a>
-
-### 案例 3 — 预言机法定人数不可用
-
-黑暗预言机路径。Chainlink 的延迟超过了波动上限，且 2-of-N 次级法定人数无法达成一致（每个次级预言机要么离线，要么与主预言机不一致）。协议没有可信的价格来计算贷款的任何一侧，因此无法计算公允分割。
-
-发生的情况：
-
-- 出借人收到**全部**罚没的抵押资产，**无论计算出的价值如何**（因为没有任何计算是可信的）。
-- 国库不收取任何费用。
-- 借款人什么也收不到。
-
-支付情况与案例 2 相同，但原因根本不同：协议并非判定“抵押品价值低于债务”，而是判定“我不信任这里的任何数字，因此出借人获得整个罚没资产包，并承担其在公开市场上的最终价值”。
-
-会发出不同的链上事件 (`LiquidationFallbackOracleUnavailable`)，以便审计师在事后分析中区分这两条路径。
-
 <a id="liquidation-mechanics.case-4"></a>
 
 ### 案例 4 — 任意一侧为非流动性资产
@@ -1058,44 +831,6 @@ diamond 的结算瀑布都原子地在一个块中登陆。交易要么完全成
 - 资产价值可能大幅高于或低于所欠金额。不保证可转售性。
 
 双方在创建报价时都同意了这一点——风险披露中的“非流动性资产”条款涵盖的正是这种情况。除非双方知情选择进行涉及非流动性资产的贷款，否则无法触及此分支。
-
-<a id="liquidation-mechanics.why-in-kind"></a>
-
-### 为什么是实物支付，为什么不总是现金？
-
-协议以抵押资产单位而非总是换成借贷资产进行支付的三个原因：
-
-- **定序器/DEX 停机**：当协议无法安全执行互换（滑点 > 6%、流动性稀缺、DEX 回滚、定序器宕机）时，最安全的操作是直接交付已有的东西——罚没的抵押品。不惜代价强制互换会锁定损失。
-- **黑天鹅包络线**：在波动级联中，预言机可用路径可能在几分钟内消失。预设实物退路使协议在每个价格源都退化时仍能保持功能。
-- **交易对对手方回收**：在索赔时，出借人（或其 keeper 机器人）可以在完整的 4-DEX failover 上获得第二次尝试机会。如果届时情况已恢复正常，他们可以通过在清算时尝试过的同一路由基础设施，将实物抵押品出售为借贷资产。
-
-<a id="liquidation-mechanics.claim-time-retry"></a>
-
-### 索赔时重试
-
-`ClaimFacet.claimAsLenderWithRetry` 允许出借人（或代表出借人 NFT 的 keeper）在贷款处于 `FallbackPending` 状态时提供互换适配器调用（0x → 1inch → Uniswap V3 → Balancer V2）的排名重试列表。库遍历列表，在第一次成功时提交，并将出借人 + 借款人的索赔重写为本金资产收益。
-
-完全失败将保留记录的抵押品分割原样，并将贷款终端转换为违约 (Defaulted) 状态——此时出借人拿走实物抵押品，并可以自由通过任何外部场所出售。
-
-<a id="liquidation-mechanics.internal-match-rescue"></a>
-
-### 索赔前内部匹配救援
-
-在任何外部互换运行之前——在 HF 清算、基于时间的违约以及索赔时——协议首先检查是否存在可以完全无需 DEX 参与即可结算此贷款的**反向贷款**。
-
-如果贷款 A 需要将 WETH 出售为 USDC，而贷款 B 需要将 USDC 出售为 WETH，则两者可以直接匹配：A 的抵押品覆盖 B 的债务，反之亦然，按协议预言机定价。没有聚合器，没有滑点，没有互换费。借款人保留了远多于其抵押品的资产；出借人按预言机价格获得足额偿付。
-
-此内部匹配路径自动运行：
-
-- **在 HF 清算时** — 当 keeper 调用 liquidate 且存在反向交易对手时，协议在内部结算而非互换。Keeper 仍能赚取撮合激励。
-- **在基于时间的违约时** — 在违约互换前进行同样的检查。
-- **在索赔时** — 当出借人索赔卡在 `FallbackPending` 状态的贷款时，协议会重新检查是否存在反向交易对手。这是一个真正的第二次机会：可匹配贷款池在不断增长，因此在清算最初失败时不存在的交易对手，在您索赔时可能已经存在。
-
-由于清算时互换*瞬时*失败（暂时的滑点峰值、DEX 回滚、过时的预言机 tick）而进入 `FallbackPending` 的贷款是主要的救援候选对象——底层抵押品通常仍然完全流动，反向贷款可以干净地清除它。协议仅要求预言机仍能对资产定价；它不要求 DEX 具有深度，因为内部匹配从不涉及 DEX。
-
-如果不存在反向交易对手，协议将回退到上述外部聚合器路径。内部匹配是一种只要可用就绝对更好的优化，绝非阻碍。
-
----
 
 <a id="chapter.allowances"></a>
 
@@ -1397,20 +1132,6 @@ Book 中，任何 lender 都可以 accept。acceptance 之前可以 cancel。
 
 此页面仅限 borrower — preclose 由 borrower 在自己的 loan 上发起。
 
-<a id="preclose.overview"></a>
-
-### 关于 Preclose
-
-borrower-driven early termination。两条 paths：
-
-- **Direct** — 从您的 wallet 支付 outstanding amount (principal +
-  accrued interest)，并 release collateral。
-- **Offset** — initiate offset，通过 protocol 的 4-DEX swap failover
-  为 principal asset 出售一部分 collateral；complete offset，用
-  proceeds repay，剩余 collateral 返回给您。
-
-没有 flat early-close penalty。
-
 <a id="preclose.position-summary"></a>
 
 ### 您的当前 Position
@@ -1430,18 +1151,6 @@ consume，但 final settle pending)。两个 exits：
   剩余。
 - **Cancel offset** — abort；collateral 保持锁定，loan 不变。当 swap
   在 initiate 和 complete 之间向不利方向移动时使用。
-
-<a id="preclose.choose-path"></a>
-
-### 选择 Path
-
-Direct path 会消耗 wallet 中的 principal asset liquidity。Offset path
-通过 DEX swap 消耗 collateral；当您手上没有 principal asset，或也
-想退出 collateral position 时，这是 preferred path。Offset slippage
-由 liquidations 使用的同一 4-DEX failover (0x → 1inch → Uniswap V3
-→ Balancer V2) 约束。
-
----
 
 <a id="chapter.early-withdrawal-lender"></a>
 
@@ -1545,29 +1254,6 @@ user-only。
 
 目前 `disown` 函数仅通过直接合约调用公开；Vaipakam 前端尚未提供对应按钮。请使用区块链浏览器的“Write Contract”界面或合约交互工具进行调用。
 
-<a id="chapter.how-vpfi-discounts-work"></a>
-
-## VPFI 折扣如何运作
-
-在 canonical 链 Base 的 vault 中持有 VPFI，可以让您在平台运行的每条链
-上获得协议自身费用的折扣。持有越多、持有越久，tier 越高，折扣越大。
-tier 列表见上方的 [Tier ladder](#dashboard.fee-discount-consent)；
-governance 可以修改它。
-
-折扣适用于：
-
-- **作为 lender**：协议从您所赚利息中收取的利息费。每次结算利息时
-  （例如还款、preclose 或 refinance）都会读取，使用的是当时的 tier，
-  而不是 loan 开始时的 tier。
-- **作为 borrower**：loan 开始时收取的 Loan Initiation Fee。只在 accept
-  时读取一次，并固定在该 loan 上。仅当 lending asset 为 liquid 时适用；
-  illiquid 的 loan 支付全额费用。
-
-折扣直接从费用本身扣减，以 loan 的资产计价，不会为此从您的 vault 中
-转出任何 VPFI。唯一的例外是在配置了 VPFI 价格参考的部署上，lender 的
-折扣可以改为从您的 vault 中以 VPFI 结算；上线时没有配置。本章讨论的是
-这种持有折扣。另一种付费费用模式"Full"保持关闭，除非某个部署将其开启。
-
 <a id="vpfi-discounts.turning-on"></a>
 
 ### 开启折扣
@@ -1637,43 +1323,6 @@ tier 由 Base 计算。所有其他链都使用 Base 通过 Chainlink CCIP 发�
 只有当副本中的内容会发生变化时，副本才会重新发送：您的 tier、其折扣、有效期限，或 tier 表的版本。因此在 tier 表变更后，即使您的 tier 不变（只要不为零），您在 Base 上的 tier 记录的下一次更新都会向每条链发送一份新副本。如果这些都没有变化，副本已过期的链在有变化之前不会给予折扣。
 
 如果您的 tier 只是因为时间推移而上升（持有期已满或平均值已追上），Base 要到您的 tier 记录下一次更新时才会察觉。tier 刷新调用可以随时进行这次更新；应用只会在您关闭折扣时替您调用。
-
-<a id="vpfi-discounts.operators"></a>
-
-### 面向运营者
-
-折扣的跨链部分需要以下配置。列在这里，供运行自己部署的人参考。
-
-**在 Base 上：**
-
-- `VPFITokenFacet.setCanonicalVPFIChain(true)`。没有它，Base 会计算
-  tier，但不会发送到任何地方。
-- 指向 `VaipakamRewardMessenger` 的
-  `RewardReporterFacet.setRewardMessenger`，以及 messenger 上列出所有
-  其他链的 `setBroadcastDestinations`。
-- 有资金的 broadcast 预算：`ProtocolBroadcastFacet.topUpBroadcastBudget()`
-  （payable）。预算为空不会阻塞任何操作。它付不起的每次送达都保持
-  待送达，并带原因发出 `TierPushDeferred`；`getTierPushStatus(user)`
-  显示某个用户在每条链上的状态。预算不足意味着其他链会更长时间地使用
-  旧 tier，因此请关注延迟并及时补充。
-
-**在其他每条链上：**
-
-- `RewardReporterFacet.setRewardMessenger(addr)`：该链唯一接受其 tier
-  更新的发送方。
-- `RewardReporterFacet.setBaseChainId(chainId)`：Base 的 EVM chain id
-  （主网 8453，Base Sepolia 84532），而不是它的 CCIP chain selector。
-- `ConfigFacet.setMirrorTierMaxAgeSec(seconds)`：副本计入的时长（默认
-  60 天；低于 30 天的值会被拒绝）。调低后在下一次读取时生效。
-
-**修改 tier 表：**
-
-- Base 上的 `setVpfiTierThresholds` 和 `setVpfiTierDiscountBps` 会推进
-  表的版本。其他链会从第一条携带新版本的 tier 更新（无论来自哪个用户）
-  得知新版本。从那时起，基于旧表生成的每份副本都按无折扣处理，直到该
-  用户自己的更新送达；而这些更新都属于较高的 tier，只有付费的调用者才能送达。
-- `setTwaMinStakedDays` 修改最短持有期，但不推进版本。在下一次读取时
-  生效。
 
 <a id="chapter.next-app"></a>
 
@@ -1777,12 +1426,6 @@ health factor 是仪表盘视图中按 1e18 缩放的读数；读数为 0 表示
 
 在部署记录公布了测试资产的测试网上，Home 会列出它们：接入测试价格源和资金池的测试 ERC-20（流动），刻意两者都不接入的测试 ERC-20（非流动：以其计价的贷款没有价格，违约以实物结算），以及 ERC-4907 租赁 NFT。铸造调用的是模拟代币合约，从不调用 Diamond：代币为 1,000 个整数单位，NFT 则使用一个新的随机 token id 铸造一枚，并在打开钱包前确认该 id 尚未铸造。结果通过回读余额或 `ownerOf` 来测量，代币铸造成功后会提供 `wallet_watchAsset`。测试 NFT 只能由其所有者或获批准的操作者销毁。
 
-<a id="home-fee-discount"></a>
-
-### Home：手续费折扣
-
-`setVPFIDiscountConsent` 会在本链的 Diamond 上为每个钱包设置一个标志。关闭时，持有等级折扣为 0。开启时，借款人的贷款发起费在接受时以出借资产减少（VPFI 定价路径从不进入借款人路径），出借人的收益手续费在每次结算时按当时生效的实际等级打折。交付方式取决于 `getVPFIDiscountConfig`：若 VPFI 汇率及其参考资产都已设置，打折后的手续费以 VPFI 从出借人的金库扣除，出借人保留全部利息；否则直接减少国库手续费本身，不移动 VPFI。若某次结算时无法执行该扣除（没有有效报价、金库中已记录的可用 VPFI 不足，或该 VPFI 作为抵押被锁定），该次结算的手续费不享受持有等级折扣。该调用为 `whenNotPaused`，因此全局暂停会在两个方向上都将其关闭。开启受服务条款约束，关闭则不受约束，且两者都不会向镜像链广播等级。借款人折扣仅在接受时出借资产具备流动性时适用（非流动贷款支付全额 LIF），且任何折扣都以手续费的 50% 为上限。自 #3562 起，出借人在一笔贷款上的持有等级折扣永远不会超过持有人接手出借人仓位时为其记录的折扣（`lenderEntryDiscount`，每当出借人代币有了持有人就会写入；普通转让保留已记录数值与接收方数值中较低的一个）。
-
 <a id="home-rewards"></a>
 
 ### Home: 奖励
@@ -1825,23 +1468,11 @@ Borrow 通过 `acceptOffer(offerId, terms, signature)` 直接接受以 ERC-20 �
 
 审核读取报价、其状态、`previewAccept`、`getOfferLinkedLoanId`、`getCurrentRiskTermsHash`、两种类别、`getEffectiveGraceSeconds(durationDays)`、`getLoanInitiationFee`、钱包的金库、余额和授权额度、`previewOfferAcceptBlock` 以及折扣同意，并在钱包打开前再读一次。钱包签署由已存储报价构建的 EIP-712 `Accept`（域 `Vaipakam Vault`，版本 1），附带新的 128 位 nonce 和 30 分钟期限；无流动性确认只指明审核中显示为无流动性的一侧。仅当授权额度不足时才批准与抵押品完全相同的额度，然后用签名模拟 `acceptOffer` 再发送。若在批准后中止，且额度未被其他操作改变，应用会把它恢复为原值。结果从该报价和钱包的 `LoanInitiated` 以及收据中的 `Transfer` 日志读取。授权额度会在第一次钱包请求之前重新读取，重置时恢复的就是这个值；已发送但回滚（revert）的接受交易，或被钱包取消或替换的接受交易，也会由交易跟踪器做同样的重置。审核页列出 `allowsPartialRepay`、`allowsPrepayListing`、带 `parallelSaleOrderHash` 的 `allowsParallelSale`、`refinanceTargetLoanId` 以及关联贷款，并将应还金额标注为无暂停情形，因为暂停期间利息照常累计，只是到期日后移。 每个授权步骤都以在其回执所在区块读回的授权额度来判断，从不依据回执状态。对于拒绝把一个非零授权额度改为另一个非零值的代币（通过 `approve` 的试运行判断），会先加一步归零，审核界面将其计为一次额外提示。条款接受情况会在钱包打开前再次读取。 两种出售途径都以 NFT 形式挂出抵押品，因此在代币抵押品上，已授予的挂单或出售许可会被说明为该贷款无法使用。审核会按预览金额加入本金和抵押品的 `getNumeraireValue`，作为不具约束力的行。
 
-<a id="borrow-fee"></a>
-
-### Borrow: 发起费
-
-费用为 `previewAccept` 的 `lifEstimate`：本金乘以 `getLoanInitiationFee`（按 offer 期限的费率：第一期结束前按第一期费率逐日计算，之后每多一天再逐日加计年费率），以所借代币收取，从交付金额中扣除；同意开启且所借代币有流动性时按持有等级折扣降低，等级在接受时确定。本页从不选择 Full 费率。该费用不收取 VPFI，也不返还。 撮合者份额（费用的 `getLifMatcherFeeBps`）只支付给提交撮合的第三方；在直接接受中发送者是借款人，即贷款的一方，因此钱包收到扣除费用后的本金。
-
 <a id="borrow-risks"></a>
 
 ### Borrow: 风险
 
 超过宽限期的贷款（到期后 `getEffectiveGraceSeconds`，暂停时间会使其顺延；落在网络中断期间的宽限期结束会顺延到中断结束时）任何人都可以触发违约：有流动性的抵押品为出借人出售，无流动性的抵押品原样转移。健康因子低于 1 时，有流动性的抵押品也可能被清算。`useFullTermInterest` 在提前还款时收取全期利息；付息计划通过强制出售抵押品来结清未付期次。
-
-<a id="borrow-request"></a>
-
-### Borrow：发布你自己的请求
-
-请求是从借款人钱包发送的 `createOffer`，`offerType` 为 1，两侧均为 ERC-20。它把 `collateralAmount` 转入借款人的金库（若没有金库则先创建），并发出 `OfferCreated(offerId, creator, 1)`。出借人用 `acceptOffer` 接受：扣除费用后的本金进入借款人钱包，费用中归发送者的份额归发送交易的出借人。`cancelOffer` 在创建后 `MIN_OFFER_CANCEL_DELAY`（5 分钟）起对创建者开放，请求过期后对任何人开放；抵押品始终退回创建者。在每个输入的金额下方，表单以 `getNumeraireSymbol` 的单位显示 `getNumeraireValue(asset, amount, roundUp)`（本金向上取整，抵押品向下取整），在输入暂停时读取；非流动资产显示为估值为零，有争议的价格显示为无值，读取失败显示为未读。
 
 <a id="borrow-request-terms"></a>
 
@@ -1854,12 +1485,6 @@ Basic 发布单一数值的请求：`amount` = `amountMax`，`interestRateBps` =
 ### Borrow：审核并发布请求
 
 审核从钱包模拟 `createOffer`，并读取两侧的类别、`getEffectiveGraceSeconds(durationDays)`、`getLoanInitiationFee`、最长期限、钱包的金库、余额和授权额度，两侧均为流动资产时还读取 `calculateLTV`；每个区块以及钱包打开前都会重新读取。授权额度不足时，模拟只能走到划转抵押品这一步，因此代币的划转错误或没有协议错误名的回滚会显示为待完成的批准，而有名称的协议错误则视为拒绝。完成精确批准后，再次模拟 `createOffer` 并发送；批准后若中止，且没有其他改动，授权额度会恢复为原值。结果读取此钱包的 `OfferCreated` 以及抵押品转入金库的 `Transfer`。
-
-<a id="borrow-nft-collateral"></a>
-
-### Borrow：以 NFT 作为抵押品
-
-抵押品的标准通过 `supportsInterface` 读取（ERC-721 `0x80ac58cd`，ERC-1155 `0xd9b67a26`）；回滚视为两者都不是，读取失败则不提供请求。ERC-721 请求发送 `collateralAssetType` 1、`collateralTokenId` 为输入的 ID、`collateralQuantity` 1，以及 `collateralAmount` = `collateralAmountMax` = 0；风险交易对以该代币 ID 为键。审核在同一区块读取 `ownerOf`、`getApproved` 和 `isApprovedForAll(wallet, Diamond)`；由其他钱包持有的代币或回滚的 `ownerOf` 会阻止请求。在没有任何授权时，试运行会停在代币的 `ERC721InsufficientApproval`，显示为待完成的授权。授权为 `approve(Diamond, id)`，只有当回执所在区块的 `getApproved` 读到 Diamond 时才算完成；之后若停止，只有在授权仍指向 Diamond 且钱包仍持有该代币时，才会恢复为之前的地址。对于 ERC-721，从不请求 `setApprovalForAll`。结果读取 `OfferCreated` 以及该代币自身从钱包到金库的 `Transfer`（四个 topic）。ERC-1155 请求发送 `collateralAssetType` 2、代币 ID、等于所输入数量的 `collateralQuantity`（1 到 2^128−1），两个金额均为 0。审核在同一区块读取 `balanceOf(wallet, id)` 和 `isApprovedForAll(wallet, Diamond)`；余额低于数量会阻止请求，没有授权时试运行会停在 `ERC1155MissingApprovalForAll`。唯一的授权是 `setApprovalForAll(Diamond, true)`，在其回执所在区块读回时才算完成，并在请求上链或停止后以 `setApprovalForAll(Diamond, false)` 收回（从不早于授予所在区块读取），除非钱包此前已授予。结果汇总该代币从钱包到金库的 `TransferSingle`/`TransferBatch`。要求 NFT 的出借人报价仍转至当前应用。
 
 <a id="borrow-request-range"></a>
 
@@ -1903,23 +1528,11 @@ Lend 通过出借人发送的 `acceptOffer(offerId, terms, signature)`，直接�
 
 审核读取与 Borrow 相同的内容（报价、其状态、`previewAccept`、`getOfferLinkedLoanId`、`getCurrentRiskTermsHash`、两种类别、`getEffectiveGraceSeconds(durationDays)`、`getLoanInitiationFee`、钱包的金库、`previewOfferAcceptBlock` 和费用折扣同意），外加 `getTreasuryFeeBps`，并在出借资产（出借人支付的一方）上测量余额和授权额度。该资产不足会阻止签名，出借人仓位出售载体同样如此。钱包签署 EIP-712 `Accept`（域 `Vaipakam Vault`，版本 1），仅在授权额度不足时精确批准本金（对拒绝在非零值之间变更的代币，先加一步归零），然后模拟并发送 `acceptOffer`；中止的流程留下的授权会像 Borrow 那样被重置。结果读取此报价的 `LoanInitiated` 和本金从钱包转出的 `Transfer`。
 
-<a id="lend-fee"></a>
-
-### Lend: 费用与协议份额
-
-费用即 `previewAccept` 的 `lifEstimate`，由借款人承担：以出借资产计的本金的 `getLoanInitiationFee`（按 offer 期限的费率），从交付给借款人的金额中扣除，在接受时因借款人的持有等级折扣而降低，并在设置了 `creatorFull` 且收费成功时因全额费用档奖励而降低。撮合者份额，即费用的 `getLifMatcherFeeBps`，只支付给提交撮合的第三方；此处发送者是出借人，即贷款的一方，因此费用不会有任何部分返还。协议在利息中的份额为 `getTreasuryFeeBps`，在每笔贷款开立时固定（`treasuryFeeBpsAtInit`）；同意开启时，出借人的持有等级折扣会在利息结算时降低它。审核显示今日费率，并以该费率下的份额作为上限。
-
 <a id="lend-risks"></a>
 
 ### Lend: 风险
 
 超过宽限期结束（到期日后 `getEffectiveGraceSeconds`，暂停时间会使其推后；落在网络中断期间的宽限期结束会顺延到中断结束时）的贷款，任何人都可以将其违约：具流动性的抵押品为出借人出售，缺乏流动性的抵押品按原样转移。两方都具流动性时，健康因子低于 1 即可清算贷款，出售所得先支付出借人。任何一方缺乏流动性都会排除基于价格的清算，违约时出借人获得全部抵押品。`useFullTermInterest` 为提前还款设定利息下限；没有它则按比例计息。定期计息计划会通过强制出售抵押品向出借人结清错过的期次。出借人的仓位 NFT 承载债权：转让它就转让了贷款。
-
-<a id="lend-offer"></a>
-
-### Lend：发布您自己的报价
-
-出借报价是出借人钱包发送的 `createOffer`，`offerType` 为 0，两侧均为 ERC-20。它把出借资产的 `amountMax` 转入出借人的金库（若无金库则先创建），并发出 `OfferCreated(offerId, creator, 0)`。借款人以 `acceptOffer` 接受：其抵押品转入其金库，扣除费用后的本金进入其钱包，费用中发送者的份额作为发送者支付给借款人。当 `getPartialFillEnabled` 为 true 时，`matchOffers` 也可以把它与借款人的请求配对；此时单一数值的出借报价按其利率出借全部金额，抵押品至少为其 `collateralAmount`。创建后 `MIN_OFFER_CANCEL_DELAY`（5 分钟）起创建者可调用 `cancelOffer`，报价过期后任何人都可调用；金额始终退回创建者。
 
 <a id="lend-offer-terms"></a>
 
@@ -1963,12 +1576,6 @@ Lend 通过出借人发送的 `acceptOffer(offerId, terms, signature)`，直接�
 
 审核从钱包模拟 `createOffer`，并读取两种资产的类别、`getEffectiveGraceSeconds(durationDays)`、`getLoanInitiationFee`、`getTreasuryFeeBps`、最长期限、钱包的金库、钱包在出借资产（出借人锁定的一侧）上的余额和授权，以及两侧均为流动资产时的 `calculateLTV`；每个区块以及钱包打开前都会重新读取。授权不足时，模拟只能到达金额的转入，因此代币的转入错误、`VaultDepositFailed`（协议对无数据回退的转入的包装，WETH 在授权不足时就是这样）或没有协议错误名的回退，都显示为需要清除的批准，与请求的审核规则相同；其他任何具名协议错误都是拒绝。精确批准后再次模拟 `createOffer` 并发送；批准后中止时，若授权未被其他操作改变，则把授权恢复为之前的值。结果读取该钱包 `offerType` 为 0 的 `OfferCreated`，以及金额转入金库的 `Transfer`。
 
-<a id="lend-offer-fee"></a>
-
-### Lend：您报价的费用
-
-`createOffer` 不向出借人收取任何费用。显示的费用由借款人承担：出借资产金额的 `getLoanInitiationFee`（按 offer 期限的费率），按 `acceptOffer` 执行时生效的费率计算，届时由借款人的持有等级折扣降低，并从其到账金额中扣除；显示的数字按今天的费率计算。协议在利息中的份额为 `getTreasuryFeeBps`，在每笔贷款开立时固定（`treasuryFeeBpsAtInit`）；在同意开启时，出借人的持有等级折扣会在结算利息时降低该份额。审核显示今天的费率，以及按该费率计算的份额作为上限；`getTreasuryFeeBps` 读取失败时会说明，且不显示份额或返还金额。
-
 <a id="positions"></a>
 
 ### Positions：列表如何读取
@@ -1978,18 +1585,6 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 方向选择按所持一方筛选待领款项、进行中和已结束的行。只有当仓位遍历和待领款项遍历都已完成且最新读取成功时，才会显示“没有”；在上限处停止的遍历会标明不完整。每一行打开 `/positions/<id>`，由资格判定决定每项操作；列表不发送任何交易。
 
 按方向筛选后若有两行或更多进行中的贷款，页面最前面会先显示一张汇总卡片。它按每一方、按每个 ERC-20 `principalAsset` 分别汇总 `principal`，从不跨代币相加（价值比较留给敞口那一行），并把本金为 NFT 的行计为租赁。下一个日期取各行所用阶段中最早且尚未到来的那个：进行中或即将到期的到期日（还款），或即将到来的周期检查点（利息）；日期相同时取贷款 id 较小者。宽限期已结束的贷款（在到期日或某个检查点上）、处于宽限期的贷款以及 FallbackPending 贷款按 id 列出，每笔只在其最严重的阶段下出现一次；期限未能读取的贷款会被计数。利息不包含在内。卡片只使用列表自身的读取结果，并会说明遍历不完整。NFT 本金行的到期是租赁结束（`rental-close`），而不是还款：租赁以预付租金结束，因此摘要与各行的称呼一致。
-
-<a id="position"></a>
-
-### Position：贷款如何读取
-
-页面读取 `getLoanDetails(loanId)` 以及出借人和借款人仓位 NFT 的持有人（在部署记录的 PositionNFT 合约上调用 `ownerOf`）；角色即钱包现在持有的代币。对进行中的贷款（Active 或 FallbackPending），读取 `getLoanDeadlines`（暂停补偿前当前期限的到期，展期或借款人转接会改写它、暂停补偿、到期、宽限结束），有付息周期时读取 `previewPeriodicSettle` 和 `getPeriodicInterestEnabled`，以及 `isLoanDefaultable` (+ `paused`, `sequencerHealthy`, `defaultKycAdmission`)、`calculateHealthFactor` 和 `calculateLTV`；对每笔贷款读取 `getLoanCollateralLien` 和 `isSaleVehicleLoan`。每次读取相互独立：失败的读取显示为未知，绝不显示为零，也不会用 `startTime` 和 `durationDays` 推算日期。
-
-对有价格的贷款，它还读取 `getInternalMatchConfigBundle`。内部撮合开启时，贷款价值比处于其阈值到阈值加 `externalLiquidationPriorityWindowBps` 之间的贷款会保留给内部撮合，所有外部清算途径都会拒绝（`InternalMatchOnlyBand`），页面会说明这个区间。`loanInitiationFeeBpsAtInit` 为 0（费率被记录之前开立的贷款）显示为未记录，`treasuryFeeBpsAtInit` 为 0 显示为结算采用的 1% 旧费率。实物交付警告仅适用于 ERC-20 贷款：NFT 租赁没有抵押品，违约时租用方的使用权终止，预付租金扣除金库份额后付给出借人，缓冲金转入金库，页面会改为说明这一点。
-
-费率均为贷款快照：`treasuryFeeBpsAtInit`、`loanInitiationFeeBpsAtInit`（出售载体贷款为无）和 `liquidationLtvBpsAtInit`。任一方为 Illiquid（`principalLiquidity` 或 `collateralLiquidity`）的贷款没有基于价格的读数：协议会拒绝该贷款的 `calculateHealthFactor` 和 `calculateLTV`，页面会说明这一点而不是显示未知。`principal` 是尚欠的本金（部分还款会减少它），`interestRateBps` 和 `collateralAmount` 也可能变化，因此条款按当前状态显示；记录中没有本金的已结束贷款会说明是否由内部撮合覆盖，否则只说明没有记录；NFT 租赁会显示每日租金（`principal`，以 `prepayAsset` 计）以及提前归还是否仍按每个剩余天数收费（`useFullTermInterest`）。`getPeriodicInterestEnabled` 为 false 时，页面会说明在检查点不会出售抵押品。进行中贷款的 `collateralLiquidity` 为 Illiquid 时，会加上实物交割警告：违约时抵押品不经出售直接转给出借人。它的第一笔交易是全额还款，见下文。
-
-对于进行中 ERC-20 贷款出借人一方的持有人，页面读取 `lenderHoldDiscountView(loanId, wallet)`：已记录的条目（持有人、等级、折扣、时间）、钱包当前的等级和折扣，以及 `holdBps`：条目指向该钱包时取两者中较低者，否则为 0。没有该 view 的 Diamond 会以 `FunctionDoesNotExist` revert，页面将其显示为尚未报告，绝不显示为零。在同一区块，它还读取 `getVPFIDiscountConsent`（只有开启时持有部分才计入）、`getVPFIDiscountConfig`（折扣如何给予）和 `getFeeEntitlement(loanId).lenderMode`（Full 在 50% 上限内增加 10 个点）。
 
 <a id="interest-schedule"></a>
 
@@ -2007,24 +1602,6 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 表单用 `calculateMaxWithdrawable` 检查金额；对不处于 Active 的贷款或非流动抵押品，它为零，并随利息累积而下降。没有视图公开关联的出售挂单，因此审核会试运行取回并指出该拒绝；发送时会再次试运行。完成卡片从交易的 `PartialCollateralWithdrawn` 日志读取剩余抵押品和新数值，并从代币转入钱包的 `Transfer` 读取到账金额。对于开启保护账户模式的调用者，金库的付款闸门不会直接支付，而是按账户的延迟期将提取放入队列（`PayoutQueued`），因此审核会读取 `getProtectedAccount`，完成卡片会读取该日志。
 
-<a id="claim-everything"></a>
-
-### 全部领取：检查哪些内容
-
-批量交易经由 `multicall(calls)`，它在协议内部以 `delegatecall` 执行每个调用，因此 `msg.sender` 仍是您的钱包，每个调用各自检查自己的规则。它最多接受 30 个调用，应用为每个调用设置 `allowFailure`，因此被拒绝的调用只回退自身，批量交易继续执行。调用包括 `claimAsLender` / `claimAsBorrower(loanId)`；`claimInteractionRewardsTo(Vault)`（同时释放被保留的奖励），或在奖励预览无法完成但 `getRewardSanctionsStatus` 读取为 Deliver 时使用 `claimHeldInteractionRewards(Vault)`；针对 `getLenderIntentsByOwner` 中每个意向的 `availableCapital` 调用 `withdrawLenderIntentCapital(account, lendingAsset, collateralAsset, amount)`；针对 VPFI 的 `freeHolding` 调用 `withdrawVPFIFromVault(amount)`；以及针对 `getPayrollStream` 中受益人为该钱包的每个薪酬流，按 `getWithdrawableSalary` 调用 `withdrawSalary(streamId)`。FallbackPending 贷款上的出借人领取不纳入，因为领取时的撮合决定其支付金额。审核会试运行批量交易，读取每个调用的 `success` 和回退数据，将被拒绝的调用连同解码后的错误排除，并在发送时再试运行一次。完成卡片读取每个调用自己的事件 (`LenderFundsClaimed` / `BorrowerFundsClaimed`, `InteractionRewardsClaimed` with `RewardDeliveredToVault`, `LenderIntentCapitalWithdrawn`, `VPFIWithdrawnFromVault`, `SalaryWithdrawn`)；没有事件的调用即被跳过。转入钱包的代币，以及保护模式下的 `PayoutQueued` / `PayoutHeldInVault` / `PaymentCreditedToVault`，按代币在已领取的调用间汇总。暂停（每个调用上的 `whenNotPaused`）和被标记的钱包会在签名前阻止批量交易。
-
-<a id="payout-queue"></a>
-
-### 付款队列：检查什么
-
-列表来自 `getPendingPayoutIds(account)`，每一行读取 `getPendingPayout(id)` 和 `requestCode(id)`；代码由提醒所用的同一个共享渲染器显示为六个 base32 字符，各行按 `releaseAt` 相对于最新区块时间戳排序，而不是浏览器时钟。`releasePayout(id)` 任何人都可调用，暂停期间在 `isEscapeOpen()` 之前会被拒绝。收款人既不是管理者（账户本身，或账户退役后的控制者）也不在 `getAllowlist` 中的排队行，会在时间检查之前被取消而不是支付；否则该行必须已到期、账户未锁定（`ProtectedVaultLocked`），并且在 `requireCosign` 开启期间已获联署（`CosignRequired`），收款人还会被再次筛查。`cancelPayout(id)` 属于管理者或签名人（`NotManagerOrSigner`），暂停期间也可使用，并会记入存管账本，使资产可以再次提取。`cosignPayout(id)` 属于 `getProtectedSigners` 中的签名人（`NotSigner`）；只有在账户要求联署且该行尚未联署时，应用才会提供此操作。每项操作在审核时先模拟运行，发送时再运行一次。完成卡片会读取该 id 的 `PayoutReleased`（金额和协议测得的 `delivered`）、`PayoutCancelled` 和 `PayoutCosigned`。keeper 的 `protectedAccount` 任务是否放行到期行，取决于能力服务的回答，默认为未知。锁定会取消所有排队行。
-
-<a id="seller-interest"></a>
-
-### 已出售头寸的利息：检查内容
-
-出售会将卖方已赚取但未支付的利息记录为一项债权：`getInterestLedger(loanId)` 按从旧到新的顺序列出未结债权，每项附带其总额。`claimAsSeller(loanId)` 带有 `whenNotPaused` 和制裁筛查。对于仍有未结债权的 Repaid、Defaulted、Settled 或 InternalMatched 贷款，它先分配出借人的回收款（`getSellersShareOfLenderClaim`），向每项债权支付至其净额（总额减去该贷款的 `treasuryFeeBpsAtInit` 份额，向下取整；贷款未记录费率时按旧的 1%），并关闭全部债权；FallbackPending 贷款不进行分配。随后，它针对本金代币，以及与之不同的出借人债权代币，将 `getSellerInterestHeld(loanId, seller, asset)` 从卖方自己的金库提取到卖方钱包，金额为零时以 `NothingToClaimAsSeller` 拒绝。应用根据索引中以该钱包为卖方归档的活动（`SellerInterestClaimRecorded`、`SellerInterestPaid`、`SellerInterestClaimClosed`、`SellerInterestWithdrawn`）列出贷款；按编号查询只读取链上数据。对于本金代币，审核会根据分配额精确推算钱包所得部分；对于其他代币，分配按价值进行，并注明在执行时确定。提取会在审核时试运行，发送时再运行一次。完成卡片读取 `SellerInterestClaimClosed`（已付、已入账、是否全额）和 `SellerInterestWithdrawn`，若受保护模式将付款排入队列或保留，还会读取 `PayoutQueued` 或 `PayoutHeldInVault`。
-
 <a id="extension-reserves"></a>
 
 ### 展期储备：检查哪些内容
@@ -2037,47 +1614,11 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 
 金库是 `VaultFactoryFacet.getUserVaultAddress(wallet)`；`getOrCreateUserVault(wallet)` 创建它（一级制裁筛查，无暂停门槛），完成卡片读取 `UserVaultCreated`。每项资产在同一区块读取：金库自身的余额（ERC-20 用 `balanceOf`，ERC-721 用 `ownerOf`，ERC-1155 用 `balanceOf`）、`getTrackedHolding`、`withdrawableNow` 和 `untrackedHolding`。“在你的金库中”取余额与跟踪持有量中较小者；“现在可自由提取”即原样返回的 `withdrawableNow`（存入持有量，以 `freeHolding` 为上限：跟踪量减去留置再减去保护模式的预留）；“被你的头寸占用”是计入数量减去该值。资产来自 `getDepositoryAssets(wallet, offset, limit)`，按页读取直到返回的总数（在此之前出现空页视为不完整），每个列出合约的标准通过 ERC-165 读取，并加上 `getUserLoansPaginated(wallet)` 中每笔贷款以及钱包持有其头寸的每笔贷款的各条腿（出借资产、抵押品、租赁预付费用代币），每笔都在同一区块通过 `getLoanDetails` 读取，以及其创建过的每个报价（`getUserOffersPaginated(wallet)`，逐个用 `getOffer` 读取）的各条腿：报价预留的资产在其头寸 NFT 转出后仍留在创建者的金库中。还会加上 `getLenderIntentsByOwner(wallet)` 中每个常设报价（包括已取消的）所出借的资产：为常设报价注资会把该资产放入金库，而不在存入记录中留下条目。记录不保存 NFT 代币 ID，因此每个已存入的 NFT 集合都会在一条说明中列名，只有贷款或报价涉及的代币才带数字列出。尘额是大于零且小于一个完整代币 1e-11 的计入数量。
 
-<a id="vault-deposit"></a>
-
-### 存入你的金库
-
-存入调用 `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)`：kind 0 为 ERC-20，1 为 ERC-721，2 为 ERC-1155；ERC-20 的代币 ID 为 0，ERC-721 的数量为 1。它带有 `whenNotPaused`，会筛查调用者（Tier-1），并拒绝已被替换而退役的钱包（`requireManager`）。审阅在同一区块读取 `getUserVaultAddress`、`paused`、制裁筛查状态、`getProtectedAccount(wallet)`，以及钱包的余额和授权；未能读取的暂停、筛查或退役状态会被说明，由试运行决定。授权为 ERC-20 的精确 `approve`（代币须先归零时为两步）、ERC-721 的 `approve(diamond, tokenId)`，或 ERC-1155 的 `setApprovalForAll(diamond, true)`，除非原本已授予，否则在存入后撤回。试运行在授权之后进行；ERC-20 以全额到账检查（`LibDelivery.pullExact`）拉取，因此转账扣费的代币会回滚。完成卡读取 `VaultDeposited(account, asset, kind, tokenId, amount)` 以及代币自身进入金库的转账日志。此存入没有 permit 路径。审阅还从 `getProtectedAccount(wallet)` 保留 `enabled`、`locked`、`delaySeconds` 和 `requireCosign`，回执说明这笔存入之后如何取出：立即、等待延迟期后（需要时经次级签名人批准），或账户锁定期间无法取出，而 `depositToVault` 并不拒绝锁定账户的存入。签名前的最后检查会重新读取 `hasAcceptedCurrentTerms`，并拒绝未接受的版本。
-
-<a id="vault-withdraw"></a>
-
-### 从金库提取
-
-提取调用 `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)`，其中 `account` 和 `recipient` 都是已连接的钱包。上限为 `withdrawableNow(account, kind, asset, tokenId)`（超出则 `AmountExceedsFree`），它检查 `requireManager(account)`，筛查调用方（Tier-1）和收款方；暂停期间被拒绝，除非账户受保护且 `isEscapeOpen` 为真。审阅在同一区块读取 `getUserVaultAddress`、`paused`、`isEscapeOpen`、制裁状态、`getProtectedAccount(wallet)` 和 `withdrawableNow`，然后试运行该调用。未开启保护模式时，金库路由立即付给钱包；开启后，`LibProtectedAccount.queuePayout` 将付款排队 `delaySeconds`，并拒绝 `ProtectedVaultLocked`、`RecipientNotAllowlisted` 和 `TooManyPendingRows`。当 `OutflowLimitFacet.wouldWait(account, kind, asset, amount)` 给出原因时，两种模式下全部金额都会排队，等待 `delaySeconds` 与限额等待时间中较长的一个。完成卡读取 `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`、`PayoutQueued` 以及代币自身从金库到钱包的转账日志。存入记录未记代币 ID 的合集，通过输入代币 ID 提取；表单上限为该代币的 `withdrawableNow`，每个区块重新读取。
-
-<a id="vault-safety"></a>
-
-### 账户安全
-
-卡片在同一区块读取 `getProtectedAccount(wallet)`、`getProtectedDelayBounds()`、`paused`、制裁状态和 `getPendingPayoutIds(wallet)`；`FunctionDoesNotExist` 回退视为不可用。开启是 `enableProtectedMode(delaySeconds, protectNfts)`：立即生效，暂停期间或已开启时被拒绝，延迟须在界限之内（两到五天），若没有金库会一并创建。“立即锁定”是 `lockVault(wallet)`：暂停期间也可用，它取消每一条排队中的记录（`PayoutCancelled`），丢弃每一项待生效的更改，并作废管理者提出的替换。申请解锁是 `requestUnlock(wallet)`，暂停期间或 `cooldownUntil` 之前被拒绝，并把 `pendingUnlockAt` 设为当前时间加 `delaySeconds`。“应用到期更改”是 `finalizeSettingChanges(wallet)`，一次应用所有已到期的更改；关闭保护模式要等到没有未结记录（`PendingRowsExist`）。每个操作在审阅时以及打开钱包之前都会再次试运行，完成卡片从 Diamond 的日志中读取 `ProtectedModeEnabled`、`VaultLocked`、`PayoutCancelled`、`SettingChangeRequested` 和 `SettingChangeApplied`。
-
-<a id="vault-escape"></a>
-
-### 协议暂停时
-
-提示在同一区块读取 `paused`、`VaultPayoutFacet.isEscapeOpen`、`escapeOpensAt`（手动暂停的开始时间加上它开始时的逃生期限；没有生效的暂停或 Diamond 从未启动时为零）和 `getProtectedAccount(wallet)`，并按区块时间倒计时。暂停且通道关闭时，`withdrawFromVault` 以 `EnforcedPause` 回退，审阅页说明暂停阻止了它。一旦 `isEscapeOpen` 为真，受保护账户仍使用 `withdrawFromVault`，它会立即支付到生效的恢复地址，没有时则拒绝（`NoPayoutQueuedInPause`）；其他钱包的提取调用 `escapeWithdraw(kind, asset, tokenId, amount)`，它拒绝受保护账户（`EscapeNotForProtected`），拒绝被禁止的收款方，受钱包自身存入余额和可自由提取数字的限制，并付款给调用者。有生效的恢复地址时，`escapeWithdraw` 同样付款到该地址，而不是调用者。完成卡片读取 `EscapeWithdrawal(account, asset, tokenId, amount)` 以及代币自身从金库到钱包的转账。如果暂停状态、通道或通道开启时的模式无法读取，则不会发送任何提取。
-
 <a id="protection-addresses"></a>
 
 ### 已保存的地址
 
 地址簿按链 ID 和钱包保存在 `localStorage` 中，从不上链。钱包须在域 `{name: 'Vaipakam Address Check', version: '1', chainId, verifyingContract: Diamond}` 中对 `AddressControl{account, destination, purpose, nonce, issuedAt}` 签名后才能加入，附带随机的 32 字节 nonce，有效期七天。请求以 `/protection?prove=<code>` 的形式传递。签名页面会拒绝本应用不支持的网络或 Diamond 以及已失效的请求，并且只在已连接账户正是该链上的该地址时才签名。粘贴回来的答复通过已连接钱包自己的读取连接用 `verifyTypedData` 校验，因此智能钱包通过 ERC-1271 作答；只有答复的正是同一请求时才会保存。地址输入框完整显示地址并把首尾字符单独标出，拒绝错误的 EIP-55 校验和，并且不可绕过地拒绝前三位和后三位十六进制数字与该钱包已在使用的地址（自身地址、已保存和待验证的条目、有效和等待中的目的地、受保护签名人、已批准的 keeper 以及本网络的 keeper）相同而其余不同的任何地址。首次使用的地址需要明确勾选，任何修改都会清除该勾选。
-
-<a id="protection-destinations"></a>
-
-### 付款目的地
-
-本部分在同一区块读取 `getProtectedAccount`、`getAllowlist`、`getPendingAllowlistAdditions`（每个请求及其 `maturesAt`）、`getProtectedSigners`、`paused`，以及从 `getPendingPayoutIds` 得出的按收款方排队的付款。按区块时间加上此后经过的秒数计算，请求在 `maturesAt` 之前处于等待，直到 `maturesAt + delay` 为就绪，此后失效。四种更改是 `addAllowlisted`、`cancelAddAllowlisted`、`finalizeAddAllowlisted` 和 `removeAllowlisted`，参数均为 `(account, destination)`。审核在同一区块读取，并在打开钱包前拒绝 facet 会拒绝的情形：暂停或锁定（添加和激活时）、您自己的钱包、已有效或等待中的地址、已有五个目的地或五个请求、被标记的地址、尚未到期或已失效的请求。每次调用都会先模拟执行，在打开钱包前再核对一次，并以其自身的 `AllowlistAddRequested`、`AllowlistAddCancelled`、`AllowlistAdded` 或 `AllowlistRemoved` 日志计量；移除还会统计它引发的 `PayoutCancelled` 日志。
-
-<a id="protection-signers"></a>
-
-### 辅助签名人
-
-本节在同一区块读取 `getProtectedAccount`(含 `requireCosign` 和 `pendingCosignOffAt`)、`getProtectedSigners` 及用于每位签名人 `removeAt` 的 `getSignerChange`、`getPendingSignerAdditions`(每个被请求的钱包及其 `maturesAt` 和 `accepted`)以及 `paused`。更改包括 `addSigner`、`cancelAddSigner`、`finalizeAddSigner`、`requestRemoveSigner`、`cancelRemoveSigner` 和 `finalizeRemoveSigner`,均接收 `(account, signer)`;由被请求的钱包从接受链接(`/protection?signer=<account>&chain=<id>`)发送的 `acceptSignerRole(account)`;以及 `setRequireCosign(account, on)`。审阅会在钱包之前拒绝 facet 将会拒绝的情况:暂停(取消除外)、锁定或新主钱包的冷却期(请求、移除和关闭共同签名时)、您自己的钱包、已是签名人或已被请求的钱包、尚未取消的失效请求、已有五位签名人或五个请求、未接受的钱包、未结束的等待或已过的期限,以及没有签名人时的共同签名。每次调用都会先模拟执行,在钱包打开前再次确认,并从其自身的 `SignerAddRequested`、`SignerAccepted`、`SignerAddCancelled`、`SignerAdded`、`SignerRemoveRequested`、`SignerRemoveCancelled`、`SignerRemoved`、`CosignRequirementSet` 或 `SettingChangeRequested` 日志中计量。等待中的被请求钱包会加入地址检查的已知地址列表。
 
 <a id="my-offers"></a>
 
@@ -2102,12 +1643,6 @@ Positions 通过一个共享读取器读取与 Home 相同的持仓清单：`get
 ### 修改报价
 
 `OfferMutateFacet.modifyOffer(offerId, {amount, amountMax, interestRateBps, interestRateBpsMax, collateralAmount, collateralAmountMax}, validUntil)`，其中 `validUntil` 取自链上时钟（#3412）。该 facet 只检查发生变化的组：每组的 `LibOfferShape` 规则（下限为正且不高于上限；全部或全无的 `fillMode` 只有一个金额；利率上限最多 10,000 bps；出借人只有一个抵押数字），不得低于 `amountFilled` 或 `collateralAmountFilled`，金额变化时检查付息周期规则和价值下限，金额或抵押变化时检查报价上下限。它拒绝非创建者、已接受的报价、已暂停的资产或协议、受制裁的调用者、已设置的 `parallelSaleOrderHash`、已消耗或已关联的出售载体以及抵销载体；带再融资标记的报价保持其金额和抵押。出借人的 ERC-20 报价结算 `amountMax` 的差额，以 ERC-20 作抵押的借款人 ERC-20 请求结算 `collateralAmountMax` 的差额：增加部分在钱包对 Diamond 的授权下由 `vaultDepositERC20` 从钱包拉取，减少部分以原因 `OFFER_REFUND` 经金库出账离开金库，保护模式会将其排队或扣留。修改会重新标记 `termsSetAt`，因此成交需等待 `getMinTermsAgeSec`。审核在同一区块读取 `getOffer`、`getOffersWithState`、`getOfferLinkedLoanId`、`paused()`、`getMinTermsAgeSec`、创建者的保护账户，以及在需要拉取时钱包的余额和授权；它试运行 `modifyOffer`，当拉取超过授权时在精确授权之后试运行。完成卡片将 `OfferModified` 与审核内容比对，并计量代币转账和支付记录。撮合部分的利率差距会把读者区间中对手方一侧的边界填为对方最近的边界（#3659）。
-
-<a id="lend-auto"></a>
-
-### Auto-lend
-
-出借页面的选项在同一区块读取借款侧为常设出借人读取的同一组开关（`paused()`、部分成交与出借人意向开关、keeper 与聚合器暂停）以及 `getLenderIntent(wallet, lending, collateral)`；当协议暂停、某个开关关闭或该币对已有生效的意向时，Auto-lend 选项关闭。审核在同一区块读取 `getLenderIntent`、`getMinIntentFillNumeraire`（用 `getAmountForNumeraireValue` 换算并向上取整）、`getMinTermsAgeSec`、同一组开关、钱包余额与授权额度，以及该币对的风险准入要求，然后试运行 `MulticallFacet.multicall` (`setLenderIntent(lending, collateral, maxExposure, minRateBps, maxInitLtvBps, maxDurationDays, minFillAmount, false, lendUntil, acceptsProRata, true, validUntil)`, `fundLenderIntent(lending, collateral, amount)`)。授权不足以覆盖金额时，只试运行 `setLenderIntent`，在批准恰好该金额后再试运行整批。`maxExposure` 默认为注入金额，`minFillAmount` 默认为其十分之一，且不低于网络下限；`lendUntil` 是所选本地日期的结束时刻，且须不早于 `now + getMinTermsAgeSec + 1 day`。风险准入在每次成交时检查，因此审核会在设置前提供该步骤。完成卡片从回执读取 `LenderIntentSet` 和 `LenderIntentFunded`，以及代币转入钱包金库的记录。持仓页面列出 `getLenderIntentsByOwner`，含资本、在贷本金和状态：未生效即已停止，一天期贷款无法在 `lendUntil` 之前完成即已结束。成交来自 keeper 的 `matcher` 流程或任何其他成交方；协议自身的流程未运行时，审核会说明 (#3624)。 再出借即 `rollIntentLoan(loanId)`，协议仅在 `getKeeperAccess` 开启且 `getKeeperActions(wallet, keeper)` 含 `KEEPER_ACTION_AUTO_ROLL` 时才接受 keeper 的调用；审核会为网络的 keeper 读取这两项，缺失或无法读取时说明还回的资金将作为可领取款项返回。`rollIntentLoan` 会拒绝 VPFI 出借资产(`LenderIntentVpfiRollUnsupported`)，因此审核会读取 `getVPFIToken`，并且无论 keeper 设置如何都会说明这一点。高于注资额的 `minFillAmount` 会在模拟执行前被拒绝，默认值为注资额与 `maxExposure` 中较小者的十分之一。审核读取 `initRiskBounds(lending, collateral, minFill, 0)`，用 `getNumeraireValue` 为返回的下限和最小贷款估值，并拒绝高于该界限的 `maxInitLtvBps`(当下限为 `type(uint256).max` 时拒绝任何设置)，因为每次成交都按设置的上限提供抵押品，而撮合会拒绝低于下限的抵押品；未能读取的界限会被注明。Positions 把 `lenderIntentLivePrincipal` 标为计入同时出借上限的金额：它在领取或滚动时释放，部分还款不会释放。keeper 的滚动流程还会应用其 gas 下限(`ROLL_MIN_VALUE_TO_GAS`，100)：只有再出借金额至少是滚动费用一百倍的贷款才会被滚动(两者均用 `getNumeraireValue` 估值)，在无法为费用估值的链上一笔也不滚动；被跳过的贷款等待所有者领取，审核会说明这一点。Positions 在 `getLenderIntentsByOwner` 的同一区块读取与审核相同的成交闸门(`paused()`、`partialFillEnabled`、`lenderIntentEnabled`、keeper 暂停)，当有指令正在出借而网络当前不成交，或某个闸门未能读取时，会在卡片上方说明状态。 每张卡片管理其 intent。追加在恰好该金额的授权之后发送 `fundLenderIntent(lending, collateral, amount)`，当 intent 已停止或已结束，或任一资产或协议暂停时会被拒绝。取回发送 `withdrawLenderIntentCapital(wallet, lending, collateral, amount)`，上限为 `getLenderIntentCapital`；资产暂停时仍可取回，协议暂停时不可，并且付款经过金库流出规则，因此保护模式会让付款排队或留在金库中。停止发送 `cancelLenderIntent(lending, collateral)`，即使协议暂停也可进行；同时取回未出借资金的停止会把两个调用合并到 `allowFailure` 为 false 的 `multicall` 中。每张完成卡片从回执中读取 `LenderIntentFunded`、`LenderIntentCapitalWithdrawn` 和 `LenderIntentCancelled` 以及代币的转账。修改限额会在同一交易对上再次发送 `setLenderIntent`，未填写的 `maxExposure`、`minFillAmount` 和 `requiresKeeperAuth` 保留已记录的值，追加的资金随后作为 `fundLenderIntent` 放在同一个 `multicall` 中；重新启动已停止的 intent 是同一个调用，它会再次变为启用。该调用会重置 `termsSetAt`，因此 `getMinTermsAgeSec` 的等待重新开始，并取消优先路由的选择加入，审核页通过 `getLenderIntentPriority` 读取这一点，读取失败时会说明；未结束的贷款保持其条款。`maxExposure` 等于或低于 `getLenderIntentLivePrincipal` 是允许的，并会说明：在这些贷款有足够多结束之前不会发放新贷款。 在卡片上方，持仓页面按出借资产对已列出的 intent 汇总 `getLenderIntentsByOwner` 中的 `livePrincipal` 和 `availableCapital`，从不跨资产相加，贷款占比向下取整；非活动或已结束 intent 中的资金会单独列为不会被出借的资金，列表不完整时会说明数字只涵盖已列出的 intent（#3664）。 `active` 为 false 且没有预留资金的 intent 会离开 `getLenderIntentsByOwner`，而其贷款仍在继续，且链上不存在按所有者列出这些贷款的列表；因此这些数字始终说明只涵盖列出的 intent，并指出这一缺口。 出售后 `livePrincipal` 仍留在原 intent 上（`releaseIntentExposure` 只在领取时释放），因此该数字被标为计入 intent 限额的金额，并说明已出售的贷款即使钱包不再拥有也仍计入。
 
 <a id="offers-price-guard"></a>
 
@@ -2139,41 +1674,17 @@ Vaipakam 不创建也不保管钱包。你需要一个自托管钱包:一个保�
 
 在接受步骤上方，提示会列出六项主要风险（#3661）。每个开启借贷或租赁的确认页面都带有一行“如果出了问题”，按所在一方和结算方式选取：两边资产都读作流动时为出售，任一读作非流动时为实物交付；对于已发布的报价或请求以及签名订单，因协议会在成交时重新分类其资产，则使用两种情况都成立的一行。它链接到 `/risks`，这是一个公开页面，也可从页脚打开。从第 2 版起，该清单是条款正文的一部分，因此接受该版本即记录了它。
 
-<a id="rent-review"></a>
-
-### 租用：租一个 NFT
-
-确认页用 `getOffer`（其 `rentalBufferBpsAtCreate`）读取挂单，用 `previewAccept` 读取协议的判定和日租金，只有挂单没有记录自己的缓冲金时才读取 `getRiskConfig`。总额是 `amount × durationDays` 加上该份额，按协议的方式向下取整，试运行证明两者一致。租用是带已签名 `Accept` 的 `acceptOffer`，其中把 NFT 列为已确认的非流动一侧，且没有抵押一侧；使用权在回执所在区块从所有者的金库中用 `vaultGetNFTUserOf` 读回，ERC-1155 则用 `vaultGetNFTQuantity`。
-
 <a id="rent-risks"></a>
 
 ### 租用：风险
 
 你永远不会拥有租来的 NFT，使用它的权利随租期结束而结束。租金和缓冲金为这次租用留在你的金库中，租用未结束时不能提取。约定的每一天都结算完后（任何人都可以结算），租用会自动结束，你可以领回缓冲金。在此之前请自己在它的持仓页面结束。在宽限期内结束要从缓冲金中扣除逾期费；超过宽限期，租用即违约，你金库中剩余的租金归所有者，缓冲金归协议，你拿不回任何东西。按全期计租时，即使提前结束也要支付整个租期。
 
-<a id="rent-list"></a>
-
-### 租用：把你的 NFT 挂出出租
-
-表单用 ERC-165 `supportsInterface` 读取合集的标准，用 `getProtocolConfigBundle` 读取最长租期。确认页用 `ownerOf`、`getApproved` 和 `isApprovedForAll`（ERC-1155 用 `balanceOf`）读取代币，用 `getAssetPriceStatus` 和流动性检查读取支付代币的类别，用 `getRiskConfig` 读取缓冲金比例，用 `getEffectiveGraceSeconds` 读取宽限期，用 `getTreasuryFeeBps` 读取协议份额，然后试运行 `createOffer`：`assetType` 为 1 或 2，`amount` 和 `amountMax` 都等于日租金，所有抵押与利率字段为零，`prepayAsset` 为支付代币。发布会记录 `rentalBufferBpsAtCreate`；结果从交易的 `OfferCreated` 日志和 NFT 自身转入所有者金库的 `Transfer`（或 `TransferSingle`）日志读取。
-
-<a id="rent-list-risks"></a>
-
-### 租用：挂出出租的风险
-
-挂单开放期间和出租期间，NFT 都留在你的金库中，挂单或租用结束前不能提取。在无人租用时，你可以在挂单的头五分钟过后从其页面取消。出租后，租户在租期结束前拥有使用该 NFT 的权利，你不能提前收回。每结算一个已结束的日子，扣除协议份额后的租金就转入你的金库；任何人都可以结算。约定的每一天都结算完后，租用会自动结束，租户可以领回缓冲金。在此之前，由租户结束，或在宽限期过后任何人都可以按违约结束。如果租户结束租用，你可以领取尚未结算的租金和任何逾期费（扣除协议份额），剩余缓冲金退还租户。如果违约，你可以领取剩余租金（扣除该份额），缓冲金归协议。暂停期间每日结算停止，逾期费和违约的日期顺延，但租户的使用期限不会延长。已过期的挂单会把 NFT 留在你的金库中，直到它被关闭。
-
 <a id="rent-request"></a>
 
 ### 租用：申请租用一个 NFT
 
 表单通过 ERC-165 `supportsInterface` 读取系列的标准，并从 `getProtocolConfigBundle` 读取最长期限。审核通过 `ownerOf` 读取代币的持有者（ERC-1155 没有持有者列表），通过 `getAssetPriceStatus` 和流动性检查读取支付代币的类别，读取钱包在支付代币上的 `balanceOf` 和 `allowance`，从 `getRiskConfig` 读取缓冲比例，从 `getEffectiveGraceSeconds` 读取宽限期，然后试运行 `createOffer`：`offerType` 为 1，`assetType` 为 1 或 2，`amount` 和 `amountMax` 均为日租金，所有抵押和利率字段为零，`prepayAsset` 为支付代币。发布会记录 `rentalBufferBpsAtCreate`，并把日租金乘以期限再加上该比例的金额拉入租户的金库；结果从交易的 `OfferCreated` 日志和支付代币转入金库的 `Transfer` 日志中读取。
-
-<a id="rent-take"></a>
-
-### 租用：接受租户的请求
-
-审核通过 `getOffer` 读取请求（其 `rentalBufferBpsAtCreate`），从 `previewAccept` 读取协议的判定，读取双方的风险设置，从 `getEffectiveGraceSeconds` 读取宽限期，从 `getTreasuryFeeBps` 读取协议份额，仅对没有记录缓冲金的请求读取 `getRiskConfig`。`previewAccept` 不检查谁持有该 NFT，因此应用通过 `ownerOf`、`getApproved` 和 `isApprovedForAll`（ERC-1155 则为 `balanceOf` 和 `isApprovedForAll`）读取。接受请求即带签名 `Accept` 的 `acceptOffer`：协议把 NFT 从所有者的钱包转入其金库，并把租户登记为使用者直至期限结束。结果从交易日志（由此请求开启的租用，以及 NFT 转入所有者金库的 `Transfer` 或 `TransferSingle`）和收据所在区块的 `vaultGetNFTUserOf` 读取。每个已结束的日子由 `autoDeductDaily(loanId)` 支付，协议未暂停时任何人都可以调用，付到持有所有者头寸 NFT 的人的金库；其余在结束时领取。
 
 <a id="rent-take-risks"></a>
 
@@ -2251,12 +1762,6 @@ Vaipakam 不创建也不保管钱包。你需要一个自托管钱包:一个保�
 
 协议只有在报价或请求的条款自 `getOffer` 的 `termsSetAt` 起保持 `getMinTermsAgeSec()` 秒后才会成交(默认 5 秒,管理员设置,范围 1 至 60 秒;每次修改条款都会重新计时)。在此之前,`previewAccept` 报告 `TermsTooFresh`。审核随后在同一个区块读取报价的 `termsSetAt`、最短存续时间和区块时间,说明条款需要保持多久以及该区块时还剩多久,并且不显示任何同意或签名步骤。审核每个区块都会重新读取链上数据,因此拒绝会自行解除。如果无法读取这些数值,或在读取的区块时已无剩余时间,则保留普通拒绝,说明其将在几秒内解除。
 
-<a id="desk-tape"></a>
-
-### Rate desk：自己的报价、成交列表与成交利率图
-
-您的报价是利率阶梯中创建者为您钱包的报价，每个都按索引的记录显示 `amountFilled` 与其上限金额的对比。成交列表读取索引的 `/loans/recent`，限定在该市场并带上 `excludeSaleVehicles`，取最新的 20 笔贷款，显示每笔贷款开立时的快照：`initRateBps` 和 `initPrincipal`，绝不使用会被部分还款和 `LoanExtended` 改写的当前 `interestRateBps` 或 `principal`。账本不能证实的金额显示为未确认。只有索引把贷款放入某个市场时（`marketDurationDays`，账本证实的约定期限），该贷款才属于这个市场；该代币对中未归入市场的贷款只计数，绝不猜测其期限，未限定在该市场的应答会被拒绝。图表读取 `/loans/rate-candles`：7 天按 1 小时分段，30 天按 4 小时分段，90 天和全部时间按天分段。每一段包含第一笔、最高、最低和最后一笔约定利率、贷款笔数，以及对金额已确认的贷款累加的出借金额，其余的单独计数。只返回有贷款的分段。线条只连接相邻的分段，因此空的分段保持空白；当索引只扫描了最新的贷款时，图表会说明最早的分段没有画出。虚线参考是由利率阶梯推算的中间利率；不显示任何涨跌数字。
-
 <a id="desk-history"></a>
 
 ### 利率台：进行中贷款与历史记录
@@ -2292,12 +1797,6 @@ Vaipakam 不创建也不保管钱包。你需要一个自托管钱包:一个保�
 ### 协议控制台：读取哪些开关
 
 从设置中读取：`partialFillEnabled`、`lenderIntentEnabled` 和 `periodicInterestEnabled`（1a 类），`autoExtendEnabled` 和 `autoRefinanceEnabled`（1b 类），以及 `keepersPaused`（4 类）。本版本只列名称、不读取的有：完整费用费率、求解器容量限制、内部撮合清算与折价清算、抵押品出售挂单、守护者奖励、风险访问门槛、费用折扣价格来源、奖励托管切换以及奖励领取期限。数值来自有效值 getter，因此治理未设置之处适用默认值；为零的利率模型、地址、符号或 id 写作未设置，为零的尘埃下限写作关闭，空的宽限期表写作内置默认值，为零的 `autoPauseAvailableAt` 写作从未。索引无法感知其变更的设置，在从快照显示时会加注。
-
-<a id="recover-adopt"></a>
-
-### 找回：认领如何被检查和签名
-
-数额为 `untrackedHolding(user, asset, tokenId)`（ERC-20 用代币 0），与 `vaultBannedSource`、钱包自身的筛查、其保护模式、`paused()`、`getSanctionsOracle()`、`adoptionAckTextHash()` 和 `adoptionNonce` 在同一区块读取。标准以合约通过 ERC-165 声明的为准。钱包在域 `Vaipakam Vault Adoption`、版本 `1` 上签署 EIP-712 类型化数据：`AdoptionAcknowledgment(user, asset, kind, tokenId, declaredSource, amount, nonce, deadline, ackTextHash)`，其中 `ackTextHash` 是声明原文字节的 keccak-256；若协议绑定的是另一个哈希，应用不会请求签名。随后 `adoptUntracked` 依次检查：调用者的制裁筛查、钱包未被替换而退役、截止时间、签名能恢复为调用者（因此合约账户不能认领）、存在金库、数量不超过未计入数额，以及申报来源的筛查——未设置筛查或筛查无法应答时拒绝。被标记的来源不会回滚，而是发出 `VaultBannedFromAdoption` 并设置 `vaultBannedSource`；否则由 `UntrackedAdopted` 记录记入。完成卡片从收据中的这些事件读取结果。
 
 <a id="recover-disown"></a>
 

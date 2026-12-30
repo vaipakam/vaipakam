@@ -3,6 +3,7 @@ pragma solidity ^0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibLoanFigures} from "./LibLoanFigures.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {CollateralConcentrationFacet} from "../facets/CollateralConcentrationFacet.sol";
 import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
@@ -20,14 +21,13 @@ import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
  *         Every value is a 1e18-scaled numeraire figure from
  *         `NumeraireValueFacet` — the rule `RiskFacet._computeNumeraireValues`
  *         applies at runtime (#2419) — and every bound is rounded so that
- *         the runtime gate, with ITS rounding (debt up, collateral down, each
- *         ratio's divisions down), accepts the bound itself. The HF bounds
- *         are exact: a floor is the smallest collateral the gate admits, a
- *         ceiling the largest debt. The LTV-cap bounds hold the unrounded
- *         ratio to the cap (`debtValue × BASIS_POINTS ≤ capBps ×
- *         collateralValue`), so they can be stricter than the gate's floored
- *         LTV read by under one basis point, never looser: the lender keeps
- *         that margin.
+ *         the runtime gate, with ITS rounding (debt up, collateral down, the
+ *         health factor's divisions down, the loan-to-value's up), accepts
+ *         the bound itself. Both kinds are exact: a floor is the smallest
+ *         collateral the gate admits, a ceiling the largest debt. The gate's
+ *         LTV is rounded up, so "over the cap" there is exactly
+ *         `debtValue × BASIS_POINTS > capBps × collateralValue`, the test the
+ *         LTV-cap bounds solve.
  *
  *         No storage beyond the tier / cap knobs. Each call is two
  *         valuation reads through the Diamond (each a price read and a
@@ -75,16 +75,23 @@ library LibRiskMath {
     }
 
     /// @notice The runtime loan-to-value rule, in BPS, from a loan's two 1e18
-    ///         numeraire leg values: `⌊D·BPS / C⌋`, at full precision (#2419).
+    ///         numeraire leg values: `⌈D·BPS / C⌉`, at full precision (#2419).
     ///         The single home of the ratio `RiskFacet` and
     ///         `PartialWithdrawalFacet` gate on. `collateralValue` must be
     ///         nonzero; each caller handles a zero collateral first (the
     ///         risk reads refuse it by name, the withdrawal simulation reads
     ///         it as an unbounded LTV).
+    /// @dev    Rounded UP: a figure held against a cap is never rounded down
+    ///         to pass under it (PRC-603). Against a cap in whole basis
+    ///         points, `ltvBps > cap` is true exactly when the unrounded ratio
+    ///         is over the cap; a loan exactly at its cap passes. A test that
+    ///         asks for a LEAST loan-to-value must therefore ask
+    ///         `ltvBps > line`, never `>=`, or a loan just under the line
+    ///         would pass (`RiskMatchLiquidationFacet`).
     /// @param debtValue       Debt value, rounded up (1e18 numeraire).
     /// @param collateralValue Collateral value, rounded down (1e18 numeraire).
     function ltvBps(uint256 debtValue, uint256 collateralValue) internal pure returns (uint256) {
-        return Math.mulDiv(debtValue, LibVaipakam.BASIS_POINTS, collateralValue);
+        return Math.mulDiv(debtValue, LibVaipakam.BASIS_POINTS, collateralValue, Math.Rounding.Ceil);
     }
 
     /// @notice Smallest collateral amount (in collateral-asset native
@@ -107,66 +114,41 @@ library LibRiskMath {
     ) internal view returns (uint256 floor) {
         if (amountMax == 0) return 0;
 
-        // PR2 of internal-match work (2026-05-14): per-asset
-        // `liqThresholdBps` was retired in favour of per-tier values.
-        // Resolve the collateral asset's effective tier via the
-        // cross-facet helper (same pattern as `LibOfferMatch`), then
-        // look up the per-tier liquidation LTV.
-        //
-        // #1007 (S11) — tier 0 is no longer synonymous with illiquid, and the
-        // two tier-0 cases need OPPOSITE treatment:
-        //   • LIQUID + tier 0 (thin-but-liquid: clears the $5k floor, not the
-        //     $50k probe) — must get a real HF bound, priced at the conservative
-        //     tier-0 liquidation threshold (`cfgTierLiquidationLtvBps(0)` = the
-        //     Tier-1 value post-#999).
-        //   • ILLIQUID + tier 0 (no pool / fails the liquidity floor, possibly
-        //     with a live price feed) — must keep the no-bound sentinel: not
-        //     every caller gates on liquidity (`_previewMatchCore` calls this in
-        //     the non-tiered match path, LibOfferMatch.sol:672), and `LoanFacet`
-        //     INTENTIONALLY lets mutually-consented illiquid matches skip the
-        //     HF/LTV gate (LoanFacet non-both-liquid + mutual-consent branch).
-        //     Enforcing an HF floor here would block a match loan-init allows
-        //     (Codex #1053 r2).
-        // So distinguish the two via an explicit liquidity check on the tier-0
-        // path (getEffectiveLiquidityTier collapses both to 0). The runtime
-        // loan-init HF/LTV gate remains the authoritative enforcement.
-        uint8 tier = OracleFacet(address(this)).getEffectiveLiquidityTier(collateralAsset);
-        // `checkLiquidity` reverts on address(0), so short-circuit it — a zero
-        // collateral asset is trivially not liquid and takes the sentinel path.
+        // Collateral that is not liquid has no on-chain bound: `LoanFacet`
+        // INTENTIONALLY lets mutually-consented illiquid matches skip the
+        // HF/LTV gate, and a floor here would block a match loan creation
+        // allows (Codex #1053 r2). `checkLiquidity` reverts on address(0), so
+        // short-circuit it. Liquid collateral of any tier, tier 0 included,
+        // gets a real bound from the pair's figures below.
         if (
-            tier == 0 &&
-            (collateralAsset == address(0) ||
-                OracleFacet(address(this)).checkLiquidity(collateralAsset)
-                    != LibVaipakam.LiquidityStatus.Liquid)
+            collateralAsset == address(0)
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset)
+                    != LibVaipakam.LiquidityStatus.Liquid
         ) {
-            return 0; // genuinely illiquid — no on-chain floor (mutual-consent path stays exempt)
+            return 0;
         }
-        uint256 liqThresholdBps = LibVaipakam.cfgTierLiquidationLtvBps(tier);
+        // The line, floor and cap a loan on these two assets gets now, from
+        // one read of their one host.
+        LibLoanFigures.Figures memory f =
+            CollateralConcentrationFacet(address(this)).newLoanFigures(collateralAsset, principalAsset);
 
         // Debt leg rounded UP, as the runtime gate values it (#2419).
         uint256 principalValue = _value(principalAsset, amountMax, true);
 
         // Solve for the collateral value where HF == the create-time
         // admission floor.
-        // BRANCH-AWARE (#394 Lever A, Codex #647 P2): in the depth-tiered
-        // regime the admission floor is the fixed `HF_LIQUIDATION_THRESHOLD`
-        // (1e18) — the LTV tier cap is the binding constraint there — so the
-        // tunable `minHealthFactor()` must NOT leak into tiered offer-creation
-        // (raising it to 1.8 would wrongly tighten tiered range offers the
-        // tiered admission path would accept). Only the non-tiered floor is
-        // the tunable knob.
+        // The floor differs by regime ({LibVaipakam.admissionHealthFactorFloor}).
         //
         // The runtime gate computes HF = ⌊⌊C·liq/BPS⌋·HF_SCALE / D⌋, so
         // HF ≥ hfFloor ⟺ ⌊C·liq/BPS⌋ ≥ R with R = ⌈D·hfFloor / HF_SCALE⌉
         // ⟸ C ≥ ⌈R·BPS / liq⌉. Both ceilings are exact: the smallest C the
         // gate admits.
-        uint256 hfFloor = LibVaipakam.admissionHealthFactorFloor();
         uint256 riskAdjustedNeeded =
-            Math.mulDiv(principalValue, hfFloor, LibVaipakam.HF_SCALE, Math.Rounding.Ceil);
+            Math.mulDiv(principalValue, f.healthFloor, LibVaipakam.HF_SCALE, Math.Rounding.Ceil);
         uint256 collateralValue = Math.mulDiv(
             riskAdjustedNeeded,
             LibVaipakam.BASIS_POINTS,
-            liqThresholdBps,
+            f.lineBps,
             Math.Rounding.Ceil
         );
 
@@ -175,34 +157,13 @@ library LibRiskMath {
         // reaches `collateralValue`.
         floor = _amount(collateralAsset, collateralValue, true);
 
-        // #394 Lever A (Codex #647 round-3 P2) — the HF-derived floor can fall
-        // BELOW the per-asset init-LTV cap once the (non-tiered) admission floor
-        // is lowered (e.g. cap 50%, liq-LTV 80%, floor 1.2). A range offer sized
-        // to the HF floor would then exceed the LTV cap and revert later at
-        // `LibNewLoanRisk.requireAdmissible` with `LTVExceeded`. Clamp the create-time floor
-        // UP to the init-LTV-cap floor so it never under-sizes vs the binding
-        // admission gate. (`capBps == 0` ⇒ no per-asset cap configured ⇒ skip.)
-        // #394 Lever A (Codex #647 round-3 + round-4) — the binding init-LTV cap
-        // is `min(per-asset cap, tier cap)` in the depth-tiered regime (the same
-        // `min` `LibNewLoanRisk.requireAdmissible` applies), else the per-asset cap. Using
-        // only the per-asset cap would still under-size a tiered range offer
-        // that the tier gate later rejects with `InitLtvAboveTier`. In the
-        // depth-tiered regime a tier-0 (thin-but-liquid, #1007) asset resolves
-        // `effectiveTierMaxInitLtvBps(0) == 0`, so `capBps` collapses to 0 and
-        // the clamp is skipped — the floor stays at the HF-derived value, which
-        // is still finite and positive (tighter than the old `return 0`); the
-        // runtime init-LTV gate blocks the tier-0 borrow itself.
-        // #3685 — the cap is read from the one host of the new-loan cap,
-        // which adds the concentration step on top of the rule above.
-        (uint256 capBps,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(collateralAsset);
-        if (capBps != 0) {
-            uint256 ltvFloor = _amount(
-                collateralAsset,
-                _collateralValueForLtvCap(principalValue, capBps),
-                true
-            );
-            if (ltvFloor > floor) floor = ltvFloor;
-        }
+        // The health floor can fall below the cap's (a lowered admission
+        // floor, or the depth-tiered regime, where the cap is what binds), so
+        // clamp UP to the cap: an offer sized here is never refused later by
+        // {LibNewLoanRisk}.
+        uint256 ltvFloor =
+            _amount(collateralAsset, _collateralValueForLtvCap(principalValue, f.capBps), true);
+        if (ltvFloor > floor) floor = ltvFloor;
     }
 
     /// @notice Smallest collateral amount (collateral-asset native units)
@@ -212,14 +173,13 @@ library LibRiskMath {
     ///         when `depthTieredLtvEnabled` so a bot's preview matches the
     ///         binding `LibNewLoanRisk.requireAdmissible` gate. `capBps` is
     ///         the effective cap = `min(assetRiskParams.loanInitMaxLtvBps,
-    ///         cfgTierMaxInitLtvBps(effectiveTier(collateral)))`.
-    /// @dev    `LTV = ⌊debtValue × BASIS_POINTS / collateralValue⌋` (the loan-level
+    ///         the figure tier's cap)`.
+    /// @dev    `LTV = ⌈debtValue × BASIS_POINTS / collateralValue⌉` (the loan-level
     ///         `RiskFacet.calculateLTV(loanId)` formula, which values each
     ///         leg via `RiskFacet._computeNumeraireValues` at 1e18
     ///         precision, debt up and collateral down), so `LTV ≤ capBps`
-    ///         ⟸ `collateralValue ≥ ⌈debtValue × BASIS_POINTS / capBps⌉` (a
-    ///         sufficient condition, up to one basis point stricter than
-    ///         the gate, see the library header). Doesn't
+    ///         ⟺ `collateralValue ≥ ⌈debtValue × BASIS_POINTS / capBps⌉`
+    ///         (exactly the gate, see the library header). Doesn't
     ///         involve `liqThresholdBps` (the LTV cap is on the *borrow*
     ///         ratio, not the liquidation trigger; and since the invariant
     ///         `capBps ≤ loanInitMaxLtvBps ≤ liqThresholdBps` holds, this floor
@@ -274,24 +234,17 @@ library LibRiskMath {
     ) internal view returns (uint256 ceiling) {
         if (collateralAmount == 0) return 0;
 
-        // PR2 of internal-match work: read per-tier liquidation LTV
-        // (same pattern as `minCollateralForLending` above).
-        // #1007 (S11) — distinguish LIQUID tier-0 (thin-but-liquid: price at the
-        // conservative tier-0 threshold + clamp) from ILLIQUID tier-0 (keep the
-        // no-ceiling sentinel so the mutually-consented illiquid match path,
-        // which loan-init exempts from HF/LTV, is not blocked here — Codex #1053
-        // r2). See the sibling helper's note for the full rationale.
-        uint8 tier = OracleFacet(address(this)).getEffectiveLiquidityTier(collateralAsset);
-        // `checkLiquidity` reverts on address(0); short-circuit to the sentinel.
+        // As {minCollateralForLending}: no on-chain bound for collateral
+        // that is not liquid, one read of the pair's figures otherwise.
         if (
-            tier == 0 &&
-            (collateralAsset == address(0) ||
-                OracleFacet(address(this)).checkLiquidity(collateralAsset)
-                    != LibVaipakam.LiquidityStatus.Liquid)
+            collateralAsset == address(0)
+                || OracleFacet(address(this)).checkLiquidity(collateralAsset)
+                    != LibVaipakam.LiquidityStatus.Liquid
         ) {
-            return type(uint256).max; // genuinely illiquid — no on-chain ceiling
+            return type(uint256).max;
         }
-        uint256 liqThresholdBps = LibVaipakam.cfgTierLiquidationLtvBps(tier);
+        LibLoanFigures.Figures memory f =
+            CollateralConcentrationFacet(address(this)).newLoanFigures(collateralAsset, principalAsset);
 
         // Collateral leg rounded DOWN, as the runtime gate values it. A
         // collateral worth nothing at 1e18 precision supports no debt.
@@ -299,20 +252,15 @@ library LibRiskMath {
 
         // Solve for the debt value where HF == the create-time admission
         // floor.
-        // BRANCH-AWARE (#394 Lever A, Codex #647 P2): tiered regime uses the
-        // fixed `HF_LIQUIDATION_THRESHOLD` (1e18); only the non-tiered floor is
-        // the tunable `minHealthFactor()` knob — so the knob never leaks into
-        // tiered offer-creation bounds.
         //
         // The runtime gate computes HF = ⌊A·HF_SCALE / D⌋ with
         // A = ⌊C·liq/BPS⌋, so HF ≥ hfFloor ⟸ D ≤ ⌊A·HF_SCALE / hfFloor⌋:
         // the largest debt value the gate admits, computed in the gate's
         // own two steps.
-        uint256 hfFloor = LibVaipakam.admissionHealthFactorFloor();
         uint256 riskAdjusted =
-            Math.mulDiv(collateralValue, liqThresholdBps, LibVaipakam.BASIS_POINTS);
+            Math.mulDiv(collateralValue, f.lineBps, LibVaipakam.BASIS_POINTS);
         uint256 principalValue =
-            Math.mulDiv(riskAdjusted, LibVaipakam.HF_SCALE, hfFloor);
+            Math.mulDiv(riskAdjusted, LibVaipakam.HF_SCALE, f.healthFloor);
 
         // Back to principal-asset native units, rounded DOWN: the largest
         // amount whose value (rounded up, as the gate values debt) stays
@@ -320,32 +268,13 @@ library LibRiskMath {
         // runtime gate. Borrower-friendly in the safe sense.
         ceiling = _amount(principalAsset, principalValue, false);
 
-        // #394 Lever A (Codex #647 round-3 P2) — symmetric to the
-        // `minCollateralForLending` clamp: a lowered (non-tiered) admission
-        // floor raises this HF-derived ceiling above what the per-asset
-        // init-LTV cap permits, so the borrower could accept a lending amount
-        // the admission gate then rejects with `LTVExceeded`. Clamp the ceiling
-        // DOWN to the init-LTV-cap ceiling (`LTV = debt/coll ≤ cap ⟸
-        // debtValue ≤ ⌊collateralValue × cap / BASIS_POINTS⌋`, at most one
-        // basis point stricter than the gate, see the library header).
-        // #394 Lever A (Codex #647 round-3 + round-4) — `min(per-asset cap,
-        // tier cap)` in the depth-tiered regime (mirrors `LibNewLoanRisk.requireAdmissible`).
-        // #1007 — for a tier-0 (thin-but-liquid) asset in the depth-tiered
-        // regime `effectiveTierMaxInitLtvBps(0) == 0` collapses `capBps` to 0 and
-        // the LTV clamp is skipped, leaving the finite HF-derived ceiling (still
-        // far tighter than the old `return type(uint256).max`); the runtime gate
-        // blocks the tier-0 borrow itself.
-        // #3685 — the cap is read from the one host of the new-loan cap,
-        // which adds the concentration step on top of the rule above.
-        (uint256 capBps,,,) = CollateralConcentrationFacet(address(this)).newLoanInitLtvCapBps(collateralAsset);
-        if (capBps != 0) {
-            uint256 ltvCeiling = _amount(
-                principalAsset,
-                Math.mulDiv(collateralValue, capBps, LibVaipakam.BASIS_POINTS),
-                false
-            );
-            if (ltvCeiling < ceiling) ceiling = ltvCeiling;
-        }
+        // Clamp DOWN to the cap, as {minCollateralForLending} clamps up
+        // (`LTV = debt/coll ≤ cap ⟺ debtValue ≤ ⌊collateralValue × cap /
+        // BASIS_POINTS⌋`, exactly the gate, see the library header).
+        uint256 ltvCeiling = _amount(
+            principalAsset, Math.mulDiv(collateralValue, f.capBps, LibVaipakam.BASIS_POINTS), false
+        );
+        if (ltvCeiling < ceiling) ceiling = ltvCeiling;
     }
 
     /// @notice Largest lending amount (principal-asset wei) the borrower
@@ -411,7 +340,7 @@ library LibRiskMath {
 
         // Solve for the debt value at LTV == capBps:
         //   debtValue ≤ ⌊collateralValue × capBps / BASIS_POINTS⌋
-        //   ⟹ ⌊debtValue × BASIS_POINTS / collateralValue⌋ ≤ capBps.
+        //   ⟺ ⌈debtValue × BASIS_POINTS / collateralValue⌉ ≤ capBps.
         uint256 principalValue =
             Math.mulDiv(collateralValue, capBps, LibVaipakam.BASIS_POINTS);
 
@@ -421,10 +350,9 @@ library LibRiskMath {
 
     /// @dev The smallest collateral value at which the UNROUNDED LTV,
     ///      debtValue × BASIS_POINTS / collateralValue, is at most `capBps`:
-    ///      ⌈debtValue × BASIS_POINTS / capBps⌉. The runtime gate floors that
-    ///      ratio, so it also admits this value, and can admit a slightly
-    ///      smaller one (under one basis point of LTV); the bound keeps that
-    ///      margin for the lender. `capBps` nonzero.
+    ///      ⌈debtValue × BASIS_POINTS / capBps⌉. The runtime gate rounds that
+    ///      ratio up, so it admits exactly this value and nothing smaller.
+    ///      `capBps` nonzero.
     function _collateralValueForLtvCap(uint256 debtValue, uint256 capBps)
         private
         pure

@@ -27,8 +27,12 @@ Alternative 2, with the rule in one library and one writer.
 
 - **Rule** (`LibFallbackGate`): a terminal forced sale whose routes all fail
   may enter the fallback only when the loan's record shows an earlier failed
-  sale at least `MIN_SPAN` (10 minutes) old. A record whose latest failure
-  is older than `STALE_AFTER` (1 day) reads as empty, so a loan that
+  sale at least `MIN_SPAN` (10 minutes) old. Only time in which a sale could
+  be sent counts: the time the protocol was paused since that first failure,
+  and every sequencer outage window since then with its recovery window, are
+  added to the wait. A stretch that was both counts twice, so the wait can
+  come out longer there and never shorter. A record whose latest failure
+  is older than `STALE_AFTER` (6 hours, counted the same way) reads as empty, so a loan that
   recovered and becomes liquidatable again starts a new record.
 - **Where** (`ForcedSaleFacet.sellToNeed`, the one host every terminal sale
   runs through). Periodic and split sales never enter the fallback and take
@@ -53,7 +57,10 @@ Alternative 2, with the rule in one library and one writer.
   it, emits the same event and returns with the loan open. A leg with no
   price has no sale to try and does not ask the gate.
 - **Read** (`ForcedSalePreviewFacet.getFallbackGate`): failures recorded,
-  the first failure, and when the fallback opens.
+  the first failure, and when the fallback opens. The opening time comes
+  from the one rule in `LibFallbackGate`, which both sale hosts, their events
+  and this read use. While a pause or an outage
+  lasts the time moves on with it.
 
 ## What it does not close
 
@@ -79,5 +86,5 @@ inside it would have to take the caller's failed routes as proof.
 What follows for the keeper and the app: after `ForcedSaleFallbackDeferred`
 the liquidation and default passes try again with a fresh quote, and again
 at the time `getFallbackGate` reports, so a market that is really down costs
-the lender ten minutes and no more; the loan page states "A sale did not
+the lender ten minutes of usable time and no more; the loan page states "A sale did not
 complete. Settlement in kind can open at" with that time.

@@ -5,6 +5,8 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibFallback} from "./LibFallback.sol";
+import {ILastSale} from "../interfaces/ILastSale.sol";
+import {NumeraireValueFacet} from "../facets/NumeraireValueFacet.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {RiskFacet} from "../facets/RiskFacet.sol";
 
@@ -20,10 +22,20 @@ import {RiskFacet} from "../facets/RiskFacet.sol";
  *
  *         The rule (README §1, #1192, #2419, #666):
  *          - A loan liquid on both legs at origination is the only kind a sale
- *            applies to. Its PAIR is probed first: when either leg has no
- *            usable price the default enters the fallback unpriced
- *            ({Route.UnpricedFallback}), whatever the other leg says. A
- *            DISTRUSTED price reverts inside the probe instead.
+ *            applies to. It closes out only at a price the guard vouches for
+ *            ({LibFallback.closeOutRate}, PRC-018), so its PAIR is read
+ *            first: where either asset has no price, or none that is vouched
+ *            for, the rule reverts naming why, nothing moves, and the default
+ *            can be sent again once the price reads.
+ *          - The one way such a loan ends without a price is its last resort
+ *            (#3640): the source of one of its assets has ended and nobody
+ *            bought in the last sale. Then the collateral moves whole
+ *            ({Route.LastResort}); while that sale runs the rule reverts and
+ *            names its end (`LastSaleFacet`).
+ *          - A loan with no collateral left (a sale for a missed payment
+ *            period may take all of it) ends in kind with nothing to hand
+ *            over ({Route.InKind}), asked before any price is read. So does
+ *            a priced pair whose collateral is worth zero.
  *          - A priced pair sells ({Route.Sale}), unless its value collapsed
  *            (LTV above the volatility threshold), which moves the whole
  *            collateral in kind ({Route.InKind}). No live depth read changes
@@ -41,9 +53,9 @@ library LibDefaultRoute {
     /// @notice The route a time-based default of an ERC-20 loan takes now.
     enum Route {
         Sale,
-        UnpricedFallback,
         InKind,
-        Refused
+        Refused,
+        LastResort
     }
 
     /// @notice {Route} for `loan`, an ERC-20 loan (`assetType == ERC20`).
@@ -52,10 +64,23 @@ library LibDefaultRoute {
             loan.collateralLiquidity == LibVaipakam.LiquidityStatus.Liquid &&
             loan.principalLiquidity == LibVaipakam.LiquidityStatus.Liquid;
         if (liquidLoan) {
-            (bool pairPriced, ) = LibFallback.tryOracleRate(
-                address(this), LibLoanCollateral.asset(loan), loan.principalAsset
-            );
-            if (!pairPriced) return Route.UnpricedFallback;
+            // Nothing left to sell, price or hand over: the loan ends as it
+            // is. (A token collateral only: an NFT is never liquid.)
+            if (LibLoanCollateral.amount(loan) == 0) return Route.InKind;
+            // Asked only once a last sale has started, which nothing but an
+            // ended price source allows.
+            if (
+                LibVaipakam.storageSlot().lastSales[loan.id].startedAt != 0
+                    && ILastSale(address(this)).lastResortInKind(loan.id)
+            ) return Route.LastResort;
+            LibFallback.closeOutRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
+            // Priced, and worth nothing: no sale of it can pay anyone, and it
+            // has no loan-to-value. It is handed over as it is.
+            if (
+                NumeraireValueFacet(address(this)).getNumeraireValue(
+                    LibLoanCollateral.asset(loan), LibLoanCollateral.amount(loan), false
+                ) == 0
+            ) return Route.InKind;
             // #4474: no live depth read here. Depth moves between the opening
             // and the close-out, and must never decide who is paid what; the
             // collapse test reads price alone.

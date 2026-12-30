@@ -179,7 +179,7 @@ function seedOffChainRows(h: ReturnType<typeof chainDb>) {
          collateral_asset, duration_days, asset_type, collateral_asset_type, interest_rate_bps, interest_rate_bps_max,
          amount, amount_max, collateral_amount, collateral_amount_max, fill_mode, expires_at, deadline, nonce,
          status, filled_amount, created_at, updated_at)
-       VALUES (?, ?, ?, '{}', '0xsig', 0, '0xa', '0xb', 30, 0, 0, 500, 0, '100', '0', '200', '0', 0, 0, 0, '0',
+       VALUES (?, ?, ?, '{"collateralAssetIlliquid":false}', '0xsig', 0, '0xa', '0xb', 30, 0, 0, 500, 0, '100', '0', '200', '0', 0, 0, 0, '0',
          'filled', '100', 1, 1)`,
     )
     .run(BASE, `0x${'11'.repeat(32)}`, `0x${'22'.repeat(20)}`);

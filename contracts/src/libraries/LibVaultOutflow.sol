@@ -12,9 +12,19 @@ interface IVaultOutflowHost {
     function vaultOutflow(address user, VaultOutflowTypes.Outflow calldata o) external returns (uint256 delivered);
     function vaultGrant(address user, VaultOutflowTypes.Grant calldata g) external;
     function vaultCloseGrant(address user) external returns (uint256 consumed);
-    function vaultOutflowToOwner(address user, uint8 kind, address asset, uint256 tokenId, uint256 amount, uint8 reason)
-        external
-        returns (uint256 delivered);
+    function vaultBookListedLot(
+        address user, uint8 lienClass, uint256 ref, address asset, uint256 tokenId, uint256 amount
+    ) external;
+    function vaultOutflowToOwner(
+        address user,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        address to,
+        uint256 leastArrives,
+        uint8 reason
+    ) external returns (uint256 delivered);
     function vaultOutflowToDiamondERC20(address user, address asset, uint256 amount, uint256 ref, uint8 reason)
         external
         returns (uint256 delivered);
@@ -53,13 +63,39 @@ library LibVaultOutflow {
 
     // ─── Owner ───────────────────────────────────────────────────────────
 
-    /// @notice To `user`'s own wallet.
-    function toOwner(address user, uint8 kind, address asset, uint256 tokenId, uint256 amount, uint8 reason)
-        internal
-        returns (uint256)
-    {
+    /// @notice To `user`'s own wallet. Refused when less than `leastArrives`
+    ///         reaches it.
+    function toOwner(
+        address user,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        uint256 leastArrives,
+        uint8 reason
+    ) internal returns (uint256) {
+        return _ownerSide(user, kind, asset, tokenId, amount, address(0), leastArrives, reason);
+    }
+
+    /// @dev The one entry for a payment an owner asked for: `to` zero is the
+    ///      owner's wallet, anything else an address on the allowlist.
+    function _ownerSide(
+        address user,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        address to,
+        uint256 leastArrives,
+        uint8 reason
+    ) private returns (uint256) {
         return abi.decode(
-            _call(abi.encodeCall(IVaultOutflowHost.vaultOutflowToOwner, (user, kind, asset, tokenId, amount, reason))),
+            _call(
+                abi.encodeCall(
+                    IVaultOutflowHost.vaultOutflowToOwner,
+                    (user, kind, asset, tokenId, amount, to, leastArrives, reason)
+                )
+            ),
             (uint256)
         );
     }
@@ -104,10 +140,10 @@ library LibVaultOutflow {
         );
     }
 
-    /// @notice {toOfferHolder} that reports failure instead of bubbling it,
-    ///         for a step someone else triggered, which a holder who cannot
-    ///         be paid must never block.
-    function tryToOfferHolder(
+    /// @notice The self-call {toOfferHolder} makes, for a step someone else
+    ///         triggered to attempt (`LibLegAttempt.attempt`): a holder who
+    ///         cannot be paid must never block that step.
+    function offerHolderCall(
         address user,
         uint8 kind,
         address asset,
@@ -115,17 +151,16 @@ library LibVaultOutflow {
         uint256 amount,
         uint256 offerId,
         uint256 positionToken
-    ) internal returns (bool ok) {
-        (ok,) = address(this).call(
-            abi.encodeCall(
-                IVaultOutflowHost.vaultOutflowArgs,
-                (user, kind, asset, tokenId, amount, address(0), uint8(VaultOutflowTypes.OutflowClass.OfferHolder), offerId, positionToken, OutflowReason.OFFER_REFUND)
-            )
+    ) internal pure returns (bytes memory) {
+        return abi.encodeCall(
+            IVaultOutflowHost.vaultOutflowArgs,
+            (user, kind, asset, tokenId, amount, address(0), uint8(VaultOutflowTypes.OutflowClass.OfferHolder), offerId, positionToken, OutflowReason.OFFER_REFUND)
         );
     }
 
     /// @notice To an address on `user`'s protected-mode allowlist (or its
-    ///         controller), as a released payout.
+    ///         controller), as a released payout. Refused when less than
+    ///         `leastArrives` reaches it.
     function toAllowlisted(
         address user,
         uint8 kind,
@@ -133,9 +168,10 @@ library LibVaultOutflow {
         uint256 tokenId,
         uint256 amount,
         address to,
+        uint256 leastArrives,
         uint8 reason
     ) internal returns (uint256) {
-        return _go(user, kind, asset, tokenId, amount, to, VaultOutflowTypes.OutflowClass.OwnerAllowlisted, 0, 0, reason);
+        return _ownerSide(user, kind, asset, tokenId, amount, to, leastArrives, reason);
     }
 
     // ─── Holders (the payee is resolved from the PositionNFT) ────────────
@@ -466,7 +502,9 @@ library LibVaultOutflow {
     // ─── Just-in-time allowances ─────────────────────────────────────────
 
     /// @notice Open a just-in-time allowance on `user`'s vault for this
-    ///         transaction; close it with {closeGrant} before it ends.
+    ///         transaction; close it with {closeGrant} before it ends. It
+    ///         draws on the lien of `lienClass` numbered `ref`, which stands in
+    ///         full until the close lowers it by what the spender took.
     function grant(
         address user,
         uint8 kind,
@@ -475,6 +513,7 @@ library LibVaultOutflow {
         uint256 amount,
         address spender,
         VaultOutflowTypes.GrantClass class_,
+        uint8 lienClass,
         uint256 ref
     ) internal {
         VaultOutflowTypes.Grant memory g = VaultOutflowTypes.Grant({
@@ -484,6 +523,7 @@ library LibVaultOutflow {
             amount: amount,
             spender: spender,
             class_: class_,
+            lienClass: lienClass,
             ref: ref
         });
         _call(abi.encodeCall(IVaultOutflowHost.vaultGrant, (user, g)));
@@ -493,6 +533,15 @@ library LibVaultOutflow {
     ///         took (0 when none was open).
     function closeGrant(address user) internal returns (uint256) {
         return abi.decode(_call(abi.encodeCall(IVaultOutflowHost.vaultCloseGrant, (user))), (uint256));
+    }
+
+    /// @notice Book that a listed ERC-1155 lot, sold out of its listing
+    ///         locker, left `user`'s vault: the lien of `lienClass` numbered
+    ///         `ref` and the vault's recorded holding fall by it.
+    function bookListedLot(
+        address user, uint8 lienClass, uint256 ref, address asset, uint256 tokenId, uint256 amount
+    ) internal {
+        _call(abi.encodeCall(IVaultOutflowHost.vaultBookListedLot, (user, lienClass, ref, asset, tokenId, amount)));
     }
 
     // ─── The one encoding ────────────────────────────────────────────────

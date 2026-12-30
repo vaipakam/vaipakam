@@ -40,6 +40,10 @@ function heldKey(row: SellerClaimRow): string {
   return `${row.status}/${row.owedGross}/${held}`;
 }
 
+function WaitingLine({ asset, amount }: { asset: Address; amount: bigint }) {
+  return <>{copy.sellerClaims.waiting(useAmountText(asset, amount))}</>;
+}
+
 function HeldLine({ asset, amount }: { asset: Address; amount: bigint }) {
   return <>{copy.sellerClaims.held(useAmountText(asset, amount))}</>;
 }
@@ -108,6 +112,11 @@ function SellerClaimItem({ row }: { row: SellerClaimRow }) {
         {row.held.map((h) => (
           <span key={h.asset} className="row-sub" style={{ display: 'block' }}>
             <HeldLine asset={h.asset} amount={h.amount} />
+          </span>
+        ))}
+        {row.waiting.map((h) => (
+          <span key={`waiting-${h.asset}`} className="row-sub" style={{ display: 'block' }} data-testid="seller-claim-waiting">
+            <WaitingLine asset={h.asset} amount={h.amount} />
           </span>
         ))}
         {row.owedGross > 0n ? (

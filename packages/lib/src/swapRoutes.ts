@@ -24,7 +24,7 @@
  *    removes or reorders an adapter, and then it is wrong without any
  *    signal (#2468).
  *  - **One wire format per venue.** The packers below match the on-chain
- *    decoders (`AggregatorAdapterBase`, `UniV3Adapter`, `BalancerV2Adapter`).
+ *    decoders (`AggregatorAdapterBase`, `UniV3Adapter`).
  *  - **One parser per aggregator response**, so a field rename upstream is
  *    fixed once.
  *  - **One ranking rule.** Best quoted output first; a venue that cannot
@@ -50,7 +50,6 @@ export type SwapVenueKind =
   | 'zeroex'
   | 'oneinch'
   | 'univ3'
-  | 'balancerv2'
   /** The testnet `MockSwapAdapter`. Recognised ONLY at the address the
    *  chain's deployment record declares for it — see
    *  {@link resolveAdapterRoster}. */
@@ -64,7 +63,6 @@ export const ADAPTER_NAME_KIND: Readonly<Record<string, SwapVenueKind>> = {
   ZeroEx: 'zeroex',
   OneInch: 'oneinch',
   UniswapV3: 'univ3',
-  BalancerV2: 'balancerv2',
 };
 
 /** One entry of the Diamond's adapter list, as read from the chain. */
@@ -91,7 +89,7 @@ export interface RosterSlot {
 /** Venue kind → every enabled slot of that kind in the Diamond's adapter
  *  list, in the Diamond's order. More than one is normal during an adapter
  *  replacement: `addSwapAdapter` refuses only a duplicate ADDRESS, and an
- *  aggregator's quote and swap-target allowlist are per adapter, so the
+ *  aggregator's quote and venue address are per adapter, so the
  *  newer instance can accept a route the older one refuses. A kind that is
  *  present always has at least one slot. */
 export type AdapterRoster = Partial<Record<SwapVenueKind, readonly RosterSlot[]>>;
@@ -269,8 +267,8 @@ async function readEntriesBatched(
 // ─── Wire formats (must match the on-chain decoders) ────────────────────
 
 /** `AggregatorAdapterBase` decodes `(address swapTarget, bytes swapCalldata)`.
- *  The adapter checks `swapTarget` against its owner-managed allowlist
- *  before forwarding, so the target is carried rather than assumed. */
+ *  The adapter refuses a `swapTarget` that is not the one venue it calls,
+ *  so the target is carried rather than assumed. */
 export function packAggregatorData(swapTarget: Address, swapCalldata: Hex): Hex {
   return encodeAbiParameters(
     [{ type: 'address' }, { type: 'bytes' }],
@@ -281,11 +279,6 @@ export function packAggregatorData(swapTarget: Address, swapCalldata: Hex): Hex 
 /** `UniV3Adapter` decodes the pool fee tier. */
 export function packUniV3Data(fee: number): Hex {
   return encodeAbiParameters([{ type: 'uint24' }], [fee]);
-}
-
-/** `BalancerV2Adapter` decodes the pool id. */
-export function packBalancerV2Data(poolId: Hex): Hex {
-  return encodeAbiParameters([{ type: 'bytes32' }], [poolId]);
 }
 
 /** The testnet mock ignores its adapter data. */

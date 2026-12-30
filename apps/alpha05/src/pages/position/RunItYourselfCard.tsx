@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -5,7 +6,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../../shared/copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../../shared/eligibility/refusal';
 import { WhyLink } from '../../shared/help/WhyLink';
-import { tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
+import { assetName, tokenAmount, type TokenMetaMap } from '../../shared/reads/tokens';
 import type { DueRun } from '../../shared/runYourself/due';
 import { measureRun, readRunLoanAfter, readRunReview, runBlockers, runCall, runChanged, runReceipt, type RunLoan, type RunReview } from '../../shared/runYourself/review';
 import type { FrozenState } from '../../shared/sanctions/posture';
@@ -23,15 +24,16 @@ import { formatSpan, shortAddress } from '../../shared/ui/format';
 type Hex = `0x${string}`;
 
 /** The store key a run on one loan keeps its state under. */
-export function runKey(loanId: bigint): string {
-  return `position.runYourself.${loanId.toString()}`;
+export function runKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.runYourself', scope, loanId);
 }
 
 /** The step a run under way on the loan was opened for, while it is open
  *  or in flight: the page keeps the card through its outcome, though the
  *  step is no longer due by then. */
 export function useRunHeld(loanId: bigint): DueRun | null {
-  const [open] = useStoredValue<DueRun>(`${runKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [open] = useStoredValue<DueRun>(`${runKey(flowScope, loanId)}:open`);
   return open;
 }
 
@@ -57,7 +59,8 @@ export function RunItYourselfCard({ loan, due, chain, own, meta, frozen }: RunIt
   const { text, format } = copy;
   const bar = senderBar(frozen);
   const overdue = due.step === 'default' ? (bar === null ? 'runYourself.overdueDefault' : 'runYourself.overdueDefaultBarred') : bar === null ? 'runYourself.overdueSettle' : 'runYourself.overdueSettleBarred';
-  const [open, setOpen] = useStoredValue<DueRun>(`${runKey(loan.id)}:open`);
+  const flowScope = useFlowScope();
+  const [open, setOpen] = useStoredValue<DueRun>(`${runKey(flowScope, loan.id)}:open`);
   return (
     <section className="home-section position-facts" aria-labelledby="position-run-yourself" data-testid="position-run-yourself" data-step={due.step}>
       <h2 id="position-run-yourself">{text('runYourself.sectionTitle')}</h2>
@@ -93,11 +96,13 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCar
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = runKey(loan.id);
+  const flowScope = useFlowScope();
+  const flowKey = runKey(flowScope, loan.id);
   const [review, setReview] = useStoredValue<RunReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
   const amount = (v: bigint, exact?: boolean) => tokenAmount(v, loan.principalAsset, meta, format, exact);
+  const nameOf = (asset: Hex) => assetName(asset, meta);
 
   const tx = useTrackedTx({
     key: flowKey,
@@ -189,7 +194,7 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCar
     const what = runChanged(review, next, copy);
     if (current()) setReview(next);
     if (what !== null) return { kind: 'changed', what };
-    const blockers = runBlockers(next, copy);
+    const blockers = runBlockers(next, copy, nameOf);
     if (blockers.length > 0)
       return {
         kind: 'refused',
@@ -203,7 +208,7 @@ function RunFlow({ loan, due, chain, own, meta, onClose }: Omit<RunItYourselfCar
     return { kind: 'ok' };
   };
 
-  const blockers = review ? runBlockers(review, copy) : [];
+  const blockers = review ? runBlockers(review, copy, nameOf) : [];
   const gate = review
     ? {
         ready: blockers.length === 0,

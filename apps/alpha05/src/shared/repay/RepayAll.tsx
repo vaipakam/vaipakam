@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import type { Log } from 'viem';
 import { useConfig } from 'wagmi';
@@ -13,7 +14,7 @@ import type { AnchoredReader } from '../tx/anchored';
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { recordedOther, type LegOutcome } from '../tx/outcome';
 import { askAfter } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
@@ -33,8 +34,8 @@ type Hex = `0x${string}`;
 const STATUS_REPAID = 1;
 
 /** The store key one borrowing's Repay all parts keeps its state under. */
-export function repayAllKey(borrowingId: bigint): string {
-  return `position.repayAll.${borrowingId.toString()}`;
+export function repayAllKey(scope: FlowScope, borrowingId: bigint): string {
+  return flowKey('position.repayAll', scope, borrowingId);
 }
 
 interface RepayAllProps {
@@ -61,7 +62,8 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = repayAllKey(borrowingId);
+  const flowScope = useFlowScope();
+  const flowKey = repayAllKey(flowScope, borrowingId);
   const [review, setReview] = useStoredValue<RepayAllReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -147,7 +149,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
     const asset = r.asset;
     const legs: LegOutcome[] = r.parts.map((p) => {
       const label = format('repay.legRepaid', { id: p.loanId.toString() });
-      return repaidStatus(logs, diamond, p.loanId) === STATUS_REPAID ? { status: 'done', label } : { status: 'not-done', label, reason: text('repay.notRepaid') };
+      return repaidStatus(logs, diamond, p.loanId) === STATUS_REPAID ? { status: 'done', label } : recordedOther(repaidStatus(logs, diamond, p.loanId), label, text('repay.notRepaid'));
     });
     const paid = moved(logs, asset, account, null);
     const left = approvalLeft.current;
@@ -157,7 +159,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
     if (paid >= r.totalNow && paid <= r.totalBy) legs.push({ status: 'done', label: paidLabel });
     else
       legs.push({
-        status: paid === 0n ? 'not-done' : 'unknown',
+        status: 'unknown',
         label: paidLabel,
         reason: format('repay.paidOther', { amount: exact(asset, paid), now: exact(asset, r.totalNow), by: exact(asset, r.totalBy) }),
       });
@@ -251,7 +253,7 @@ export function RepayAll({ borrowingId, chain, own, meta, onClose }: RepayAllPro
             {(() => {
               // The part whose grace ends first bounds the whole batch.
               const g = earliestGracePart(review);
-              return g ? <GraceClock dates={{ maturity: g.maturity, graceEnd: g.graceEnd, chainNow: review.chainNow, chainReadAt: review.chainReadAt }} /> : null;
+              return g ? <GraceClock inFull dates={{ maturity: g.maturity, graceEnd: g.graceEnd, chainNow: review.chainNow, chainReadAt: review.chainReadAt }} /> : null;
             })()}
             <WhyLink summaryKey="repayAll.whySummary" detailKey="repayAll.why" />
           </div>

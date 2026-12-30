@@ -14,7 +14,7 @@
  * cannot be placed exactly says so. A transaction with an event the index
  * could not read marks its rows, and the totals they feed.
  */
-import { LOAN_ARGS_BY_EVENT, diffOf, matchInterestOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
+import { LOAN_ARGS_BY_EVENT, diffOf, itemsOf, matchInterestOf, ownInterestOf, parkedReleaseAtSale, paymentEndOf, rulesFor, SALE_RELEASE_CONTEXT_KINDS, sellerPaymentsOf, toBigInt, type AmountRef, type Args, type AssetRef, type FeeRef, type LoanSide, type RowLeg, type RowRule, type TxScope } from './rowTable';
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 const isAddress = (v: unknown): v is string => typeof v === 'string' && /^0x[0-9a-fA-F]{40}$/.test(v);
@@ -91,27 +91,12 @@ export interface StatementInput {
   /** Transactions holding an event the index could not read. */
   undecodedTx: ReadonlySet<string>;
   /**
-   * Where each event keyed to a loan sits in the transactions of `events`,
-   * whatever the loan and whoever it names. Read only to tell one
-   * settlement's events from another's in a transaction that carries
-   * several (see parkedShareBefore); never stated as a row.
-   */
-  loanMarks?: readonly LoanMark[];
-  /**
    * What the index did not read of this statement (its reach, the wallet
    * index, unread events). Listed after the rows' own marks, and any one of
    * them marks every total: a movement the index did not read has no row
    * that could mark it.
    */
   coverageMarks: readonly StatementMark[];
-}
-
-/** An event's place in its transaction and the loan it is keyed to. */
-export interface LoanMark {
-  txHash: string;
-  block: number;
-  logIndex: number;
-  loanId: number;
 }
 
 export type ValueReason =
@@ -595,7 +580,6 @@ function txStartOf(events: readonly StatementEvent[], ev: StatementEvent): State
   return { ...ev, logIndex: first - 1 };
 }
 
-const NO_MARKS: readonly LoanMark[] = [];
 const txIndexes = new WeakMap<readonly { txHash: string }[], Map<string, { txHash: string }[]>>();
 /** `list` grouped by transaction, built once per list. */
 function byTx<T extends { txHash: string }>(list: readonly T[]): Map<string, T[]> {
@@ -614,41 +598,28 @@ function byTx<T extends { txHash: string }>(list: readonly T[]): Map<string, T[]
 
 /**
  * The treasury share parked for the settlement `ev`: the TreasuryShareParked
- * events of its transaction from the payer its `ref.owner` field names, in
- * its `ref.asset` field's asset, before `ev` (each settlement parks before it
- * states itself) and after the last event that belongs to another settlement:
- * the previous event of the same kind as `ev`, or the previous event keyed to
- * a different loan. A park carries no loan, but every settlement that parks
- * states itself afterwards in an event keyed to its own loan, so a share
- * parked for an earlier settlement of another loan in the same transaction
- * (a repayment batched before a sale, say) lies before that boundary and is
- * never counted twice.
+ * events of its transaction on its own loan, from the payer its `ref.owner`
+ * field names, in its `ref.asset` field's asset, before `ev` (each settlement
+ * parks before it states itself) and after the previous event of the same
+ * kind on that loan, if any.
  */
 function parkedShareBefore(
   events: readonly StatementEvent[],
-  marks: readonly LoanMark[],
   ev: StatementEvent,
   ref: { owner: string; asset: string },
 ): bigint {
   const owner = ev.args[ref.owner];
   const asset = ev.args[ref.asset];
-  if (!isAddress(owner) || !isAddress(asset)) return 0n;
-  const before = (e: { txHash: string; block: number; logIndex: number }) =>
-    e.txHash === ev.txHash && e.block === ev.block && e.logIndex < ev.logIndex;
+  if (!isAddress(owner) || !isAddress(asset) || ev.loanId === null) return 0n;
   // Only this transaction's events are read (indexed once per statement), so
   // a statement of many sales stays linear.
-  const inTx = (byTx(events).get(ev.txHash) ?? []).filter(before);
-  // The loans' events this statement does not state (another wallet's loan
-  // repaid in the same transaction) are read from the marks, so the boundary
-  // never depends on which loans the wallet is party to.
-  const otherLoan = [...inTx, ...(byTx(marks).get(ev.txHash) ?? []).filter(before)].filter(
-    (e) => e.loanId !== null && e.loanId !== ev.loanId,
-  );
-  const from = Math.max(-1, ...inTx.filter((e) => e.kind === ev.kind).map((e) => e.logIndex), ...otherLoan.map((e) => e.logIndex));
+  const inTx = (byTx(events).get(ev.txHash) ?? []).filter((e) => e.block === ev.block && e.logIndex < ev.logIndex);
+  const from = Math.max(-1, ...inTx.filter((e) => e.kind === ev.kind && e.loanId === ev.loanId).map((e) => e.logIndex));
   let sum = 0n;
   const counted = new Set<number>();
   for (const e of inTx) {
     if (e.kind !== 'TreasuryShareParked' || e.logIndex <= from || counted.has(e.logIndex)) continue;
+    if (toBigInt(e.args.loanId) !== BigInt(ev.loanId)) continue;
     if (!isAddress(e.args.owner) || lc(e.args.owner) !== lc(owner)) continue;
     if (!isAddress(e.args.asset) || lc(e.args.asset) !== lc(asset)) continue;
     counted.add(e.logIndex);
@@ -857,9 +828,12 @@ export function buildStatement(input: StatementInput, vpfi?: string): Statement 
       if (rule.erc20Only && opening && opening.assetType !== null && opening.assetType !== 0) continue;
       if (rule.rentalOnly && opening && opening.assetType === 0) continue;
       const replaced = loanId !== null && replacedBefore(replacements.get(loanId), ev);
-      for (const row of rowsOf(rule, ev, loanId, tx, opening, input, me, vpfi, claimEvents, replaced, accountReplaced(ev))) {
-        row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
-        rows.push(row);
+      for (const args of itemsOf(rule, ev.args)) {
+        const item = args === ev.args ? ev : { ...ev, args };
+        for (const row of rowsOf(rule, item, loanId, tx, opening, input, me, vpfi, claimEvents, replaced, accountReplaced(ev))) {
+          row.markCodes.forEach((code, i) => marks.set(code, { code, block: null, text: row.marks[i]! }));
+          rows.push(row);
+        }
       }
     }
   }
@@ -899,7 +873,7 @@ function rowsOf(
     baseAmount = booked === null ? null : baseAmount - booked;
     if (baseAmount !== null && baseAmount < 0n) baseAmount = null;
   }
-  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, input.loanMarks ?? NO_MARKS, ev, rule.parkedTreasuryShare) : 0n;
+  const parked = rule.parkedTreasuryShare ? parkedShareBefore(input.events, ev, rule.parkedTreasuryShare) : 0n;
   if (baseAmount !== null) baseAmount += parked;
   if (baseAmount === 0n) return out;
   const asset = readAsset(rule.asset, ev.args, opening, vpfi);

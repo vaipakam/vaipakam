@@ -189,9 +189,9 @@ test('offset posts, locks the position, and cancel releases it (Option 3)', asyn
     .poll(() => positionRouteOf(loan.borrowerTokenId), { timeout: 30_000 })
     .toBe(1); // LibERC721.LockReason.PrecloseOffset
 
-  // Past the protocol-wide cancel cooldown (300 s), cancel unwinds:
+  // Past the protocol-wide cancel wait (5 s), cancel unwinds:
   // lock released, escrow back to the vault.
-  await increaseTime(360);
+  await increaseTime(6);
   const cancel = page.getByRole('button', { name: /cancel offset offer/i });
   await expect(cancel).toBeEnabled({ timeout: 90_000 });
   await cancel.click();

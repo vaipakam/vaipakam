@@ -63,9 +63,12 @@ test('a network that does not enforce levels: the level is stated, Basic points 
 
 test('with the check on and a waiting period: a raise waits and is not offered twice, lowering is at once, strict mode lingers', async ({ launchWallet }) => {
   test.setTimeout(240_000);
-  const sc = scenario();
+  const sc = scenario({ borrower: 'freshBorrower' });
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
   await sc.diamondWrite('admin', 'setRiskAccessUnlockCooldown', [3600n]);
+  // A vault's first raise has no wait; this wallet made its first choice earlier.
+  await sc.diamondWrite('borrower', 'setVaultRiskTier', [1]);
+  await sc.diamondWrite('borrower', 'setVaultRiskTier', [0]);
   const { page } = await launchWallet('freshBorrower');
   await page.goto('/settings#settings-risk');
   await page.getByTestId('settings-mode').getByRole('button', { name: 'Advanced' }).click();

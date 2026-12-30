@@ -65,6 +65,7 @@ import {
   encodeFunctionData,
   type Abi,
   type Address,
+  type Hex,
   type PublicClient,
   type WalletClient,
 } from 'viem';
@@ -86,7 +87,7 @@ import { describeFailure } from '@vaipakam/lib/errorDescription';
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { ChainConfig, Env } from './env';
 import { getChainConfigs } from './env';
-import { buildKeeperContext, passIsArmed, type KeeperContext } from './keeper';
+import { buildKeeperContext, passIsArmed, subStepArmed, type KeeperContext } from './keeper';
 import { deadlineFetch, PastRunDeadline, readPhaseClient, settledChunkedRead } from './batchRead';
 import { boundedCall } from './passReader';
 import { readCutoffMs } from './runWindow';
@@ -94,7 +95,12 @@ import { createSubrequestBudget } from './subrequestBudget';
 import { orchestrateServerQuotes, type ServerOrchestrationResult } from './serverQuotes';
 import type { PassTick } from './passSchedule';
 import { sharedActiveWindow, scanCutoffs, type ScanCutoffs, type ScanWindow } from './activeLoanWindow';
-import { hfStanding, LEFT_TO_LIQUIDATOR, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
+import { hfStanding, LEFT_TO_LIQUIDATOR, noStanding, readLoan, readsBy, type GraceLoan, type Skipped } from './closeOut';
+import { basketSkipReason, collateralClass } from './basketGuard';
+import { LoanSkips } from './loanSkips';
+import { ENDLESS_HOLDS } from './saleHold';
+import { BASKET_EXTRA_REQUESTS, basketRoutes, judgeBasketStep, type BasketRoutes } from './basketSale';
+import { reportScan } from './stepStatus';
 import { attemptErrorReason, keeperTxPending, sendInSubmissionSlot } from './keeperSend';
 import { pickBatch } from './rotate';
 import { readClient } from './providers';
@@ -139,9 +145,9 @@ export type { ForcedSalePlan };
 
 /** What happened to one candidate — the log line, and what tests assert. */
 export type PeriodicSettleOutcome =
-  | { kind: 'submitted'; tx: string; path: 'stamp' | 'sale'; sell: bigint; calls: number }
-  | { kind: 'unconfirmed'; tx: string; path: 'stamp' | 'sale'; sell: bigint; calls: number; reason: string }
-  | { kind: 'skipped'; reason: string };
+  | { kind: 'submitted'; tx: string; path: 'stamp' | 'sale'; sell: bigint; calls: number; basket?: string }
+  | { kind: 'unconfirmed'; tx: string; path: 'stamp' | 'sale'; sell: bigint; calls: number; basket?: string; reason: string }
+  | Skipped;
 
 /** Everything one loan's attempt needs, injected so the decision is testable
  *  without an RPC. */
@@ -161,6 +167,8 @@ export interface PeriodicSettleDeps {
    *  through `reads` (the attempt's client) and making no request (RPC or
    *  quote) at or after `cutoff`, its read cutoff. */
   buildRoute: (loan: GraceLoan, sell: bigint, cutoff: number, reads: PublicClient) => Promise<ServerOrchestrationResult>;
+  /** Quotes a basket loan's legs, or null while basket servicing is off. */
+  basket: BasketRoutes | null;
 }
 
 export async function runPeriodicSettle(env: Env, tick: PassTick): Promise<void> {
@@ -172,16 +180,32 @@ export async function runPeriodicSettle(env: Env, tick: PassTick): Promise<void>
   const run = Math.floor((tick.scheduledTimeMs ?? Date.now()) / ROTATION_STEP_MS);
   const chain = chains[run % chains.length];
   const visit = Math.floor(run / chains.length);
+  let basketArmed: boolean | null = null;
+  const observedAt = Math.floor(Date.now() / 1000);
   try {
-    await processChain(env, chain, visit, tick.deadlineMs);
+    await processChain(env, chain, visit, tick.deadlineMs, (armed) => {
+      basketArmed = armed;
+    });
   } catch (err) {
     // Described, never stringified: a viem transport error carries the
     // request URL, and the RPC URLs carry API keys.
     console.error(`[keeper] periodicSettle chain=${chain.id} failed: ${describeFailure(err)}`);
   }
+  // After the attempt, so the write never spends its time. Chains take turns,
+  // so one is seen once in this many seconds.
+  if (basketArmed !== null) {
+    await reportScan(env.DB, chain.id, chain.diamond as string, 'basket interest', observedAt, basketArmed, null, PASS_CADENCE_SEC * chains.length);
+  }
 }
 
-async function processChain(env: Env, chain: ChainConfig, visit: number, deadlineMs: number): Promise<void> {
+async function processChain(
+  env: Env,
+  chain: ChainConfig,
+  visit: number,
+  deadlineMs: number,
+  /** Told whether baskets are served, once the scan is read. */
+  onScan: (basketArmed: boolean) => void,
+): Promise<void> {
   const budget = createSubrequestBudget(SUBREQUEST_BUDGET);
   const client = readClient(chain.providers, { fetchFn: budget.fetch });
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs, fetchFn: budget.fetch });
@@ -206,6 +230,16 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     console.log(`[keeper] periodicSettle chain=${chain.id} scan stopped: ${BUDGET_SPENT} ${spent()}`);
     return;
   }
+  const basket = subStepArmed(env, 'periodicSettle', 'basket interest', 'BASKET_SERVICING_ENABLED')
+    ? basketRoutes(env, {
+        chainId: chain.id,
+        diamond: ctx.diamond,
+        keeper,
+        fetchFn: budget.fetch,
+        onPrepare: () => budget.allow(BASKET_EXTRA_REQUESTS),
+      })
+    : null;
+  onScan(basket !== null);
   if (scan.kind === 'disabled') {
     console.log(`[keeper] periodicSettle chain=${chain.id} periodic-interest-off (no period can be settled) ${spent()}`);
     return;
@@ -239,6 +273,7 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
         txOrigin: keeper,
         fetchFn: deadlineFetch(budget.fetch, cutoff),
       }),
+    basket,
   };
 
   const { picked, deferred } = pickBatch(due, window.round, MAX_ATTEMPTS_PER_RUN);
@@ -248,6 +283,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
   let attempted = 0;
   let submitted = 0;
   let unconfirmed = 0;
+  // #4537 D1: basket skips are kept in the loop and alerted once after it.
+  const skips = new LoanSkips('periodicSettle', chain.id);
   for (const loanId of picked) {
     if (Date.now() >= readCutoff) {
       console.log(
@@ -266,8 +303,8 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
     if (budget.exhausted() && outcome.kind === 'skipped') {
       outcome = { kind: 'skipped', reason: BUDGET_SPENT };
     }
-    const sized = (o: { path: string; sell: bigint; calls: number }) =>
-      `path=${o.path} sell=${o.sell} calls=${o.calls}`;
+    const sized = (o: { path: string; sell: bigint; calls: number; basket?: string }) =>
+      `path=${o.path} sell=${o.sell} calls=${o.calls}${o.basket ? ` basket ${o.basket}` : ''}`;
     if (outcome.kind === 'submitted') {
       submitted += 1;
       console.log(`[keeper] periodicSettle chain=${chain.id} loan=${loanId} submitted tx=${outcome.tx} ${sized(outcome)}`);
@@ -278,10 +315,12 @@ async function processChain(env: Env, chain: ChainConfig, visit: number, deadlin
       );
     } else {
       console.log(`[keeper] periodicSettle chain=${chain.id} loan=${loanId} skipped: ${outcome.reason}`);
+      skips.note(loanId, outcome.reason, outcome.held);
     }
   }
+  const alerted = await skips.flush(env, ctx.notAfterMs);
   console.log(
-    `[keeper] periodicSettle ${where} due=${due.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
+    `[keeper] periodicSettle ${where} loan-skips=${skips.size}${skips.size > 0 ? `(${alerted})` : ''} due=${due.length} picked=${picked.length} attempted=${attempted} submitted=${submitted} unconfirmed=${unconfirmed} ${spent()}`,
   );
 }
 
@@ -352,25 +391,22 @@ export function attemptPeriodicSettle(deps: PeriodicSettleDeps, loanId: bigint):
 async function settleOn(deps: PeriodicSettleDeps, loanId: bigint): Promise<PeriodicSettleOutcome> {
   const judged = await readsBy(deps.readCutoff, deps.client, (reads) => judgePeriodicSettle(deps, reads, loanId));
   if (judged.kind === 'skipped') return judged;
-  const { path, sell, calls } = judged;
-  const sent = await sendInSubmissionSlot(
-    deps.wallet,
-    deps.chainId,
-    deps.notAfterMs,
-    deps.diamond,
-    encodeFunctionData({ abi: PERIODIC_ABI, functionName: 'settlePeriodicInterest', args: [loanId, sell, calls] }),
-  );
+  const { kind: _judged, data, ...what } = judged;
+  const sent = await sendInSubmissionSlot(deps.wallet, deps.chainId, deps.notAfterMs, deps.diamond, data);
   return sent.kind === 'submitted'
-    ? { kind: 'submitted', tx: sent.tx, path, sell, calls: calls.length }
-    : { kind: 'unconfirmed', tx: sent.tx, path, sell, calls: calls.length, reason: sent.reason };
+    ? { kind: 'submitted', tx: sent.tx, ...what }
+    : { kind: 'unconfirmed', tx: sent.tx, ...what, reason: sent.reason };
 }
 
 /** A settlement the reads judged sendable, and what it was judged on. */
 interface JudgedSettle {
   kind: 'send';
+  data: Hex;
   path: 'stamp' | 'sale';
   sell: bigint;
-  calls: readonly AdapterCall[];
+  /** How many routes the call carries. */
+  calls: number;
+  basket?: string;
 }
 
 /** The attempt's read phase: owner rule, plan, route, final gate. Every read
@@ -393,6 +429,37 @@ async function judgePeriodicSettle(
   if (early !== null) return { kind: 'skipped', reason: early };
 
   const loan = await readLoan(client, diamond, loanId);
+  // #4537: the period is due and the sale is this pass's. A basket loan's is
+  // the basket settlement, judged leg by leg under the same owner rule.
+  const cls = await collateralClass(client, diamond, loanId, loan);
+  if (cls.kind === 'basket' && deps.basket !== null) {
+    const judged = await judgeBasketStep(
+      {
+        client,
+        keeper,
+        diamond,
+        routes: deps.basket,
+        // An interest sale never records a failed sale.
+        holds: ENDLESS_HOLDS,
+        saleHold: async () => null,
+        readCutoff: deps.readCutoff,
+        gate: (gate, block) => ownerVerdict(gate, diamond, loanId, block),
+      },
+      { loanId, principalAsset: loan.principalAsset, legs: cls.legs },
+      { step: 'periodic' },
+    );
+    if (judged.kind === 'skipped') return judged;
+    return {
+      kind: 'send',
+      data: judged.data,
+      path: judged.ending === 'stamped' ? 'stamp' : 'sale',
+      sell: 0n,
+      calls: judged.routes,
+      basket: judged.note,
+    };
+  }
+  const passedOver = basketSkipReason(cls, 'periodic interest sale');
+  if (passedOver !== null) return { kind: 'skipped', reason: passedOver };
   const plan = await readPlan(client, diamond, loanId);
 
   let calls: readonly AdapterCall[] = [];
@@ -451,7 +518,13 @@ async function judgePeriodicSettle(
     const why = name ?? (isRevert(err) ? 'reverted' : describeFailure(err));
     return { kind: 'skipped', reason: `gate:simulation ${why} path=${path} calls=${calls.length}${routeNote}` };
   }
-  return { kind: 'send', path, sell, calls };
+  return {
+    kind: 'send',
+    data: encodeFunctionData({ abi: PERIODIC_ABI, functionName: 'settlePeriodicInterest', args: [loanId, sell, calls] }),
+    path,
+    sell,
+    calls: calls.length,
+  };
 }
 
 /** Null when the loan is this pass's to settle; otherwise whose it is. */
@@ -465,7 +538,7 @@ async function ownerVerdict(
     hfStanding(client, diamond, loanId, blockNumber),
     readDefaultable(client, diamond, loanId, blockNumber),
   ]);
-  if (typeof hf === 'object') return `hf-unread:${hf.unread}`;
+  if (typeof hf === 'object') return noStanding(hf);
   if (hf === 'under-water') return LEFT_TO_LIQUIDATOR;
   if (typeof defaultable === 'object') return `defaultable-unread:${defaultable.unread}`;
   return defaultable ? LEFT_TO_GRACE_DEFAULT_PASS : null;

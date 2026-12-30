@@ -26,6 +26,7 @@ export type KnobName =
   | 'loanInitiationFeeBps'
   | 'lifFirstPeriodDays'
   | 'lifYearlyBps'
+  | 'lifYearlyLimitBps'
   | 'tier1Min'
   | 'tier2Min'
   | 'tier3Min'
@@ -63,15 +64,17 @@ export const KNOB_DEFAULTS: Record<KnobName, KnobDefault> = {
   // Since #4226 this is the FIRST-PERIOD rate of a per-day fee: a loan up
   // to `lifFirstPeriodDays` pays it by the day, and a longer one pays it
   // plus `lifYearlyBps` a year, by the day, for each day past the first
-  // period (LibInitiationFee). Copy must never state it as the fee for
+  // period, and never more than `lifYearlyLimitBps` for each year of the
+  // term, by the day (LibInitiationFee). Copy must never state it as the fee for
   // every term.
   loanInitiationFeeBps: { defaultValue: 20, format: 'percent' },
-  // The rule's other two settings (LIF_FIRST_PERIOD_DAYS_DEFAULT,
-  // LIF_YEARLY_BPS_DEFAULT). Read live from the snapshot's labelled values
-  // when it carries both; otherwise the bundled default, badged as such —
+  // The rule's other three settings (LIF_FIRST_PERIOD_DAYS_DEFAULT,
+  // LIF_YEARLY_BPS_DEFAULT and LibFeeLevels.YEARLY_LIMIT_BPS_DEFAULT). Read
+  // live from the snapshot's labelled values when it carries all of them; otherwise the bundled default, badged as such —
   // see KNOB_READS.
   lifFirstPeriodDays: { defaultValue: 30, format: 'count' },
   lifYearlyBps: { defaultValue: 80, format: 'percent' },
+  lifYearlyLimitBps: { defaultValue: 120, format: 'percent' },
   tier1Min: { defaultValue: 100, format: 'count' },
   tier2Min: { defaultValue: 1_000, format: 'count' },
   tier3Min: { defaultValue: 5_000, format: 'count' },
@@ -127,7 +130,8 @@ const exampleInterestMicro = () =>
  * The initiation fee on `principalMicro` for an agreed term of `termDays`,
  * mirroring `LibInitiationFee.rateFraction` + `feeWith` (#4226): the
  * first-period rate by the day up to the first period, then that rate plus
- * the yearly rate by the day for each day past it; rounded down.
+ * the yearly rate by the day for each day past it; never above the yearly
+ * limit by the day of the term; rounded down.
  * Integer arithmetic on purpose (the products stay far below 2^53 for the
  * example's figures).
  */
@@ -139,6 +143,7 @@ function initiationFeeMicro(
   const r1 = k.loanInitiationFeeBps;
   const n = k.lifFirstPeriodDays;
   const y = k.lifYearlyBps;
+  const limitNum = k.lifYearlyLimitBps * termDays;
   let num: number;
   let den: number;
   if (termDays <= n) {
@@ -147,6 +152,10 @@ function initiationFeeMicro(
   } else {
     num = r1 * DAYS_PER_YEAR + y * (termDays - n);
     den = DAYS_PER_YEAR; // LibVaipakam.LIF_YEAR_DAYS
+  }
+  if (num * DAYS_PER_YEAR > limitNum * den) {
+    num = limitNum;
+    den = DAYS_PER_YEAR;
   }
   return Math.floor((principalMicro * num) / (den * BPS));
 }
@@ -192,7 +201,7 @@ export const DERIVED_FIGURES: Record<DerivedName, DerivedFigure> = {
   // `LibInitiationFee.feeWith` computes it; it depends on every one of
   // them, so it is `published` only when all four were read live.
   exampleBorrowerReceives: {
-    dependsOn: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps'],
+    dependsOn: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps', 'lifYearlyLimitBps'],
     compute: (k) => {
       const principal = EXAMPLE.principal * USDC;
       const fee = initiationFeeMicro(principal, EXAMPLE.days, k);
@@ -202,7 +211,7 @@ export const DERIVED_FIGURES: Record<DerivedName, DerivedFigure> = {
   },
   // The initiation fee itself on the example loan, by the same rule.
   exampleInitiationFee: {
-    dependsOn: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps'],
+    dependsOn: ['loanInitiationFeeBps', 'lifFirstPeriodDays', 'lifYearlyBps', 'lifYearlyLimitBps'],
     compute: (k) => initiationFeeMicro(EXAMPLE.principal * USDC, EXAMPLE.days, k) / USDC,
     format: 'currency2',
   },
@@ -309,9 +318,9 @@ export interface KnobConfigSource {
   loanInitiationFeeBps: number;
   tierThresholdsTokens: readonly number[];
   tierDiscountBps: readonly number[];
-  /** #4226 — the rule's other two settings, or `null` when the snapshot
-   *  does not carry both. */
-  lifTerms: { firstPeriodDays: number; yearlyBps: number } | null;
+  /** #4226 — the rule's other three settings, or `null` when the snapshot
+   *  does not carry them all. */
+  lifTerms: { firstPeriodDays: number; yearlyBps: number; yearlyLimitBps: number } | null;
 }
 
 /**
@@ -329,11 +338,12 @@ const KNOB_READS: Record<
 > = {
   treasuryFeeBps: (c) => (c ? c.treasuryFeeBps : null),
   loanInitiationFeeBps: (c) => (c ? c.loanInitiationFeeBps : null),
-  // Live only when the snapshot carried both (the indexer publishes them
+  // Live only when the snapshot carried all three (the indexer publishes them
   // under a facet binding); otherwise the bundled default, badged as such,
   // never borrowing the first-period rate's `published` status.
   lifFirstPeriodDays: (c) => c?.lifTerms?.firstPeriodDays ?? null,
   lifYearlyBps: (c) => c?.lifTerms?.yearlyBps ?? null,
+  lifYearlyLimitBps: (c) => c?.lifTerms?.yearlyLimitBps ?? null,
   tier1Min: (c) => (c ? c.tierThresholdsTokens[0] : null),
   tier2Min: (c) => (c ? c.tierThresholdsTokens[1] : null),
   tier3Min: (c) => (c ? c.tierThresholdsTokens[2] : null),

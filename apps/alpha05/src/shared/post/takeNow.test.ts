@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
 import type { Matches, MatchRow } from '../offers/matches';
 import type { PostDraft } from './postReview';
 import { fitsDraft, takeNowPicks, TAKE_NOW_SHOWN } from './takeNow';
@@ -8,12 +8,13 @@ type Hex = `0x${string}`;
 const lending: Hex = '0x00000000000000000000000000000000000000aa';
 const collateral: Hex = '0x00000000000000000000000000000000000000bb';
 
-function offer(over: Partial<StoredOffer> = {}): StoredOffer {
+function offer(over: Partial<SingleOffer> = {}): SingleOffer {
   return {
     id: 1n,
     creator: '0x00000000000000000000000000000000000000cc',
     offerType: 0,
     assetType: 0,
+    collateralKind: 'single',
     collateralAssetType: 0,
     lendingAsset: lending,
     collateralAsset: collateral,
@@ -42,10 +43,10 @@ function offer(over: Partial<StoredOffer> = {}): StoredOffer {
     accepted: false,
     creatorFull: false,
     ...over,
-  } as StoredOffer;
+  } as SingleOffer;
 }
 
-function row(o: StoredOffer, over: Partial<MatchRow> = {}): MatchRow {
+function row(o: SingleOffer, over: Partial<MatchRow> = {}): MatchRow {
   return {
     offer: o,
     state: 'open',

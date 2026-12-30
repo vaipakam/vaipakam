@@ -31,7 +31,7 @@ import { REQUEST_REF_HEADER } from '@vaipakam/lib/requestReference';
 import { type Address, type Hex } from 'viem';
 import { createPublicClient, http } from 'viem';
 import { type Env, getChainConfigs, type ChainConfig } from './env';
-import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI } from './diamondAbi';
+import { DIAMOND_OFFER_BOOK_ABI, DIAMOND_SIGNED_OFFER_ABI, DIAMOND_VAULT_ABI } from './diamondAbi';
 import { chainNotServed, requestedChainId } from './servedChain';
 import {
   refreshMarketPairSummaries,
@@ -197,6 +197,8 @@ const U256_FIELDS = [
   'quantity',
   'collateralTokenId',
   'collateralQuantity',
+  'refCollateralPrice1e18', // the maker's price-move limit
+  'refPrincipalPrice1e18',
   'refinanceTargetLoanId',
   'creatorMaxCStar', // #1949
   'nonce',
@@ -244,10 +246,15 @@ const U16_FIELDS = [
   'maxLoanInitiationFeeBps',
   'minLiquidationLtvBps', // #4475
   'maxLiqDiscountBps', // #4475
+  'maxPriceMoveBps',
 ] as const;
 /** #4475 — both stamp-bound fields are basis points of the collateral's worth:
  *  a line above 10000 refuses every loan, so such an order can never fill. */
 const STAMP_BOUND_MAX_BPS = 10_000;
+/** `LibVaipakam.OFFER_PRICE_GUARD_BPS_MIN` / `_MAX`: the range a maker's
+ *  price-move limit may sit in (`LibOfferPriceGuard.signedFormOk`). */
+const PRICE_LIMIT_MIN_BPS = 50;
+const PRICE_LIMIT_MAX_BPS = 5_000;
 /** #3635 A — `LibVaipakam.MAX_INTEREST_BPS`: the furthest a link's margin
  *  may sit from the linked rate, either way. */
 const MAX_LINK_MARGIN_BPS = MAX_INTEREST_BPS;
@@ -261,6 +268,8 @@ const BOOL_FIELDS = [
   'creatorFull', // #1949
   'creatorAllowFullDowngrade', // #1949
   'rateFarFromAverageAcknowledged', // #3713
+  'lendingAssetIlliquid',
+  'collateralAssetIlliquid',
 ] as const;
 
 /**
@@ -304,7 +313,7 @@ function validateOrder(
   raw: Record<string, unknown>,
   now: number,
 ): { order: SignedOrderWire } | { error: string } {
-  // Exactly the 55 struct fields — unknown keys are rejected so order_json
+  // Exactly the 61 struct fields — unknown keys are rejected so order_json
   // stays the canonical replay payload (extra junk would survive into the
   // stored JSON otherwise).
   const keys = Object.keys(raw);
@@ -374,6 +383,27 @@ function validateOrder(
   // order no fill can meet (the line) or a meaningless ceiling (the discount).
   for (const f of ['minLiquidationLtvBps', 'maxLiqDiscountBps'] as const) {
     if (Number(out[f]) > STAMP_BOUND_MAX_BPS) return { error: `invalid-${f}` };
+  }
+
+  // The price-move limit: none of its three fields, or a limit in range with
+  // both reference prices. No fill of any other form can go through
+  // (`SignedPriceLimitMalformed`).
+  {
+    const move = Number(out.maxPriceMoveBps);
+    const refs = [out.refCollateralPrice1e18, out.refPrincipalPrice1e18];
+    const ok =
+      move === 0
+        ? refs.every((r) => r === '0')
+        : move >= PRICE_LIMIT_MIN_BPS && move <= PRICE_LIMIT_MAX_BPS && refs.every((r) => r !== '0');
+    if (!ok) return { error: 'invalid-price-limit' };
+  }
+
+  // The version of the maker's vault settings, checked against the vault's
+  // own at the post (below) and by the contract at every fill.
+  {
+    const v = raw.settingsVersion;
+    if (typeof v !== 'string' || !DEC.test(v) || BigInt(v) > U64_MAX) return { error: 'invalid-settingsVersion' };
+    out.settingsVersion = v;
   }
 
   // #3635 A — the link margin, in basis points, may be negative; the contract
@@ -715,7 +745,7 @@ function validateOrder(
 /**
  * POST /signed-offers
  *
- * Body: `{ chainId: number, order: <55-field SignedOffer wire object>,
+ * Body: `{ chainId: number, order: <61-field SignedOffer wire object>,
  *          signature: 0x-hex, set?: { others: 0x-hash[], index: number } }` —
  * every uint as a decimal string, addresses 0x-40-hex, bools as booleans (the
  * same shape GET returns and takers replay on-chain). `set` is present only
@@ -1017,12 +1047,11 @@ export async function handleSignedOfferPost(
 
   // Chain-state ingest gate — reject orders the chain already knows are
   // dead: batch-invalidated (isSignedOfferNonceUsed — terminal for every
-  // order under the nonce) or ledgered AT the ceiling
-  // (signedOfferFilledAmount >= amountMax ⇒ fully filled OR cancelled: the
-  // cancel path poisons the ledger to the ceiling as its unfillable
-  // marker). This closes the "posted AFTER its lifecycle events were
+  // order under the nonce), ended (isSignedOfferEnded: taken by a direct
+  // accept or cancelled, whatever its fill record says), or matched to the
+  // ceiling (signedOfferFilledAmount >= amountMax). This closes the "posted AFTER its lifecycle events were
   // indexed" hole: the cursor is past those events, so the handlers would
-  // never revisit them and the row would sit 'active' forever. Cost: 2
+  // never revisit them and the row would sit 'active' forever. Cost: a few
   // eth_calls, only reachable AFTER the signature verified (spam can't
   // spend them) and inside the per-IP rate limit.
   //
@@ -1069,7 +1098,7 @@ export async function handleSignedOfferPost(
   try {
     const client = createPublicClient({ transport: http(chain.rpc) });
     const atBlock = await client.getBlockNumber();
-    const [nonceUsed, filled, floor, cancelFloor] = await Promise.all([
+    const [nonceUsed, filled, ended, floor, cancelFloor, settingsVersion] = await Promise.all([
       client.readContract({
         address: chain.diamond as Address,
         abi: DIAMOND_SIGNED_OFFER_ABI,
@@ -1086,12 +1115,19 @@ export async function handleSignedOfferPost(
       }) as Promise<bigint>,
       client.readContract({
         address: chain.diamond as Address,
+        abi: DIAMOND_SIGNED_OFFER_ABI,
+        functionName: 'isSignedOfferEnded',
+        args: [orderHash],
+        blockNumber: atBlock,
+      }) as Promise<boolean>,
+      client.readContract({
+        address: chain.diamond as Address,
         abi: DIAMOND_OFFER_BOOK_ABI,
         functionName: 'getMinOfferAmount',
         args: [order.lendingAsset as Address],
         blockNumber: atBlock,
         // Its own failure (a Diamond that predates the floor, a blip) costs
-        // only this check, never the two above.
+        // only this check, never the three above.
       }).catch(() => null) as Promise<readonly [boolean, bigint] | null>,
       // #3327 — the signer's cancel floor: every order of theirs with a
       // nonce below it is cancelled. A Diamond that predates the floor
@@ -1103,12 +1139,28 @@ export async function handleSignedOfferPost(
         args: [order.signer as Address],
         blockNumber: atBlock,
       }).catch(() => null) as Promise<bigint | null>,
+      // The version the maker's vault settings stand at. It never falls, so
+      // an order naming an earlier one can never be filled again. One naming
+      // a later one may only be ahead of this node, and is admitted.
+      client.readContract({
+        address: chain.diamond as Address,
+        abi: DIAMOND_VAULT_ABI,
+        functionName: 'settingsVersion',
+        args: [order.signer as Address],
+        blockNumber: atBlock,
+      }).catch(() => null) as Promise<bigint | null>,
     ]);
     if (nonceUsed) {
       return jsonResponse({ error: 'nonce-used' }, 409);
     }
+    if (ended) {
+      return jsonResponse({ error: 'order-consumed' }, 409);
+    }
     if (cancelFloor !== null && BigInt(order.nonce) < cancelFloor) {
       return jsonResponse({ error: 'below-cancel-floor' }, 409);
+    }
+    if (settingsVersion !== null && BigInt(order.settingsVersion) < settingsVersion) {
+      return jsonResponse({ error: 'settings-changed', settingsVersion: settingsVersion.toString() }, 409);
     }
     if (floor !== null && floor[0] && BigInt(order.amount) < floor[1]) {
       return jsonResponse({ error: 'below-offer-floor', minAmount: floor[1].toString() }, 400);
@@ -1129,8 +1181,8 @@ export async function handleSignedOfferPost(
       //     minimum (`postRemainder != 0 && < amount` reverts).
       //   - AON (1): validateOrder pins amount == amountMax, and both
       //     on-chain consumers write the ledger 0 → ceiling in one step
-      //     (direct accept sets the ceiling; the matcher's AON branch
-      //     requires filled == 0 && fillAmount == ceiling), so any
+      //     (a direct accept takes the whole amount and ends the order; the
+      //     matcher's AON branch requires the whole amount), so any
       //     non-zero AON ledger is AT the ceiling and the branch above
       //     already 409'd it. The explicit check below is defensive.
       //   - IOC (2) ranged: slices exactly like Partial while its GTT
@@ -1140,8 +1192,7 @@ export async function handleSignedOfferPost(
       //     and on-chain at fill) — so a below-ceiling IOC remainder is
       //     live depth too and is accepted.
       // A SINGLE-VALUE (amount == amountMax) ledger can also only be 0 or
-      // ceiling on-chain (direct fill and cancel both write the ceiling;
-      // the matcher's min-slice rule makes the only legal slice the full
+      // ceiling on-chain (a direct fill takes the whole amount; the matcher's min-slice rule makes the only legal slice the full
       // amount) — a below-ceiling non-zero value there is unreachable
       // state; treat it as consumed rather than advertise a remainder no
       // path can fill.

@@ -40,6 +40,77 @@
   },
   {
     "type": "function",
+    "name": "previewListedLoan",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "l",
+        "type": "tuple",
+        "internalType": "struct SaleAdmissionFacet.ListedLoan",
+        "components": [
+          {
+            "name": "loanId",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "principal",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "collateralAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "basket",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "standing",
+            "type": "uint8",
+            "internalType": "enum OfferAcceptFacet.AcceptError"
+          },
+          {
+            "name": "assetPaused",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "termsStale",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "borrowerHolder",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "dueAt",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "completion",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "quoteSellerBounds",
     "inputs": [
       {
@@ -95,6 +166,89 @@
       },
       {
         "name": "b",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "saleFees",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "own",
+        "type": "tuple",
+        "internalType": "struct LibLoanFees.Figures",
+        "components": [
+          {
+            "name": "interestShareBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "handlingFeeBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardBaseBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardMostBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardAssetCapBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      },
+      {
+        "name": "afterSale",
+        "type": "tuple",
+        "internalType": "struct LibLoanFees.Figures",
+        "components": [
+          {
+            "name": "interestShareBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "handlingFeeBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardBaseBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardMostBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "rewardAssetCapBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      },
+      {
+        "name": "mostShareBps",
         "type": "uint256",
         "internalType": "uint256"
       }

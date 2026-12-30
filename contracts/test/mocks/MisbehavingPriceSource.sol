@@ -66,7 +66,7 @@ contract MisbehavingPriceSource {
             return _reply(decimalsMode, abi.encode(uint256(feedDecimals)), abi.encode(uint256(256)));
         }
         // epoch()
-        if (sel == 0x900cf0cf) return abi.encode(uint256(0));
+        if (sel == 0x900cf0cf) return abi.encode(uint256(1));
         // getFeed(address,address) / getFeedAt(address,address,uint64)
         (address base, address quote) = abi.decode(data[4:68], (address, address));
         return _reply(

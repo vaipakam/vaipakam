@@ -17,6 +17,7 @@
 
 import { createPublicClient, http, type Address, type PublicClient } from 'viem';
 import deployments from '../../../packages/contracts/src/deployments.json';
+import { addressLabels } from '../../../packages/lib/src/watchedContracts';
 import { classify, describeFailure } from './errors';
 import { rpcFor, type Env } from './env';
 
@@ -32,6 +33,24 @@ interface DeploymentRow {
   sanctionsDelistingTimelock?: string;
   /** The governance timelock that owns the admin surface. */
   timelock?: string;
+  /** The contract every price is read through. */
+  priceGuard?: string;
+  /** The register of the price feeds in use. */
+  feedRegistry?: string;
+  /** The reference of market borrowing rates. */
+  rateReference?: string;
+  /** The messenger that carries messages between networks. */
+  ccipMessenger?: string;
+  /** The guard over the VPFI pool's limits, and its token lanes. */
+  vpfiPoolRateGovernor?: string;
+  /** The registry of the platform's own contracts. */
+  protocolRegistry?: string;
+  /** The settings of the withdrawal limit. */
+  outflowLimitConfig?: string;
+  /** Names the code every vault runs. */
+  vaultBeacon?: string;
+  /** The position tokens. */
+  positionNFT?: string;
 }
 
 const ROWS = deployments as unknown as Record<string, DeploymentRow>;
@@ -92,6 +111,8 @@ export interface CoverageGap {
     | 'own-ledger-repat'
     | 'own-ledger-reattribution'
     | 'own-ledger-backing'
+    // The count of sale venues that are on (`sale-venues`).
+    | 'own-sale-venues'
     // #3239 / #3237 — the event-alert scan of the sanctions list and the
     // timelocks (`eventAlerts.ts`). One gap per chain per tick at most.
     | 'event-logs';
@@ -132,19 +153,11 @@ export function deploymentFor(chainId: number): DeploymentRow | null {
  * words (`diamond`, `sanctionsList`, ...) instead of a bare address. Only
  * top-level string fields that are addresses are read, so the labels are
  * exactly the deployment artifact's own key names. Lower-cased addresses.
+ * An address this chain has a key for is never named by another chain's key.
  */
 export function deploymentAddressLabels(chainId: number): ReadonlyMap<string, string> {
   const row = ROWS[String(chainId)] as unknown as Record<string, unknown> | undefined;
-  const labels = new Map<string, string>();
-  if (!row) return labels;
-  for (const [key, value] of Object.entries(row)) {
-    if (typeof value === 'string' && /^0x[0-9a-fA-F]{40}$/.test(value)) {
-      const addr = value.toLowerCase();
-      // First key wins, so a repeated address keeps one stable label.
-      if (!labels.has(addr)) labels.set(addr, key);
-    }
-  }
-  return labels;
+  return row ? addressLabels(row) : new Map();
 }
 
 /**

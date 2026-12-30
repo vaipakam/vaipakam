@@ -4,12 +4,13 @@ pragma solidity ^0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibGraceSale} from "../libraries/LibGraceSale.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibOwnSpend} from "../libraries/LibOwnSpend.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
@@ -18,7 +19,7 @@ import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibRepayWindow} from "../libraries/LibRepayWindow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {ITreasuryFeeHost} from "../interfaces/ITreasuryFeeHost.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
@@ -241,7 +242,7 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
             // the Ready balance (Ready is a tag only the holder's own top-up
             // raises).
             leftover = LibVaultArrival.freeMeasured(
-                msg.sender, LibFacet.getOrCreateVault(msg.sender), principalAsset, left
+                msg.sender, LibFacet.vaultOf(msg.sender), principalAsset, left
             );
         }
         _requireBalance(principalAsset, baseline + _kept());
@@ -282,7 +283,7 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
     ) external returns (bool lenderParked) {
         if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
         _draw(treasuryShare + t.amount);
-        _treasuryShare(payer, t.asset, treasuryShare, basis);
+        _treasuryShare(payer, t.loanId, t.asset, treasuryShare, basis);
         uint256 credited;
         (credited, lenderParked) = abi.decode(
             LibFacet.crossFacetCallReturn(
@@ -317,7 +318,7 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
             (uint256)
         );
         if (delivered != t.amount) revert TokenDeliveryShort(t.asset, t.amount, delivered);
-        _treasuryShare(payer, t.asset, treasuryShare, basis);
+        _treasuryShare(payer, t.loanId, t.asset, treasuryShare, basis);
     }
 
     // ─── The preview ─────────────────────────────────────────────────
@@ -347,7 +348,7 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
             if (p.refusal.length == 0) p.needed = RepayFacet(address(this)).calculateRepaymentAmount(loanId);
         } else {
             RepayPeriodicFacet.PartialRepayPreview memory pp =
-                RepayPeriodicFacet(address(this)).previewPartialRepay(loanId, partialAmount);
+                RepayPeriodicFacet(address(this)).previewPartialRepay(loanId, partialAmount, caller);
             p.needed = pp.payerTotal;
             if (pp.refusal.length != 0) p.refusal = pp.refusal;
         }
@@ -428,6 +429,11 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
         if (loan.assetType != LibVaipakam.AssetType.ERC20) {
             return abi.encodeWithSelector(VaultAssetRepayNeedsErc20Loan.selector, loanId);
         }
+        // #4537 — a basket loan is repaid from the wallet, the vault's own
+        // balance, the payment reserve or a sale of its legs, not this way.
+        if (LibLoanCollateral.isBasket(loan)) {
+            return abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, this.repayWithVaultAsset.selector);
+        }
         if (LibPositionNFT.holderOrZero(loan.borrowerTokenId) != caller) {
             return abi.encodeWithSelector(NotNFTOwner.selector);
         }
@@ -474,26 +480,25 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
         if (own < sellAmount) {
             return abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, caller, payAsset, own, sellAmount);
         }
-        return LibHolderStepGuard.refusal(loanId, caller);
+        return LibHolderStepGuard.refusal(loanId, caller, caller);
     }
 
     /// @dev The loan-level refusal {RepayFacet.repayLoan} raises now, in its
     ///      order: a live intent commit, a status that is neither Active nor
-    ///      FallbackPending (every ended loan), then an Active loan past its
-    ///      grace end. Who may pay is {_callerRefusal}'s. The full branch's
+    ///      FallbackPending (every ended loan), then an Active loan whose
+    ///      repayment window is closed. Who may pay is {_callerRefusal}'s. The full branch's
     ///      counterpart of {RepayPeriodicFacet.previewPartialRepay}'s refusal;
     ///      `calculateRepaymentAmount` alone reads zero on an ended loan, so
     ///      it cannot stand for this.
     function _fullRefusal(LibVaipakam.Loan storage loan, uint256 loanId) private view returns (bytes memory) {
-        // #3334 — the repayment takes an order by anyone down rather than refuse.
-        if (LibGraceSale.intentBlocksRepay(loanId)) {
+        if (LibLiveOrder.stops(loanId, LibLiveOrder.OrderEnd.RepaidInFull, address(0))) {
             return abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, loanId);
         }
         LibVaipakam.LoanStatus st = loan.status;
         if (st != LibVaipakam.LoanStatus.Active && st != LibVaipakam.LoanStatus.FallbackPending) {
             return abi.encodeWithSelector(IVaipakamErrors.InvalidLoanStatus.selector);
         }
-        if (st == LibVaipakam.LoanStatus.Active && block.timestamp > LibLoanClock.graceEnd(loan)) {
+        if (st == LibVaipakam.LoanStatus.Active && LibRepayWindow.closedInFull(loan)) {
             return abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector);
         }
         return "";
@@ -524,13 +529,13 @@ contract VaultAssetRepayFacet is IVaipakamErrors {
     /// @dev The treasury share from the Diamond; parked in `payer`'s vault
     ///      when the treasury refuses it. What the Diamond keeps as its own
     ///      treasury is counted, so the balance check allows it.
-    function _treasuryShare(address payer, address asset, uint256 amount, ITreasuryFeeHost.FeeBasis calldata basis)
+    function _treasuryShare(address payer, uint256 loanId, address asset, uint256 amount, ITreasuryFeeHost.FeeBasis calldata basis)
         private
     {
         if (amount == 0) return;
         (uint256 accrued, bool parked) = abi.decode(
             LibFacet.crossFacetCallReturn(
-                abi.encodeCall(TreasuryParkFacet.treasuryShareOrPark, (FROM_DIAMOND, payer, asset, amount, basis)),
+                abi.encodeCall(TreasuryParkFacet.treasuryShareOrPark, (FROM_DIAMOND, payer, loanId, asset, amount, basis)),
                 TreasuryTransferFailed.selector
             ),
             (uint256, bool)

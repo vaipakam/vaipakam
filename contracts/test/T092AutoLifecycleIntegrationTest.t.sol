@@ -1,11 +1,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLoanTerms} from "../src/libraries/LibLoanTerms.sol";
+import {PrecloseOffsetFacet} from "../src/facets/PrecloseOffsetFacet.sol";
+import {LibTestLienRecord} from "./helpers/LibTestLienRecord.sol";
+import {LibHolderStepGuard} from "../src/libraries/LibHolderStepGuard.sol";
+import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
@@ -16,7 +22,13 @@ import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFac
 import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
+import {EarlyWithdrawalFacet} from "../src/facets/EarlyWithdrawalFacet.sol";
+import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
+import {SaleAdmissionFacet} from "../src/facets/SaleAdmissionFacet.sol";
+import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
+import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
@@ -44,6 +56,8 @@ import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibTestGrace} from "./helpers/LibTestGrace.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {LibAutoRefinanceCheck} from "../src/libraries/LibAutoRefinanceCheck.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -52,6 +66,8 @@ import {LibTestPayout} from "./helpers/LibTestPayout.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibBorrowing} from "../src/libraries/LibBorrowing.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {ITreasuryFeeHost} from "../src/interfaces/ITreasuryFeeHost.sol";
+import {LibTiming} from "../src/libraries/LibTiming.sol";
 
 /**
  * @title  T092AutoLifecycleIntegrationTest
@@ -154,6 +170,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(makeAddr("anyone"));
         _f().extendLoanInPlace(loanId);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).interestRateBps, 700, "the preview's rate");
+        LibTestLienRecord.follows(address(diamond), loanId); // The vault's record runs on the new term.
     }
 
     /// @notice With no rate in common there is no extension, and the preview
@@ -278,7 +295,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         (uint64 o0, uint64 c0, address p0) = _f().getAutoExtendWindow(loanId);
         assertEq(p0, address(0), "no pause, no blocker");
 
-        _admin().pauseAsset(mockCollateralERC20);
+        _admin().pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         (uint64 o1, uint64 c1, address p1) = _f().getAutoExtendWindow(loanId);
         assertEq(p1, mockCollateralERC20, "the window read names the paused asset");
         assertEq(o1, o0, "the pause moves no bound (opens)");
@@ -290,7 +307,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertTrue(_s().getAutoExtendBorrowerCaps(loanId).enabled, "the borrower's caps stay");
         assertTrue(_s().getAutoExtendLenderCaps(loanId).enabled, "the lender's caps stay");
 
-        _admin().unpauseAsset(mockCollateralERC20);
+        _admin().unpauseAsset(mockCollateralERC20, keccak256("lift notice"));
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "runs after the unpause");
@@ -307,7 +324,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ProfileFacet(address(diamond)).setLoanKeeperEnabled(loanId, keeper, true);
         vm.stopPrank();
 
-        _admin().pauseAsset(mockERC20);
+        _admin().pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         (,, address paused) = _f().getAutoExtendWindow(loanId);
         assertEq(paused, mockERC20, "the window read names the paused principal asset");
         vm.prank(keeper);
@@ -331,11 +348,28 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     function test_3396_Extend_TreasuryShareParks() public {
         uint256 loanId = _setupExtendableLoan();
         RefuseTreasury.refuse(address(diamond));
+        vm.recordLogs();
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId);
+        Vm.Log[] memory logs = vm.getRecordedLogs();
         vm.clearMockedCalls();
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "extended by rule");
-        assertGt(RefuseTreasury.parked(address(diamond), borrower, mockERC20), 0, "the treasury share parked");
+        uint256 parked = RefuseTreasury.parked(address(diamond), borrower, mockERC20);
+        assertGt(parked, 0, "the treasury share parked");
+        uint256 named;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] == TreasuryParkFacet.TreasuryShareParked.selector) {
+                assertEq(uint256(logs[i].topics[3]), loanId, "the parking names the loan");
+                (ITreasuryFeeHost.FeeKind kind, uint256 amount) =
+                    abi.decode(logs[i].data, (ITreasuryFeeHost.FeeKind, uint256));
+                assertTrue(
+                    kind == ITreasuryFeeHost.FeeKind.Interest || kind == ITreasuryFeeHost.FeeKind.Extension,
+                    "the parking names the fee"
+                );
+                named += amount;
+            }
+        }
+        assertEq(named, parked, "the events name the waiting amount");
     }
 
     /// @notice #3934 (K3) — the extension is open to anyone, so with the
@@ -646,7 +680,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         LibVaipakam.Loan memory l =
             LoanFacet(address(diamond)).getLoanDetails(loanId);
         uint256 endTime = uint256(l.startTime) + uint256(l.durationDays) * 1 days;
-        vm.warp(endTime + LibVaipakam.gracePeriod(l.durationDays) + 1);
+        vm.warp(endTime + LibGraceSchedule.period(l.durationDays, 0) + 1);
 
         vm.expectRevert(
             LibAutoRefinanceCheck.RefinanceTargetPastGrace.selector
@@ -677,7 +711,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
             LoanFacet(address(diamond)).getLoanDetails(loanId);
         uint256 graceEnd = uint256(l.startTime) +
             uint256(l.durationDays) * 1 days +
-            LibVaipakam.gracePeriod(l.durationDays);
+            LibGraceSchedule.period(l.durationDays, 0);
 
         vm.prank(borrower);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -728,6 +762,34 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         );
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId);
+    }
+
+    /// @notice Limits that could never run are refused where they are set, by
+    ///         the reason the extension itself would give; switching them off
+    ///         always works.
+    function test_extendCaps_refusedOnALoanThatIsNeverExtended() public {
+        uint256 loanId = _buildActiveLoan();
+        uint64 far = uint64(block.timestamp + 400 days);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.Monthly;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.prank(lender);
+        vm.expectRevert(LibLoanTerms.PeriodicCadenceMustSettleFirst.selector);
+        _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, far);
+        vm.prank(borrower);
+        vm.expectRevert(LibLoanTerms.PeriodicCadenceMustSettleFirst.selector);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, far, type(uint256).max);
+        vm.prank(lender);
+        _s().setAutoExtendLenderCaps(loanId, false, 0, 0, 0);
+        vm.prank(borrower);
+        _s().setAutoExtendBorrowerCaps(0, loanId, false, 0, 0, 0, 0);
+
+        l.periodicInterestCadence = LibVaipakam.PeriodicInterestCadence.None;
+        l.assetType = LibVaipakam.AssetType.ERC721;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+        vm.prank(lender);
+        vm.expectRevert(LibLoanTerms.UnsupportedAssetTypeForExtend.selector);
+        _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, far);
     }
 
     // ─── #1384 — fee-entitlement reprice on in-place extension ───────
@@ -793,7 +855,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 maturity = uint256(l.startTime) + uint256(l.durationDays) * 1 days;
         (uint64 opensAt, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         assertEq(uint256(opensAt), maturity - 3 days, "opens 3 days before maturity");
-        assertEq(uint256(closesAt), maturity + LibVaipakam.gracePeriod(l.durationDays), "closes at grace end");
+        assertEq(uint256(closesAt), maturity + LibGraceSchedule.period(l.durationDays, 0), "closes at grace end");
     }
 
     /// @notice #4424 — on a short loan the window is term-scaled: a 4-day
@@ -877,7 +939,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, uint64(block.timestamp + 4 days), type(uint256).max);
         (, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
-        uint256 newGraceEnd = block.timestamp + 4 days + LibVaipakam.gracePeriod(4);
+        uint256 newGraceEnd = block.timestamp + 4 days + LibGraceSchedule.period(4, 0);
         assertLt(newGraceEnd, uint256(closesAt), "precondition: the short term ends grace sooner");
         vm.prank(borrower);
         vm.expectRevert(
@@ -909,8 +971,31 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
 
     /// @notice #2738 — the window read refuses a loan that is not active.
     function test_2738_ExtendWindow_RefusedForAnUnknownLoan() public {
-        vm.expectRevert(AutoLifecycleFacet.LoanNotActive.selector);
+        vm.expectRevert(IVaipakamErrors.LoanNotActive.selector);
         _f().getAutoExtendWindow(999_999);
+    }
+
+    /// @notice An offset the borrower posted holds the loan's terms while it
+    ///         can still be taken; past its last date the loan extends.
+    function test_ExtendInPlace_RefusedWhileAnOffsetCanBeTaken() public {
+        uint256 loanId = _setupExtendableLoan();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        ERC20Mock(l.principalAsset).mint(borrower, l.principal);
+        vm.prank(borrower);
+        ERC20(l.principalAsset).approve(address(diamond), type(uint256).max);
+        vm.prank(borrower);
+        uint256 offsetId = PrecloseOffsetFacet(address(diamond)).offsetWithNewOffer(
+            loanId, l.interestRateBps, 1, l.collateralAsset, l.collateralAmount, true, l.prepayAsset, true, type(uint64).max
+        );
+        uint64 until = OfferCancelFacet(address(diamond)).getOffer(offsetId).expiresAt;
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibLoanTerms.ExtensionBlockedByOffset.selector, loanId, offsetId, until)
+        );
+        _f().extendLoanInPlace(loanId);
+        vm.warp(until);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @notice #2407 — an in-place extension rewrites the rate, term and
@@ -1066,6 +1151,163 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(after_.interestAccrualStart, block.timestamp, "the accrual restarts with the new term");
     }
 
+    /// @notice #5079 — a loan with a full-term interest minimum pays, at an
+    ///         extension, for the days that have passed and no more: the same
+    ///         charge as a loan without the minimum, before its due date, at it
+    ///         and past it. The view and the charge agree, and the minimum then
+    ///         runs from the extension to the new due date at the new rate.
+    function test_5079_extendWithFullTermMinimum_chargesEachDayOnce() public {
+        uint256 loanId = _setupExtendableLoan();
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        uint256 due = l.startTime + l.durationDays * 1 days;
+        uint256[5] memory at = [due - 3 days, due - 2 days, due - 1 days, due, due + 1 days];
+        for (uint256 i; i < at.length; ++i) {
+            uint256 snap = vm.snapshotState();
+            vm.warp(at[i]);
+            _setFullTerm(loanId, false);
+            (,,,,, uint256 plainCharge) = _s().getExtendFunding(loanId, borrower);
+            _setFullTerm(loanId, true);
+            (,,,, uint256 chargeAtEnd, uint256 charge) = _s().getExtendFunding(loanId, borrower);
+            assertEq(charge, plainCharge, "the minimum adds nothing to an extension");
+            assertGe(chargeAtEnd, charge);
+
+            uint256 elapsed = l.principal * l.interestRateBps * (at[i] - l.startTime) / (365 days * 10_000);
+            uint256 lateFee = RepayFacet(address(diamond)).calculateRepaymentAmount(loanId);
+            lateFee = at[i] > due ? lateFee - l.principal - elapsed : 0;
+            assertApproxEqAbs(charge - _extensionFeeBound(loanId), elapsed + lateFee, 1, "the days that have passed");
+
+            vm.prank(borrower);
+            _f().extendLoanInPlace(loanId);
+            LibVaipakam.Loan memory after_ = LoanFacet(address(diamond)).getLoanDetails(loanId);
+            assertEq(after_.interestAccrualStart, at[i], "the next day is the new term's first");
+            assertApproxEqAbs(
+                RepayFacet(address(diamond)).calculateRepaymentAmount(loanId) - after_.principal,
+                after_.principal * after_.interestRateBps * after_.durationDays / (365 * 10_000),
+                1,
+                "the minimum is the whole new term"
+            );
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @dev An extendable loan listed for sale, and a buyer with money.
+    function _listedLoan() internal returns (uint256 loanId, uint256 offerId, address buyer, uint256 pk) {
+        loanId = _setupExtendableLoan();
+        vm.prank(lender);
+        EarlyWithdrawalFacet(address(diamond)).createLoanSaleOffer(
+            loanId, 500, true, 1 days, 0, type(uint256).max, type(uint64).max
+        );
+        offerId = SaleExitVerdictFacet(address(diamond)).getLoanSaleOffer(loanId);
+        (buyer, pk) = makeAddrAndKey("listedLoanBuyer");
+        ERC20Mock(mockERC20).mint(buyer, 1_000_000 ether);
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
+        vm.startPrank(buyer);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        ERC20(mockERC20).approve(vault, type(uint256).max);
+        vm.stopPrank();
+    }
+
+    /// @notice The buyer of a listed loan signs its due date: once the loan is
+    ///         extended the old signature is refused with both dates. A
+    ///         signature on the new date passes that check and meets the
+    ///         seller's own bound: the extension paid interest that waits for
+    ///         the lender side, which this listing never offered to a buyer.
+    function test_listedLoan_buyerSignsTheDueDate() public {
+        (uint256 loanId, uint256 offerId, address buyer, uint256 pk) = _listedLoan();
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildSaleTerms(address(diamond), buyer, offerId, true, loanId);
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, pk);
+        uint256 dueBefore = SaleAdmissionFacet(address(diamond)).previewListedLoan(offerId).dueAt;
+        assertEq(t.dueBy, dueBefore, "the listing states the date to sign");
+        assertEq(SaleAdmissionFacet(address(diamond)).previewListedLoan(offerId).completion.length, 0, "clear at first");
+
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
+        uint256 dueNow = SaleAdmissionFacet(address(diamond)).previewListedLoan(offerId).dueAt;
+        assertGt(dueNow, dueBefore, "fixture-live: the loan ends later now");
+        vm.prank(buyer);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.SaleLoanDueDateDiffers.selector, loanId, dueBefore, dueNow)
+        );
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        t = LibAcceptTestSigner.buildSaleTerms(address(diamond), buyer, offerId, true, loanId);
+        assertEq(t.dueBy, dueNow, "the listing states the new date");
+        assertEq(
+            bytes4(SaleAdmissionFacet(address(diamond)).previewListedLoan(offerId).completion),
+            IVaipakamErrors.SaleAboveHeldCeiling.selector,
+            "the listing says why it cannot complete"
+        );
+        assertEq(
+            uint8(OfferPreviewFacet(address(diamond)).previewAccept(offerId, buyer).errorCode),
+            uint8(OfferAcceptFacet.AcceptError.SaleCannotComplete),
+            "and so does the buyer's preview"
+        );
+        sig = LibAcceptTestSigner.sign(address(diamond), t, pk);
+        vm.prank(buyer);
+        vm.expectPartialRevert(IVaipakamErrors.SaleAboveHeldCeiling.selector);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+    }
+
+    /// @notice Paused time moves a loan's due date, so a signature from before
+    ///         the pause is refused and the buyer signs the new date, once the
+    ///         hour after the pause has passed.
+    function test_listedLoan_pauseMovesTheDateTheBuyerSigns() public {
+        (uint256 loanId, uint256 offerId, address buyer, uint256 pk) = _listedLoan();
+        LibAcceptTerms.AcceptTerms memory t =
+            LibAcceptTestSigner.buildSaleTerms(address(diamond), buyer, offerId, true, loanId);
+        t.deadline = vm.getBlockTimestamp() + 1 days;
+        bytes memory sig = LibAcceptTestSigner.sign(address(diamond), t, pk);
+
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        AdminFacet(address(diamond)).unpause();
+        vm.warp(vm.getBlockTimestamp() + LibTiming.PAUSE_WAIT);
+
+        vm.prank(buyer);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IVaipakamErrors.SaleLoanDueDateDiffers.selector, loanId, uint256(t.dueBy), uint256(t.dueBy) + 1 hours
+            )
+        );
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+
+        t = LibAcceptTestSigner.buildSaleTerms(address(diamond), buyer, offerId, true, loanId);
+        sig = LibAcceptTestSigner.sign(address(diamond), t, pk);
+        vm.prank(buyer);
+        OfferAcceptFacet(address(diamond)).acceptOffer(offerId, t, sig);
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).lender, buyer, "bought on the new date");
+    }
+
+    /// @notice #5079 — an extension doesn't start the wait before a holder may
+    ///         pay from the vault again: it counts from the loan's opening, or
+    ///         from the day the holder received the position.
+    function test_5079_extend_leavesTheVaultPaymentWaitAlone() public {
+        uint256 loanId = _setupExtendableLoan();
+        (uint8 code,) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, borrower);
+        assertEq(code, LibHolderStepGuard.OPEN, "held for the whole first term");
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
+        uint256 opensAt;
+        (code, opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, borrower);
+        assertEq(code, LibHolderStepGuard.OPEN, "still open right after the extension");
+        assertLt(opensAt, block.timestamp);
+
+        address next = makeAddr("nextBorrowerHolder");
+        LibTestPositionNFT.move(
+            address(diamond), LoanFacet(address(diamond)).getLoanDetails(loanId).borrowerTokenId, next
+        );
+        (code, opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(loanId, next);
+        assertEq(code, LibHolderStepGuard.NEWLY_HELD, "a new holder waits from the day of receipt");
+        assertGt(opensAt, block.timestamp);
+    }
+
+    function _setFullTerm(uint256 loanId, bool on) internal {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        l.useFullTermInterest = on;
+        TestMutatorFacet(address(diamond)).setLoan(loanId, l);
+    }
+
     /// @dev #3779 — settled interest beyond the closing segment's accrual was
     ///      paid ahead: the extension charges no interest and carries the rest
     ///      into the new segment.
@@ -1075,10 +1317,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
         l.interestSettled = paidAhead;
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        (,,, uint256 chargeSettled, ) = _s().getExtendFunding(loanId, borrower);
+        (,,, uint256 chargeSettled,,) = _s().getExtendFunding(loanId, borrower);
         l.interestSettled = 0;
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        (,,, uint256 chargePlain, ) = _s().getExtendFunding(loanId, borrower);
+        (,,, uint256 chargePlain,,) = _s().getExtendFunding(loanId, borrower);
         uint256 accrued = chargePlain - chargeSettled; // the closing segment's interest
         assertGt(accrued, 0);
         l.interestSettled = paidAhead;
@@ -1614,8 +1856,15 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         internal
         returns (uint256 oldLoanId, uint256 taggedOfferId)
     {
+        return _carryOverMatchFixtureWith(LibVaipakam.LiquidityStatus.Liquid);
+    }
+
+    function _carryOverMatchFixtureWith(LibVaipakam.LiquidityStatus collateralLiquidity)
+        internal
+        returns (uint256 oldLoanId, uint256 taggedOfferId)
+    {
         ConfigFacet(address(diamond)).setPartialFillEnabled(true);
-        oldLoanId = _buildActiveLoan();
+        oldLoanId = _buildActiveLoanWith(collateralLiquidity);
         vm.prank(borrower);
         _s().setAutoRefinanceCaps(
             oldLoanId, true, 600, uint64(block.timestamp + 365 days)
@@ -1649,6 +1898,46 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
                 != LibVaipakam.LoanStatus.Active,
             "old loan refinanced away (terminal)"
         );
+    }
+
+    /// @dev A loan whose collateral has no liquid market is refinanced by a
+    ///      match like any other: both sides consented to it, as every loan
+    ///      asks, and the refinance itself has no liquidity condition.
+    function test_matchedCarryOver_illiquidCollateral_isAdmitted() public {
+        (uint256 oldLoanId, uint256 taggedOfferId) =
+            _carryOverMatchFixtureWith(LibVaipakam.LiquidityStatus.Illiquid);
+        uint256 lenderOfferId = _refiLenderOfferId(400, LOAN_COLLATERAL);
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOfferId);
+        LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId);
+
+        assertEq(
+            uint8(
+                MatchPreviewFacet(address(diamond)).previewMatch(
+                    lenderOfferId, taggedOfferId, address(this), address(this)
+                ).errorCode
+            ),
+            uint8(LibOfferMatch.MatchError.Ok),
+            "admitted"
+        );
+        OfferMatchFacet(address(diamond)).matchOffers(lenderOfferId, taggedOfferId);
+        assertTrue(
+            LoanFacet(address(diamond)).getLoanDetails(oldLoanId).status != LibVaipakam.LoanStatus.Active,
+            "old loan refinanced away"
+        );
+    }
+
+    /// @dev The borrower's own caps still decide: a rate above them refuses,
+    ///      whatever the collateral's market.
+    function test_matchedCarryOver_illiquidCollateral_rateOverTheCap_isRefused() public {
+        (uint256 oldLoanId, uint256 taggedOfferId) =
+            _carryOverMatchFixtureWith(LibVaipakam.LiquidityStatus.Illiquid);
+        vm.prank(borrower);
+        _s().setAutoRefinanceCaps(oldLoanId, true, 399, uint64(block.timestamp + 365 days));
+        uint256 lenderOfferId = _refiLenderOfferId(400, LOAN_COLLATERAL);
+        LibTestTiming.waitOutTermsAge(address(diamond), lenderOfferId);
+        LibTestTiming.waitOutTermsAge(address(diamond), taggedOfferId);
+        vm.expectRevert(LibOfferMatchExecute.RefinanceTaggedOfferNotMatchable.selector);
+        OfferMatchFacet(address(diamond)).matchOffers(lenderOfferId, taggedOfferId);
     }
 
     function test_595_matchedCarryOver_lenderWantsMoreCollateral_shortfall()
@@ -2092,7 +2381,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     ///         draw is stated in the event.
     function test_2814_extension_drawsTheReserveFirst_atTheViewsCharge() public {
         uint256 loanId = _setupExtendableLoan();
-        (address asset, uint256 reserved, uint256 otherFree, uint256 quoted, ) =
+        (address asset, uint256 reserved, uint256 otherFree, uint256 planned,, uint256 quoted) =
             _s().getExtendFunding(loanId, borrower);
         assertEq(asset, mockERC20, "the principal asset");
         assertEq(reserved, EXTEND_RESERVE, "the deposit is reserved");
@@ -2101,6 +2390,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         // caps admit; the interest charge is the rest.
         uint256 chargeNow = quoted - _extensionFeeBound(loanId);
         assertGt(chargeNow, 0, "interest is owed");
+        // What this step charges is its own fee, not the most the caps admit.
+        (, uint256 fee_) = _chargeOf(loanId);
+        assertEq(planned, chargeNow + fee_, "the charge of the planned extension");
+        assertLt(planned, quoted, "below the most the caps admit");
         vm.expectEmit(true, true, false, true, address(diamond));
         emit AutoExtendChargeFacet.ExtendChargeDrawn(
             loanId, borrower, mockERC20, chargeNow, 0, EXTEND_RESERVE - chargeNow
@@ -2130,45 +2423,109 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
         _fundReserve(loanId, borrower, 1);
         _warpToExtendWindow(loanId);
-        vm.prank(borrower);
-        vm.expectRevert();
-        _f().extendLoanInPlace(loanId);
-        (, uint256 reserved, , , ) = _s().getExtendFunding(loanId, borrower);
+        _assertUnderfunded(loanId, 1);
+        (, uint256 reserved,,,,) = _s().getExtendFunding(loanId, borrower);
         assertEq(reserved, 1, "a refused extension takes nothing");
     }
 
-    /// @notice #4211 — only the renewal's draw BEYOND its reserve is a
-    ///         holder payment, under the outflow policy's holder-step guard:
-    ///         a locked holder's renewal paid wholly from the reserve runs,
-    ///         and one that needs the free balance is refused by the lock.
-    function test_4211_lockedHolder_reserveOnlyRuns_beyondReserveRefused() public {
-        uint256 loan1 = _buildActiveLoan();
-        uint256 loan2 = _buildActiveLoan();
+    /// @dev The preview and the run name the same shortfall, and what they
+    ///      call available is what the funding view states.
+    function _assertUnderfunded(uint256 loanId, uint256 available) private {
+        (, uint256 reserved, uint256 otherFree,,,) = _s().getExtendFunding(loanId, borrower);
+        assertEq(reserved + otherFree, available, "view");
+        (, , bytes memory refusal) = _f().previewExtension(loanId, borrower);
+        (uint256 interest, uint256 fee) = _chargeOf(loanId);
+        assertEq(
+            refusal,
+            abi.encodeWithSelector(AutoExtendChargeFacet.ExtensionUnderfunded.selector, interest + fee, available),
+            "preview"
+        );
+        vm.prank(borrower);
+        vm.expectRevert(refusal);
+        _f().extendLoanInPlace(loanId);
+    }
+
+    /// @dev What an extension by 30 days charges now: interest, added fee.
+    function _chargeOf(uint256 loanId) private view returns (uint256 interest, uint256 fee) {
+        (,,,,, uint256 quoted) = _s().getExtendFunding(loanId, borrower);
+        interest = quoted - _extensionFeeBound(loanId);
+        (, fee, , ) = FeeLevelsFacet(address(diamond)).quoteExtensionFee(loanId, block.timestamp + 30 days);
+    }
+
+    /// @notice Balance in the holder's vault that the holder may not withdraw
+    ///         pays for no extension: the view leaves it out, and the preview
+    ///         and the run refuse alike. Once it is the holder's to withdraw,
+    ///         all three agree again.
+    function test_extension_onlyWhatTheHolderMayWithdrawPays() public {
+        uint256 loanId = _buildActiveLoan();
         LibTestPayout.withdrawAllFree(address(diamond), borrower);
         uint64 farExpiry = uint64(block.timestamp + 400 days);
-        for (uint256 i = 0; i < 2; i++) {
-            uint256 id = i == 0 ? loan1 : loan2;
-            vm.prank(borrower);
-            _s().setAutoExtendBorrowerCaps(0, id, true, 0, 1000, farExpiry, type(uint256).max);
-            vm.prank(lender);
-            _s().setAutoExtendLenderCaps(id, true, 0, 1000, farExpiry);
-        }
-        _fundReserve(loan1, borrower, EXTEND_RESERVE);
-        _fundReserve(loan2, borrower, 1);
+        vm.prank(borrower);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1000, farExpiry, type(uint256).max);
+        vm.prank(lender);
+        _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, farExpiry);
+        _warpToExtendWindow(loanId);
+        // In the vault and tracked, but not in the holder's own figure.
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(borrower);
+        ERC20Mock(mockERC20).mint(vault, 50 ether);
+        TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(
+            borrower, mockERC20, ERC20(mockERC20).balanceOf(vault)
+        );
+        _assertUnderfunded(loanId, 0);
+
         ERC20Mock(mockERC20).mint(borrower, 50 ether);
         vm.startPrank(borrower);
         ERC20(mockERC20).approve(address(diamond), 50 ether);
         VaultDepositoryFacet(address(diamond)).depositToVault(uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether);
         vm.stopPrank();
-        _warpToExtendWindow(loan2);
+        (, , uint256 otherFree, , , ) = _s().getExtendFunding(loanId, borrower);
+        assertEq(otherFree, 50 ether);
+        (, , bytes memory refusal) = _f().previewExtension(loanId, borrower);
+        assertEq(refusal, "");
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
+    }
+
+    /// @notice An extension opens a new term, so none starts while either
+    ///         side's account is locked, whoever runs it and even where the
+    ///         reserve covers the whole charge. Raising a limit under the
+    ///         lock is refused; lowering it and switching off stay open.
+    function test_lockedSide_noExtension_andNoRaisedLimit() public {
+        uint256 loanId = _setupExtendableLoan();
+        uint256 open = vm.snapshotState();
+        for (uint256 side; side < 2; ++side) {
+            vm.prank(side == 0 ? borrower : lender);
+            LibTestPositionNFT.core(address(diamond)).lock();
+            address[3] memory callers = [borrower, lender, address(this)];
+            for (uint256 i; i < 3; ++i) {
+                vm.prank(callers[i]);
+                vm.expectRevert(AutoLifecycleFacet.BothSideAutoExtendRequired.selector);
+                _f().extendLoanInPlace(loanId);
+            }
+            if (side == 0) vm.revertToState(open);
+        }
+        vm.revertToState(open);
+
+        // The borrower's limits under the borrower's lock. The last date is
+        // earlier than the one that stands: a later one is a raise by itself.
+        uint64 farExpiry = uint64(block.timestamp + 300 days);
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).lock();
-
         vm.prank(borrower);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
-        _f().extendLoanInPlace(loan2);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 1001, farExpiry, type(uint256).max);
         vm.prank(borrower);
-        _f().extendLoanInPlace(loan1);
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 900, farExpiry, type(uint256).max);
+        vm.prank(borrower);
+        _s().setAutoExtendBorrowerCaps(0, loanId, false, 0, 0, 0, 0);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
+        _s().setAutoExtendBorrowerCaps(0, loanId, true, 0, 900, farExpiry, type(uint256).max);
+
+        // Unlocked, with limits set again, it runs.
+        vm.revertToState(open);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
     }
 
     /// @notice #2814 — the charge at the end of the window is the most an
@@ -2176,12 +2533,12 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
     ///         moment charges exactly it.
     function test_2814_chargeAtGraceEnd_isWhatAnExtensionThenCharges() public {
         uint256 loanId = _setupExtendableLoan();
-        (, , , uint256 chargeNow, uint256 chargeAtEnd) = _s().getExtendFunding(loanId, borrower);
+        (, , , , uint256 chargeAtEnd, uint256 chargeNow) = _s().getExtendFunding(loanId, borrower);
         assertGt(chargeAtEnd, chargeNow, "later costs more (interest and late fee)");
         uint256 bound = _extensionFeeBound(loanId);
         (, uint64 closesAt, ) = _f().getAutoExtendWindow(loanId);
         vm.warp(closesAt);
-        (, , , uint256 chargeThen, ) = _s().getExtendFunding(loanId, borrower);
+        (, , , , , uint256 chargeThen) = _s().getExtendFunding(loanId, borrower);
         assertEq(chargeThen, chargeAtEnd, "the view's ceiling is the charge at the grace end");
         chargeAtEnd -= bound;
         vm.expectEmit(true, true, false, true, address(diamond));
@@ -2208,11 +2565,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         uint256 loanId = _setupExtendableLoan();
         uint256 bound = _extensionFeeBound(loanId);
         assertGt(bound, 0, "the caps admit added term");
-        (, , , uint256 withFee, ) = _s().getExtendFunding(loanId, borrower);
+        (, , , , , uint256 withFee) = _s().getExtendFunding(loanId, borrower);
         LibVaipakam.AutoExtendCaps memory b = _s().getAutoExtendBorrowerCaps(loanId);
         vm.prank(borrower);
         _s().setAutoExtendBorrowerCaps(0, loanId, true, b.minRateBps, b.maxRateBps, b.maxNewExpiry, 1);
-        (, , , uint256 capped, ) = _s().getExtendFunding(loanId, borrower);
+        (, , , , , uint256 capped) = _s().getExtendFunding(loanId, borrower);
         assertEq(withFee - capped, bound - 1, "the bound is held to the borrower's fee cap");
     }
 
@@ -2227,11 +2584,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), 5 ether);
         VaultDepositoryFacet(address(diamond)).depositToVault(uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 5 ether);
         vm.stopPrank();
-        (, , uint256 freeBefore, , ) = _s().getExtendFunding(loanId, borrower);
+        (, , uint256 freeBefore, , , ) = _s().getExtendFunding(loanId, borrower);
         assertGe(freeBefore, 5 ether, "fixture: free balance counts while unprotected");
 
         LibTestProtection.enable(address(diamond), borrower, 2 days);
-        (, , uint256 freeAfter, , ) = _s().getExtendFunding(loanId, borrower);
+        (, , uint256 freeAfter, , , ) = _s().getExtendFunding(loanId, borrower);
         assertEq(freeAfter, 0, "no Ready balance, so nothing beyond the reserve can fund it");
     }
 
@@ -2253,7 +2610,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         vm.prank(borrower);
         _si().withdrawBorrowingReserve(borrower, b, 0, 3 ether);
         assertEq(_freeOf(borrower), walletBefore + 3 ether, "free in the depositor's vault");
-        (, uint256 reserved, , , ) = _s().getExtendFunding(loanId, borrower);
+        (, uint256 reserved,,,,) = _s().getExtendFunding(loanId, borrower);
         assertEq(reserved, 0, "nothing left reserved");
     }
 
@@ -2282,9 +2639,9 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         RepayFacet(address(diamond)).repayLoan(loanId);
         vm.stopPrank();
-        (, , , uint256 chargeNow, ) = _s().getExtendFunding(loanId, borrower);
+        (, , , uint256 chargeNow, , uint256 mostNow) = _s().getExtendFunding(loanId, borrower);
         assertEq(_rsv(b, borrower), 2 ether, "the repayment took none of it");
-        assertEq(chargeNow, 0, "a closed loan cannot be extended");
+        assertEq(chargeNow + mostNow, 0, "a closed loan cannot be extended");
         uint256 walletBefore = _freeOf(borrower);
         vm.prank(borrower);
         _si().withdrawBorrowingReserve(borrower, b, 0, 2 ether);
@@ -2322,7 +2679,7 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         LibTestPositionNFT.waitOutCooldown(address(diamond), l.borrowerTokenId);
         vm.prank(borrower);
         LibTestPositionNFT.core(address(diamond)).transferFrom(borrower, newHolder, l.borrowerTokenId);
-        (, uint256 forNew, , , ) = _s().getExtendFunding(loanId, newHolder);
+        (, uint256 forNew, , , , ) = _s().getExtendFunding(loanId, newHolder);
         assertEq(forNew, 0, "the new holder has no reserve");
         vm.prank(newHolder);
         vm.expectRevert(
@@ -2344,10 +2701,10 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         l.assetType = LibVaipakam.AssetType.ERC1155;
         l.principalAsset = address(new ERC1155Mock());
         TestMutatorFacet(address(diamond)).setLoan(loanId, l);
-        (address asset, uint256 reserved, uint256 otherFree, uint256 chargeNow, uint256 chargeEnd) =
+        (address asset, uint256 reserved, uint256 otherFree, uint256 chargeNow, uint256 chargeEnd, uint256 most) =
             _s().getExtendFunding(loanId, borrower);
         assertEq(asset, l.principalAsset, "the asset is still stated");
-        assertEq(reserved + otherFree + chargeNow + chargeEnd, 0, "nothing to fund or charge");
+        assertEq(reserved + otherFree + chargeNow + chargeEnd + most, 0, "nothing to fund or charge");
         vm.prank(borrower);
         vm.expectRevert(
             abi.encodeWithSelector(LibBorrowing.BorrowingLoanNotEligible.selector, loanId)
@@ -2446,13 +2803,11 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(who, mockERC20, 0);
     }
 
-    // ─── The extension's direct interest payment to the lender holder ───
+    // ─── A longer term's interest is held for the lender position ───
     //
-    // The extension pays the lender share straight into the lender-token
-    // holder's vault, creating it if needed (every other open-loan lender
-    // payment is held in the stored lender's vault). That is sound only
-    // while the entry checks the holder is unflagged, on the Terms, and
-    // the one who set the lender caps (design ruling 2026-11-19).
+    // The lender share goes into the stored lender's vault, held for the
+    // position until its holder collects it, as every other open-loan lender
+    // payment is. No vault is created for the holder.
 
     function _moveLenderToken(uint256 loanId, address to) internal {
         uint256 tokenId = LoanFacet(address(diamond)).getLoanDetails(loanId).lenderTokenId;
@@ -2490,24 +2845,42 @@ contract T092AutoLifecycleIntegrationTest is SetupTest {
         assertEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder), address(0), "no vault created");
     }
 
-    /// @notice Once the new holder sets its own caps the extension runs, the
-    ///         holder's vault is created, and the lender share arrives there
-    ///         as free balance.
-    function test_extend_newLenderHolderSetsCaps_paidAsFreeBalance() public {
+    /// @notice The new holder's own caps make their vault, never the extension.
+    ///         The term is extended and the lender share waits in the stored
+    ///         lender's vault until they collect it.
+    function test_extend_newLenderHolderSetsCaps_heldForThePosition() public {
         uint256 loanId = _setupExtendableLoan();
         address holder = makeAddr("consentingNewLenderHolder");
         _moveLenderToken(loanId, holder);
         vm.prank(holder);
         _s().setAutoExtendLenderCaps(loanId, true, 0, 1000, uint64(block.timestamp + 400 days));
+        assertNotEq(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder), address(0), "their own step");
+        uint256 lenderFree = _freeOf(lender);
 
         vm.prank(borrower);
         _f().extendLoanInPlace(loanId);
         assertEq(LoanFacet(address(diamond)).getLoanDetails(loanId).durationDays, 30, "extended");
-        assertTrue(VaultFactoryFacet(address(diamond)).getUserVaultAddress(holder) != address(0), "vault created");
-        assertGt(
-            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(holder, mockERC20, 0),
-            0,
-            "the lender share is the holder's free balance"
-        );
+        (, uint256 held,,) = ClaimViewFacet(address(diamond)).getHeldForLender(loanId);
+        assertGt(held, 0, "the lender share is held for the position");
+        assertEq(_freeOf(lender), lenderFree, "never the stored lender's to spend");
+
+        vm.prank(holder);
+        ClaimFacet(address(diamond)).claimHeldForLender(loanId);
+        (, uint256 left,,) = ClaimViewFacet(address(diamond)).getHeldForLender(loanId);
+        assertEq(left, 0, "collected");
+        assertEq(_freeOf(holder), held, "in the holder's own vault");
+    }
+
+    /// @notice An extension made under another schedule keeps the loan's own:
+    ///         the new term's grace is looked up where the loan opened.
+    function test_graceSchedule_extension_keepsTheLoansOwn() public {
+        uint256 loanId = _setupExtendableLoan();
+        LibTestGrace.set(address(diamond), owner, true);
+        vm.prank(borrower);
+        _f().extendLoanInPlace(loanId);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(l.graceSchedule, 0);
+        (,, uint256 due, uint256 end) = LoanClockFacet(address(diamond)).getLoanDeadlines(loanId);
+        assertEq(end, due + LibGraceSchedule.period(l.durationDays, 0));
     }
 }

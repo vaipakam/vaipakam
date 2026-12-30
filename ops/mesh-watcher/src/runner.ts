@@ -16,6 +16,7 @@ import { deliverFindings, verdictOf } from './deliver';
 import { classify, describeFailure } from './errors';
 import {
   EVENT_ALERT_CODES,
+  WATCHED,
   assertEventAbiShape,
   eventCursorWrites,
   eventStartWrites,
@@ -36,6 +37,7 @@ import {
 } from './env';
 import {
   checkHardInvariants,
+  checkSaleVenues,
   fmt,
   lagPairs,
   lagLabels,
@@ -123,11 +125,7 @@ export interface TickSummary {
 }
 
 /** The deployment keys the event pass reads addresses from. */
-const EVENT_CONTRACT_KEYS: readonly WatchedContractId[] = [
-  'sanctionsList',
-  'sanctionsDelistingTimelock',
-  'timelock',
-];
+const EVENT_CONTRACT_KEYS: readonly WatchedContractId[] = WATCHED.map((c) => c.id);
 
 /**
  * Run the event-alert pass on the chain this tick observed.
@@ -263,6 +261,7 @@ export async function runTick(
       config.bucketCoverageToleranceWei,
       config.compositionSlackToleranceWei,
     );
+    findings.push(...checkSaleVenues(obs));
 
     // ── Windowed advisories ──────────────────────────────────────────
     //

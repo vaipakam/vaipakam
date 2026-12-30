@@ -115,7 +115,7 @@ WETHが相手自身のvaultへ戻ります。これでloanはcloseされます�
 **Health Factor**を追跡します。これはcollateral valueとdebtを比較する
 1つの数値です。これが1.0を下回ると、誰でも — そう、通りすがりのbot
 であっても — **Liquidate**をcallできます。Protocolはcollateralを最大
-4つのDEX aggregators（0x、1inch、Uniswap、Balancer）へrouteし、best
+3つのDEX aggregators（0x、1inch、Uniswap）へrouteし、best
 fillを取り、あなたにowed amountを支払い、liquidatorに小さなbonusを
 与え、残りがあればborrowerへ返します。
 
@@ -205,7 +205,8 @@ Feesは2つだけで、どちらも小さいものです。
 - **Loan Initiation Fee** — loanの期間の1日ごとに数えるlending amountの割合で、
   origination時にborrowerが支払います。最初の `{liveValue:lifFirstPeriodDays}` 日は
   `{liveValue:loanInitiationFeeBps}`% を日割りで、その後は1日ごとに年 `{liveValue:lifYearlyBps}`% を日割りで
-  かかります。上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
+  かかります。ただし、期間1年あたり `{liveValue:lifYearlyLimitBps}`%（日割り）を超えることはありません。
+  上の30日・1,000 USDC loanなら `{liveValue:exampleInitiationFee}` USDCです。
 
 どちらのfeeも、vaultにVPFIをholdすることで**最大
 `{liveValue:tier4DiscountBps}`% discount**を受けられます（下記参照）。

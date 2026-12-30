@@ -115,7 +115,7 @@ borrower 자신의 vault로 돌아갑니다. loan은 close됩니다.
 **Health Factor**를 추적합니다. 이는 collateral value와 debt를 비교하는
 하나의 숫자입니다. 이 값이 1.0 아래로 내려가면 누구나 — 정말 누구나,
 지나가던 bot도 — **Liquidate**를 call할 수 있습니다. protocol은
-collateral을 최대 네 개의 DEX aggregators(0x, 1inch, Uniswap, Balancer)로
+collateral을 최대 세 개의 DEX aggregators(0x, 1inch, Uniswap)로
 route하고, best fill을 선택해 당신에게 owed amount를 pay하며, liquidator에게
 작은 bonus를 주고, 남은 금액이 있으면 borrower에게 돌려줍니다.
 
@@ -202,7 +202,7 @@ fees는 두 가지이며, 둘 다 작습니다.
 - **Loan Initiation Fee** — loan 기간의 하루마다 계산되는 lending amount의
   비율이며, origination 시 borrower가 pay합니다. 처음 `{liveValue:lifFirstPeriodDays}`일 동안은
   `{liveValue:loanInitiationFeeBps}`%가 일 단위로, 그 뒤로는 하루마다 연 `{liveValue:lifYearlyBps}`%가
-  일 단위로 적용됩니다. 위의 30일
+  일 단위로 적용됩니다. 기간 1년마다 `{liveValue:lifYearlyLimitBps}`%(일 단위)를 넘지 않습니다. 위의 30일
   1,000 USDC loan에서는 `{liveValue:exampleInitiationFee}` USDC입니다.
 
 두 fee 모두 vault에 VPFI를 hold하면 **최대 `{liveValue:tier4DiscountBps}`%

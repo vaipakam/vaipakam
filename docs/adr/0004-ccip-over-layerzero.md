@@ -68,7 +68,9 @@ the canonical `VPFIToken` is OFT-shaped and paused via its own
 AccessControl path, not the cross-chain guardian. *(Superseded by
 #937: the canonical `VPFIToken` now extends `GuardianPausable` too,
 and `ConfigureCcip._setGuardians` wires its guardian on the canonical
-chain.)* CCT admin = the
+chain. The rate governor now has the same guardian, but no pause: the
+guardian may close one token lane at once, and only the owner opens it.
+`CcipMessenger` can likewise be closed for one network or one channel.)* CCT admin = the
 project's multisig → timelock at mainnet.
 
 ## Consequences

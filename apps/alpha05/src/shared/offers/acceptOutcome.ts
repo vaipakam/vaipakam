@@ -20,6 +20,9 @@ const PRINCIPAL_TO_BORROWER = 14;
 
 export interface OpenedLoan {
   loanId: bigint;
+  /** Who holds the borrower position the loan opened with, as the loan
+   *  states it; null when the log carries none. */
+  borrowerHolder: Hex | null;
   principal: bigint;
   collateralAmount: bigint;
 }
@@ -38,6 +41,7 @@ export function openedLoan(logs: readonly Log[], diamond: Hex, offerId: bigint, 
       loanId?: bigint;
       offerId?: bigint;
       borrower?: Hex;
+      borrowerHolder?: Hex;
       principal?: bigint;
       collateralAmount?: bigint;
     };
@@ -46,6 +50,7 @@ export function openedLoan(logs: readonly Log[], diamond: Hex, offerId: bigint, 
   if (!hit || hit.args.loanId === undefined) return null;
   return {
     loanId: hit.args.loanId,
+    borrowerHolder: hit.args.borrowerHolder ?? null,
     principal: hit.args.principal ?? 0n,
     collateralAmount: hit.args.collateralAmount ?? 0n,
   };
@@ -101,9 +106,8 @@ export function deliverySplit(logs: readonly Log[], diamond: Hex, token: Hex, bo
 }
 
 /** A leg's verdict: done when the measured figure is the expected one,
- *  unknown when it moved by another amount (the logs show something, not
- *  what was expected), not done when nothing moved. */
-export function legVerdict(measured: bigint, expected: bigint): 'done' | 'unknown' | 'not-done' {
-  if (measured === expected) return 'done';
-  return measured === 0n ? 'not-done' : 'unknown';
+ *  unknown when the logs show another amount or no movement at all, since a
+ *  record that is only missing proves nothing. */
+export function legVerdict(measured: bigint, expected: bigint): 'done' | 'unknown' {
+  return measured === expected ? 'done' : 'unknown';
 }

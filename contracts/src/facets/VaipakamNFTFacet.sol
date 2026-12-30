@@ -2,11 +2,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
+import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibPositionNFT, IPositionNFTCore} from "../libraries/LibPositionNFT.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
+import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibPositionMoveVerdict} from "../libraries/LibPositionMoveVerdict.sol";
 import {LibPositionTokenId} from "../libraries/LibPositionTokenId.sol";
 import {VPFIDiscountAccumulatorFacet} from "./VPFIDiscountAccumulatorFacet.sol";
@@ -202,8 +205,11 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         // verdict's read-only predicate did (so never here), and self-heals a
         // stale registry entry on a clean read.
         LibVaipakam.assertPositionMoveNotSanctioned(from, to);
-        _syncTierExclusion(LibPositionNFT._storage().loanIds[tokenId]);
+        uint256 loanId = LibPositionNFT._storage().loanIds[tokenId];
+        _releaseMark(loanId, tokenId, from);
+        _syncTierExclusion(loanId);
         _stampLenderEntry(tokenId, to, true);
+        LibSettingsVersion.markUsed(to); // VLT-751
     }
 
     // ─── #3413 transfer cooldown ─────────────────────────────────────────
@@ -319,6 +325,21 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         LibPositionNFT.requireState(tokenId, expected);
     }
 
+    /// @dev The frozen-payout record of the side this token holds ends
+    ///      with the wallet it names, once that wallet has read clean. A
+    ///      position leaves its holder in two ways only, the token moving or
+    ///      being retired (a sale, a takeover and a handover retire it and
+    ///      mint the next holder's), so both ask here. A sale records the
+    ///      seller's interest first, which still reads the record. An offer's
+    ///      token names no loan and is skipped.
+    function _releaseMark(uint256 loanId, uint256 tokenId, address from) private {
+        if (loanId == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (tokenId == loan.lenderTokenId) LibSanctionedLock.releaseMarkOnMove(s, loanId, true, from);
+        else if (tokenId == loan.borrowerTokenId) LibSanctionedLock.releaseMarkOnMove(s, loanId, false, from);
+    }
+
     /**
      * @dev #2342 — a position changing hands on a TERMINAL loan changes who
      *      its owed VPFI belongs to, so re-derive the loan's fee-tier
@@ -395,6 +416,7 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         es.loanIds[tokenId] = loanId;
         es.isLenderRoles[tokenId] = isLender;
         LibPositionNFT.mint(to, tokenId);
+        LibSettingsVersion.markUsed(to); // VLT-751: a position, or an offer posted
         // #3710 — a loan's token waits from the loan's start like its
         // other side (the principal or the position just moved).
         if (loanId != 0) LibPositionNFT.markTokenValueOut(tokenId);
@@ -449,6 +471,12 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
      *         receipt still renders; a status naming a live position becomes
      *         LoanClosed, and the position summary shows no live figures for
      *         it. Idempotent.
+     *
+     *         A closed loan's two positions end together: retiring one
+     *         side's token retires the other's too once that side has
+     *         nothing left to claim, so a loan that settles leaves no
+     *         position reading as live. A side still owed something keeps
+     *         its token until its own claim.
      */
     function retirePosition(uint256 tokenId) external {
         _enforceAuthorizedCaller();
@@ -488,9 +516,9 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         if (es.retired[tokenId]) return;
         // Only a minted token is retired: an id retired before its mint would
         // be born closed.
-        if (LibPositionNFT.core().holderOf(tokenId) == address(0)) {
-            revert LibPositionNFT.ERC721NonexistentToken(tokenId);
-        }
+        address holder = LibPositionNFT.core().holderOf(tokenId);
+        if (holder == address(0)) revert LibPositionNFT.ERC721NonexistentToken(tokenId);
+        _releaseMark(es.loanIds[tokenId], tokenId, holder);
 
         // #569 — LIEN LIFECYCLE = BORROWER-POSITION-NFT LIFECYCLE.
         // The collateral lien is created when the borrower position NFT is
@@ -541,6 +569,34 @@ contract VaipakamNFTFacet is DiamondReentrancyGuard, DiamondAccessControl {
         _syncTierExclusion(retiredLoanId);
 
         emit PositionRetired(tokenId);
+        _retireFinishedCounterpart(es, retiredLoanId, tokenId);
+    }
+
+    /// @dev The other side of a closed loan, once it is finished: nothing for
+    ///      it to claim, so no claim of its own would ever retire it. Skipped
+    ///      while the loan is open (a handover or a sale retires one side's
+    ///      token and the loan runs on), and for a token the loan no longer
+    ///      names. `_retire` returns at once for a token already retired, so
+    ///      the two sides cannot call each other in a loop.
+    function _retireFinishedCounterpart(LibPositionNFT.ERC721Storage storage es, uint256 loanId, uint256 tokenId)
+        private
+    {
+        if (loanId == 0) return;
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        if (!LibCloseoutFreeze.borrowerClaimableStatus(loan.status)) return;
+        uint256 other;
+        if (tokenId == loan.lenderTokenId) {
+            if (LibCloseoutFreeze.borrowerSideOpen(s, loanId)) return;
+            other = loan.borrowerTokenId;
+        } else if (tokenId == loan.borrowerTokenId) {
+            if (!LibCloseoutFreeze.lenderSideDone(s, loanId, loan)) return;
+            other = loan.lenderTokenId;
+        } else {
+            return;
+        }
+        if (es.retired[other] || LibPositionNFT.core().holderOf(other) == address(0)) return;
+        _retire(other);
     }
 
     // ==================== EIP-2981 Royalties ====================

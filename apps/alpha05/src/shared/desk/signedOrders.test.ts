@@ -19,6 +19,12 @@ const market = { lending: WETH as Hex, collateral: LIQ as Hex, durationDays: 30 
 function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
   return {
     offerType: '0',
+    settingsVersion: '0',
+    maxPriceMoveBps: '0',
+    refCollateralPrice1e18: '0',
+    refPrincipalPrice1e18: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     lendingAsset: WETH,
     amount: '100000000000000000',
     amountMax: '100000000000000000',
@@ -158,29 +164,33 @@ describe('your signed orders, from the offer book', () => {
 describe('where the chain stands', () => {
   it('a spent ceiling, then a cancelled nonce, then the lapse, in that order', () => {
     // The ceiling here is 0.1 (amountMax); a fill or a cancel writes it whole.
-    expect(standingOf(order(), 100000000000000000n, true, 9999)).toBe('used');
-    expect(standingOf(order(), 200000000000000000n, false, 1)).toBe('used');
-    expect(standingOf(order(), 0n, true, 9999)).toBe('nonce-cancelled');
-    expect(standingOf(order(), 0n, false, 2000)).toBe('lapsed');
-    expect(standingOf(order(), 0n, false, 1999)).toBe('open');
+    expect(standingOf(order(), 100000000000000000n, false, true, 9999)).toBe('used');
+    expect(standingOf(order(), 200000000000000000n, false, false, 1)).toBe('used');
+    expect(standingOf(order(), 0n, false, true, 9999)).toBe('nonce-cancelled');
+    expect(standingOf(order(), 0n, false, false, 2000)).toBe('lapsed');
+    expect(standingOf(order(), 0n, false, false, 1999)).toBe('open');
     // A deadline still counts during its own second.
-    expect(standingOf(order({ expiresAt: '0' }), 0n, false, 2000)).toBe('open');
-    expect(standingOf(order({ expiresAt: '0' }), 0n, false, 2001)).toBe('lapsed');
-    expect(standingOf(order(), null, false, 1)).toBe('unread');
+    expect(standingOf(order({ expiresAt: '0' }), 0n, false, false, 2000)).toBe('open');
+    expect(standingOf(order({ expiresAt: '0' }), 0n, false, false, 2001)).toBe('lapsed');
+    expect(standingOf(order(), null, false, false, 1)).toBe('unread');
+    // Cancelled, or taken whole: marked ended, whatever was lent under it.
+    expect(standingOf(order(), 0n, true, false, 1)).toBe('used');
+    expect(standingOf(order(), 1n, true, false, 1)).toBe('used');
+    expect(standingOf(order(), 0n, null, false, 1)).toBe('unread');
     // #3327 — nonce 7 sits below a floor of 8, at the floor it does not.
-    expect(standingOf(order(), 0n, false, 1999, 8n)).toBe('floor-cancelled');
-    expect(standingOf(order(), 0n, false, 1999, 7n)).toBe('open');
-    expect(standingOf(order(), 200000000000000000n, false, 1, 8n)).toBe('used');
+    expect(standingOf(order(), 0n, false, false, 1999, 8n)).toBe('floor-cancelled');
+    expect(standingOf(order(), 0n, false, false, 1999, 7n)).toBe('open');
+    expect(standingOf(order(), 200000000000000000n, false, false, 1, 8n)).toBe('used');
   });
 
   it('a fill below the ceiling leaves the rest fillable, as the matcher allows', () => {
-    expect(standingOf(order(), 1n, false, 1)).toBe('partly-filled');
+    expect(standingOf(order(), 1n, false, false, 1)).toBe('partly-filled');
     // amountMax of zero: the ceiling falls back to amount.
-    expect(standingOf(order({ amountMax: '0' }), 99999999999999999n, false, 1)).toBe('partly-filled');
-    expect(standingOf(order({ amountMax: '0' }), 100000000000000000n, false, 1)).toBe('used');
+    expect(standingOf(order({ amountMax: '0' }), 99999999999999999n, false, false, 1)).toBe('partly-filled');
+    expect(standingOf(order({ amountMax: '0' }), 100000000000000000n, false, false, 1)).toBe('used');
     // A burned nonce or a lapse still stops the rest.
-    expect(standingOf(order(), 1n, true, 1)).toBe('nonce-cancelled');
-    expect(standingOf(order(), 1n, false, 2001)).toBe('lapsed');
+    expect(standingOf(order(), 1n, false, true, 1)).toBe('nonce-cancelled');
+    expect(standingOf(order(), 1n, false, false, 2001)).toBe('lapsed');
     expect(fillable('partly-filled')).toBe(true);
     expect(fillable('used')).toBe(false);
   });
@@ -260,12 +270,12 @@ describe('the on-chain cancel', () => {
     expect(
       measureSignedCancel(review(), [log('SignedOfferCancelled', { orderHash: o.orderHash, signer: ME }, '0x', OTHER as Hex)], DIAMOND, ME as Hex, copy)[0]!
         .status,
-    ).toBe('not-done');
+    ).toBe('unknown');
     const burned = log('SignedOfferNonceBurned', { signer: ME }, encodeAbiParameters([{ type: 'uint256' }], [7n]));
     expect(measureSignedCancel(review({ target: { kind: 'nonce', nonce: '7', orders: [o] } }), [burned], DIAMOND, ME as Hex, copy)).toEqual([
       { status: 'done', label: 'signedCancel.legNonce' },
     ]);
-    expect(measureSignedCancel(review({ target: { kind: 'nonce', nonce: '8', orders: [o] } }), [burned], DIAMOND, ME as Hex, copy)[0]!.status).toBe('not-done');
+    expect(measureSignedCancel(review({ target: { kind: 'nonce', nonce: '8', orders: [o] } }), [burned], DIAMOND, ME as Hex, copy)[0]!.status).toBe('unknown');
   });
 });
 
@@ -324,8 +334,8 @@ describe('cancelling every order signed in this app (#4427)', () => {
       }) as unknown as Log;
     const r = all({ now: '0', next: '9' });
     expect(measureSignedCancel(r, [raised(9n)], DIAMOND, ME as Hex, copy)).toEqual([{ status: 'done', label: 'signedCancel.legAll' }]);
-    expect(measureSignedCancel(r, [raised(8n)], DIAMOND, ME as Hex, copy)[0]!.status).toBe('not-done');
-    expect(measureSignedCancel(r, [raised(9n, OTHER)], DIAMOND, ME as Hex, copy)[0]!.status).toBe('not-done');
+    expect(measureSignedCancel(r, [raised(8n)], DIAMOND, ME as Hex, copy)[0]!.status).toBe('unknown');
+    expect(measureSignedCancel(r, [raised(9n, OTHER)], DIAMOND, ME as Hex, copy)[0]!.status).toBe('unknown');
   });
 });
 

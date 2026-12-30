@@ -6,9 +6,12 @@ import {
   checkContact,
   contactFor,
   CONTACTS_KEY,
+  CONTACTS_MAX,
   contactsStored,
   exportText,
+  contactsReadable,
   parseContacts,
+  startNewContacts,
   previewImport,
   readContacts,
   removeContact,
@@ -104,7 +107,7 @@ describe('the list on this device (#4811)', () => {
     refuseWrites = false;
     addContacts([{ address: OTHER, nickname: 'Ravi' }]);
     expect(contactsStored()).toBe(true);
-    expect(parseContacts(store.get(CONTACTS_KEY) ?? null)).toHaveLength(2);
+    expect(parseContacts(store.get(CONTACTS_KEY)!)?.value).toHaveLength(2);
   });
 
   it('reads another tab’s change again when listening resumes, and never overwrites it', () => {
@@ -124,18 +127,53 @@ describe('the list on this device (#4811)', () => {
     again();
   });
 
-  it('drops malformed stored rows and duplicate addresses', () => {
-    const raw = JSON.stringify([
+  it('sets malformed stored rows aside as stored, and drops duplicate addresses', () => {
+    const rows = [
       { address: FRIEND, nickname: 'Asha', savedAt: 1 },
       { address: FRIEND.toLowerCase(), nickname: 'dup', savedAt: 2 },
       { address: FRIEND.replace('C', 'c'), nickname: 'broken', savedAt: 3 },
       { address: OTHER, nickname: '', savedAt: 4 },
       { address: OTHER, nickname: 'Ravi' },
       null,
-    ]);
-    expect(parseContacts(raw)).toEqual([{ address: FRIEND, nickname: 'Asha', savedAt: 1 }]);
-    expect(parseContacts('not json')).toEqual([]);
-    expect(parseContacts('{}')).toEqual([]);
+    ];
+    expect(parseContacts(JSON.stringify(rows))).toEqual({ value: [{ address: FRIEND, nickname: 'Asha', savedAt: 1 }], aside: rows.slice(2) });
+    // The next change writes them back.
+    store.set(CONTACTS_KEY, JSON.stringify(rows));
+    expect(renameContact(FRIEND, 'Asha K')).toBe(true);
+    expect(JSON.parse(store.get(CONTACTS_KEY)!)).toEqual([{ address: FRIEND, nickname: 'Asha K', savedAt: 1 }, ...rows.slice(2)]);
+  });
+
+  it('keeps the rows past the most it holds', () => {
+    const at = (i: number) => ({ address: getAddress(`0x${(i + 1).toString(16).padStart(40, '0')}`), nickname: `n${i}`, savedAt: 1 });
+    const read = parseContacts(JSON.stringify(Array.from({ length: CONTACTS_MAX + 2 }, (_, i) => at(i))))!;
+    expect(read.value).toHaveLength(CONTACTS_MAX);
+    expect(read.aside).toEqual([at(CONTACTS_MAX), at(CONTACTS_MAX + 1)]);
+  });
+
+  it.each(['not json', '{}', '7'])('never writes over text it cannot read (%s), until a new list is started', (text) => {
+    store.set(CONTACTS_KEY, text);
+    expect(contactsReadable()).toBe(false);
+    expect(addContacts([{ address: FRIEND, nickname: 'Asha' }])).toBe(false);
+    removeContact(FRIEND);
+    renameContact(FRIEND, 'x');
+    expect(store.get(CONTACTS_KEY)).toBe(text);
+    startNewContacts();
+    expect(contactsReadable()).toBe(true);
+    expect(addContacts([{ address: FRIEND, nickname: 'Asha' }])).toBe(true);
+    expect(readContacts()).toHaveLength(1);
+  });
+
+  it('reads a list another tab repaired again, and does not replace it', () => {
+    store.set(CONTACTS_KEY, '{bad');
+    expect(addContacts([{ address: FRIEND, nickname: 'Asha' }])).toBe(false);
+    store.set(CONTACTS_KEY, JSON.stringify([{ address: OTHER, nickname: 'Ravi', savedAt: 6 }]));
+    startNewContacts();
+    expect(readContacts().map((c) => c.nickname)).toEqual(['Ravi']);
+  });
+
+  it('is empty, not unread, when nothing is stored', () => {
+    expect(contactsReadable()).toBe(true);
+    expect(readContacts()).toEqual([]);
   });
 
   it('never makes a network call', () => {

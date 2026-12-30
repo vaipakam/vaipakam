@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {SetupTest} from "./SetupTest.t.sol";
@@ -15,6 +17,9 @@ import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibVpfiRecycle} from "../src/libraries/LibVpfiRecycle.sol";
+import {LibOwnSpend} from "../src/libraries/LibOwnSpend.sol";
+import {LibReadyBalance} from "../src/libraries/LibReadyBalance.sol";
+import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
@@ -140,7 +145,7 @@ contract PerkSpendTest is SetupTest {
         LibTestProtection.enable(address(diamond), buyer, 2 days);
         LibTestProtection.propose(address(diamond), buyer, buyer, nominee);
         vm.warp(block.timestamp + 2 days);
-        LibTestProtection.finalizeReplacement(address(diamond), buyer);
+        LibTestProtection.completeReplacement(address(diamond), buyer);
 
         vm.prank(buyer);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, buyer, buyer));
@@ -427,6 +432,112 @@ contract PerkSpendTest is SetupTest {
         address pauper = makeAddr("pauper");
         vm.prank(pauper);
         vm.expectRevert();
+        _perk().purchasePerk(PERK_TIMED, 1, 1e18, 1 days);
+    }
+
+    // ─── What the vault says is the owner's follows the payment ───
+
+    /// @dev Deposited 50, spent 20: the vault shows 30 as the owner's, and all
+    ///      30 can leave.
+    function testAPerkLowersWhatTheVaultShowsAsTheOwners() public {
+        VaultDepositoryFacet v = VaultDepositoryFacet(address(diamond));
+        _perk().setPerkConfig(PERK_TIMED, 10e18, 1 days);
+        vm.prank(buyer);
+        _perk().purchasePerk(PERK_TIMED, 2, 20e18, 1 days);
+        assertEq(v.getDepositoryHolding(buyer, address(vpfiToken), 0), 30e18, "what is left is what is shown");
+        vm.prank(buyer);
+        v.withdrawFromVault(buyer, uint8(LibVaipakam.AssetType.ERC20), address(vpfiToken), 0, 30e18, buyer, 30e18);
+        assertEq(vpfiToken.balanceOf(buyer), 80e18, "and it can leave");
+    }
+
+    /// @dev A purchase spends the buyer's own money only: VPFI that rests in
+    ///      the vault for somebody else can never pay for it.
+    function testAPerkNeverUsesWhatIsNotTheBuyersOwn() public {
+        address vault = VaultFactoryFacet(address(diamond)).getUserVaultAddress(buyer);
+        vpfiToken.transfer(vault, 30e18);
+        vm.prank(address(diamond));
+        VaultFactoryFacet(address(diamond)).recordVaultDepositERC20(buyer, address(vpfiToken), 30e18);
+
+        _perk().setPerkConfig(PERK_TIMED, 10e18, 1 days);
+        vm.prank(buyer);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOwnSpend.VaultOwnBalanceShort.selector, buyer, address(vpfiToken), 50e18, 60e18)
+        );
+        _perk().purchasePerk(PERK_TIMED, 6, 60e18, 1 days);
+
+        vm.prank(buyer);
+        _perk().purchasePerk(PERK_TIMED, 5, 50e18, 1 days);
+        assertEq(_own(buyer), 0);
+        assertEq(_vaultVpfi(buyer), 30e18, "the rest is untouched");
+    }
+
+    /// @dev A reward paid into the vault is the owner's own, and can buy.
+    function testARewardCanBuyAPerk() public {
+        address earner = makeAddr("earner");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(earner);
+        vpfiToken.transfer(address(diamond), 20e18);
+        vm.prank(address(diamond));
+        VaultFactoryFacet(address(diamond)).vaultCreditFromDiamondERC20(earner, address(vpfiToken), 20e18);
+        _perk().setPerkConfig(PERK_TIMED, 10e18, 1 days);
+        vm.prank(earner);
+        _perk().purchasePerk(PERK_TIMED, 2, 20e18, 1 days);
+        assertEq(_own(earner), 0);
+    }
+
+    // ─── A protected account buys from its Ready balance only ───
+
+    function _own(address who) internal view returns (uint256) {
+        return VaultDepositoryFacet(address(diamond)).getDepositoryHolding(who, address(vpfiToken), 0);
+    }
+
+    function _ready() internal view returns (ReadyBalanceFacet) {
+        return ReadyBalanceFacet(address(diamond));
+    }
+
+    function testProtected_APerkDrawsOnReady_AndNeverOnTheRest() public {
+        _perk().setPerkConfig(PERK_TIMED, 1e18, 1 days);
+        LibTestProtection.enable(address(diamond), buyer, 2 days);
+        vm.prank(buyer);
+        _ready().depositToReady(address(vpfiToken), 40e18); // own 90, Ready 40
+
+        vm.prank(buyer);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibReadyBalance.ReadyBalanceShort.selector, buyer, address(vpfiToken), 40e18, 41e18
+            )
+        );
+        _perk().purchasePerk(PERK_TIMED, 41, 41e18, 1 days);
+        assertEq(_own(buyer), 90e18, "nothing moved");
+
+        vm.prank(buyer);
+        _perk().purchasePerk(PERK_TIMED, 40, 40e18, 1 days);
+        assertEq(_ready().readySpendable(buyer, address(vpfiToken)), 0);
+        assertEq(_own(buyer), 50e18);
+    }
+
+    /// @dev Everything the vault holds is Ready: the whole of it can buy.
+    function testProtected_APerkCanUseTheWholeReadyBalance() public {
+        _perk().setPerkConfig(PERK_TIMED, 1e18, 1 days);
+        LibTestProtection.enable(address(diamond), buyer, 2 days);
+        vm.prank(buyer);
+        _ready().requestReadyTopUp(address(vpfiToken), 50e18);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+        vm.prank(buyer);
+        _perk().purchasePerk(PERK_TIMED, 50, 50e18, 1 days);
+        assertEq(_own(buyer), 0);
+        assertEq(_ready().readySpendable(buyer, address(vpfiToken)), 0);
+    }
+
+    function testLocked_NoPerk() public {
+        _perk().setPerkConfig(PERK_TIMED, 1e18, 1 days);
+        LibTestProtection.enable(address(diamond), buyer, 2 days);
+        vm.prank(buyer);
+        _ready().depositToReady(address(vpfiToken), 40e18);
+        LibTestProtection.lock(address(diamond), buyer, buyer);
+        vm.prank(buyer);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibReadyBalance.ReadyBalanceShort.selector, buyer, address(vpfiToken), 0, 1e18)
+        );
         _perk().purchasePerk(PERK_TIMED, 1, 1e18, 1 days);
     }
 }

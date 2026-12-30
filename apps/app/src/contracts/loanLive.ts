@@ -44,6 +44,10 @@ export interface LoanLive {
    *  position transfer re-stamps them on-chain while the indexer row
    *  still carries the old values. */
   durationDays: bigint;
+  /** The number of the grace schedule this loan recorded when it opened;
+   *  0 is the built-in one. Read its window with
+   *  `readLoanGraceSecondsLive`. */
+  graceSchedule: number;
   /** The interest clock's start, re-stamped by partials. Read via
    *  {@link interestAccrualStartOf}. #3169: there is no remaining-day
    *  counter beside it; the term's end is derived from `startTime` +
@@ -70,6 +74,12 @@ export interface LoanLive {
    *  rather than guessed, because that Diamond still prices the sale under the
    *  retired forfeiture rule. */
   sellerClaimOnSale?: bigint;
+  /** #4977 — the interest the current holder earned that the borrower has
+   *  already paid and that waits in the held balance, after the platform's
+   *  fee. A sale pays it into the seller's vault at once, so it is no part of
+   *  the claim above and does not go to the buyer. Read with the claim, and
+   *  absent whenever it is. */
+  heldInterestOnSale?: bigint;
   /** Timestamp of the block this whole snapshot was read at.
    *
    *  Carried so a caller cannot pair these fields with a `chainNow` from a
@@ -167,12 +177,12 @@ export function lateFeeAt(live: LoanLive, ts: bigint): bigint {
  *  it retires.
  *
  *  It leaves out every sequencer outage, which the contract does not charge
- *  for (#3410, #4404: the fee starts at the due date moved by the total
- *  outage time since it), and uses the default schedule. So it is an UPPER
+ *  for (#3410, #4404: `LoanClockFacet.getLateFeeStart` is when the fee starts
+ *  to run, later by any pause or outage since the due date). So it is an UPPER
  *  bound, never the fee itself: every caller uses it only as one (a funding
  *  margin, a payoff that over-covers, an "up to" disclosure). A surface that
- *  states the late fee as a figure must read the chain's outage total
- *  (`getSequencerOutageBetween`) and show the fee as unknown when it cannot. */
+ *  states the late fee as a figure must read that start from the chain and
+ *  show the fee as unknown when it cannot. */
 export function lateFeeOnPrincipalAt(live: LoanLive, principal: bigint, ts: bigint): bigint {
   const endTime = loanEndTimeOf(live, ts);
   if (ts <= endTime) return 0n;
@@ -224,9 +234,17 @@ export function refinanceWalletPullOf(
   opts: { requestAmount: bigint; lifTerms: LifTerms; termDays: number },
   asOf: bigint,
 ): bigint {
+  return refinanceWalletShareOf(refinancePayoffOf(live, asOf), opts);
+}
+
+/** The wallet's share of a payoff: the payoff less the new loan's net
+ *  principal, whose initiation fee is sized at the REQUEST's own term. */
+export function refinanceWalletShareOf(
+  payoff: bigint,
+  opts: { requestAmount: bigint; lifTerms: LifTerms; termDays: number },
+): bigint {
   const fee = lifFeeOf(opts.requestAmount, opts.lifTerms, opts.termDays);
   const netPrincipal = opts.requestAmount - fee;
-  const payoff = refinancePayoffOf(live, asOf);
   // The contract refuses a net principal above the old lender's due, and
   // the request amount never exceeds the old principal, so this cannot go
   // negative; clamp anyway rather than approve a negative figure.
@@ -275,7 +293,7 @@ export const BASIS_POINTS = 10_000n;
 /** Mirrors LibVaipakam.MIN_OFFER_CANCEL_DELAY — cancels inside this
  *  window revert CancelCooldownActive. Protocol-wide (any offer),
  *  not specific to any one flow. */
-export const CANCEL_COOLDOWN_SECONDS = 300n;
+export const CANCEL_COOLDOWN_SECONDS = 5n;
 
 /** Mirrors LibVaipakam.MIN_SALE_LISTING_SECONDS — a sale listing's
  *  minimum window (1 hour). `_boundListingExpiry` clamps every window
@@ -481,7 +499,7 @@ export async function readLoanLive(
       functionName: 'getInterestLedger',
       args: [BigInt(loanId)],
       blockNumber: at,
-    }) as Promise<readonly [bigint, bigint, bigint, readonly unknown[]]>,
+    }) as Promise<readonly [bigint, bigint, bigint, readonly unknown[], bigint, bigint]>,
     // MANDATORY, like the loan itself (#2808): every deadline on this record
     // is the loan clock's, and a log that could not be read is not "never
     // paused" — treating it so would show an early deadline as current. A
@@ -503,8 +521,14 @@ export async function readLoanLive(
     outageWindow: outageResult.value,
     // A FAILED read is "unknown", never zero (Codex #1801 r8 P2): a seller
     // quote built on it is unavailable, not free.
-    sellerClaimOnSale:
-      ledgerResult.status === 'fulfilled' ? ledgerResult.value[0] : undefined,
+    // What the holder earned, less the part of it the borrower has paid already:
+    // the sale pays that part at once and only the rest becomes the claim.
+    ...(ledgerResult.status === 'fulfilled'
+      ? {
+          sellerClaimOnSale: ledgerResult.value[0] - ledgerResult.value[4],
+          heldInterestOnSale: ledgerResult.value[5],
+        }
+      : {}),
     status: Number(raw.status),
     lender: raw.lender,
     borrower: raw.borrower,
@@ -514,6 +538,7 @@ export async function readLoanLive(
     interestRateBps: raw.interestRateBps,
     startTime: raw.startTime,
     durationDays: raw.durationDays,
+    graceSchedule: Number(raw.graceSchedule),
     interestAccrualStart: raw.interestAccrualStart,
     useFullTermInterest: Boolean(raw.useFullTermInterest),
     allowsPartialRepay: Boolean(raw.allowsPartialRepay),

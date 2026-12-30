@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Abi, AbiEvent, AbiParameter } from 'viem';
-import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_EVENTS_ABI } from './protectedAccountView';
 import { POSITION_NFT_INDEXED_EVENTS } from './positionNft.mjs';
 import { activityActor, actorAttributedKinds } from './activityActor';
 import {
@@ -36,7 +37,7 @@ const EVENTS: Map<string, readonly Param[]> = (() => {
   for (const item of [
     ...(DIAMOND_ABI_VIEM as Abi),
     ...(POSITION_NFT_INDEXED_EVENTS as Abi),
-    ...(VaultProtectionABI as Abi),
+    ...VAULT_PROTECT_EVENTS_ABI,
   ]) {
     if (item.type !== 'event') continue;
     const inputs = (item as AbiEvent).inputs as readonly Param[];

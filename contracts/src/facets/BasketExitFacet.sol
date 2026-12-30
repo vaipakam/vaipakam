@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
+import {LibRepayHealth} from "../libraries/LibRepayHealth.sol";
 import {LibBasketHolderStep} from "../libraries/LibBasketHolderStep.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
@@ -83,6 +85,8 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
     /// @param waitOff  The holder had switched the calm wait off.
     /// @param calm     The calm rule's answer over the legs, the worst read:
     ///                 0 calm, 1 a checkpoint missing, 2 moving.
+    /// @param onePriceSource The run rested on the primary price alone, the
+    ///                 cross-check source's announced silence being open.
     /// @custom:event-category state-change/loan-mutation
     event BasketExitRun(
         uint256 indexed loanId,
@@ -95,12 +99,13 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 need,
         address caller,
         bool waitOff,
-        uint8 calm
+        uint8 calm,
+        bool onePriceSource
     );
 
     /// @dev The exit instruction's number on `StandingInstructionSkipped`,
     ///      `ExitInstructionFacet`'s own.
-    uint8 private constant INSTRUCTION_EXIT = 4;
+    uint8 private constant INSTRUCTION_EXIT = LibStandingInstructions.INSTRUCTION_EXIT;
 
     // ─── Executors (permissionless) ──────────────────────────────────
 
@@ -153,7 +158,8 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
             need,
             msg.sender,
             br.exitLive.actInFastMarket,
-            p.calm
+            p.calm,
+            p.onePriceSource
         );
     }
 
@@ -201,11 +207,12 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
         LibConsolidation.consolidateToHolder(loanId, false, LibConsolidation.Ctx.Tier2CloseOut);
         if (p.refusal.length != 0) _revertWith(p.refusal);
         uint256 need = p.need;
+        uint256 healthBefore = LibRepayHealth.current(loan);
         run.lastReduceAt = uint64(block.timestamp);
         uint256 proceeds =
             LibBasketHolderStep.sell(loanId, need, p.tolerance, LibBasketSale.KIND_EXIT_REDUCE, false, q);
         LibBasketHolderStep.emitSettled(
-            loanId, LibBasketSale.KIND_EXIT_REDUCE, holder, LibBasketHolderStep.settlePartial(loanId, proceeds, p.hf)
+            loanId, LibBasketSale.KIND_EXIT_REDUCE, holder, LibBasketHolderStep.settlePartial(loanId, proceeds, healthBefore)
         );
         (uint256 hfAfter,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         // Measured second check: the booked reduce must reach the target, or
@@ -224,7 +231,8 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
             need,
             msg.sender,
             st.actInFastMarket,
-            p.calm
+            p.calm,
+            p.onePriceSource
         );
     }
 
@@ -234,7 +242,8 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
     ///      single-asset exit: a basket loan, the instruction of `form` in
     ///      force (a waiting change whose time has come is applied first),
     ///      Active and inside its repayment window, an ERC-20 lending asset
-    ///      that is liquid, no live intent commit.
+    ///      that is liquid, and a live order on the collateral gives way or
+    ///      refuses ({LibLiveOrder}).
     function _openForRun(uint256 loanId, uint8 form)
         private
         returns (LibVaipakam.Borrowing storage br, LibVaipakam.Loan storage loan, address holder)
@@ -253,8 +262,8 @@ contract BasketExitFacet is DiamondReentrancyGuard, IVaipakamErrors {
             loan.assetType != LibVaipakam.AssetType.ERC20
                 || loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
         ) revert ExitInstructionFacet.ExitInstructionNotOffered(loanId);
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
         holder = br.owner;
+        LibLiveOrder.makeWay(loanId, LibStandingInstructions.exitStep(form), holder);
     }
 
     /// @dev The holder's own sale's position checks, for the instruction's

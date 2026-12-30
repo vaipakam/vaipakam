@@ -15,7 +15,7 @@ import { scenario, txDeadline } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
 import { accountFor } from '../lib/wallets';
 
-const terms = { principalWeth: '0.5', collateralTliq: '15000', rateBps: 800, days: 30 };
+const terms = { principalWeth: '0.5', collateralTliq: '5000', rateBps: 800, days: 30 };
 // `LibPositionNFT.RouteReason.EarlyWithdrawalSale`.
 const SALE_ROUTE = 2;
 

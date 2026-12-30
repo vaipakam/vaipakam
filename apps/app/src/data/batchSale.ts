@@ -20,6 +20,7 @@ import {
   type SaleListingCtx,
   type SaleListingTerms,
 } from './saleListingPlan';
+import { simulateNamedStep } from '../contracts/settingsVersion';
 
 /** A loan's outcome after the batch. */
 export type SaleBatchOutcome =
@@ -93,14 +94,12 @@ export async function readBackListings(
         if (live.status !== LOAN_STATUS_ACTIVE) return { loanId, kind: 'changed' };
         if ('failure' in mined) return { loanId, kind: 'open', reason: mined.failure };
         try {
-          await ctx.publicClient.simulateContract({
-            account: ctx.holder,
-            address: ctx.diamond,
-            abi: DIAMOND_ABI_VIEM,
-            functionName: 'createLoanSaleOffer',
-            args: boundListingArgs(loanId, terms, bounds, validUntil),
-            blockNumber: block,
-          });
+          await simulateNamedStep(
+            ctx.publicClient,
+            { functionName: 'createLoanSaleOffer', args: boundListingArgs(loanId, terms, bounds, validUntil) },
+            { diamond: ctx.diamond, account: ctx.holder },
+            { blockNumber: block },
+          );
           return { loanId, kind: 'open', reason: copy.batchSale.skippedRetry };
         } catch (err) {
           return { loanId, kind: 'open', reason: submitErrorText(err) };

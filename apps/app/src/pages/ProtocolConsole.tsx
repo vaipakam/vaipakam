@@ -70,9 +70,11 @@ import {
 import {
   CONSOLE_SECTIONS,
   GRACE_DOCUMENTED_DEFAULT_SCHEDULE,
+  readFeeRises,
   readGraceSchedule,
   readNotBefore,
   type ConsoleRow,
+  type FeeRiseRow,
   type GraceScheduleRow,
 } from '../data/protocolConsoleRows';
 import { EVENTLESS_PROTOCOL_KNOBS } from '@vaipakam/lib/protocolKnobs';
@@ -190,8 +192,8 @@ function makeFormatters(locale: string | undefined) {
         return typeof v !== 'boolean' ? '—' : v ? copy.protocolConsole.yes : copy.protocolConsole.no;
       case 'padSize':
         return copy.protocolConsole.padSize(exactDecimal(exactAmountString(BigInt(str), 6)));
-      case 'ethPerVpfi':
-        return copy.protocolConsole.ethPerVpfi(exactDecimal(exactAmountString(BigInt(str), 18)));
+      case 'timesX100':
+        return copy.protocolConsole.timesValue(exactDecimal(exactAmountString(BigInt(str), 2)));
       case 'pause':
         return typeof v !== 'boolean' ? '—' : v ? copy.protocolConsole.paused : copy.protocolConsole.running;
       case 'address':
@@ -234,7 +236,17 @@ function makeFormatters(locale: string | undefined) {
     }
   }
 
-  return { bps, exactDecimal, rowValue, seconds };
+  /** One figure of an announced fee rise, now and once it applies. */
+  function feeRise(r: FeeRiseRow): string {
+    const one = (x: string): string => {
+      if (r.format === 'bps') return bps(x);
+      if (r.format === 'days') return plain(x, ` ${copy.protocolConsole.days}`);
+      return copy.protocolConsole.vpfiValue(exactDecimal(exactAmountString(BigInt(x), VPFI_DECIMALS)));
+    };
+    return copy.protocolConsole.feeRiseValue(one(r.inForce), one(r.announced), dateTime(r.effectiveAt));
+  }
+
+  return { bps, exactDecimal, feeRise, rowValue, seconds };
 }
 
 /** Why the page read the chain instead of the snapshot, in the reader's words. */
@@ -310,7 +322,7 @@ export function ProtocolConsole() {
   // device's. `LanguageRemount` re-keys the tree on a change, so these
   // formatters are rebuilt with it.
   const { i18n } = useTranslation();
-  const { bps, exactDecimal, rowValue, seconds } = makeFormatters(i18n.resolvedLanguage);
+  const { bps, exactDecimal, feeRise, rowValue, seconds } = makeFormatters(i18n.resolvedLanguage);
   // Ticks, so the snapshot age below advances instead of freezing at
   // whenever React last rendered.
   const nowSec = useNowSec();
@@ -537,6 +549,21 @@ export function ProtocolConsole() {
               ))}
             </section>
           ))}
+
+          {/* A fee may be cut at once, but a rise is announced and applies on
+              its date by itself, so every rise that waits is listed. */}
+          <section className="pc-section" aria-labelledby="pc-fee-rises">
+            <h2 id="pc-fee-rises">{copy.protocolConsole.feeRisesHeading}</h2>
+            <p className="pc-row-hint">{copy.protocolConsole.feeRisesNote}</p>
+            {(() => {
+              const rises = readFeeRises(v.waitingFeeRises);
+              if (rises === null) return <Row label={copy.protocolConsole.feeRises} value="—" />;
+              if (rises.length === 0) {
+                return <Row label={copy.protocolConsole.feeRises} value={copy.protocolConsole.feeRisesNone} />;
+              }
+              return rises.map((r) => <Row key={r.id} label={copy.protocolConsole[r.label]} value={feeRise(r)} />);
+            })()}
+          </section>
 
           <section className="pc-section" aria-labelledby="pc-tiers">
             <h2 id="pc-tiers">{copy.protocolConsole.tiersHeading}</h2>

@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {LibNumeraireValue} from "./LibNumeraireValue.sol";
-import {LibEncumbrance} from "./LibEncumbrance.sol";
-import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
-import {LibVaultOutflow} from "./LibVaultOutflow.sol";
+import {LibFeeLevels} from "./LibFeeLevels.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibInitiationFee} from "./LibInitiationFee.sol";
-import {LibFacet} from "./LibFacet.sol";
 import {LibInterestLedger} from "./LibInterestLedger.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {LibPriceRead} from "./LibPriceRead.sol";
-import {VaultFactoryFacet} from "../facets/VaultFactoryFacet.sol";
 import {VPFIDiscountAccumulatorFacet} from "../facets/VPFIDiscountAccumulatorFacet.sol";
 
 /**
@@ -39,22 +33,9 @@ import {VPFIDiscountAccumulatorFacet} from "../facets/VPFIDiscountAccumulatorFac
  *      Tier resolution is a pure VPFI balance check — no Chainlink
  *      dependency — so the tier gate is deterministic and cheap.
  *
- *      On the lender's VPFI-payment path the tier-adjusted yield fee is
- *      paid IN VPFI out of the lender's vault. That conversion uses
- *      Chainlink USD feeds:
- *
- *        normalFeeInAsset      = feeBase × normalFeeBps / BASIS_POINTS
- *        payBps                = BASIS_POINTS − tierDiscountBps
- *        tierFeeInAsset        = normalFeeInAsset × payBps / BASIS_POINTS
- *        tierFeeUSD            = tierFeeInAsset × price(feeAsset)
- *        tierFeeWei            = tierFeeUSD × 1e(ethDecimals) / price(ETH)
- *        vpfiRequired          = tierFeeWei × 1e18 / weiPerVpfi
- *
- *      Every Chainlink or config input can be unavailable (no feed, stale
- *      feed, unregistered asset, missing ETH reference, zero rate). On any
- *      failure the quote returns `(false, 0, 0)` and the mutating path
- *      falls back silently to the normal non-discounted fee — this matches
- *      the spec's silent-fallback rule.
+ *      The lender's discount lowers the interest fee in the asset the fee
+ *      is taken in ({directReductionYieldFee}); no VPFI moves for it and no
+ *      price is read.
  *
  *      Library functions execute in the caller facet's context under the
  *      diamond's `delegatecall`, so `address(this)` resolves to the diamond.
@@ -64,9 +45,9 @@ library LibVPFIDiscount {
 
     /**
      * @notice Resolve the VPFI discount tier for a given vault balance.
-     * @dev `view`, not `pure`: tier thresholds are now admin-configurable
-     *      through {ConfigFacet} and resolved via
-     *      {LibVaipakam.cfgVpfiTierThresholds}. Defaults (100 / 1k / 5k /
+     * @dev `view`, not `pure`: the tier table is admin-configurable
+     *      through {FeeLevelsFacet} and resolved via
+     *      {LibFeeLevels.tierThresholds}. Defaults (100 / 1k / 5k /
      *      20k) apply when no override is set. The T3/T4 split remains
      *      strict: exactly the T4 threshold is T3, not T4.
      * @param vaultBal The user's vault VPFI balance (18 decimals).
@@ -74,7 +55,7 @@ library LibVPFIDiscount {
      */
     function tierOf(uint256 vaultBal) internal view returns (uint8 tier) {
         (uint256 t1, uint256 t2, uint256 t3, uint256 t4Excl) =
-            LibVaipakam.cfgVpfiTierThresholds();
+            LibFeeLevels.tierThresholds();
         if (vaultBal > t4Excl) return 4;
         if (vaultBal >= t3) return 3;
         if (vaultBal >= t2) return 2;
@@ -85,7 +66,7 @@ library LibVPFIDiscount {
     /**
      * @notice Discount BPS for a given tier. T0 is 0 (no discount).
      * @dev `view`, not `pure`: discount BPS are admin-configurable via
-     *      {ConfigFacet}. Defaults (10% / 15% / 20% / 24%) apply until
+     *      {FeeLevelsFacet}. Defaults (10% / 15% / 20% / 24%) apply until
      *      an override is set; the setter enforces monotonicity across
      *      tiers so a higher-balance user can never receive a smaller
      *      discount than a lower-balance one.
@@ -93,7 +74,7 @@ library LibVPFIDiscount {
      * @return bps Discount applied to the NORMAL fee (e.g. 1000 = 10% off).
      */
     function discountBpsForTier(uint8 tier) internal view returns (uint256 bps) {
-        return LibVaipakam.cfgVpfiTierDiscountBps(tier);
+        return LibFeeLevels.tierDiscountBps(tier);
     }
 
     /**
@@ -281,12 +262,8 @@ library LibVPFIDiscount {
         address user
     ) private view returns (uint8 effTier, uint16 effBps) {
         // Sub 1.C round-1 P2 #3: a mirror with a valid cached
-        // entry but no local `vpfiToken` set would otherwise resolve
-        // a discount whose VPFI-payment path then reaches
-        // `IERC20(vpfi).balanceOf(...)` with `vpfi == address(0)` and
-        // reverts instead of taking the documented silent fallback.
-        // Treat unconfigured VPFI as "no discount available on this
-        // chain" upfront.
+        // entry but no local `vpfiToken` set gives no discount: a
+        // chain without VPFI has nothing to hold.
         if (s.vpfiToken == address(0)) return (0, 0);
         LibVaipakam.CachedTier storage cache = s.userTierCache[user];
         if (cache.effectiveTier == 0) return (0, 0);
@@ -385,8 +362,7 @@ library LibVPFIDiscount {
      *         settlement: the consent-gated hold-tier discount plus the +10%
      *         Full-tariff bump, capped at the uniform 50% ceiling. This is the
      *         `d = min(d_hold + d_tariff, 5000)` of formula §F2, and it is what
-     *         both yield-fee delivery paths ({quoteYieldFee} VPFI-payment and
-     *         {directReductionYieldFee} peg-unset) charge against.
+     *         {directReductionYieldFee} lowers the fee by.
      *
      * @dev Unlike {lenderHoldTierDiscountBps} — a pure hold-tier primitive
      *      that assumes the caller already verified consent — this wrapper
@@ -405,23 +381,20 @@ library LibVPFIDiscount {
      */
     function _effectiveYieldFeeDiscountBps(
         LibVaipakam.Loan storage loan,
-        address lender,
-        bool includeHold
+        address lender
     ) private view returns (uint256 d) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // d_hold — the VPFI-contingent hold-tier slice, gated on the lender's
-        // platform VPFI-discount consent (§F2). `includeHold` is false when the
-        // caller is delivering the peg-set fallback, where the hold slice is
-        // VPFI-payment-authoritative and only the paid tariff slice survives.
+        // platform VPFI-discount consent (§F2).
         // #1383 — `lender` is the settling party (current holder on the
         // non-consolidated secondary paths), so the consent + hold tier both
         // key on the party actually being paid, never a stale `loan.lender`.
-        if (includeHold && s.vpfiDiscountConsent[lender]) {
+        if (s.vpfiDiscountConsent[lender]) {
             d = lenderHoldTierDiscountBps(loan, lender);
         }
         // d_tariff — +10% PAID Full own-side bump (the lender absorbed `C*` at
         // origination, #1347). Not contingent on holding VPFI or on the hold
-        // consent, so it is the slice the peg-set fallback still honors.
+        // consent.
         if (
             s.feeEntitlementByLoanId[loan.id].lenderMode ==
             LibVaipakam.FeeEntitlementMode.Full
@@ -557,243 +530,25 @@ library LibVPFIDiscount {
             LibVaipakam.BASIS_POINTS;
     }
 
-    // ─── Quotes (view) ───────────────────────────────────────────────────────
+    // ─── The lender's interest fee ───────────────────────────────────────────
 
     /**
-     * @notice Quote the VPFI required for the lender yield-fee discount on
-     *         a given interest amount, from the lender's EFFECTIVE tier at
-     *         the settlement moment.
-     *
-     *         The previous text here said the opposite — "the TIME-WEIGHTED
-     *         average across the loan's lifetime — NOT the lender's tier at
-     *         the settlement moment" — and illustrated it with a lender who
-     *         held tier 1 for 29 of 30 days, jumped to tier 4, and "sees a
-     *         fractional discount". T-087 Sub 1.B removed that averaging;
-     *         there is no per-loan window and no fractional result. The
-     *         example was doubly misleading because the gaming vector it
-     *         described IS still defeated — by the effective tier's own
-     *         derivation (min staked duration, then a clamp to the lowest
-     *         tier over the stake's history) rather than by any per-loan
-     *         average. Under the real rule that lender is held at tier 1,
-     *         not somewhere between: a minimum is not a proportion.
-     *
-     *         A record refresh is NOT a prerequisite of this read. The
-     *         record is refreshed where the tier balance is written (#1820),
-     *         so the day history is written when a balance actually moves;
-     *         the read then extends the last written day forward. Settlement deliberately does
-     *         not roll up — see {effectiveTierAndBps}, which cites
-     *         `PrecloseFacet`'s EIP-170 budget as the reason.
-     *
-     * @param loan           The loan the yield fee is settling against.
-     * @param interestAmount The lender's pre-split interest in principal-
-     *                       asset wei.
-     * @return canQuote      True iff a non-zero discount is available.
-     * @return vpfiRequired  VPFI (18 dec) the lender must hold in vault
-     *                       to take the discount.
-     * @return effBps        The effective discount BPS at this moment (0
-     *                       when canQuote=false). Renamed from `avgBps`,
-     *                       which claimed an average over the loan that
-     *                       T-087 Sub 1.B removed. (#1981 r3 self-audit: an
-     *                       earlier revision kept the old name and gave the
-     *                       reason that "several call sites bind" it. Both
-     *                       halves were false — there is ONE caller, it
-     *                       destructures positionally and discards this
-     *                       value, and a Solidity named return cannot be
-     *                       bound by name at a call site at all. Asserting
-     *                       a constraint to justify not doing the work is
-     *                       the same defect this PR is about.)
-     */
-    function quoteYieldFee(
-        LibVaipakam.Loan storage loan,
-        address lender,
-        uint256 interestAmount
-    )
-        internal
-        view
-        returns (bool canQuote, uint256 vpfiRequired, uint256 effBps)
-    {
-        if (interestAmount == 0 || lender == address(0)) return (false, 0, 0);
-
-        // #1354 (Codex r1 P2) — the VPFI-PAYMENT delivery DEBITS the settling
-        // `lender`'s vault, so it requires that party's own platform consent.
-        // Settlement resolves `lender` to the CURRENT position-NFT holder
-        // (consolidated into `loan.lender` on the primary paths, passed
-        // explicitly on the non-consolidated secondary paths, #1383), so
-        // without this gate an unsolicited transfer of a Full-stamped lender
-        // position could spend the (non-consenting) recipient's VPFI. A Full
-        // lender WITHOUT consent still receives the +10% bump — but only through
-        // the no-token-move direct-reduction path ({directReductionYieldFee}),
-        // never a vault debit. No-op for the pre-existing hold path (callers
-        // only reached here with consent).
-        if (!LibVaipakam.storageSlot().vpfiDiscountConsent[lender]) {
-            return (false, 0, 0);
-        }
-
-        // #1354 §F2 — total discount `min(d_hold + d_tariff, 5000)`: the
-        // (consent-verified above) hold slice PLUS the +10% Full-tariff bump.
-        effBps = _effectiveYieldFeeDiscountBps(loan, lender, true);
-        if (effBps == 0) return (false, 0, 0);
-
-        // #957 (#921 item 6) — size the yield-fee VPFI requirement against the
-        // loan's snapshotted treasury BPS so the discount matches the treasury
-        // cut `splitTreasury` will actually charge at settlement.
-        uint256 normalFee = (interestAmount *
-            LibVaipakam.effectiveTreasuryFeeBps(loan)) / LibVaipakam.BASIS_POINTS;
-        uint256 payBps = LibVaipakam.BASIS_POINTS - effBps;
-        uint256 tierFee = (normalFee * payBps) / LibVaipakam.BASIS_POINTS;
-
-        // #1383 (Codex #1389 P2) — price against the asset the fee is actually
-        // DENOMINATED in. For an NFT rental `loan.principalAsset` is the rented
-        // NFT contract, not an ERC-20: quoting against it would read decimals /
-        // ask the oracle for a price on an NFT, fall back, and silently deny
-        // every rental lender the VPFI-payment discount. Rentals settle in
-        // `loan.prepayAsset` (the daily-fee ERC-20) on every rental fee site —
-        // periodic daily deduction, `repayPartial`, preclose direct + the
-        // obligation-transfer catch-up. The no-token-move direct-reduction path
-        // is pure BPS math and was never affected.
-        address feeAsset = loan.assetType == LibVaipakam.AssetType.ERC20
-            ? loan.principalAsset
-            : loan.prepayAsset;
-        (bool ok, uint256 vpfi) = _feeAssetWeiToVpfi(feeAsset, tierFee);
-        if (!ok) return (false, 0, 0);
-        return (true, vpfi, effBps);
-    }
-
-    // ─── Apply (mutating) ────────────────────────────────────────────────────
-
-    /**
-     * @notice Attempt to pay the lender's hold-tier Yield-Fee discount
-     *         in VPFI out of the lender's vault into the treasury.
-     *
-     * @dev On success, the lender keeps 100% of `interestAmount` in the
-     *      lending asset (no full-rate treasury haircut) and the
-     *      discounted treasury share is satisfied entirely
-     *      in VPFI from the lender's vault. Silent fallback on any
-     *      failure — quote unavailable, vault underfunded, oracle gap,
-     *      zero-duration loan.
-     *
-     *      Caller must have verified `s.vpfiDiscountConsent[lender]`
-     *      before invoking; consent is platform-level, not loan-level.
-     *
-     *      Ordering invariant, corrected #1981 r3 — it is
-     *      QUOTE, then MUTATE, then ROLL UP. This block said the
-     *      opposite ("performs the lender's discount rollup BEFORE
-     *      computing the quote"), which is the pre-T-087 order. The
-     *      quote is a read of the lender's effective tier and does not
-     *      roll up; the rollup happens only AFTER the vault debit
-     *      succeeds, stamped at the post-mutation balance — the same
-     *      shape as the rollups in {LibNotificationFee} and
-     *      {LibConsolidation}.
-     *
-     *      The direction matters: a rollup before the quote would put
-     *      the lifecycle / mirror-broadcast path in front of a
-     *      read-only fee resolution, which is the failure the T-087
-     *      note on {effectiveTierAndBps} records.
-     *
-     *      Read-only callers that need the quote should not invoke this
-     *      mutating entrypoint; they can call {quoteYieldFee} or
-     *      {lenderHoldTierDiscountBps} directly. (The retired advice to
-     *      "read the per-loan snapshot + user accumulator themselves"
-     *      named the anchors, which nothing writes any more.)
-     *
-     * @param loan           Live loan storage slot the yield fee is
-     *                       settling against. Provides the principal
-     *                       asset, the lender address and the loan id
-     *                       (which keys the Full-tariff stamp). It
-     *                       supplies NO discount input: the "per-loan
-     *                       snapshot that anchors the time-weighted
-     *                       window" this line described until #1981 r4
-     *                       is `lenderDiscountAccAtInit`, which nothing
-     *                       writes and nothing reads.
-     * @param interestAmount Pre-split interest, in the wei of the asset the fee
-     *                       is DENOMINATED in — `loan.principalAsset` for ERC-20
-     *                       loans, `loan.prepayAsset` for NFT rentals — that the
-     *                       yield fee is computed against.
-     * @return applied       True iff VPFI was successfully deducted.
-     * @return vpfiDeducted  VPFI moved from lender vault to treasury.
-     */
-    function tryApplyYieldFee(
-        LibVaipakam.Loan storage loan,
-        address lender,
-        uint256 interestAmount
-    ) internal returns (bool applied, uint256 vpfiDeducted) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        address vpfi = s.vpfiToken;
-        address lenderVault = s.userVaipakamVaults[lender];
-        if (lenderVault == address(0) || vpfi == address(0)) return (false, 0);
-
-        uint256 vaultBal = IERC20(vpfi).balanceOf(lenderVault);
-        uint256 prevTracked = LibVaipakam.trackedHolding(lender, vpfi, 0);
-
-        // Quote from the lender's EFFECTIVE tier, read live. This
-        // comment asserted the exact opposite until #1981 — "the
-        // time-weighted avg discount for the window, not a live tier
-        // lookup" — and named "the loan's init snapshot", which is
-        // `lenderDiscountAccAtInit`: a slot nothing writes. Sixth site
-        // of the same inverted claim, and the first found as an inline
-        // comment rather than NatSpec.
-        (bool canQuote, uint256 vpfiRequired, ) = quoteYieldFee(loan, lender, interestAmount);
-        if (!canQuote) return (false, 0);
-        if (vaultBal < vpfiRequired) return (false, 0);
-        // #1354 (Codex r3 P2) — require TRACKED coverage, not just the raw
-        // vault balance. Since the Full tariff bump can make `quoteYieldFee`
-        // return a positive `vpfiRequired` for a lender with little/no
-        // protocol-tracked VPFI, unsolicited VPFI dust sent directly to the
-        // vault could satisfy the raw `vaultBal` check above while
-        // `prevTracked < vpfiRequired`, and the withdraw would then fail on
-        // the tracked counter. Bail to the no-token-move direct-reduction
-        // fallback here, before any call.
-        if (prevTracked < vpfiRequired) return (false, 0);
-
-        // #569 / #3205 part 2 — VPFI pledged as loan collateral is not free,
-        // and the vault outflow would refuse it. Decide that HERE, from the
-        // same free-balance rule the outflow applies, and take the
-        // direct-reduction fallback (no token moves) when the VPFI is not
-        // free. Once it is free the payment goes through the treasury class
-        // and FAILS CLOSED: no spec line lets a discount failure pass silently
-        // (the brief's rule), and with the known refusal pre-checked a
-        // failure here is a real fault, not a fallback.
-        {
-            uint256 tracked = prevTracked < vaultBal ? prevTracked : vaultBal;
-            if (LibEncumbrance.freeBalance(lender, vpfi, 0, tracked) < vpfiRequired) return (false, 0);
-        }
-        (uint256 arrived, address treasury) =
-            LibVaultOutflow.toTreasury(lender, vpfi, vpfiRequired, loan.id, OutflowReason.FEE);
-        LibFacet.recordTreasuryAccrual(vpfi, arrived, treasury);
-        return (true, vpfiRequired);
-    }
-
-    /**
-     * @notice E-1 (#1203) — direct-reduction delivery of the lender yield-fee
-     *         discount when no VPFI price source is configured.
-     *
-     * @dev The hold-tier discount (`effectiveTierAndBps` of `loan.lender`) is
-     *      delivered as a REDUCTION of the lending-asset treasury fee instead
-     *      of a VPFI vault payment, so vaulted VPFI carries day-one fee utility
-     *      without the price peg being set. No token moves — the caller simply
-     *      keeps `reduction` on the lender side and hands treasury the smaller
-     *      remainder (`lenderShare += reduction; treasuryShare -= reduction`).
-     *
-     *      Returns the lending-asset amount to move from treasury to the
-     *      lender. What it carries depends on the peg (see the body): peg-unset
-     *      → the whole `min(d_hold + d_tariff, 5000)`; peg-set → only the paid
-     *      `d_tariff` Full slice (the hold slice is VPFI-payment-authoritative
-     *      when the peg is set). Returns `0` when the resulting slice is
-     *      tier-0 / non-Full zero, or the fee is zero.
-     *
-     *      Consent handling (#1354): the hold slice is consent-gated INSIDE
-     *      {_effectiveYieldFeeDiscountBps}, so a lender with no
-     *      `vpfiDiscountConsent` contributes `d_hold = 0`. The call sites guard
-     *      the whole attempt on {lenderYieldFeeEligible} (`consent OR lenderMode
-     *      == Full`), and the VPFI-DEBIT path ({quoteYieldFee}) additionally
-     *      requires consent — so a Full lender without consent, or a consenting
-     *      Full lender who lacked free VPFI, always still receives the +10%
-     *      here without any vault debit.
-     *
-     * @param loan             Live loan the yield fee settles against.
-     * @param treasuryShareFull The full (undiscounted) lending-asset treasury
-     *                          share for this settlement.
-     * @return reduction        Lending-asset amount to shift treasury → lender.
+     * @notice By how much a settlement's treasury fee is lowered for the
+     *         lender: `treasuryShareFull` times the lender's discount, in the
+     *         asset the fee is taken in. No token moves for it. The caller
+     *         leaves `reduction` with the lender and hands the treasury the
+     *         rest.
+     * @dev    {_effectiveYieldFeeDiscountBps} is the whole discount: the
+     *         hold-tier part, which needs the lender's consent, and the paid
+     *         Full tariff's part, which does not. This is the only way the
+     *         discount is given: it was also payable in VPFI from the
+     *         lender's vault until that way was removed (owner decision
+     *         2026-12-26).
+     * @param  loan              The loan being settled.
+     * @param  lender            The party being paid (the current holder).
+     * @param  treasuryShareFull The undiscounted treasury fee.
+     * @return reduction         What moves from the treasury's part to the
+     *                           lender's. Zero without a discount.
      */
     function directReductionYieldFee(
         LibVaipakam.Loan storage loan,
@@ -801,258 +556,52 @@ library LibVPFIDiscount {
         uint256 treasuryShareFull
     ) internal view returns (uint256 reduction) {
         if (treasuryShareFull == 0) return 0;
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // This helper is only ever reached as the FALLBACK after the
-        // VPFI-payment attempt ({tryApplyYieldFee}) did NOT apply, so delivering
-        // here can never double-pay. What it delivers depends on the peg:
-        //
-        //  - Peg UNSET (Phase-1 launch posture, §F2): direct-reduction is the
-        //    SOLE delivery, so it carries the whole discount — the consent-gated
-        //    hold slice PLUS the +10% Full-tariff bump.
-        //  - Peg SET: the VPFI-contingent HOLD slice is delivered only by the
-        //    authoritative VPFI-payment path (holding VPFI is the peg-set
-        //    model), so this fallback drops it. But the +10% Full-tariff slice
-        //    is a PAID entitlement (the lender already paid `C*`), NOT contingent
-        //    on holding VPFI, so it MUST still be honored here whenever
-        //    VPFI-payment couldn't run — whether because the lender has no
-        //    consent (#1354 Codex r1 P2) OR because a consenting Full lender
-        //    lacked enough free VPFI to pay the discounted fee (#1354 Codex r2
-        //    P2). Otherwise a Full lender would be WORSE off for consenting.
-        //
-        // Keyed on the config fields directly (not `canQuote`, which is also
-        // false on a transient oracle gap even when the peg IS set).
-        bool pegSet = s.vpfiDiscountWeiPerVpfi != 0 &&
-            s.vpfiDiscountEthPriceAsset != address(0);
-        // Peg-unset → whole discount (hold + tariff); peg-set → tariff slice
-        // only (the hold slice is VPFI-payment-authoritative when the peg is
-        // set — see the body comment above). `includeHold = !pegSet`.
-        uint256 effBps = _effectiveYieldFeeDiscountBps(loan, lender, !pegSet);
-        if (effBps == 0) return 0;
+        uint256 effBps = _effectiveYieldFeeDiscountBps(loan, lender);
         reduction = (treasuryShareFull * effBps) / LibVaipakam.BASIS_POINTS;
     }
 
     /**
-     * @notice #1383 (M2 PR-6 follow-up) — resolve the lender yield-fee discount
-     *         for ONE settlement in a single call: the whole
-     *         {lenderYieldFeeEligible} guard followed by the
-     *         VPFI-payment-then-direct-reduction fallback, returning the deltas
-     *         the caller folds into its settlement plan.
+     * @notice The lender's interest fee for ONE settlement: how much of the
+     *         treasury's part the lender keeps, and what is left for the
+     *         treasury. `lenderExtra + treasuryRemaining == treasuryShare`
+     *         always.
+     * @dev    #1383: settlement paths reach this through one running copy,
+     *         {VPFIDiscountFacet.resolveLenderYieldFeeFor}, by
+     *         {LibLenderYieldFeeHost.resolve}.
      *
-     * @dev Behaviour-identical to the block that was duplicated across the four
-     *      primary lender-yield settlement facets (repay, preclose direct,
-     *      refinance, auto-lifecycle) — this is the single source of that
-     *      delivery logic. Being an `internal` library function it is INLINED
-     *      into each caller, so it does not by itself shrink facet bytecode; the
-     *      EIP-170 headroom that lets the size-constrained SECONDARY settlement
-     *      paths (swap-to-repay, partial repay, preclose Option 2b/3, periodic
-     *      interest) adopt it comes from wrapping THIS helper behind a
-     *      diamond-internal host facet (#1383 part B) that they reach via a
-     *      single `crossFacetCallReturn`, keeping the delivery logic in one
-     *      facet's code.
+     *         `lender` is the party being paid, the CURRENT holder of the
+     *         lender position: consent and the hold tier are read for that
+     *         wallet. The Full tariff's part belongs to the loan, so it
+     *         applies to whoever holds the position.
      *
-     *      The caller applies the returned deltas as:
-     *          if (lenderExtra > 0) {
-     *              lenderShare   += lenderExtra;      // lending-asset
-     *              treasuryShare  = treasuryRemaining;
-     *          }
-     *      and, when `vpfiDeducted > 0`, emits the passthrough
-     *      `emitYieldFeeDiscountApplied` analytics event.
-     *
-     *      Delivery, mirroring the pre-existing inline logic:
-     *        - VPFI-payment ({tryApplyYieldFee}) succeeded → the entire treasury
-     *          cut was paid in VPFI from the lender's vault, so the lender keeps
-     *          100% of the fee in the lending asset: `lenderExtra ==
-     *          treasuryShare`, `treasuryRemaining == 0`, `vpfiDeducted > 0`.
-     *        - Otherwise the E-1 ({directReductionYieldFee}) fallback shifts the
-     *          discounted slice `r` treasury → lender: `lenderExtra == r`,
-     *          `treasuryRemaining == treasuryShare - r`, `vpfiDeducted == 0`.
-     *        - Ineligible / zero fee / zero resolved discount → the no-op
-     *          `(0, treasuryShare, 0)`.
-     *
-     *      Eligibility keys on `loan.lender` and `feeEntitlementByLoanId[loan.id]`
-     *      (see {lenderYieldFeeEligible}); a caller whose lender-NFT may have
-     *      been transferred without consolidating `loan.lender` must consolidate
-     *      to the current holder BEFORE calling so the consent check and any
-     *      VPFI vault debit hit the party actually being paid.
-     *
-     *      DARK until #1347 stamps a `Full` lender: with no consent and no Full
-     *      stamp this is a strict no-op for every current loan.
-     *
-     * @param loan             Live loan the yield fee settles against.
-     * @param interestForQuote Pre-split interest (+ late fee) the VPFI quote is
-     *                         sized against, in the wei of the asset the fee is
-     *                         DENOMINATED in (`loan.principalAsset` for ERC-20
-     *                         loans, `loan.prepayAsset` for NFT rentals).
-     * @param treasuryShare    The full (undiscounted) lending-asset treasury
-     *                         share for this settlement.
-     * @return lenderExtra       Lending-asset amount to add to the lender share.
-     * @return treasuryRemaining Lending-asset treasury share to actually transfer.
-     * @return vpfiDeducted      VPFI moved lender-vault → treasury (0 on the
-     *                           direct-reduction path).
-     */
-    function resolveLenderYieldFee(
-        LibVaipakam.Loan storage loan,
-        uint256 interestForQuote,
-        uint256 treasuryShare
-    )
-        internal
-        returns (uint256 lenderExtra, uint256 treasuryRemaining, uint256 vpfiDeducted)
-    {
-        // #1383 — the consolidated primary paths settle for `loan.lender`
-        // (re-anchored to the current holder before this call). The
-        // non-consolidated secondary paths call {resolveLenderYieldFeeFor}
-        // directly with the current position-NFT holder.
-        return resolveLenderYieldFeeFor(loan, loan.lender, interestForQuote, treasuryShare);
-    }
-
-    /**
-     * @notice #1383 — {resolveLenderYieldFee} settling for an EXPLICIT lender
-     *         address (the current position-NFT holder on the non-consolidated
-     *         secondary settlement paths, where `loan.lender` may be stale).
-     *
-     * @dev Identical delivery to {resolveLenderYieldFee}, but the consent read
-     *      and any VPFI vault debit key on `lender` rather than `loan.lender`.
-     *      The Full `+10%` tariff slice is loan-scoped (keyed on `loan.id`), so
-     *      it applies to whoever currently holds the position; the hold slice is
-     *      an INSTANT tier read on `lender`, so the current holder's own tier is
-     *      the correct "as of now" hold discount. See {resolveLenderYieldFee}
-     *      for the returned-delta contract.
-     *
-     * @param loan             Live loan the yield fee settles against.
-     * @param lender           The party being paid + charged (current holder).
-     * @param interestForQuote Pre-split interest (+ late fee) the VPFI quote is
-     *                         sized against.
-     * @param treasuryShare    The full (undiscounted) lending-asset treasury
-     *                         share for this settlement.
+     *         #1209: open seller claims take their part of this interest
+     *         first, and each pays the loan's own fee on it. `lender` is not
+     *         paid that interest, so their discount does not price it; the
+     *         sellers' part of the fee stays with the treasury in full.
+     * @param  loan          The loan being settled.
+     * @param  lender        The party being paid.
+     * @param  interest      The interest (and late fee) the fee was cut from,
+     *                       before the split.
+     * @param  treasuryShare The undiscounted treasury fee.
+     * @return lenderExtra       What is added to the lender's part.
+     * @return treasuryRemaining What the treasury is paid.
      */
     function resolveLenderYieldFeeFor(
         LibVaipakam.Loan storage loan,
         address lender,
-        uint256 interestForQuote,
+        uint256 interest,
         uint256 treasuryShare
-    )
-        internal
-        returns (uint256 lenderExtra, uint256 treasuryRemaining, uint256 vpfiDeducted)
-    {
+    ) internal view returns (uint256 lenderExtra, uint256 treasuryRemaining) {
         if (treasuryShare == 0 || !lenderYieldFeeEligible(loan, lender)) {
-            return (0, treasuryShare, 0);
+            return (0, treasuryShare);
         }
-        // #1209 — the open seller claims take their part of this interest
-        // first, and each pays the loan's own fee on it: `lender` is not paid
-        // that interest, so their discount does not price it and their VPFI
-        // does not pay its fee. The discount resolves on the holder's part
-        // only; the sellers' part of the fee stays with the treasury.
-        uint256 sellers = LibInterestLedger.sellersPart(
-            LibVaipakam.storageSlot(), loan.id, interestForQuote
-        );
+        uint256 sellers = LibInterestLedger.sellersPart(LibVaipakam.storageSlot(), loan.id, interest);
+        uint256 holderFee = treasuryShare;
         if (sellers != 0) {
-            if (sellers == interestForQuote) return (0, treasuryShare, 0);
-            uint256 holderInterest = interestForQuote - sellers;
-            uint256 holderFee = (treasuryShare * holderInterest) / interestForQuote;
-            (lenderExtra, treasuryRemaining, vpfiDeducted) =
-                _resolveYieldFeeOn(loan, lender, holderInterest, holderFee);
-            treasuryRemaining += treasuryShare - holderFee;
-            return (lenderExtra, treasuryRemaining, vpfiDeducted);
+            if (sellers == interest) return (0, treasuryShare);
+            holderFee = (treasuryShare * (interest - sellers)) / interest;
         }
-        return _resolveYieldFeeOn(loan, lender, interestForQuote, treasuryShare);
-    }
-
-    /// @dev The delivery {resolveLenderYieldFeeFor} runs on the interest
-    ///      `lender` is paid and its share of the treasury fee.
-    function _resolveYieldFeeOn(
-        LibVaipakam.Loan storage loan,
-        address lender,
-        uint256 interestForQuote,
-        uint256 treasuryShare
-    )
-        private
-        returns (uint256 lenderExtra, uint256 treasuryRemaining, uint256 vpfiDeducted)
-    {
-        if (treasuryShare == 0) return (0, 0, 0);
-        // VPFI-payment delivery (peg set + consent + tracked coverage): the
-        // treasury cut is satisfied in VPFI from the lender's vault and the
-        // lender keeps the whole fee in the lending asset.
-        (bool applied, uint256 deducted) = tryApplyYieldFee(loan, lender, interestForQuote);
-        if (applied) {
-            return (treasuryShare, 0, deducted);
-        }
-        // E-1 (#1203) fallback — no VPFI move: shift the resolved discount slice
-        // from the lending-asset treasury fee to the lender.
-        uint256 r = directReductionYieldFee(loan, lender, treasuryShare);
-        if (r > 0) {
-            return (r, treasuryShare - r, 0);
-        }
-        return (0, treasuryShare, 0);
-    }
-
-    // ─── Internals ───────────────────────────────────────────────────────────
-
-    /// @dev Shared conversion: fee expressed in `feeAsset` wei → VPFI (18 dec)
-    ///      via the configured Chainlink feeds and the fixed ETH→VPFI rate.
-    ///      Returns `(false, 0)` on any missing oracle / config input,
-    ///      malformed ERC-20 decimals, or a zero intermediate result.
-    ///      Never reverts.
-    /// @param feeAsset            ERC-20 the fee is denominated in.
-    /// @param feeAmountInAssetWei Fee amount in `feeAsset` wei (native decimals).
-    /// @return canQuote           True iff all oracle / config inputs resolved.
-    /// @return vpfiRequired       VPFI (18 dec) equivalent of the fee.
-    function _feeAssetWeiToVpfi(
-        address feeAsset,
-        uint256 feeAmountInAssetWei
-    ) private view returns (bool canQuote, uint256 vpfiRequired) {
-        if (feeAsset == address(0) || feeAmountInAssetWei == 0) return (false, 0);
-
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 weiPerVpfi = s.vpfiDiscountWeiPerVpfi;
-        address ethRefAsset = s.vpfiDiscountEthPriceAsset;
-        if (weiPerVpfi == 0 || ethRefAsset == address(0)) return (false, 0);
-        if (s.vpfiToken == address(0)) return (false, 0);
-
-        uint256 lendPrice;
-        uint8 lendFeedDec;
-        {
-            bool priced;
-            (priced, lendPrice, lendFeedDec) = LibPriceRead.tryAssetPrice(feeAsset);
-            if (!priced) return (false, 0);
-        }
-
-        uint256 ethPrice;
-        uint8 ethFeedDec;
-        {
-            bool priced;
-            (priced, ethPrice, ethFeedDec) = LibPriceRead.tryAssetPrice(ethRefAsset);
-            if (!priced) return (false, 0);
-        }
-
-        if (lendPrice == 0 || ethPrice == 0) return (false, 0);
-
-        uint8 lendTokenDec = _safeTokenDecimals(feeAsset);
-        uint8 ethTokenDec = _safeTokenDecimals(ethRefAsset);
-        if (lendTokenDec == 0 || ethTokenDec == 0) return (false, 0);
-
-        uint256 feeUsd1e18 = (feeAmountInAssetWei * lendPrice * 1e18) /
-            (10 ** lendFeedDec) /
-            (10 ** lendTokenDec);
-        if (feeUsd1e18 == 0) return (false, 0);
-
-        uint256 feeWei = (feeUsd1e18 *
-            (10 ** ethTokenDec) *
-            (10 ** ethFeedDec)) /
-            (ethPrice * 1e18);
-        if (feeWei == 0) return (false, 0);
-
-        vpfiRequired = (feeWei * 1e18) / weiPerVpfi;
-        canQuote = vpfiRequired > 0;
-    }
-
-    /// @dev `decimals()` on a malformed ERC-20 can revert, return 0 or
-    ///      answer a word no decimals can be (#4497): treat each as "can't
-    ///      quote" by returning 0. Read through the one rule
-    ///      ({LibNumeraireValue.tryTokenDecimals}), never a typed decode.
-    /// @param token ERC-20 to inspect.
-    /// @return dec  Token decimals, or 0 when they cannot be read.
-    function _safeTokenDecimals(address token) private view returns (uint8 dec) {
-        (bool ok, uint8 d) = LibNumeraireValue.tryTokenDecimals(token);
-        return ok ? d : 0;
+        lenderExtra = directReductionYieldFee(loan, lender, holderFee);
+        treasuryRemaining = treasuryShare - lenderExtra;
     }
 }

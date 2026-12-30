@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Abi } from 'viem';
 import { useConfig } from 'wagmi';
@@ -9,7 +10,7 @@ import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { positionNftForDiamond, readLiveHolderOrNull } from '../positions/positionNft';
 import type { TokenMetaMap } from '../reads/tokens';
 import { sendWrite } from '../tx/send';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
@@ -32,8 +33,8 @@ const RECEIVER_ERRORS: Record<ReceiverProblem, CopyKey> = {
 };
 
 /** The store key a give keeps its state under: one per loan. */
-export function giveKey(loanId: bigint): string {
-  return `position.give.${loanId.toString()}`;
+export function giveKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.give', scope, loanId);
 }
 
 interface GiveLoanProps {
@@ -52,7 +53,8 @@ interface GiveLoanProps {
 export function GiveLoanCard({ loanId, chain, own, meta }: GiveLoanProps) {
   const { text } = useCopy();
   const [open, setOpen] = useState(false);
-  const [receiver, setReceiver] = useStoredValue<Hex>(`${giveKey(loanId)}:receiver`);
+  const flowScope = useFlowScope();
+  const [receiver, setReceiver] = useStoredValue<Hex>(`${giveKey(flowScope, loanId)}:receiver`);
   return (
     <section className="home-section position-give" aria-labelledby="position-give" data-testid="give-loan-card">
       <h2 id="position-give">{text('give.cardTitle')}</h2>
@@ -129,7 +131,8 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = giveKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = giveKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<GiveReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
@@ -157,7 +160,7 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
     measure: async (receipt, at): Promise<LegOutcome[]> => {
       if (!review) return [];
       const label = format('give.legMoved', { id: loanId.toString() });
-      if (!giftTransferred(receipt.logs, nft, account, review.receiver, review.tokenId)) return [{ status: 'not-done', label, reason: text('give.notMoved') }];
+      if (!giftTransferred(receipt.logs, nft, account, review.receiver, review.tokenId)) return [missing(label, text('give.notMoved'))];
       const legs: LegOutcome[] = [{ status: 'done', label }];
       // A fact read after the gift, never a condition of it: a token the
       // receiver already passed on is said, and a read that fails adds
@@ -197,12 +200,15 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
     tx,
   });
 
-  const reviewOpened = useRef(false);
+  /** What the review was opened for: the loan, the receiver, and the wallet
+   *  and network it was read under. */
+  const openedFor = useRef<string | null>(null);
+  const subject = `${loanId.toString()}:${receiver}:${identity}`;
   useEffect(() => {
     const open = tx.phase.kind === 'idle' || tx.phase.kind === 'review';
     if (!open) return;
-    if (tx.phase.kind === 'idle' && !reviewOpened.current) {
-      reviewOpened.current = true;
+    if (tx.phase.kind === 'idle' && openedFor.current !== subject) {
+      openedFor.current = subject;
       tx.review();
     }
     if (review === null || review.loanId !== loanId || review.receiver !== receiver || review.identity !== identity) {
@@ -223,9 +229,9 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
         live = false;
       };
     }
-    // Opened once per loan and receiver; the tracker and the stored review carry the rest.
+    // Opened once per loan, receiver, wallet and network; the tracker and the stored review carry the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loanId, receiver]);
+  }, [loanId, receiver, identity]);
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
@@ -268,7 +274,7 @@ function GiveLoanFlow({ loanId, chain, own, meta, receiver, onClose }: GiveLoanP
   const close = () => {
     setReview(null);
     setStep(null);
-    reviewOpened.current = false;
+    openedFor.current = null;
     onClose();
   };
 

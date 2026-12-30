@@ -36,7 +36,7 @@ import {
   readLoanLive,
   type LoanLive,
 } from "../contracts/loanLive";
-import { swapToRepayOrderState } from "./partialWithdraw";
+import { ORDER_STEP, swapToRepayOrderState } from "./partialWithdraw";
 import { offerTermNow } from "../lib/dueBy";
 
 /** LibVaipakam.OfferType.Lender. */
@@ -181,6 +181,8 @@ export async function readOffsetReviewLive(
       publicClient: client,
       diamondAddress,
       loanId: BigInt(loanId),
+      step: ORDER_STEP.offsetUsed,
+      by: poster,
     }),
   ]);
   return {

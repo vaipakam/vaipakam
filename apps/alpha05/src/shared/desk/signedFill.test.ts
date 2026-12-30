@@ -19,6 +19,12 @@ const HASH = `0x${'cd'.repeat(32)}` as Hex;
 function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
   return {
     offerType: '0',
+    settingsVersion: '0',
+    maxPriceMoveBps: '0',
+    refCollateralPrice1e18: '0',
+    refPrincipalPrice1e18: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     lendingAsset: WETH,
     amount: '100',
     amountMax: '0',
@@ -86,6 +92,7 @@ describe('the offer a signed order’s fill writes', () => {
       riskTermsHash: HASH,
       nonce: 1n,
       deadline: 2n,
+      settingsVersion: 0n,
       illiquidLending: false,
       illiquidCollateral: false,
     };
@@ -101,7 +108,7 @@ describe('what a fill did, from its own log', () => {
     ({
       address: at,
       topics: encodeEventTopics({ abi: SIGNED_OFFER, eventName: 'SignedOfferFilled', args: { orderHash, signer: MAKER, acceptor: TAKER } }),
-      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [41n, 9n]),
+      data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }], [41n, 9n, 100n]),
     }) as unknown as Log;
   it('finds the offer and the loan the fill of this order wrote', () => {
     expect(signedFillFrom([filled(HASH)], DIAMOND, HASH)).toEqual({ offerId: 41n, loanId: 9n });

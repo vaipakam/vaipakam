@@ -87,8 +87,12 @@ export type DetailAction =
    *  anyone may cancel it (what it holds goes back to its holder). */
   | { kind: 'clear-dead' }
   | { kind: 'connect' }
-  /** An NFT loan or an offset: not taken in this app yet. */
-  | { kind: 'elsewhere'; why: 'nft' | 'offset' }
+  /** An NFT loan, a basket, a collection offer or an offset: not taken in
+   *  this app yet. */
+  | { kind: 'elsewhere'; why: 'nft' | 'offset' | 'basket' | 'collection' }
+  /** What the offer's collateral is could not be read, so nothing is
+   *  offered until it is. */
+  | { kind: 'collateral-unread' }
   /** Nothing to do: the offer ended. */
   | { kind: 'none' };
 
@@ -107,6 +111,12 @@ export function detailAction(d: Extract<OfferDetail, { kind: 'offer' }>, viewer:
     if (viewer === null) return { kind: 'connect' };
     return o.offerType === OFFER_TYPE_LENDER ? { kind: 'rent' } : { kind: 'take-request' };
   }
-  if (o.collateralAssetType !== ASSET_ERC20) return { kind: 'elsewhere', why: 'nft' };
+  if (o.collateralKind === 'unread') return { kind: 'collateral-unread' };
+  // A listed basket loan is bought here (its own review reads the loan's
+  // assets); an offer to open a basket loan is not taken here yet.
+  if (o.collateralKind === 'basket') {
+    if (d.purpose !== 'loan-sale') return { kind: 'elsewhere', why: 'basket' };
+  } else if (o.collateralKind === 'collection') return { kind: 'elsewhere', why: 'collection' };
+  else if (o.collateralAssetType !== ASSET_ERC20) return { kind: 'elsewhere', why: 'nft' };
   return viewer === null ? { kind: 'connect' } : { kind: 'accept' };
 }

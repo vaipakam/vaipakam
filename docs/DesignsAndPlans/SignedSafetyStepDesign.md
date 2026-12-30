@@ -6,7 +6,8 @@ vault). The card #4201 states the product rule. This document fixes the two
 things the builders asked for: the contract surface, and how a signed message
 reaches the relayer. Sections 3 and 4 were amended on 2026-12-22, after the
 vault-paid repayment (#4211) and the allowed claim (#4736) were built. The
-ruling and its reasons are on #4973.
+ruling and its reasons are on #4973. The two payout messages of sections 3.3 and
+3.4 were added on 2026-12-26.
 
 ## 1. What already exists
 
@@ -49,7 +50,7 @@ sent it.
 ### 3.1 Host
 
 One new facet, `SafetyStepFacet`, and one library, `LibSafetyStep` (the
-domain, the three type hashes, the digest, the nonce and deadline checks, the
+domain, the type hashes, the digest, the nonce and deadline checks, the
 signature check). The facet has no room problem of its own and keeps the
 typed-signature code out of `RepayFacet`, `AddCollateralFacet` and
 `ClaimFacet`, which sit near the size limit.
@@ -62,12 +63,14 @@ address, computed fresh on each call as the signed-offer domain is. A separate
 name is used so a wallet shows the user what kind of message this is, and so
 no safety message can ever be read as an offer or the reverse.
 
-### 3.3 The three messages
+### 3.3 The messages
 
 ```
 SafetyRepay(address signer,uint256 loanId,address asset,uint256 principalAmount,uint256 maxTotal,uint256 nonce,uint256 deadline)
 SafetyAddCollateral(address signer,uint256 loanId,address asset,uint256 amount,uint256 nonce,uint256 deadline)
 SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 transferCount,uint256 nonce,uint256 deadline)
+SafetyCosignPayout(address signer,address account,uint256 payoutId,uint8 kind,address asset,uint256 tokenId,uint256 maxAmount,address recipient,uint256 nonce,uint256 deadline)
+SafetyCancelPayout(address signer,address account,uint256 payoutId,uint256 nonce,uint256 deadline)
 ```
 
 - `SafetyRepay`: `principalAmount` zero means repay the loan in full;
@@ -88,6 +91,13 @@ SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 transferCount,uint2
   X" cannot run against a loan in another asset. On a top-up of a basket loan
   it is one of the basket's assets, and the step is the ordinary basket top-up
   of that asset, with that step's own refusals.
+- `SafetyCosignPayout`: a co-signature of one waiting payout. A signer sees only
+  this message, so it states the whole payment: whose payout, which one, the
+  kind of asset, the token, the token id, the recipient, and the most that may
+  still be waiting. The entry refuses when any of them differs, or when more
+  waits. A payout that was released in part has less waiting, so it passes.
+- `SafetyCancelPayout`: a cancel of one waiting payout. It moves nothing out of
+  the vault, so whose payout and which one are enough.
 - Amounts are full width. No field is a percentage or a price.
 
 ### 3.4 The entries
@@ -96,9 +106,11 @@ SafetyClaim(address signer,uint256 loanId,uint8 side,uint256 transferCount,uint2
 runSafetyRepay(SafetyRepay calldata m, bytes calldata signature)
 runSafetyAddCollateral(SafetyAddCollateral calldata m, bytes calldata signature)
 runSafetyClaim(SafetyClaim calldata m, bytes calldata signature)
+runSafetyCosignPayout(SafetyCosignPayout calldata m, bytes calldata signature)
+runSafetyCancelPayout(SafetyCancelPayout calldata m, bytes calldata signature)
 ```
 
-Three entries, one per message. None has a caller gate. Each does, in this
+Five entries, one per message. None has a caller gate. Each does, in this
 order:
 
 1. deadline: refuse when `block.timestamp > m.deadline`;
@@ -117,8 +129,10 @@ order:
 | Repay | the holder of the borrower position, whose own vault holds the collateral (VLT-156) |
 | Add collateral | the holder of the borrower position; the step first moves the collateral to its vault where it can, as today (VLT-158) |
 | Claim | the holder's manager, which is the holder itself unless the account was replaced (VLT-036, VLT-185) |
+| Co-sign a payout | one of the account's signers, never the payout's own recipient (VLT-181) |
+| Cancel a payout | the account's manager or one of its signers (VLT-512) |
 
-**The entries for a named party.** Two are new. Each is callable only by the
+**The entries for a named party.** Four are new. Each is callable only by the
 Diamond itself, takes the acting party as an argument and shares its body with
 the open entry, so no check is written twice.
 
@@ -130,11 +144,15 @@ the open entry, so no check is written twice.
   takes the place of the caller in every check, the spend and the events.
 - The claim uses the body `runClaim` uses. The message check stands in the
   place of `runClaim`'s allowance check.
+- On `VaultPayoutFacet`, a co-signature and a cancel for a named signer
+  (`cosignPayoutFor`, `cancelPayoutFor`). Each shares its rule with the signer's
+  own call, so every condition is asked of the signer: who may do it, that the
+  payout still waits, and that a co-signer is not on the sanctions list.
 
 **The guard.** The repay entry does not hold the Diamond's reentrancy guard,
 because the repayment takes it itself. Its nonce is marked used first, and the
-signature check is a static call. The top-up and the claim entries hold it, and
-the entries they call do not take it again.
+signature check is a static call. The other entries hold it, and the
+entries they call do not take it again.
 
 **The acting party.** The wait on a position token after its holder's own move
 follows the caller of the guarded step. In a signed step that caller is the
@@ -155,7 +173,10 @@ Pause, the per-asset pause, the sanctions rule and the refusals for a live
 intent commit or refinance request are whatever the ordinary route applies,
 and apply to the signer. The sender of a repayment or a top-up is not screened:
 it moves nothing, receives nothing and is named in no record but the event. The
-sender of a claim is screened as `runClaim` screens its caller.
+sender of a claim is screened as `runClaim` screens its caller. The sender of a
+payout step is not screened either: it picks nothing and receives nothing. A
+cancel works during a pause and for a signer who is on the sanctions list, as
+the signer's own cancel does, because it moves nothing out of the vault.
 
 ### 3.5 Nonce
 
@@ -174,8 +195,8 @@ signed-offer map, so an offer nonce and a safety nonce never collide.
 ### 3.6 Reads
 
 - `safetyStepDomainSeparator() returns (bytes32)`.
-- `hashSafetyRepay`, `hashSafetyAddCollateral`, `hashSafetyClaim`: the digest
-  the wallet signs, for the app's and the relayer's own check.
+- `hashSafetyRepay`, `hashSafetyAddCollateral`, `hashSafetyClaim`,
+  `hashSafetyCosignPayout`, `hashSafetyCancelPayout`: the digest the wallet signs, for the app's and the relayer's own check.
 - `previewSafetyRepay(m)`, `previewSafetyAddCollateral(m)`,
   `previewSafetyClaim(m)`: whether the step would run now and, if not, the
   first refusal as the encoded error, without a signature. The relayer still
@@ -196,11 +217,16 @@ Each error says why and carries the values:
 - `SafetyStepAssetMismatch(address expected, address signed)`
 - `SafetyStepAboveCeiling(uint256 needed, uint256 maxTotal)`
 - `SafetyStepPositionMoved(uint256 loanId, uint8 side, uint256 signedCount, uint256 countNow)`
+- `SafetyStepPayoutDiffers(uint256 payoutId, address account, uint8 kind, address asset, uint256 tokenId, address recipient)`:
+  what the waiting payout is
+- `SafetyStepPayoutAboveMost(uint256 payoutId, uint256 waiting, uint256 most)`
 
 Everything else is the ordinary route's own error, passed through.
 
 One event states the one new fact, that a signed step ran and who sent it:
-`SafetyStepRun(address indexed signer, uint256 indexed loanId, uint8 kind, uint256 nonce, address submitter)`.
+`SafetyStepRun(address indexed signer, uint256 indexed loanId, uint8 kind, uint256 nonce, address submitter)`,
+or for a payout step
+`SafetyPayoutStepRun(address indexed signer, address indexed account, uint256 indexed payoutId, uint8 kind, uint256 nonce, address submitter)`.
 The repayment, the top-up or the claim emit their ordinary events as they do
 today. `SafetyStepNonceCancelled(address indexed signer, uint256 nonce)` for a
 cancel.
@@ -242,6 +268,14 @@ them. The storage-layout golden file is rewritten with the change.
   signed by a former holder is refused. A claim also carries the token's
   transfer count, so one signed before the token moved is refused even after the
   same holder takes it back.
+- **A co-signature used for another payout.** The message states the account, the
+  payout, the asset and the recipient, and the entry compares each with what is
+  waiting. A payout with more waiting than the signer approved is refused.
+- **A signer removed since signing.** The signer is read at submission, so the
+  message of a removed signer does nothing. A signature that is still valid and
+  no longer wanted is voided with `cancelSafetyStepNonce`, also in a pause.
+- **Someone holding back a cancel.** Whoever is asked to send a cancel may not
+  send it. The signer can always send its own, and any other wallet may too.
 - **A contract wallet that changes its answer.** The checker asks at
   submission. A wallet that stops approving the digest stops the step.
 
@@ -261,7 +295,8 @@ Ruling: the agent Worker takes the message; the relayer never serves HTTP.
   fails is marked with the reason, which the app can read back.
 - **The relayer's limits and spend ledger are private to it.** They live
   outside the shared database, so no other Worker can raise a limit or erase a
-  spend. It writes a display copy (balance, today's spend, the limits) to the
+  spend. It carries the repayment, the top-up and the claim, and refuses the two
+  payout messages by name. It writes a display copy (balance, today's spend, the limits) to the
   shared database for the status route.
 - **GET on the agent** shows that display copy and the relayer's address.
 - **The queue is not the only way in.** The entries are open, so the app

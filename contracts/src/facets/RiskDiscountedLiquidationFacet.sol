@@ -12,7 +12,7 @@ import {LibEntitlement} from "../libraries/LibEntitlement.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
-import {LibDelivery} from "../libraries/LibDelivery.sol";
+import {LibBuyerPayment} from "../libraries/LibBuyerPayment.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -20,7 +20,8 @@ import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibDiscountedLiquidation} from "../libraries/LibDiscountedLiquidation.sol";
-import {LibInternalMatchPriority} from "../libraries/LibInternalMatchPriority.sol";
+import {ILiquidationForm} from "../interfaces/ILiquidationForm.sol";
+import {LibLiquidationForm} from "../libraries/LibLiquidationForm.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -39,8 +40,7 @@ import {SettlementLegFacet} from "./SettlementLegFacet.sol";
  * @notice The **discounted** HF liquidation route — the liquidator pays the
  *         whole debt and receives the collateral at a per-tier discount
  *         (`docs/DesignsAndPlans/FlashLoanLiquidationPath.md`). Sibling of
- *         {RiskFacet.triggerLiquidation} (single-route sale),
- *         {RiskFacet.triggerPartialLiquidation} (partial sale) and
+ *         {RiskFacet.triggerLiquidation} (single-route sale) and
  *         {RiskSplitLiquidationFacet.triggerLiquidationSplit} (split sale).
  * @dev    Part of the Diamond Standard (EIP-2535). Reentrancy-guarded,
  *         pausable. Carved out of {RiskFacet} as a structural move: RiskFacet
@@ -113,6 +113,10 @@ contract RiskDiscountedLiquidationFacet is
     ///         depth-tiered-LTV kill-switch.
     error DiscountPathDisabled();
 
+    /// @notice A part sale can bring loan `loanId` back, so it is not closed:
+    ///         `RiskFacet.triggerLiquidation` sells that part.
+    error PartSaleCanBringLoanBack(uint256 loanId);
+
     /// @notice The loan's collateral asset wasn't tier-classified when the
     ///         loan started (its stamped tier is 0: the collateral was
     ///         illiquid, or thinner than every tier). The discount
@@ -134,6 +138,19 @@ contract RiskDiscountedLiquidationFacet is
     ///         {RiskFacet.triggerLiquidation} which has its own oracle-stale
     ///         fallback to a claim-time settlement.
     error OracleStaleForDiscount(address principalAsset, address collateralAsset);
+
+    /// @notice The debt when the liquidation ran is above the most its caller
+    ///         agreed to pay. Nothing moved.
+    /// @param debt    What the liquidation would have charged.
+    /// @param maxDebt The caller's limit.
+    error DiscountedDebtAboveLimit(uint256 debt, uint256 maxDebt);
+
+    /// @notice The collateral the liquidation would hand over is below the
+    ///         least its caller agreed to take. Nothing moved.
+    /// @param seized        What the liquidation would have debited from the
+    ///                      pledge.
+    /// @param minCollateral The caller's limit.
+    error DiscountedCollateralBelowLimit(uint256 seized, uint256 minCollateral);
 
     /**
      * @notice Liquidator-buys-at-discount path — Phase 8 of
@@ -230,17 +247,19 @@ contract RiskDiscountedLiquidationFacet is
      *         collateral elsewhere moves it on itself, as the flash-loan
      *         liquidator does.
      *
-     *         Note on the second `bytes` parameter: reserved for a
-     *         future post-seizure callback (named `extraData` in the
-     *         design doc). Ignored in v1; callers using flash-loans
-     *         should structure the unwind around the
-     *         `triggerLiquidationDiscounted` call (e.g. inside their
-     *         `executeOperation` flash-loan callback) rather than
-     *         relying on a protocol-side callback.
+     * @param  maxDebt   The most the caller pays, in the principal asset's
+     *                   units. The debt grows every second, so a figure
+     *                   previewed before the block needs a little room.
+     * @param  minCollateral The least collateral the caller takes for it. A
+     *                   price move before inclusion that sizes a smaller
+     *                   seizure is refused. It bounds what the pledge is
+     *                   debited: for a collateral token that delivers less
+     *                   than it sends, the caller checks what arrived.
      */
     function triggerLiquidationDiscounted(
         uint256 loanId,
-        bytes calldata /* extraData reserved for v2 */
+        uint256 maxDebt,
+        uint256 minCollateral
     ) external nonReentrant whenNotPaused {
         // T-090 v1.1 (#389) §5.8 layer 2 — see `RiskFacet.triggerLiquidation`.
         // Inline storage pre-check so this entry point stays callable on
@@ -291,13 +310,11 @@ contract RiskDiscountedLiquidationFacet is
         // HF gate — identical to atomic path. Discount-path doesn't
         // relax the threshold; it changes WHO bears swap risk, not
         // WHEN liquidation becomes available.
-        uint256 hf = RiskFacet(address(this)).calculateHealthFactor(loanId);
-        if (hf >= LibVaipakam.HF_SCALE) revert HealthFactorNotLow();
-
-        // #2734 — the discounted route seizes collateral for an outside
-        // liquidator, so it defers to an internal match inside the priority
-        // window like every other external route. It does not auto-dispatch.
-        LibInternalMatchPriority.requireOutside(loanId, loan);
+        ILiquidationForm.Verdict memory v = LibLiquidationForm.read(loanId);
+        if (v.healthFactor >= LibVaipakam.HF_SCALE) revert HealthFactorNotLow();
+        // This route closes a loan, so it waits while a part sale can bring
+        // the loan back.
+        if (v.form == ILiquidationForm.Form.BringBack) revert PartSaleCanBringLoanBack(loanId);
 
         // #658 — discounted liquidation is a both-side close-out (lender debt +
         // borrower surplus); consolidate transferred sides to current holders
@@ -313,31 +330,58 @@ contract RiskDiscountedLiquidationFacet is
         (uint8 tier, uint16 discountBps) = LibDiscountedLiquidation.discountFor(loan);
         if (tier == 0) revert UntierableCollateral(LibLoanCollateral.asset(loan));
 
-        _settleDiscountedLiquidation(loanId, loan, msg.sender, tier, discountBps);
+        _settleDiscountedLiquidation(
+            loanId, loan, msg.sender, tier, discountBps, _size(loan, discountBps, maxDebt, minCollateral)
+        );
+    }
+
+    /// @dev What one discounted liquidation charges and hands over.
+    struct Sized {
+        uint256 debt;
+        uint256 collateral;
+    }
+
+    /**
+     * @dev Size the liquidation by the rule its preview reads
+     *      ({LibDiscountedLiquidation}, #2697) and hold it to the caller's
+     *      limits, before anything moves. A missing price fails with
+     *      `OracleStaleForDiscount`; a distrusted price reverts with its
+     *      read's own divergence error (#666). Availability is the `priced`
+     *      flag, never a zero result (#1281 item 027).
+     */
+    function _size(LibVaipakam.Loan storage loan, uint16 discountBps, uint256 maxDebt, uint256 minCollateral)
+        private
+        view
+        returns (Sized memory z)
+    {
+        z.debt = LibDiscountedLiquidation.debt(loan);
+        if (z.debt > maxDebt) revert DiscountedDebtAboveLimit(z.debt, maxDebt);
+        bool priced;
+        (priced, z.collateral) = LibDiscountedLiquidation.seizure(loan, z.debt, discountBps);
+        if (!priced) revert OracleStaleForDiscount(loan.principalAsset, LibLoanCollateral.asset(loan));
+        if (z.collateral < minCollateral) revert DiscountedCollateralBelowLimit(z.collateral, minCollateral);
     }
 
     /**
      * @dev Settlement leg of {triggerLiquidationDiscounted}, split out
      *      to keep the entry-point under the local-variable limit
-     *      under viaIR. Computes debt, pulls principal from
-     *      msg.sender, computes the per-tier seizure size, routes
-     *      principal to lender + treasury, withdraws seized collateral
-     *      to `recipient`, transitions the loan, and emits the
-     *      terminal event. Reverts if oracle quorum is unavailable for
-     *      either leg.
+     *      under viaIR. Pulls the debt {_size} fixed from msg.sender,
+     *      routes it to lender + treasury, withdraws the seized
+     *      collateral to `recipient`, transitions the loan, and emits
+     *      the terminal event.
      */
     function _settleDiscountedLiquidation(
         uint256 loanId,
         LibVaipakam.Loan storage loan,
         address recipient,
         uint8 tier,
-        uint16 discountBps
+        uint16 discountBps,
+        Sized memory sized
     ) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
-        // Debt — same shape as atomic path, by the rule the preview reads
-        // ({LibDiscountedLiquidation.debt}, #2697).
-        uint256 totalDebt = LibDiscountedLiquidation.debt(loan);
+        uint256 totalDebt = sized.debt;
+        uint256 collateralSeized = sized.collateral;
         uint256 interestPortion = totalDebt - loan.principal;
         // #1832 — terminal seam of the lifetime interest counter.
         LibMetricsHooks.onInterestPaid(loan, interestPortion);
@@ -352,20 +396,10 @@ contract RiskDiscountedLiquidationFacet is
         // #2440 — the debt is forwarded to the lender at `totalDebt`, so it must
         // have arrived in full; a short arrival is refused by name rather than
         // made up from tokens the Diamond holds for others.
-        LibDelivery.pullExact(loan.principalAsset, msg.sender, address(this), totalDebt);
+        // The payment leaves the record the vault policy reads when the
+        // collateral goes to the buyer.
+        LibBuyerPayment.take(loanId, loan.principalAsset, msg.sender, totalDebt);
 
-        // Seizure at oracle-priced debt-plus-discount value, by the rule the
-        // preview reads ({LibDiscountedLiquidation.seizure}, #2697). A missing
-        // price is reported as unpriced (no revert on stale) so this fails
-        // with a precise `OracleStaleForDiscount` rather than a generic
-        // oracle-feed error; a distrusted price reverts with its read's own
-        // divergence error inside it (#666). Availability is its `priced`
-        // flag, never a zero result (#1281 item 027).
-        (bool priced, uint256 collateralSeized) =
-            LibDiscountedLiquidation.seizure(loan, totalDebt, discountBps);
-        if (!priced) {
-            revert OracleStaleForDiscount(loan.principalAsset, LibLoanCollateral.asset(loan));
-        }
         uint256 borrowerSurplus = LibLoanCollateral.amount(loan) - collateralSeized;
 
         // Treasury cut on the interest portion of the debt — identical
@@ -386,7 +420,7 @@ contract RiskDiscountedLiquidationFacet is
         // #2440 — measured, accrued as it arrived (TreasuryFeeFacet). #3396 —
         // the share came from the liquidator's payment, so a refused share
         // waits in the liquidator's vault (source 2).
-        LibFacet.treasuryShareOrPark(2, msg.sender, loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, LibVaipakam.effectiveTreasuryFeeBps(loan)));
+        LibFacet.treasuryShareOrPark(2, msg.sender, loanId, loan.principalAsset, treasuryInterestFee, LibFeeFloor.interest(interestPortion, loan.treasuryFeeBps));
 
         // Lender's proceeds to their vault. #821 — vault-lock for a flagged lender.
         // #2440 — the claim names what the vault received.

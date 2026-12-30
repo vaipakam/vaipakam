@@ -14,7 +14,9 @@
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { readOpeningClass, type AssetClass } from '../offers/assets';
-import type { StoredOffer } from '../offers/acceptTerms';
+import type { SingleOffer } from '../offers/acceptTerms';
+import { requireSingle } from '../offers/offerCollateral';
+import { readCounterparty, readOfferHolder, sameCounterparty, type Counterparty } from '../offers/parties';
 import { gateBlock, shortfall } from '../offers/model';
 import {
   readAcceptGate,
@@ -36,8 +38,10 @@ import {
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { allowanceSteps } from '../tx/approval';
+import { ASSET_TYPE } from '../nft/nft';
 import { shortAddress } from '../ui/format';
 import { isListing, rentalCost, type RentalCost } from './rental';
+import { ownRenterRecord, type RenterRecord } from './renterRecord';
 import { readListingBufferBps, readTodayBufferBps } from './rentReads';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 
@@ -47,7 +51,10 @@ export interface RentReview {
   /** The wallet and network the review was read under (RB-REVIEW). */
   identity: string;
   offerId: bigint;
-  offer: StoredOffer;
+  offer: SingleOffer;
+  /** Who the reader deals with: the offer's holder now, and the wallet that
+   *  posted and funds it. */
+  counterparty: Counterparty;
   state: OfferState;
   preview: AcceptPreview;
   linkedLoanId: bigint;
@@ -69,6 +76,8 @@ export interface RentReview {
   approvalSteps: number;
   gate: number;
   creatorGate: number;
+  /** Whether the collection itself records who may use the NFT (#5062). */
+  renterRecord: RenterRecord;
   readAt: number;
 }
 
@@ -90,9 +99,9 @@ export class NotAListing extends Error {
 export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId: bigint, identity: string): Promise<RentReview> {
   const account = own.account;
   const r = <T>(fn: Parameters<OwnStateClient['read']>[0]) => own.read(fn).then((x) => x.value as T);
-  const offer = await r<StoredOffer>((c) => readOffer(c, diamond, offerId));
+  const offer = await r<SingleOffer>((c) => readOffer(c, diamond, offerId).then(requireSingle));
   if (!isListing(offer)) throw new NotAListing(offerId);
-  const [state, preview, linkedLoanId, riskTermsHash, nftClass, prepayClass, graceSeconds, listingBufferBps, todayBufferBps, vault, funds, gate, creatorGate] = await Promise.all([
+  const [state, preview, linkedLoanId, riskTermsHash, nftClass, prepayClass, graceSeconds, listingBufferBps, todayBufferBps, vault, funds, gate, creatorGate, renterRecord, counterparty] = await Promise.all([
     r<OfferState>((c) => readOfferState(c, diamond, offerId)),
     r<AcceptPreview>((c) => readPreview(c, diamond, offerId, account)),
     r<bigint>((c) => readLinkedLoanId(c, diamond, offerId)),
@@ -106,6 +115,8 @@ export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId:
     r<WalletFunds>((c) => readWalletFunds(c, offer.prepayAsset, account, diamond)),
     r<number>((c) => readAcceptGate(c, diamond, offerId, account)),
     r<number>((c) => readCreatorGate(c, diamond, offerId)),
+    ownRenterRecord(own, offer.lendingAsset, offer.assetType === ASSET_TYPE.erc1155 ? 'erc1155' : 'erc721'),
+    readCounterparty(r<Hex>((c) => readOfferHolder(c, diamond, offer)), offer.creator),
   ]);
   const total = rentalCost(preview.effectivePrincipal, BigInt(offerTermNow(offer)), listingBufferBps, todayBufferBps).total;
   const approvalSteps =
@@ -116,6 +127,7 @@ export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId:
     identity,
     offerId,
     offer,
+    counterparty,
     state,
     preview,
     linkedLoanId,
@@ -130,6 +142,7 @@ export async function readRentReview(own: OwnStateClient, diamond: Hex, offerId:
     approvalSteps,
     gate,
     creatorGate,
+    renterRecord,
     readAt: Date.now(),
   };
 }
@@ -203,7 +216,7 @@ export function rentBlockers(r: RentReview, meta: TokenMetaMap | null, copy: Pic
   return out;
 }
 
-function offerKey(o: StoredOffer): string {
+function offerKey(o: SingleOffer): string {
   return JSON.stringify(o, (_k, v: unknown) => (typeof v === 'bigint' ? v.toString() : v));
 }
 
@@ -212,11 +225,13 @@ function offerKey(o: StoredOffer): string {
 export function rentChangedBetween(a: RentReview, b: RentReview, copy: Pick<CopyAccess, 'text'>): string | null {
   if (offerKey(a.offer) !== offerKey(b.offer) || a.state !== b.state || a.linkedLoanId !== b.linkedLoanId || a.riskTermsHash !== b.riskTermsHash)
     return copy.text('rent.changedListing');
+  if (!sameCounterparty(a.counterparty, b.counterparty)) return copy.text('counterparty.changed');
   if (a.preview.effectivePrincipal !== b.preview.effectivePrincipal || a.preview.error !== b.preview.error) return copy.text('rent.changedPreview');
   if (reviewCost(a).total !== reviewCost(b).total || a.listingBufferBps !== b.listingBufferBps || a.todayBufferBps !== b.todayBufferBps)
     return copy.text('rent.changedBuffer');
   if (a.nftClass !== b.nftClass || a.prepayClass !== b.prepayClass || a.gate !== b.gate || a.creatorGate !== b.creatorGate || a.graceSeconds !== b.graceSeconds)
     return copy.text('accept.changedClass');
+  if (a.renterRecord !== b.renterRecord) return copy.text('renterRecord.changed');
   const total = reviewCost(a).total;
   if (shortfall(a.funds.balance, total) !== shortfall(b.funds.balance, total) || needsApproval(a) !== needsApproval(b) || a.approvalSteps !== b.approvalSteps)
     return copy.text('accept.changedFunds');

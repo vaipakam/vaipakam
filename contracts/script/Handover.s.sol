@@ -17,7 +17,7 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
  *      EOA (per .env's `ADMIN_ADDRESS`) holds:
  *        - DEFAULT_ADMIN_ROLE (root admin gating every other role)
  *        - ADMIN_ROLE / PAUSER_ROLE / KYC_ADMIN_ROLE /
- *          ORACLE_ADMIN_ROLE / RISK_ADMIN_ROLE / VAULT_ADMIN_ROLE
+ *          RISK_ADMIN_ROLE / VAULT_ADMIN_ROLE
  *        - WATCHER_ROLE + NOTIF_BILLER_ROLE + KEEPER_ROLE (the
  *          off-chain bot roles)
  *        - ERC-173 ownership of the Diamond (gates `diamondCut`)
@@ -143,8 +143,8 @@ import {HandoverPlan} from "./lib/HandoverPlan.sol";
  *      Reads `diamond` and `timelock` from addresses.json, and the owned
  *      targets through `HandoverPlan.targets` — the listed CCIP/VPFI
  *      contracts plus every other contract the artifact or the Diamond
- *      names that answers `owner()` (the swap adapters, the sanctions
- *      contracts, #2743). The same list `HandoverGate` verifies, so the two
+ *      names that answers `owner()` (the sanctions contracts, for
+ *      example, #2743). The same list `HandoverGate` verifies, so the two
  *      cannot drift.
  */
 contract Handover is Script {
@@ -238,8 +238,7 @@ contract Handover is Script {
         // pool's ownership as ADMIN, so every transfer broadcasts as ADMIN.
         // On canonical Base the VPFI token (#853) is in the list too; on a
         // mirror the local ERC-20 is `vpfiMirror`. The found contracts follow
-        // (#2743): the swap adapters `DeploySwapAdapters` gave the Diamond's
-        // owner, the sanctions contracts, and anything else the admin owns.
+        // (#2743): the sanctions contracts, and anything else the admin owns.
         // `transferOwnership` is the first leg of a two-step transfer and the
         // Timelock accepts later; for a one-step `Ownable` it is the whole
         // transfer. A target already owned by the Timelock is left alone. A
@@ -405,6 +404,16 @@ contract Handover is Script {
             }
             console.log(string.concat("WARNING: ", why, "; the handover cannot move it"));
         }
+
+        // Whatever the admin proposed and nobody applied becomes void when the
+        // Timelock accepts (`OwnerEpoch`), and the Timelock would have to
+        // propose it again and wait again. So it is applied or cancelled
+        // first, by someone who has looked at it. Refused on every chain.
+        string memory waiting = HandoverPlan.waitingChanges(c.targets, c.timelock);
+        require(
+            bytes(waiting).length == 0,
+            string.concat("apply or cancel every waiting change before the handover voids it: ", waiting)
+        );
 
         // The Timelock's independent veto (#938) must be the Pauser Safe
         // this script hands PAUSER_ROLE to. `DeployTimelock` reads its

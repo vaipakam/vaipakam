@@ -35,14 +35,12 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
     ///         for this wallet; a later change to the period setting never
     ///         moves it).
     event InviterBound(address indexed newUser, address indexed inviter, uint64 endsAt);
-    /// @notice #4226 — the two rates changed, from the old rates in force to
-    ///         the new: the invited reduction (basis points of the fee after
-    ///         the hold discount) and the inviter's slice (basis points of the
-    ///         fee charged). They apply to loans opened after.
+    /// @notice #4226 — the inviter's slice changed, in basis points of the fee
+    ///         charged, from the old rate in force to the new. It applies to
+    ///         loans opened after. The invited borrower's reduction is a fee
+    ///         setting: `FeeLevelsFacet.setInvitedReductionBps`.
     /// @custom:event-category informational/config
-    event ReferralRatesSet(
-        address indexed by, uint16 oldCutBps, uint16 oldShareBps, uint16 newCutBps, uint16 newShareBps
-    );
+    event InviterShareSet(address indexed by, uint16 oldShareBps, uint16 newShareBps);
     /// @notice #4226 — the period given to new bindings changed, from the old
     ///         period in force to the new (defaults resolved).
     /// @custom:event-category informational/config
@@ -55,8 +53,6 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
     /// @notice The inviter may not be the caller, the zero address, the
     ///         Diamond, a Vaipakam vault or an address on the integrator list.
     error ReferralInviterInvalid(address inviter);
-    /// @notice A rate above 30%.
-    error InvalidReferralRates(uint256 cutBps, uint256 shareBps);
     /// @notice A period outside 30 to 365 days (0 = the default).
     error InvalidReferralPeriod(uint256 periodDays);
 
@@ -113,26 +109,23 @@ contract ReferralFacet is DiamondAccessControl, DiamondPausable, IVaipakamErrors
     // ── Settings ─────────────────────────────────────────────────────────
 
     /**
-     * @notice #4226 — set the invited borrower's reduction (the cut, in basis
-     *         points of the fee after the hold discount) and the inviter's
-     *         slice (in basis points of the fee charged), each 0 to 30%. Zero
-     *         is a rate (nothing taken off, or nothing paid).
-     * @dev    ADMIN_ROLE (the Timelock after handover). Applies to loans
-     *         opened after it; nothing already collected is touched. Refused
-     *         with `LibFeeShares.SlicesAboveLimit` when the matcher's,
-     *         integrator's and inviter's slices together would pass 50%.
+     * @notice #4226 — set the inviter's slice, in basis points of the fee
+     *         charged, 0 to 30%. Zero is a rate (nothing paid).
+     * @dev    ADMIN_ROLE (the Timelock after handover). It moves a part of the
+     *         fee between the platform and the inviter and never what the
+     *         borrower pays, so it applies at once. Applies to loans opened
+     *         after it. Refused with `LibFeeShares.SlicesAboveLimit` when the
+     *         matcher's, integrator's and inviter's slices together would
+     *         pass 50%.
      */
-    function setReferralRates(uint16 cutBps, uint16 shareBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (cutBps > LibVaipakam.REFERRAL_RATE_BPS_MAX || shareBps > LibVaipakam.REFERRAL_RATE_BPS_MAX) {
-            revert InvalidReferralRates(cutBps, shareBps);
-        }
-        (uint256 oldCut, uint256 oldShare) = LibReferral.rates();
+    function setInviterShareBps(uint16 shareBps) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibFeeShares.requireSliceInLimit(shareBps);
+        (, uint256 oldShare) = LibReferral.rates();
         LibVaipakam.ReferralConfig storage c = LibVaipakam.storageSlot().referralCfg;
-        c.cutBps = cutBps;
         c.shareBps = shareBps;
-        c.ratesSet = true;
+        c.shareSet = true;
         LibFeeShares.requireSlicesFit();
-        emit ReferralRatesSet(msg.sender, uint16(oldCut), uint16(oldShare), cutBps, shareBps);
+        emit InviterShareSet(msg.sender, uint16(oldShare), shareBps);
     }
 
     /**

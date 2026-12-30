@@ -79,6 +79,36 @@ library LibPrepayOrder {
         return Lister({vault: s.userVaipakamVaults[s.loans[loanId].borrower], key: LibListingEscrow.key(false, loanId)});
     }
 
+    /// @notice {buildAndHashMem} for an order that falls evenly from
+    ///         `startAskPrice` to `endAskPrice` at `auctionEndTime`, where
+    ///         Seaport stops filling it: the memory sibling of
+    ///         {buildAndHashDutch}, for the sale the protocol prices itself
+    ///         (#3334).
+    function buildAndHashDutchMem(
+        IVaipakamPrepayContext.PrepayContext memory pctx,
+        Lister memory lister,
+        address executor,
+        address seaport,
+        uint256 startAskPrice,
+        uint256 endAskPrice,
+        uint256 auctionEndTime,
+        uint256 salt,
+        bytes32 conduitKey,
+        FeeLeg[] memory feeLegs
+    ) internal returns (bytes32 orderHash) {
+        address vault = LibListingEscrow.offerer(lister.vault, pctx.collateralAssetType, lister.key);
+        OrderSpec memory spec;
+        spec.startAskPrice = startAskPrice;
+        spec.endAskPrice = endAskPrice;
+        spec.diamond = address(this);
+        spec.salt = salt;
+        spec.conduitKey = conduitKey;
+        spec.startTime = block.timestamp;
+        spec.seaportEndTime = auctionEndTime;
+        spec.counter = ISeaportOrderHash(seaport).getCounter(vault);
+        orderHash = _register(lister, _componentsAtMemory(pctx, vault, executor, spec, feeLegs));
+    }
+
     /// @notice The lister of offer `offerId`'s parallel-sale listing.
     function offerLister(address vault, uint256 offerId) internal pure returns (Lister memory) {
         return Lister({vault: vault, key: LibListingEscrow.key(true, offerId)});

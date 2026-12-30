@@ -1,22 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
-import {AggregatorV2V3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV2V3Interface.sol";
-import {FeedRegistryInterface} from "@vaipakam-vendor/chainlink/FeedRegistryInterface.sol";
 import {IFeedRegistryPairBase} from "../interfaces/IFeedRegistryPairBase.sol";
-import {ITellor} from "../interfaces/ITellor.sol";
-import {IApi3ServerV1} from "../interfaces/IApi3ServerV1.sol";
-import {IDIAOracleV2} from "../interfaces/IDIAOracleV2.sol";
 import {IPyth} from "../interfaces/IPyth.sol";
-import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
 import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
-import {IRateReader} from "../interfaces/IRateReader.sol";
-import {TestnetChains} from "../compliance/TestnetChains.sol";
-import {PriceGuardState} from "./PriceGuardState.sol";
+import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
+import {PriceGuardPart} from "./PriceGuardPart.sol";
 import {LibSafeRead} from "./LibSafeRead.sol";
 import {LibPriceRoute} from "./LibPriceRoute.sol";
 import {SequencerOutageClock} from "./SequencerOutageClock.sol";
@@ -32,50 +23,24 @@ import {SequencerOutageClock} from "./SequencerOutageClock.sol";
  *         contract size limit.
  * @dev    It holds no state and no owner. Its guard runs this code over the
  *         guard's own storage, inside a static call, so a read can never
- *         write; the two share {PriceGuardState}'s layout. Called directly,
- *         every read refuses ({NotThroughGuard}): here there is no config to
- *         read, and an empty config must never look like an answer.
+ *         write. What it shares with the guard's other part is {PriceGuardPart}.
  */
-contract PriceGuardReader is PriceGuardState {
+contract PriceGuardReader is PriceGuardPart, IPriceGuard {
     using EnumerableSet for EnumerableSet.Bytes32Set;
-
-    /// @dev This contract's own address, to refuse a direct read.
-    address private immutable SELF;
 
     /// @notice The sequencer outage clock this reader asks for outage time:
     ///         a stateless contract it reaches by static call only, pinned
     ///         here at deploy (#4376 PRC-115 split; the reader has no room).
     SequencerOutageClock public immutable CLOCK;
 
-    /// @notice A read was made on the reader itself, not through its guard.
-    error NotThroughGuard();
-
     /// @notice The reader was built on an address with no outage clock code.
     error OutageClockMissing(address clock);
 
-    modifier throughGuard() {
-        if (address(this) == SELF) revert NotThroughGuard();
-        _;
-    }
-
     /// @param id The numeraire identity of the guard this reader serves.
     /// @param clock The sequencer outage clock (see {CLOCK}).
-    constructor(Identity memory id, SequencerOutageClock clock) PriceGuardState(id) {
+    constructor(Identity memory id, SequencerOutageClock clock) PriceGuardPart(id) {
         if (address(clock).code.length == 0) revert OutageClockMissing(address(clock));
-        SELF = address(this);
         CLOCK = clock;
-    }
-
-    /// @notice The identity this reader was built for. Its guard refuses to
-    ///         be built on a reader whose identity is not its own.
-    function identity() external view returns (Identity memory id, bool testnet) {
-        id = Identity({
-            numeraireDenominator: NUMERAIRE_DENOMINATOR,
-            numeraireSymbol: NUMERAIRE_SYMBOL,
-            padDenominator: PAD_DENOMINATOR,
-            ethDenominator: ETH_DENOMINATOR
-        });
-        testnet = TESTNET;
     }
 
     /// @inheritdoc IPriceGuard
@@ -96,19 +61,22 @@ contract PriceGuardReader is PriceGuardState {
         view throughGuard
         returns (bool needed, bytes32 feedId, uint64 maxAgeSec, uint64 newestPublishTime)
     {
-        CrossCheckState memory st = _crossCheckState(asset);
+        (, CrossCheckState memory st) = _crossCheckState(asset);
         return (st.needed, st.feedId, st.readingMaxAge, st.newestPublishTime);
     }
 
     /// @inheritdoc IPriceGuard
     function crossCheckState(address asset) external view throughGuard returns (CrossCheckState memory) {
-        return _crossCheckState(asset);
+        (, CrossCheckState memory st) = _crossCheckState(asset);
+        return st;
     }
 
     /// @notice For the guard's two cross-check notes only (#4009): what to
-    ///         record for `asset` and the event to announce it with. The rule
-    ///         stays here; the guard writes `at` to the record the note names
-    ///         and emits the log as given (`topic0` 0: nothing to announce).
+    ///         record for `checked`, the asset whose own sources confirm
+    ///         `asset`'s price ({_checkedAsset}), and the event to announce it
+    ///         with. The rule stays here; the guard writes `at` to the record
+    ///         the note names and emits the log as given (`topic0` 0: nothing
+    ///         to announce).
     ///         - `wait`: the silence may be announced now, else
     ///           {CrossCheckWaitNotAllowed}; `at` is now, announced by
     ///           {CrossCheckWaitNoted} with the source as its second topic.
@@ -119,64 +87,30 @@ contract PriceGuardReader is PriceGuardState {
     function crossCheckNote(address asset, bool wait)
         external
         view throughGuard
-        returns (uint64 at, bytes32 topic0, bytes32 topic2, bytes memory data)
+        returns (address checked, uint64 at, bytes32 topic0, bytes32 topic2, bytes memory data)
     {
-        CrossCheckState memory st = _crossCheckState(asset);
+        CrossCheckState memory st;
+        (checked, st) = _crossCheckState(asset);
         uint64 nowAt = uint64(block.timestamp);
         if (wait) {
-            if (!st.waitNoteable) revert CrossCheckWaitNotAllowed(asset);
+            if (!st.waitNoteable) revert CrossCheckWaitNotAllowed(checked);
             uint64 cap = uint64(_ccSetting(Kind.CrossCheckWaitCap, CROSS_CHECK_WAIT_CAP_DEFAULT));
-            return (nowAt, CrossCheckWaitNoted.selector, st.feedId, abi.encode(nowAt, nowAt + cap, nowAt + 2 * cap));
+            return (
+                checked, nowAt, CrossCheckWaitNoted.selector, st.feedId, abi.encode(nowAt, nowAt + cap, nowAt + 2 * cap)
+            );
         }
-        uint64 since = crossCheckDivergentSince[asset];
+        uint64 since = crossCheckDivergentSince[checked];
         if (st.diverging) {
             at = since == 0 ? nowAt : since;
             return (
+                checked,
                 at,
                 CrossCheckDivergenceHeld.selector,
                 0,
                 abi.encode(at, st.primary, st.reading, st.deviationBps, st.muted)
             );
         }
-        if (since != 0) return (0, CrossCheckDivergenceEnded.selector, 0, abi.encode(since));
-    }
-
-    // Reads the guard forwards here to keep itself under the size limit;
-    // each answers exactly as the guard's own storage read did.
-
-    /// @dev See {PriceGuard.stableRefSymbols}.
-    function stableRefSymbols() external view throughGuard returns (bytes32[] memory out) {
-        bytes32[] memory all = _stableRefSymbols.values();
-        uint256 n;
-        out = new bytes32[](all.length);
-        for (uint256 i; i < all.length; ++i) {
-            if (_cfg[_id(Kind.StableRef, all[i])] != bytes32(0)) out[n++] = all[i];
-        }
-        assembly ("memory-safe") {
-            mstore(out, n)
-        }
-    }
-
-    /// @dev See {PriceGuard.rateBindingOf}.
-    function rateBindingOf(bytes32 hash) external view throughGuard returns (RateBinding memory) {
-        return _rateBinding[hash];
-    }
-
-    /// @dev See {PriceGuard.rateStateOf}.
-    function rateStateOf(address token, bytes32 hash) external view throughGuard returns (RateState memory) {
-        return _rate[token][hash];
-    }
-
-    /// @dev See {PriceGuard.configAt}.
-    function configAt(Kind kind, bytes32 subject, uint64 at) external view throughGuard returns (bytes32) {
-        if (at == 0 || at > epoch) revert UnknownPriceVersion(at, 0);
-        return _valueAt(_id(kind, subject), at);
-    }
-
-    /// @dev See {PriceGuard.pendingChange}.
-    function pendingChange(Kind kind, bytes32 subject) external view throughGuard returns (bytes32 value, uint256 executableAt) {
-        Pending storage p = _pending[_id(kind, subject)];
-        return (p.value, p.executableAt);
+        if (since != 0) return (checked, 0, CrossCheckDivergenceEnded.selector, 0, abi.encode(since));
     }
 
     /// @inheritdoc IPriceGuard
@@ -225,16 +159,14 @@ contract PriceGuardReader is PriceGuardState {
         returns (PriceStatus status, uint256 price, uint8 decimals)
     {
         LibSafeRead.requireGas(PRICE_STATUS_GAS);
-        if (guardEpoch != 0 && guardEpoch <= epoch) {
-            address registry = _addr(_valueAt(_id(Kind.FeedRegistry, 0), guardEpoch));
-            if (registry != address(0)) {
-                (bool read,) = LibSafeRead.uintWord(
-                    registry, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64
-                );
-                if (!read) return (PriceStatus.Divergent, 0, 0);
-            }
+        address registry = _knownVersion(guardEpoch, registryEpoch);
+        if (registry != address(0)) {
+            (bool read, uint256 current) = LibSafeRead.uintWord(
+                registry, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64
+            );
+            if (!read) return (PriceStatus.Divergent, 0, 0);
+            if (registryEpoch > current) revert UnknownPriceVersion(guardEpoch, registryEpoch);
         }
-        _version(guardEpoch, registryEpoch);
         try this.getAssetPriceAt(asset, guardEpoch, registryEpoch) returns (uint256 p, uint8 d) {
             return (PriceStatus.Priced, p, d);
         } catch (bytes memory reason) {
@@ -268,14 +200,9 @@ contract PriceGuardReader is PriceGuardState {
         view throughGuard
         returns (uint8 agreeing, uint8 disagreeing)
     {
-        LibSafeRead.requireGas(PRICE_READ_GAS);
-        Ver memory v = _latest();
-        bytes32 h = _c(Kind.RateBinding, _w(asset), v);
-        if (h != bytes32(0)) asset = _rateBinding[h].underlying;
-        (uint256 primary, uint8 dec,) = _primaryPrice(asset, v);
-        bytes32 symbol = _secondarySymbol(asset, v);
+        (Primary memory p, bytes32 symbol, Ver memory v) = _quorumBasis(asset);
         if (symbol == bytes32(0)) return (0, 0);
-        SecondaryStatus[3] memory statuses = _secondaryStatuses(symbol, primary, dec, v);
+        SecondaryStatus[3] memory statuses = _secondaryStatuses(symbol, p.price, p.decimals, v);
         for (uint256 i; i < 3; ++i) {
             if (statuses[i] == SecondaryStatus.Agree) agreeing++;
             else if (statuses[i] == SecondaryStatus.Disagree) disagreeing++;
@@ -286,11 +213,8 @@ contract PriceGuardReader is PriceGuardState {
     function sequencerHealthy() external view throughGuard returns (bool) {
         address feed = sequencerFeed();
         if (feed == address(0)) return true;
-        (bool ok, LibSafeRead.Round memory r) = _round(feed);
-        // A failed read of the state vouches for nothing (#4003).
-        if (!ok) return false;
-        return r.answer == 0 && r.startedAt != 0 && r.startedAt <= block.timestamp
-            && block.timestamp - r.startedAt >= SEQUENCER_GRACE_PERIOD;
+        (, bool trusted) = CLOCK.trust(feed);
+        return trusted;
     }
 
     /// @notice The record is the guard's own write; the reader only reads.
@@ -300,11 +224,7 @@ contract PriceGuardReader is PriceGuardState {
 
     /// @inheritdoc IPriceGuard
     function sequencerRecoveryPending() external view throughGuard returns (bool) {
-        address feed = sequencerFeed();
-        SequencerEpisode memory e = sequencerEpisode;
-        if (feed == address(0) || e.feed != feed || e.failedAt == 0 || e.recoveredAt != 0) return false;
-        (bool ok,) = _round(feed);
-        return ok;
+        return CLOCK.recoveryPending(sequencerFeed());
     }
 
     /// @inheritdoc IPriceGuard
@@ -314,7 +234,7 @@ contract PriceGuardReader is PriceGuardState {
 
     /// @inheritdoc IPriceGuard
     function sequencerOutageBetween(uint256 from, uint256 to) external view throughGuard returns (uint256) {
-        return CLOCK.outageBetween(sequencerFeed(), sequencerEpisode, _unknownCap(), from, to);
+        return CLOCK.outageBetween(sequencerFeed(), _unknownCap(), from, to);
     }
 
     /// @inheritdoc IPriceGuard
@@ -332,7 +252,7 @@ contract PriceGuardReader is PriceGuardState {
     {
         if (feed == address(0)) return (false, 0, 0);
         (bool read, LibSafeRead.Round memory r) = _round(feed);
-        if (!read || !_roundUsable(r)) return (false, 0, 0);
+        if (!read || !LibSafeRead.usable(r)) return (false, 0, 0);
         uint256 age = block.timestamp - r.updatedAt;
         if (age > STABLE_STALENESS) return (false, 0, 0);
         uint8 dec;
@@ -373,14 +293,23 @@ contract PriceGuardReader is PriceGuardState {
         if (h != bytes32(0)) {
             (price, decimals) = _ratePrice(asset, h, v, closeOut);
         } else {
-            uint256 at;
-            (price, decimals, at) = _primaryPrice(asset, v);
-            // #2419: a composed price can floor to zero from positive feeds.
-            if (price == 0) revert ZeroPrice(asset);
-            _enforceSecondaryQuorum(asset, price, decimals, v);
-            _enforceCrossCheck(asset, price, decimals, at, v, closeOut);
+            Primary memory p = _checkedPrimary(asset, address(0), v, closeOut);
+            (price, decimals) = (p.price, p.decimals);
         }
+        // A rate can still floor a positive primary to zero.
         if (price == 0) revert ZeroPrice(asset);
+    }
+
+    /// @dev `asset`'s primary once the secondary quorum and its cross-check
+    ///      let it stand.
+    function _checkedPrimary(address asset, address boundToken, Ver memory v, bool closeOut)
+        private
+        view
+        returns (Primary memory p)
+    {
+        p = _primaryPrice(asset, boundToken, v);
+        _enforceSecondaryQuorum(asset, p, v);
+        _enforceCrossCheck(asset, p.price, p.decimals, p.at, v, closeOut);
     }
 
     /// @dev The underlying's price, with every check it has, times the
@@ -393,17 +322,14 @@ contract PriceGuardReader is PriceGuardState {
     {
         RateBinding memory b = _rateBinding[hash];
         uint256 rate = _acceptedRate(token, hash, b, _requireRate(token, b));
-        (uint256 up, uint8 ud, uint256 at) = _primaryPrice(b.underlying, v);
-        if (up == 0) revert ZeroPrice(b.underlying);
-        _enforceSecondaryQuorum(b.underlying, up, ud, v);
-        _enforceCrossCheck(b.underlying, up, ud, at, v, closeOut);
-        price = Math.mulDiv(up, rate, 1e18);
-        decimals = ud;
+        Primary memory p = _checkedPrimary(b.underlying, token, v, closeOut);
+        price = Math.mulDiv(p.price, rate, 1e18);
+        decimals = p.decimals;
         if (b.marketFeed != address(0)) {
             (bool ok, uint256 mp, uint8 md) = _readWithin(b.marketFeed, b.marketHeartbeat);
             if (!ok) revert StalePriceData();
-            uint8 dec = md > ud ? md : ud;
-            uint256 fromRate = _rescale(price, ud, dec);
+            uint8 dec = md > decimals ? md : decimals;
+            uint256 fromRate = _rescale(price, decimals, dec);
             uint256 fromMarket = _rescale(mp, md, dec);
             price = fromRate < fromMarket ? fromRate : fromMarket;
             decimals = dec;
@@ -411,9 +337,13 @@ contract PriceGuardReader is PriceGuardState {
     }
 
     /// @dev The rate a read uses: refused as distrusted while the source is
-    ///      muted, while a recorded fall is unconfirmed, or when the source
-    ///      now reports a fall past the bound; else the lower of the
-    ///      reported rate and the accepted one grown by the daily bound.
+    ///      muted, while a recorded fall is unconfirmed, on this binding or on
+    ///      the one in force (a waiting fall holds at every version, PRC-152,
+    ///      PRC-232; one on another earlier binding does not, since anyone may
+    ///      record there and an ended source could never be confirmed), or when
+    ///      this source, or the one in force where it answers, now reports a
+    ///      fall past its bound; else the lower of the reported rate and the
+    ///      accepted one grown by the daily bound.
     function _acceptedRate(address token, bytes32 hash, RateBinding memory b, uint256 reported)
         private
         view
@@ -421,11 +351,23 @@ contract PriceGuardReader is PriceGuardState {
     {
         RateState storage st = _rate[token][hash];
         uint256 accepted = st.accepted;
-        if (rateMuted[token] || st.observedSince != 0 || st.at == 0 || _fellPast(reported, accepted, b.maxFallBps)) {
-            revert RatePriceDistrusted(token);
+        bool waits = rateMuted[token] || st.at == 0 || _fallen(st, b, reported);
+        bytes32 live = _cfg[_id(Kind.RateBinding, _w(token))];
+        if (hash != live) {
+            RateBinding memory l = _rateBinding[live];
+            (bool ok, uint256 current) = _reportedRate(token, l);
+            // One that does not answer stops nothing by itself.
+            if (_fallen(_rate[token][live], l, ok ? current : type(uint128).max)) waits = true;
         }
+        if (waits) revert RatePriceDistrusted(token);
         uint256 cap = _rateCap(accepted, st.at, b.maxRiseBpsPerDay);
         return reported < cap ? reported : cap;
+    }
+
+    /// @dev Whether a binding stands on a fall past its bound: a recorded one
+    ///      that waits to be confirmed, or `reported` itself.
+    function _fallen(RateState storage st, RateBinding memory b, uint256 reported) private view returns (bool) {
+        return st.observedSince != 0 || _fellPast(reported, st.accepted, b.maxFallBps);
     }
 
     /// @dev The cap in force: {sequencerUnknownCap}, or the default while
@@ -438,13 +380,13 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev The latest outage of the sequencer behind `feed`
     ///      ({sequencerOutageWindow}), from the outage clock.
     function _outageWindow(address feed) private view returns (uint256 downAt, uint256 windowEnd) {
-        return CLOCK.outageWindow(feed, sequencerEpisode, _unknownCap());
+        return CLOCK.outageWindow(feed, _unknownCap());
     }
 
     /// @dev The time from `since` to now inside any sequencer outage window
     ///      (PRC-115), from the outage clock.
     function _outageSince(address feed, uint256 since) private view returns (uint256) {
-        return CLOCK.outageBetween(feed, sequencerEpisode, _unknownCap(), since, block.timestamp);
+        return CLOCK.outageBetween(feed, _unknownCap(), since, block.timestamp);
     }
 
     /// @dev The Chainlink primary, quoted in the numeraire, on the route
@@ -455,44 +397,67 @@ contract PriceGuardReader is PriceGuardState {
     ///        anchor directly.
     ///      - Industrial (PAD differs): an asset's direct asset/<numeraire>
     ///        feed when one is set, else its PAD price × PAD/<numeraire>.
-    ///      `at` is the oldest update among the feeds the answer rests on.
-    function _primaryPrice(address asset, Ver memory v)
-        private
-        view
-        returns (uint256 price, uint8 decimals, uint256 at)
-    {
+    ///      `boundToken` is the rate-priced token `asset` is read for, zero
+    ///      when `asset` is asked for itself ({_noSource}). Never zero: a
+    ///      price composed of positive feeds that rounds down to nothing is
+    ///      refused here ({ZeroPrice}, #2419), before anything compares with
+    ///      it or divides by it.
+    function _primaryPrice(address asset, address boundToken, Ver memory v) private view returns (Primary memory p) {
+        p = _primaryRoute(asset, boundToken, v);
+        if (p.price == 0) revert ZeroPrice(asset);
+    }
+
+    /// @dev A primary price: the answer, the oldest update among the feeds it
+    ///      rests on, and the quote of the registered pair it was read from,
+    ///      zero when no registered pair was read (WETH, a direct feed).
+    struct Primary {
+        uint256 price;
+        uint8 decimals;
+        uint256 at;
+        address quote;
+    }
+
+    function _primaryRoute(address asset, address boundToken, Ver memory v) private view returns (Primary memory p) {
         _requireSequencerHealthy(v);
         bool retail = padIsNumeraire();
         address direct = retail ? address(0) : _ca(Kind.AssetDirectFeed, _w(asset), v);
         LibPriceRoute.Route route =
             LibPriceRoute.routeOf(retail, direct, asset != address(0) && asset == _ca(Kind.Weth, 0, v));
-        if (route == LibPriceRoute.Route.Direct) return _readStrict(direct, true, v);
-        (uint256 padPrice, uint8 padDec, uint256 padAt) = _padPrice(asset, route == LibPriceRoute.Route.Weth, v);
-        if (retail) return (padPrice, padDec, padAt);
+        if (route == LibPriceRoute.Route.Direct) {
+            (p.price, p.decimals, p.at) = _readStrict(direct, true, v);
+            return p;
+        }
+        p = _padPrice(asset, boundToken, route == LibPriceRoute.Route.Weth, v);
+        if (retail) return p;
         (uint256 fx, uint8 fxDec, uint256 fxAt) = _padNumeraireRate(asset, v);
-        (price, decimals) = _composePrice(padPrice, padDec, fx, fxDec);
-        at = padAt < fxAt ? padAt : fxAt;
+        (p.price, p.decimals) = _composePrice(p.price, p.decimals, fx, fxDec);
+        if (fxAt < p.at) p.at = fxAt;
     }
 
     /// @dev The asset's price in PAD units. `isWeth`: the route is the ETH
-    ///      anchor ({LibPriceRoute.Route.Weth}).
-    function _padPrice(address asset, bool isWeth, Ver memory v)
+    ///      anchor ({LibPriceRoute.Route.Weth}). `boundToken`: as in
+    ///      {_primaryPrice}.
+    function _padPrice(address asset, address boundToken, bool isWeth, Ver memory v)
         private
         view
-        returns (uint256 price, uint8 decimals, uint256 at)
+        returns (Primary memory p)
     {
         address anchor = _ethAnchorFeed(v);
         if (isWeth) {
-            if (anchor == address(0)) revert NoPriceFeed();
-            (price, decimals, at) = _readStrict(anchor, false, v);
-            _validatePythCrossCheck(asset, price, decimals, v);
-            return (price, decimals, at);
+            if (anchor == address(0)) _noSource(boundToken);
+            (p.price, p.decimals, p.at) = _readStrict(anchor, false, v);
+            _validatePythCrossCheck(asset, p.price, p.decimals, v);
+            return p;
         }
 
         address registry = _ca(Kind.FeedRegistry, 0, v);
         if (registry != address(0)) {
             address feed = _registryFeed(registry, asset, PAD_DENOMINATOR, v);
-            if (feed != address(0)) return _readStrict(feed, true, v);
+            if (feed != address(0)) {
+                (p.price, p.decimals, p.at) = _readStrict(feed, true, v);
+                p.quote = PAD_DENOMINATOR;
+                return p;
+            }
 
             address ethQuoted = _registryFeed(registry, asset, ETH_DENOMINATOR, v);
             if (ethQuoted != address(0)) {
@@ -502,10 +467,21 @@ contract PriceGuardReader is PriceGuardState {
                 (uint256 perEth, uint8 perEthDec, uint256 perEthAt) = _readStrict(ethQuoted, false, v);
                 (uint256 ethPad, uint8 ethDec, uint256 ethAt) = _readStrict(anchor, false, v);
                 _validatePythCrossCheck(asset, ethPad, ethDec, v);
-                (price, decimals) = _composePrice(perEth, perEthDec, ethPad, ethDec);
-                return (price, decimals, perEthAt < ethAt ? perEthAt : ethAt);
+                (p.price, p.decimals) = _composePrice(perEth, perEthDec, ethPad, ethDec);
+                p.at = perEthAt < ethAt ? perEthAt : ethAt;
+                p.quote = ETH_DENOMINATOR;
+                return p;
             }
         }
+        _noSource(boundToken);
+    }
+
+    /// @dev An asset without a price source has no price ({NoPriceFeed}).
+    ///      Read as the underlying of `boundToken` it leaves that token's
+    ///      route with a part missing instead: a distrusted price, never
+    ///      "no price" (PRC-153, #4003).
+    function _noSource(address boundToken) private pure {
+        if (boundToken != address(0)) revert PriceRouteIncomplete(boundToken);
         revert NoPriceFeed();
     }
 
@@ -533,27 +509,6 @@ contract PriceGuardReader is PriceGuardState {
         decimals = outDec;
     }
 
-    /// @dev The registry's feed for (`base`, `quote`) at the read's version;
-    ///      zero when it has none. A lookup that fails is never "no source"
-    ///      (#4003): it reverts {PrimaryReadFailed}, a distrusted price. The
-    ///      registry is the chain's own VaipakamFeedRegistry (#2880), which
-    ///      answers Chainlink's `getFeed` shape on every chain; the newest
-    ///      version asks exactly that.
-    // slither-disable-next-line chainlink-feed-registry
-    function _registryFeed(address registry, address base, address quote, Ver memory v)
-        private
-        view
-        returns (address feed)
-    {
-        if (quote == address(0)) return address(0);
-        bytes memory call = v.latest
-            ? abi.encodeCall(FeedRegistryInterface.getFeed, (base, quote))
-            : abi.encodeCall(IVersionedFeedRegistry.getFeedAt, (base, quote, v.r));
-        bool ok;
-        (ok, feed) = LibSafeRead.addressWord(registry, call, REGISTRY_READ_GAS);
-        if (!ok) revert PrimaryReadFailed(registry);
-    }
-
     /// @dev A Chainlink read that reverts {StalePriceData} unless the
     ///      answer passes {_freshEnough}, and {PrimaryReadFailed} when the
     ///      feed's reply cannot be read: a distrusted price either way.
@@ -564,7 +519,7 @@ contract PriceGuardReader is PriceGuardState {
     {
         (bool read, LibSafeRead.Round memory r) = _round(feed);
         if (!read) revert PrimaryReadFailed(feed);
-        if (!_roundUsable(r)) revert StalePriceData();
+        if (!LibSafeRead.usable(r)) revert StalePriceData();
         uint256 age = block.timestamp - r.updatedAt;
         // The outer bound before `decimals()`, so a stale feed reports itself
         // as stale rather than tripping on an odd `decimals()` reply.
@@ -619,7 +574,7 @@ contract PriceGuardReader is PriceGuardState {
     ///      ceiling and 8 decimals, never reverting.
     function _readRefPeg(address feed) private view returns (bool ok, int256 answer) {
         (bool read, LibSafeRead.Round memory r) = _round(feed);
-        if (!read || !_roundUsable(r)) return (false, 0);
+        if (!read || !LibSafeRead.usable(r)) return (false, 0);
         if (block.timestamp - r.updatedAt > STABLE_STALENESS) return (false, 0);
         uint8 d;
         (read, d) = _feedDecimals(feed);
@@ -638,14 +593,13 @@ contract PriceGuardReader is PriceGuardState {
     function _requireSequencerHealthy(Ver memory v) private view {
         address feed = _ca(Kind.SequencerFeed, 0, v);
         if (feed == address(0)) return;
-        (bool read, LibSafeRead.Round memory r) = _round(feed);
-        // A network that reports its sequencer's state and cannot be read
-        // vouches for no price (#4003).
-        if (!read) revert SequencerUnreadable();
-        // A start time in the future is a broken feed, read as down rather
-        // than left to underflow.
-        if (r.answer != 0 || r.startedAt == 0 || r.startedAt > block.timestamp) revert SequencerDown();
-        if (block.timestamp - r.startedAt < SEQUENCER_GRACE_PERIOD) revert SequencerGracePeriod();
+        // The one state read (PRC-135): a state that cannot be read, a down
+        // state and a recovery grace still running each vouch for no price.
+        (uint8 finding, bool trusted) = CLOCK.trust(feed);
+        if (trusted) return;
+        if (finding == uint8(SequencerFinding.Unreadable)) revert SequencerUnreadable();
+        if (finding == uint8(SequencerFinding.Down)) revert SequencerDown();
+        revert SequencerGracePeriod();
     }
 
     /// @dev Cross-check an ETH-anchor reading against Pyth. Soft-skips when
@@ -854,20 +808,38 @@ contract PriceGuardReader is PriceGuardState {
         return block.timestamp >= opensAt && block.timestamp <= closesAt;
     }
 
-    /// @dev {crossCheckState}: read whole, refusing nothing but the primary.
-    ///      A rate-priced token is cross-checked on its underlying: ask about
-    ///      the underlying.
-    function _crossCheckState(address asset) private view returns (CrossCheckState memory st) {
+    /// @dev The asset whose own sources confirm `asset`'s price: a rate-priced
+    ///      token's underlying, any other asset itself.
+    function _checkedAsset(address asset, Ver memory v) private view returns (address) {
+        bytes32 h = _c(Kind.RateBinding, _w(asset), v);
+        return h == bytes32(0) ? asset : _rateBinding[h].underlying;
+    }
+
+    /// @dev The checked asset of `asset` ({_checkedAsset}) with its primary,
+    ///      read now: where every view about the checks starts.
+    function _checkedNow(address asset) private view returns (address checked, Primary memory p, Ver memory v) {
         LibSafeRead.requireGas(PRICE_READ_GAS);
-        Ver memory v = _latest();
-        (uint256 primary, uint8 dec, uint256 at) = _primaryPrice(asset, v);
+        v = _latest();
+        checked = _checkedAsset(asset, v);
+        p = _primaryPrice(checked, address(0), v);
+    }
+
+    /// @dev {crossCheckState}: read whole, refusing nothing but the primary.
+    ///      A rate-priced token is cross-checked on its underlying, so the
+    ///      state is that of `checked`.
+    function _crossCheckState(address asset) private view returns (address checked, CrossCheckState memory st) {
+        Primary memory p;
+        Ver memory v;
+        (checked, p, v) = _checkedNow(asset);
+        asset = checked;
+        (uint256 primary, uint8 dec, uint256 at) = (p.price, p.decimals, p.at);
         st.primary = primary;
         st.primaryUpdatedAt = uint64(at);
         st.feedId = _c(Kind.CrossCheckFeed, _w(asset), v);
         st.muted = crossCheckMuted[asset];
         st.readingMaxAge = uint64(_ccSetting(Kind.CrossCheckReadingMaxAge, CROSS_CHECK_READING_MAX_AGE_DEFAULT));
         (st.waitNotedAt, st.waitOpensAt, st.waitClosesAt) = _waitWindow(asset);
-        if (st.feedId == bytes32(0) || primary == 0) return st;
+        if (st.feedId == bytes32(0)) return (checked, st);
         Reading memory r = _crossCheckReading(st.feedId, primary, dec, v);
         st.newestPublishTime = r.publishTime > type(uint64).max ? type(uint64).max : uint64(r.publishTime);
         st.readingCounts = r.counts;
@@ -876,7 +848,7 @@ contract PriceGuardReader is PriceGuardState {
         bool agrees = r.counts && r.deviationBps <= uint256(_c(Kind.SecondaryMaxDeviationBps, 0, v));
         st.diverging = r.counts && !agrees;
         st.needed = !agrees && _needsReading(primary, dec, at, v);
-        if (!st.needed) return st;
+        if (!st.needed) return (checked, st);
         // The window read above, not read again: {_waitOpen} on it.
         bool running = _waitStands(st.waitNotedAt, r) && block.timestamp <= st.waitClosesAt;
         st.waitOpen = running && block.timestamp >= st.waitOpensAt;
@@ -887,10 +859,10 @@ contract PriceGuardReader is PriceGuardState {
     /// @dev Every secondary unavailable: accept the primary alone. Any one
     ///      counted source agreeing: accept. Some disagreeing and none
     ///      agreeing: revert {OraclePriceDivergence}.
-    function _enforceSecondaryQuorum(address asset, uint256 primary, uint8 dec, Ver memory v) private view {
-        bytes32 symbol = _secondarySymbol(asset, v);
+    function _enforceSecondaryQuorum(address asset, Primary memory p, Ver memory v) private view {
+        bytes32 symbol = _secondarySymbol(asset, p, v);
         if (symbol == bytes32(0)) return;
-        SecondaryStatus[3] memory st = _secondaryStatuses(symbol, primary, dec, v);
+        SecondaryStatus[3] memory st = _secondaryStatuses(symbol, p.price, p.decimals, v);
         if (st[0] == SecondaryStatus.Agree || st[1] == SecondaryStatus.Agree || st[2] == SecondaryStatus.Agree) return;
         if (st[0] == SecondaryStatus.Disagree || st[1] == SecondaryStatus.Disagree || st[2] == SecondaryStatus.Disagree) {
             revert OraclePriceDivergence();
@@ -933,8 +905,9 @@ contract PriceGuardReader is PriceGuardState {
         if (src == address(0)) return SecondaryReading.Unset;
         (bool named, bytes memory data, uint256 cap, uint256 len) = _secondaryCall(source, symbol);
         if (!named) return SecondaryReading.NoReading;
-        (bool read, bytes memory ret) = LibSafeRead.read(src, data, cap, len);
-        if (!read) return SecondaryReading.ReadFailed;
+        (Reply reply, bytes memory ret) = _secondaryReply(source, src, data, cap, len);
+        if (reply == Reply.Nothing) return SecondaryReading.NoReading;
+        if (reply != Reply.Reading) return SecondaryReading.ReadFailed;
         (bool well, uint256 value, uint8 valueDec, uint256 at) = _secondaryReading(source, ret);
         if (!well) return SecondaryReading.ReadFailed;
         if (value == 0 || at == 0 || at > block.timestamp) return SecondaryReading.NoReading;
@@ -964,14 +937,16 @@ contract PriceGuardReader is PriceGuardState {
     ///         primary cannot be read; every entry is `Unset` when the asset
     ///         has no registered pair name.
     function secondaryReadings(address asset) external view throughGuard returns (SecondaryReading[3] memory out) {
-        LibSafeRead.requireGas(PRICE_READ_GAS);
-        Ver memory v = _latest();
-        bytes32 h = _c(Kind.RateBinding, _w(asset), v);
-        if (h != bytes32(0)) asset = _rateBinding[h].underlying;
-        (uint256 primary, uint8 dec,) = _primaryPrice(asset, v);
-        bytes32 symbol = _secondarySymbol(asset, v);
-        if (symbol == bytes32(0) || primary == 0) return out;
-        for (uint256 i; i < 3; ++i) out[i] = _readSecondary(Source(i), symbol, primary, dec, v);
+        (Primary memory p, bytes32 symbol, Ver memory v) = _quorumBasis(asset);
+        if (symbol == bytes32(0)) return out;
+        for (uint256 i; i < 3; ++i) out[i] = _readSecondary(Source(i), symbol, p.price, p.decimals, v);
+    }
+
+    /// @dev What the quorum of `asset`'s checked asset is counted on now: its
+    ///      primary and the name its sources are asked for (zero: none).
+    function _quorumBasis(address asset) private view returns (Primary memory p, bytes32 symbol, Ver memory v) {
+        (asset, p, v) = _checkedNow(asset);
+        symbol = _secondarySymbol(asset, p, v);
     }
 
     /// @dev Agree within the secondary tolerance; a secondary that scales to
@@ -984,13 +959,17 @@ contract PriceGuardReader is PriceGuardState {
     }
 
     /// @dev #2745: the asset's price identity is the base symbol of its
-    ///      registered pair, never the token's own `symbol()`. Looked up
-    ///      under the quotes the primary tries, in its order. WETH is ETH.
+    ///      registered pair, never the token's own `symbol()`. It is the name
+    ///      of the very pair the primary `p` was read from; a pair whose name
+    ///      cannot be read has none, and no other pair is asked. WETH is ETH.
+    ///      A direct feed is no registered pair, so there the name is looked
+    ///      up under the quotes the registry route tries, in its order.
     ///      Zero (every secondary Unavailable) when no pair is registered.
-    function _secondarySymbol(address asset, Ver memory v) private view returns (bytes32) {
+    function _secondarySymbol(address asset, Primary memory p, Ver memory v) private view returns (bytes32) {
         if (asset != address(0) && asset == _ca(Kind.Weth, 0, v)) return bytes32("ETH");
         address registry = _ca(Kind.FeedRegistry, 0, v);
         if (registry == address(0)) return bytes32(0);
+        if (p.quote != address(0)) return _pairBase(registry, asset, p.quote, v);
         bytes32 symbol = _pairBase(registry, asset, PAD_DENOMINATOR, v);
         if (symbol == bytes32(0)) symbol = _pairBase(registry, asset, ETH_DENOMINATOR, v);
         return symbol;

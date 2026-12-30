@@ -116,7 +116,9 @@ test('a borrower takes a lender offer whole: signed terms, an exact approval, an
   const offer = await sc.read<{ accepted: boolean }>('getOffer', [offerId]);
   expect(offer.accepted).toBe(true);
   const vaultAfter = await sc.read<Hex>('getUserVaultAddress', [borrower]);
-  expect((await balance(vaultAfter)) - vaultBefore).toBe(parseEther('0.3992'));
+  // The opening fee runs by time: 1.2% a year of the amount, for 30 days.
+  const fee = (parseEther('0.4') * 120n * 30n) / (10_000n * 365n);
+  expect((await balance(vaultAfter)) - vaultBefore).toBe(parseEther('0.4') - fee);
   expect(await balance(borrower)).toBe(before);
   expect(await sc.pub.readContract({ address: tliq, abi: erc20Abi, functionName: 'allowance', args: [borrower, sc.diamond] })).toBe(0n);
   const next = finish.locator('a[href^="/positions/"]');

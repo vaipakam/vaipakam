@@ -33,17 +33,15 @@ import {
 } from '../data/instantSellCandidates';
 import { FEE_MODE_FULL, FEE_MODE_HOLD_ONLY, useFeeEntitlement } from '../data/tariff';
 import { VPFI_DECIMALS } from '../data/vpfi';
-import { useLoanRisk, healthView, liquidationPriceText } from '../data/risk';
+import { useLoanRisk, healthDetailText, healthView, liquidationPriceText } from '../data/risk';
 import { formatRemaining, useGraceSeconds } from '../data/grace';
 import { assertRecipientNotBarredLive, readRecipientBarred, useRecipientBarCheck } from '../data/sanctions';
 import {
   assertErc20BalanceLive,
   assertPositionNftHeldLive,
-  readGraceSecondsLive,
 } from '../contracts/preflights';
 import {
   LOAN_STATUS_ACTIVE,
-  graceEndOf,
   loanEndTimeOf,
   lateFeeOnPrincipalAt,
   originalLoanEndTimeOf,
@@ -61,6 +59,7 @@ import { type ApprovalFlow, withApprovals } from '../contracts/approvalFlow';
 import {
   formatBpsAsPercent,
   formatDate,
+  formatDateTime,
   formatDurationDays,
   formatExactSpan,
   formatTokenAmountExact,
@@ -86,7 +85,7 @@ import { LenderExitOptionsCard } from '../components/LenderExitOptionsCard';
 import { ForcedCloseCard } from '../components/ForcedCloseCard';
 import {
   decideForcedClose,
-  forcedCloseWithoutMatch,
+  assetWaitedFor,
   resolveForcedCloseActive,
   type ForcedCloseInput,
 } from '../data/forcedClose';
@@ -98,6 +97,7 @@ import { positionPayoutText } from '../lib/payoutRouteText';
 import { initiatedPrincipal, lockedCollateralLine } from '../lib/positionAmounts';
 import {
   classifyMaxWithdrawable,
+  ORDER_STEP,
   swapToRepayOrderState,
   withdrawPreflightBlock,
   withdrawCaveats,
@@ -105,11 +105,14 @@ import {
   withdrawAmountProblem,
 } from '../data/partialWithdraw';
 import { ObligationTransferFlow } from '../components/ObligationTransferFlow';
+import { handoverPossible } from '../lib/handoverOffer';
 import { OffsetFlow } from '../components/OffsetFlow';
 import { OffsetPendingCard } from '../components/OffsetPendingCard';
 import { SaleListingHoldCard } from '../components/SaleListingHoldCard';
 import { BasketRestHeldCard } from '../components/BasketRestHeldCard';
-import { borrowerClaimableStatus } from '../data/basketRestHeld';
+import { borrowerClaimableStatus, readRestAfterClaim } from '../data/basketRestHeld';
+import { claimLeftParts } from '../data/claimParts';
+import { WaitingPaymentsCard } from '../components/WaitingPaymentsCard';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
 import { sliceOutcome } from '../data/basketSlices';
 import { healthKnownAfterTopUp } from '../data/collateralAdded';
@@ -122,12 +125,18 @@ import { EarlyExitFlow } from '../components/EarlyExitFlow';
 import { loanSaleListingEnabled, LoanSaleFlow } from '../components/LoanSaleFlow';
 import { LoanSalePendingCard } from '../components/LoanSalePendingCard';
 import { AutoExtendCard } from '../components/AutoExtendCard';
+import { LoanChangeCard } from '../components/LoanChangeCard';
 import { GraceSaleCard } from '../components/GraceSaleCard';
+import { LastSaleCard } from '../components/LastSaleCard';
+import { useLastSale } from '../data/lastSale';
+import { repaymentTakenNow, takesPart, takesWhole } from '../data/repaymentWindow';
+import { SharedTopUpCard } from '../components/SharedTopUpCard';
+import { ReserveRefillCard } from '../components/ReserveRefillCard';
 import { BasketTopUpCard } from '../components/BasketTopUpCard';
 import { amountTokens, assertCollateralTokenLive, sameCollateral, useLoanTokens, withLoanTokens } from '../data/loanTokens';
 import { RefinanceCarryCard } from '../components/RefinanceCarryCard';
 import { PeriodicInterestCard } from '../components/PeriodicInterestCard';
-import { LOCK_EARLY_WITHDRAWAL_SALE, useLoanSalePending } from '../data/loanSalePending';
+import { useLoanSalePending } from '../data/loanSalePending';
 import { useSaleExitVerdict } from '../data/saleExitVerdict';
 import {
   saleToolsAvailability,
@@ -180,6 +189,7 @@ type ConfirmSurface =
   | 'loan-sale'
   | 'sale-teardown'
   | 'basket-slices'
+  | 'waiting-payment'
   | 'forced-close';
 
 
@@ -593,7 +603,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         !loanIsRental &&
         (collateralIsNft || collateralMeta.data || collateralMeta.isError),
     ),
-    riskCollateral,
+    { collateral: riskCollateral },
   );
 
   // UX3-009 — the live ceiling for taking collateral back. Only the
@@ -606,6 +616,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   const maxWithdrawable = useMaxWithdrawable({
     loanId: loan.data ? String(loan.data.loanId) : undefined,
     collateralAsset: loan.data?.collateralAsset,
+    holder: address,
     enabled:
       isBorrowerHolder &&
       effectivelyActive &&
@@ -1042,7 +1053,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     staleTime: 30_000,
     refetchInterval: tipAware('loanLive', 60_000, Boolean(readChain.wsUrl)),
     queryFn: async () => {
-      const [live, calcDue, latestBlock, saleLock] = await Promise.all([
+      const [live, calcDue, latestBlock] = await Promise.all([
         readLoanLive(readClient!, readChain.diamondAddress, loan.data!.loanId),
         readRepaymentDueLive(
           readClient!,
@@ -1050,17 +1061,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           loan.data!.loanId,
         ),
         readClient!.getBlock({ blockTag: 'latest' }),
-        // The lender NFT's position lock — a live sale listing
-        // (EarlyWithdrawalSale) freezes the listing's economics at the
-        // CURRENT principal, so the borrower's partial-repay surface
-        // must know about it too, not just the lender's exit block.
-        // null = unknown (read failed) — the submit-time gate is the
-        // authoritative check; this render copy is best-effort.
-        (readPositionRoute(readClient!, readChain.positionNft, BigInt(loan.data!.lenderTokenId)).catch(
-          () => null,
-        )) as Promise<number | null>,
       ]);
-      return { live, calcDue, chainNow: latestBlock.timestamp, saleLock };
+      return { live, calcDue, chainNow: latestBlock.timestamp };
     },
   });
 
@@ -1235,22 +1237,31 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   const bannerTermsData = bannerTermsEnabled ? bannerTerms.data : undefined;
   // UX-004 — the grace window, read for DISPLAY (previously read only
   // inside submit handlers, so a past-due borrower could never see how
-  // long they had). Static protocol config per (chain, duration) —
-  // cached long in the hook. Rentals resolve their window elsewhere.
-  // Keyed on the LIVE duration whenever ANY live read has it (a keeper
-  // extend can land the loan in a different grace bucket): loanLive is
-  // the advanced-mode strategy read and refreshes fastest, bannerTerms
-  // is the any-mode past-due read; the indexer row is the last resort
-  // (Codex #1256 r3 — the #1235 gates combine live term fields with
-  // this bucket, so a row-bucketed grace could mis-gate them).
+  // long they had). Rentals resolve their window elsewhere. It is the
+  // window of the schedule THIS loan opened with, walked by the LIVE
+  // duration whenever ANY live read has it (a keeper extend can land the
+  // loan on another row): loanLive is the advanced-mode strategy read and
+  // refreshes fastest, bannerTerms is the any-mode past-due read; the
+  // indexer row is the last resort (Codex #1256 r3 — the #1235 gates
+  // combine live term fields with this window, so a row's stale term could
+  // mis-gate them).
+  const graceTerms = loanLive.data?.live ?? bannerTermsData?.live;
   const grace = useGraceSeconds(
     loan.data && loan.data.assetType === AssetType.ERC20
-      ? loanLive.data
-        ? Number(loanLive.data.live.durationDays)
-        : bannerTermsData
-          ? Number(bannerTermsData.live.durationDays)
-          : loan.data.durationDays
+      ? {
+          loanId: loan.data.loanId,
+          durationDays: graceTerms ? Number(graceTerms.durationDays) : loan.data.durationDays,
+          graceSchedule: graceTerms?.graceSchedule,
+        }
       : undefined,
+  );
+
+  // #3640 — whether repayment is still taken after the grace period, and the
+  // last sale of a loan whose price source ended. Any viewer of an active
+  // ERC-20 loan sees it: anyone may start that sale or buy at it.
+  const lastSale = useLastSale(
+    loan.data?.loanId ?? 0,
+    loan.data?.assetType === AssetType.ERC20 && loan.data.status === 'active' && !closedThisSession,
   );
 
   const collateralOverBalance =
@@ -1445,7 +1456,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     (saleHold.data === 'live' ||
       (saleHold.data === 'clearable' && liveActiveConfirmed) ||
       // Accepted-awaiting-completion keeps `loanToSaleOfferId` set, so
-      // the offset path stays refused (Codex #1511 r3).
+      // the withdrawal path stays refused (Codex #1511 r3).
       saleHold.data === 'accepted');
   // Accepted-awaiting-completion additionally pauses the borrower's
   // SETTLEMENT flows (Codex #1511 r4 P1): the buyer's principal has
@@ -1823,7 +1834,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     paused: forcedCloseReads.paused,
     lenderKycAdmitted: forcedCloseReads.lenderKycAdmitted,
     consentFromBoth: forcedCloseReads.consentFromBoth,
-    internalMatchCandidate: forcedCloseReads.internalMatchCandidate,
     assetType: forcedCloseReads.assetType,
     // The PRINCIPAL leg above and the COLLATERAL leg here are separate
     // axes (round 28 P1). An ERC-20 loan secured by an NFT is neither a
@@ -1832,16 +1842,21 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // that could not arrive.
     collateralIsNft: forcedCloseReads.collateralIsNft,
     liquidAtOpening: forcedCloseReads.liquidAtOpening,
+    collateralLeft: forcedCloseReads.collateralLeft,
     pairPrice: forcedCloseReads.pairPrice,
+    lastSalePhase: forcedCloseReads.lastSalePhase,
     ltvCollapsed: forcedCloseReads.ltvCollapsed,
   };
   const forcedCloseReadiness = decideForcedClose(forcedCloseInput);
-  /** Where a close-out lands if the internal-match candidate is gone by
-   *  the time the transaction mines (round 39 P2). Only meaningful on
-   *  `ready-internal-match`; the card ignores it otherwise. Derived from
-   *  the same resolver rather than restated, so it cannot drift from the
-   *  contract's branch order. */
-  const forcedCloseMatchFallback = forcedCloseWithoutMatch(forcedCloseInput);
+  /** The asset a close-out waits for a price of: its symbol, or its address
+   *  while the token's details are unread. */
+  const waitSide = assetWaitedFor(forcedCloseReads.pairPrice);
+  const forcedCloseWaitsFor =
+    waitSide === null
+      ? null
+      : waitSide === 'collateral'
+        ? (collateralMeta.data?.symbol ?? row.collateralAsset)
+        : (principalMeta.data?.symbol ?? row.lendingAsset);
   /** Can this loan carry a swap-to-repay intent at all?
    *
    *  Round 41 built this from the LIVE collateral-liquidity probe, and
@@ -2057,10 +2072,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // …and never render from row terms while the live read is still
     // in flight for a past-due candidate.
     !(rowPastDueCandidate && bannerTerms.isLoading);
-  // Codex #1166 r3 — once grace is VERIFIABLY over (live-confirmed
-  // terms + a successful grace read), the contract rejects ordinary
-  // repay (RepaymentPastGracePeriod), so offering the Repay button
-  // would only manufacture a doomed submit. Boundary follows the
+  // Codex #1166 r3 — grace is VERIFIABLY over (live-confirmed terms + a
+  // successful grace read). A fact of time only: whether repayment closed
+  // with it is `repaymentClosed` below. Boundary follows the
   // contract's own `>` semantics (repay is still accepted AT
   // graceEnd). fallback_pending cures stay exempt — including when
   // only the LIVE read knows the loan is FallbackPending (r4).
@@ -2069,18 +2083,37 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     !liveSaysFallbackPending &&
     graceRemaining !== null &&
     graceRemaining < 0;
+  /** #3640 — the contract's own answer after the grace period: the whole debt
+   *  is still taken until a default lands, and a part only while the loan
+   *  waits for a price. A Diamond without the read closes both with the grace
+   *  period. While the answer is unread nothing is hidden and nothing is
+   *  called closed: the submit asks it again. */
+  const repayWindow = lastSale.data;
+  const waitsForPrice = repayWindow?.kind === 'ready' && repayWindow.window === 'waits-for-price';
+  const repaymentClosed =
+    graceVerifiablyOver &&
+    (repayWindow?.kind === 'unsupported' ||
+      (repayWindow?.kind === 'ready' && !takesWhole(repayWindow.window)));
+  const partClosed =
+    graceVerifiablyOver &&
+    (repayWindow?.kind === 'unsupported' ||
+      (repayWindow?.kind === 'ready' && !takesPart(repayWindow.window)));
   // Codex #1166 r4 — the definitive "no longer accepts repayment"
   // wording is allowed ONLY with live-confirmed terms; from row-only
   // terms an expired computation downgrades to the unknown-deadline
   // warning (the exact stale-row case the live read exists to avoid).
-  const gracePhase: 'unknown' | 'countdown' | 'over' =
+  const gracePhase: 'unknown' | 'countdown' | 'over' | 'waits' | 'full-only' =
     graceRemaining === null
       ? 'unknown'
       : graceRemaining >= 0
         ? 'countdown'
-        : bannerTermsData
-          ? 'over'
-          : 'unknown';
+        : waitsForPrice
+          ? 'waits'
+          : repaymentClosed
+            ? 'over'
+            : partClosed
+              ? 'full-only'
+              : 'unknown';
   // Codex #1166 r2 — fallback_pending is the OTHER post-grace danger
   // state (a failed default settling), and its loanStateView is
   // "Being settled", so the overdue banner above never fires. The
@@ -2109,10 +2142,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       !closedThisSession &&
       (row.status === 'active' || row.status === 'fallback_pending')
     ) {
-      // Grace verifiably over on an ACTIVE loan → the contract rejects
-      // repay; the banner above explains. The fallback_pending cure is
+      // Repayment verifiably closed on an ACTIVE loan → the contract
+      // rejects repay; the banner above explains. The fallback_pending cure is
       // contract-exempt and must keep its action (Codex #1166 r3).
-      if (row.status === 'active' && graceVerifiablyOver) return null;
+      if (row.status === 'active' && repaymentClosed) return null;
       return 'repay';
     }
     // Claimable proper-close terminals: repaid or internal_matched
@@ -2121,6 +2154,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // hold only a residual — the submit path preflights
     // getClaimable so a zero-entitlement claim errors gracefully
     // instead of prompting a doomed write.
+    // Every part a claim could pay is out, but an earlier payment still waits
+    // with its payer: the release below is the action, not a claim that would
+    // be refused.
+    if (role === 'lender' && lenderClaim.data?.claim.waitingOnly) return null;
     if (role === 'borrower' && properClose) return 'claim-borrower';
     // After a default/liquidation the borrower may still have a
     // residual entitlement (liquidation surplus) — the Claim Center
@@ -2286,22 +2323,40 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // and refused a surplus-only claim the contract accepts. A probe
         // that could not confirm falls through to the write (the wallet
         // estimate still guards).
-        {
-          const probe = await probeClaim(
-            publicClient,
-            walletChain.diamondAddress,
-            address.toLowerCase(),
-            { ...row, role: 'borrower' },
-          );
-          if (probe.kind === 'none') {
-            setError(copy.errors.nothingToClaim);
-            return;
-          }
+        const probe = await probeClaim(
+          publicClient,
+          walletChain.diamondAddress,
+          address.toLowerCase(),
+          { ...row, role: 'borrower' },
+        );
+        if (probe.kind === 'none') {
+          setError(copy.errors.nothingToClaim);
+          return;
         }
         setPhase('submitting');
-        await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
-        setClaimed((c) => ({ ...c, borrower: true }));
-        setDoneMessage(`${copy.claims.claimed} ${claimPaysText}`);
+        const { receipt: claimReceipt } = await write(flow, 'claimAsBorrower', [BigInt(row.loanId)]);
+        // #4537 — a claim that ran is not a finished side: basket collateral
+        // whose token refused the move stays held, and the same claim runs
+        // again for it. The side is finished only when none is left; otherwise
+        // the claim and the held-collateral card stay on the page.
+        const rest = await readRestAfterClaim(
+          publicClient,
+          walletChain.diamondAddress,
+          row.loanId,
+          claimReceipt.blockNumber,
+          probe.kind === 'claimable' ? probe.loan.claim.heldRest : undefined,
+        );
+        const partKept = claimLeftParts(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId), false);
+        if (rest === 'none' && !partKept) setClaimed((c) => ({ ...c, borrower: true }));
+        const head = partKept
+          ? copy.claimParts.keptAtClaim
+          : rest === 'none'
+            ? copy.claims.claimed
+            : rest === 'kept'
+              ? copy.basketRest.keptAtClaim
+              : copy.basketRest.unreadAfterClaim;
+        // What the claim was to pay is not repeated beside a part it left.
+        setDoneMessage(partKept ? head : `${head} ${claimPaysText}`);
       } else {
         await assertRecipientNotBarredLive(
           publicClient,
@@ -2310,12 +2365,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         );
         setPhase('submitting');
         const { receipt: claimReceipt } = await write(flow, 'claimAsLender', [BigInt(row.loanId)]);
-        setClaimed((c) => ({ ...c, lender: true }));
+        // A part a token refused stays recorded, and the same claim runs again
+        // for it, so the side is not finished while the receipt names one.
+        const partKept = claimLeftParts(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId), true);
+        if (!partKept) setClaimed((c) => ({ ...c, lender: true }));
         // #4537 C4 — a basket leg whose token refused the move stays
         // recorded for the lender's side; the claim is not complete while
         // one remains, so the receipt's own record says so.
         const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
-        const lenderDone = `${copy.claims.claimed} ${claimPaysText}`;
+        const lenderDone = partKept ? copy.claimParts.keptAtClaim : `${copy.claims.claimed} ${claimPaysText}`;
         setDoneMessage(
           slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
         );
@@ -2332,6 +2390,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // rest held for the borrower's side, so the held-rest card re-reads.
       void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
       void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
+      void queryClient.invalidateQueries({ queryKey: ['waitingPayments'] });
     } catch (err) {
       setError(captureTxError(err));
     } finally {
@@ -2504,6 +2563,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           publicClient,
           diamondAddress: walletChain.diamondAddress,
           loanId: BigInt(row.loanId),
+          step: ORDER_STEP.collateralWithdrawn,
+          by: address,
         }),
         publicClient.readContract({
           address: walletChain.diamondAddress,
@@ -2662,20 +2723,17 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         setError(copy.errors.loanAlreadySettled);
         return;
       }
-      // repayPartial enforces the SAME grace window as repayLoan
-      // (RepaymentPastGracePeriod) — judge it by chain time against
-      // the live buckets, keyed on the LIVE duration (a keeper extend
-      // moves it under the indexer row), before any approval.
-      const graceSec = await readGraceSecondsLive({
-        publicClient,
-        diamondAddress: walletChain.diamondAddress,
-        durationDays: Number(live.durationDays),
+      // A part is taken for a shorter time than the whole debt: the
+      // contract's own answer, before any approval (`repaymentWindow`).
+      const taken = await repaymentTakenNow({
+        client: publicClient,
+        diamond: walletChain.diamondAddress,
+        loanId: row.loanId,
+        live,
+        chainNow: latestBlock.timestamp,
       });
-      if (
-        latestBlock.timestamp >
-        graceEndOf(live, graceSec, latestBlock.timestamp)
-      ) {
-        setError(copy.errors.pastGrace);
+      if (!taken.part) {
+        setError(taken.whole ? copy.errors.partialPastGrace : copy.errors.pastGrace);
         return;
       }
       // NOTE deliberately NO sale-listing guard here (Codex #1511 r1
@@ -3198,10 +3256,16 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   : role === 'borrower'
                     ? copy.positions.graceCountdownBorrower(formatRemaining(graceRemaining!))
                     : copy.positions.graceCountdownViewer(formatRemaining(graceRemaining!))
+                : gracePhase === 'waits'
+                  ? role === 'borrower'
+                    ? copy.positions.graceWaitsBorrower
+                    : copy.positions.graceWaitsOther
                 : role === 'lender'
                   ? copy.positions.graceOverLender
                   : role === 'borrower'
-                    ? copy.positions.graceOverBorrower
+                    ? gracePhase === 'full-only'
+                      ? copy.positions.graceFullOnlyBorrower
+                      : copy.positions.graceOverBorrower
                     : copy.positions.graceOverViewer}
           </span>
         </div>
@@ -3358,17 +3422,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                       <>
                         {' '}
                         <span className="muted">
-                          {copy.risk.advancedDetail(
-                            healthView(risk.data).ratio,
-                            healthView(risk.data).ltvPct,
-                            healthView(risk.data).dropToLiquidationPct
-                              ? copy.risk.advancedDetailDrop(
-                                  healthView(risk.data).dropToLiquidationPct!,
-                                )
-                              : '',
-                          )}
+                          {healthDetailText(healthView(risk.data))}
                         </span>
                       </>
+                    ) : null}
+                    {risk.data.onePriceSourceUntil !== undefined ? (
+                      <p className="muted" data-testid="position-one-price-source">
+                        {copy.risk.onePriceSource(formatDateTime(Number(risk.data.onePriceSourceUntil)))}
+                      </p>
                     ) : null}
                   </>
                 ) : (
@@ -3487,7 +3548,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       {/* Borrower-side listing-hold notice — rendered on the CHAIN's
           say-so (the teardown probe), so a listing made by the lender
           on any device shows here. Sits above the chooser: it is the
-          "why" for the chooser's held close-early row. */}
+          "why" for the held collateral withdrawal. */}
       {role === 'borrower' &&
       !closedThisSession &&
       !isRental &&
@@ -3561,7 +3622,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           that ended the loan Repaid, Codex #4824 r9), on every status the
           borrower claim runs on. Read-only: the borrower's ordinary claim
           on this page is what releases it (there is no separate entry, Codex
-          #4824 r4), so the card hides once that claim has run this session.
+          #4824 r4), so the card hides once that claim has finished the side
+          this session; while a token refuses its share, card and claim stay.
           It reads the chain's own record and renders nothing when none is
           held. */}
       <BasketRestHeldCard
@@ -3582,6 +3644,20 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         confirmOpen={confirmingSurface === 'basket-slices'}
         onOpenConfirm={() => setConfirmingSurface('basket-slices')}
         onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-slices' ? null : s))}
+        busy={busy}
+        setBusy={setBusy}
+      />
+
+      {/* Payments the lending token refused, still in their payer's vault. A
+          claim does not bring them, and a sale is refused while one waits.
+          Renders nothing when none waits. */}
+      <WaitingPaymentsCard
+        loanId={loanId}
+        borrower={row.borrower}
+        enabled={isLenderHolder}
+        confirming={confirmingSurface === 'waiting-payment'}
+        onOpenConfirm={() => setConfirmingSurface('waiting-payment')}
+        onCloseConfirm={() => setConfirmingSurface((s) => (s === 'waiting-payment' ? null : s))}
         busy={busy}
         setBusy={setBusy}
       />
@@ -3620,12 +3696,12 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   )
                 : false
           }
+          handoverPossible={handoverPossible(row.collateralAssetType)}
           refinancePending={refinanceBlocking}
           refinanceCheck={refiCheck}
           refinanceEligible={Boolean(
             address && address.toLowerCase() === row.borrower.toLowerCase(),
           )}
-          saleListingHeld={saleListingHeld}
           saleCompletionPending={saleCompletionPending}
           saleHoldChecking={saleHoldResolving}
         />
@@ -3831,7 +3907,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             </p>
           ) : maxWithdrawState.kind !== 'some' ? (
             <p className="muted" id="withdraw-collateral-state" style={{ margin: 0 }}>
-              {maxWithdrawState.kind === 'none-needed'
+              {maxWithdrawState.kind === 'none-refused'
+                ? copy.positions.details.withdrawCollateral.noneRefused(maxWithdrawState.why)
+                : maxWithdrawState.kind === 'none-needed'
                 ? copy.positions.details.withdrawCollateral.noneNeeded
                 : maxWithdrawState.kind === 'none-unpriced'
                   ? copy.positions.details.withdrawCollateral.noneUnpriced
@@ -3977,7 +4055,13 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           <p className="muted">
             {copy.positions.details.partial.blurb}
           </p>
-          {!offsetPend.pendingKnown || saleHoldResolving ? (
+          {partClosed ? (
+            // The contract's own answer: past the grace period, and the loan
+            // does not wait for a price.
+            <p className="muted" style={{ margin: 0 }}>
+              {copy.positions.details.partial.closedAfterGrace}
+            </p>
+          ) : !offsetPend.pendingKnown || saleHoldResolving ? (
             // Fail CLOSED until the chain has answered whether an
             // offset lock is live (it can exist cross-device): a
             // partial under an unseen offset would drift the linked
@@ -4333,31 +4417,23 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
               busy={busy}
               setBusy={setBusy}
             />
-            {loanLive.data.saleLock !== LOCK_EARLY_WITHDRAWAL_SALE &&
-            !saleListingHeld ? (
-              // Hidden when EITHER independent signal reports the sale
-              // lifecycle (Codex #1511 r7): the loanLive lock cache and
-              // the hold probe refresh on different rails, and the form
-              // must not render while either says the offset would
-              // revert.
-              <OffsetFlow
-                key={`offset-${readChain.chainId}`}
-                preSubmitBlock={assertBorrowerSettlementSafe}
-                row={row}
-                live={loanLive.data.live}
-                chainNow={loanLive.data.chainNow}
-                principalMeta={principal}
-                collateralMeta={collateralIsNft ? undefined : (collateral ?? undefined)}
-                confirmOpen={confirmingSurface === 'offset'}
-                onOpenConfirm={() => setConfirmingSurface('offset')}
-                onCloseConfirm={() =>
-                  setConfirmingSurface((s) => (s === 'offset' ? null : s))
-                }
-                onPosted={offsetPend.remember}
-                busy={busy}
-                setBusy={setBusy}
-              />
-            ) : null}
+            <OffsetFlow
+              key={`offset-${readChain.chainId}`}
+              preSubmitBlock={assertBorrowerSettlementSafe}
+              row={row}
+              live={loanLive.data.live}
+              chainNow={loanLive.data.chainNow}
+              principalMeta={principal}
+              collateralMeta={collateralIsNft ? undefined : (collateral ?? undefined)}
+              confirmOpen={confirmingSurface === 'offset'}
+              onOpenConfirm={() => setConfirmingSurface('offset')}
+              onCloseConfirm={() =>
+                setConfirmingSurface((s) => (s === 'offset' ? null : s))
+              }
+              onPosted={offsetPend.remember}
+              busy={busy}
+              setBusy={setBusy}
+            />
           </>
         ) : null}
         </>
@@ -4452,8 +4528,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           // those facts and must not be dated as if it were.
           resolvedBlock={saleHoldResolving ? undefined : forcedCloseReads.block}
           feeLoanStep={feeLoanStep}
-          matchFallback={forcedCloseMatchFallback}
-          internalMatchEnabled={forcedCloseReads.internalMatchEnabled}
+          waitingForPriceOf={forcedCloseWaitsFor}
           swapToRepayPossible={forcedCloseSwapToRepayPossible}
           confirmOpen={confirmingSurface === 'forced-close'}
           onOpenConfirm={() => setConfirmingSurface('forced-close')}
@@ -4975,6 +5050,30 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         />
       ) : null}
 
+      {/* #4192 — new terms agreed by the loan's two sides. Only a fresh
+          ownership read may offer a side's steps. */}
+      {address && freshData(nftOwners) !== undefined ? (
+        <LoanChangeCard
+          loanId={row.loanId}
+          active={row.status === 'active' && !closedThisSession}
+          isRental={isRental}
+          holdsBorrower={isBorrowerHolder}
+          holdsLender={isLenderHolder}
+          meta={principalMeta.data}
+          busy={busy}
+          setBusy={setBusy}
+        />
+      ) : null}
+
+      {/* #3640 — a loan that waits for a price, and its last sale. */}
+      <LastSaleCard
+        loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        isRental={isRental}
+        busy={busy}
+        setBusy={setBusy}
+      />
+
       {/* #3334 — the grace-period sale of ERC-20 collateral: the order now
           open and whether buyers are shown it, the holder's opt-out and own
           order, and the order anyone may post inside the grace period. Shown
@@ -5019,6 +5118,31 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           setBusy={setBusy}
         />
       ) : null}
+
+      {/* #4534 — the shared top-up: to every viewer (the lender first),
+          whether this loan's collateral may move to the borrower's other
+          loans and how far its health factor may fall that way; to the
+          borrowing's owner, the setting itself. ERC-20 loans only, the only
+          loans a borrowing takes. */}
+      <SharedTopUpCard
+        loanId={row.loanId}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
+        busy={busy}
+        setBusy={setBusy}
+      />
+
+      {/* #4534 — the refill rule on the borrowing's collateral reserve: the
+          owner's own setting, so shown to the borrower-position holder and
+          to whoever may set or end it. */}
+      <ReserveRefillCard
+        loanId={row.loanId}
+        holdsBorrower={freshData(nftOwners) !== undefined && isBorrowerHolder}
+        active={row.status === 'active' && !closedThisSession}
+        erc20Pair={!isRental && !collateralIsNft}
+        busy={busy}
+        setBusy={setBusy}
+      />
 
       {/* #4068 — on a loan a refinance opened: the earlier loan's borrowing
           and its standing settings, and the one step that makes them act

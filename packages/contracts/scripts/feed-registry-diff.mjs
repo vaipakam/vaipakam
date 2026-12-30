@@ -212,8 +212,13 @@ function openLoans(exposure, base) {
  */
 export function planFeedUpdate({ wanted, entries, pending = [], exposure = new Map(), maxRemove = DEFAULT_MAX_REMOVE }) {
   const live = new Map();
+  // The tokens with an entry only the owner may set, in any quote: the registry
+  // takes no change of such a token from a proposer.
+  const ownersToken = new Map();
   let ratesLeft = 0;
   for (const e of entries) {
+    if (e.kind === KIND.Rate) ownersToken.set(lower(e.base), 'a rate entry');
+    else if (!PROPOSER_SCOPE.has(e.category)) ownersToken.set(lower(e.base), `a category ${e.category} entry (${e.pair})`);
     if (e.kind === KIND.Rate) {
       ratesLeft += 1;
       continue;
@@ -251,12 +256,17 @@ export function planFeedUpdate({ wanted, entries, pending = [], exposure = new M
         held.push({ pair: w.pair, base: w.base, for: 'owner', why: `category ${w.category} is outside a proposer's scope` });
         return;
       }
+      const owners = ownersToken.get(lower(w.base));
+      if (owners) {
+        held.push({ pair: w.pair, base: w.base, for: 'owner', why: `the registry has ${owners} for this token, so every change of it is the owner's` });
+        return;
+      }
       if (!e) {
         adds.push(change(w, ZERO));
         return;
       }
-      if (!PROPOSER_SCOPE.has(e.category)) {
-        held.push({ pair: w.pair, base: w.base, for: 'owner', why: `the registry's entry is category ${e.category}, outside a proposer's scope` });
+      if (e.pair !== w.pair) {
+        held.push({ pair: w.pair, base: w.base, for: 'owner', why: `it renames the entry ${e.pair}, and a new pair name is the owner's` });
         return;
       }
       const loans = openLoans(exposure, w.base);
@@ -272,8 +282,9 @@ export function planFeedUpdate({ wanted, entries, pending = [], exposure = new M
   for (const [k, e] of live) {
     if (wantedKeys.has(k) || staleKeys.has(k)) continue;
     coveredOr(k, e.pair, () => {
-      if (!PROPOSER_SCOPE.has(e.category)) {
-        held.push({ pair: e.pair, base: e.base, for: 'owner', why: `no binding names it, and its category ${e.category} is outside a proposer's scope` });
+      const owners = ownersToken.get(lower(e.base));
+      if (owners) {
+        held.push({ pair: e.pair, base: e.base, for: 'owner', why: `no binding names it, and the registry has ${owners} for this token, so its removal is the owner's` });
         return;
       }
       const loans = openLoans(exposure, e.base);

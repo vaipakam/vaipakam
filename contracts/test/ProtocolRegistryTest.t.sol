@@ -4,14 +4,55 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {ProtocolRegistry} from "../src/governance/ProtocolRegistry.sol";
+import {LibChangeLapse} from "../src/libraries/LibChangeLapse.sol";
 import {RegistryKeys} from "../src/governance/RegistryKeys.sol";
+import {OwnerEpoch} from "../src/governance/OwnerEpoch.sol";
+import {LibOutflowLimitBounds} from "../src/governance/LibOutflowLimitBounds.sol";
+import {OutflowLimitConfig} from "../src/governance/OutflowLimitConfig.sol";
+import {IOutflowLimitConfig} from "../src/interfaces/IOutflowLimitConfig.sol";
 import {IProtocolRegistryReader} from "../src/interfaces/IProtocolRegistryReader.sol";
+
+/// @dev A price guard as far as the registry looks: it states a unit.
+contract UnitGuard {
+    bytes32 public NUMERAIRE_SYMBOL;
+
+    constructor(bytes32 unit) {
+        NUMERAIRE_SYMBOL = unit;
+    }
+
+    function set(bytes32 unit) external {
+        NUMERAIRE_SYMBOL = unit;
+    }
+}
+
+/// @dev Settings that state whatever they are given, in no bounds.
+contract AnyLimits is IOutflowLimitConfig {
+    Limits private _l;
+
+    constructor(Limits memory l) {
+        _l = l;
+    }
+
+    uint64 public trustedMost = 5;
+
+    function setTrustedMost(uint64 most) external {
+        trustedMost = most;
+    }
+
+    function limits() external view returns (Limits memory) {
+        return _l;
+    }
+
+    function unitRoom(address) external pure returns (UnitRoom memory r) {}
+}
 
 /**
  * @title  ProtocolRegistryTest
  * @notice #3272 — the delayed registry the Diamond and the vaults share:
- *         pointers, membership sets, the delay and the roles; and #3540 —
- *         the price-guard pointer waits at least the guard's own minimum.
+ *         pointers, the delay and the roles; #3540 — a pointer waits at
+ *         least its own minimum; and what the registry looks at before it
+ *         writes one: a known key, code, the unit of account and the coded
+ *         bounds of the withdrawal limit.
  */
 contract ProtocolRegistryTest is Test {
     ProtocolRegistry internal reg;
@@ -19,82 +60,96 @@ contract ProtocolRegistryTest is Test {
     address internal constant OWNER = address(0xA11CE);
     address internal constant GUARDIAN = address(0x6A2D);
     address internal constant STRANGER = address(0xBAD);
-    address internal constant GUARD_V1 = address(0x1001);
-    address internal constant GUARD_V2 = address(0x1002);
-    address internal constant ADAPTER = address(0x2001);
+    /// @dev Two rate references: any contract passes there, so these are the
+    ///      values the plain pointer tests move between.
+    address internal ref1 = address(new UnitGuard(0));
+    address internal ref2 = address(new UnitGuard(0));
+    UnitGuard internal guard = new UnitGuard("usd");
 
-    /// @dev A pointer with no minimum of its own, so it waits the registry
-    ///      delay. The price guard's own minimum is tested on its own below.
-    bytes32 internal constant KEY = keccak256("vaipakam.registry.test.pointer");
-    bytes32 internal constant SET = keccak256("vaipakam.registry.test.adapters");
+    bytes32 internal constant PG = RegistryKeys.PRICE_GUARD;
+    bytes32 internal constant KEY = RegistryKeys.RATE_REFERENCE;
+    bytes32 internal constant LIMIT = RegistryKeys.OUTFLOW_LIMIT;
 
     uint256 internal constant DELAY = 3 days;
+    /// @dev What every pointer waits while the delay is shorter.
+    uint256 internal constant WAIT = 7 days;
 
     function setUp() public {
         vm.warp(1_000_000);
-        bytes32[] memory keys = new bytes32[](1);
-        address[] memory values = new address[](1);
-        keys[0] = KEY;
-        values[0] = GUARD_V1;
-        reg = new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values, new bytes32[](0), new address[](0));
+        reg = _new(DELAY);
+    }
+
+    function _seed() internal view returns (bytes32[] memory keys, address[] memory values) {
+        keys = new bytes32[](2);
+        values = new address[](2);
+        (keys[0], keys[1]) = (PG, KEY);
+        (values[0], values[1]) = (address(guard), ref1);
+    }
+
+    function _new(uint256 delay_) internal returns (ProtocolRegistry) {
+        (bytes32[] memory keys, address[] memory values) = _seed();
+        return new ProtocolRegistry(OWNER, GUARDIAN, delay_, keys, values);
+    }
+
+    function _limits() internal pure returns (IOutflowLimitConfig.Limits memory) {
+        return IOutflowLimitConfig.Limits({
+            threshold: 1_000e18,
+            delay: 24 hours,
+            vaultCap: 250_000e18,
+            vaultRefill: 24 hours,
+            platformCap: 500_000e18,
+            platformRefill: 24 hours,
+            nftCap: 20,
+            nftRefill: 24 hours,
+            numeraire: "usd",
+            lastWait: 72 hours
+        });
     }
 
     // ── Construction ──────────────────────────────────────────────────
 
     function test_Constructor_SetsPointersAtOnceAndChecksInputs() public {
-        assertEq(reg.pointer(KEY), GUARD_V1);
-        assertEq(reg.requirePointer(KEY), GUARD_V1);
+        assertEq(reg.pointer(KEY), ref1);
+        assertEq(reg.requirePointer(KEY), ref1);
         assertEq(reg.owner(), OWNER);
         assertEq(reg.guardian(), GUARDIAN);
         assertEq(reg.delay(), DELAY);
 
-        bytes32[] memory keys = new bytes32[](1);
-        address[] memory values = new address[](0);
+        (bytes32[] memory keys, address[] memory values) = _seed();
         vm.expectRevert(ProtocolRegistry.LengthMismatch.selector);
-        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values, new bytes32[](0), new address[](0));
-
-        values = new address[](1);
-        vm.expectRevert(ProtocolRegistry.ZeroAddress.selector);
-        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values, new bytes32[](0), new address[](0));
-
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, new address[](1));
         vm.expectRevert(
             abi.encodeWithSelector(ProtocolRegistry.DelayOutOfRange.selector, 1 days, 3 days, 30 days)
         );
-        new ProtocolRegistry(OWNER, GUARDIAN, 1 days, new bytes32[](0), new address[](0), new bytes32[](0), new address[](0));
-
+        new ProtocolRegistry(OWNER, GUARDIAN, 1 days, keys, values);
         vm.expectRevert(ProtocolRegistry.ZeroAddress.selector);
-        new ProtocolRegistry(OWNER, address(0), DELAY, new bytes32[](0), new address[](0), new bytes32[](0), new address[](0));
-    }
+        new ProtocolRegistry(OWNER, address(0), DELAY, keys, values);
 
-    function test_Constructor_SeedsSetMembersAtOnceAndChecksInputs() public {
-        bytes32[] memory sets = new bytes32[](2);
-        address[] memory mems = new address[](2);
-        sets[0] = SET;
-        sets[1] = SET;
-        mems[0] = ADAPTER;
-        mems[1] = GUARD_V2;
-        vm.expectEmit(true, true, false, false);
-        emit ProtocolRegistry.MemberAdded(SET, ADAPTER);
-        ProtocolRegistry seeded =
-            new ProtocolRegistry(OWNER, GUARDIAN, DELAY, new bytes32[](0), new address[](0), sets, mems);
-        assertEq(seeded.memberCount(SET), 2);
-        assertTrue(seeded.isMember(SET, ADAPTER));
-        assertTrue(seeded.isMember(SET, GUARD_V2));
-
-        mems[1] = ADAPTER;
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.AlreadyMember.selector, SET, ADAPTER));
-        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, new bytes32[](0), new address[](0), sets, mems);
-
-        mems[1] = address(0);
+        values[1] = address(0);
         vm.expectRevert(ProtocolRegistry.ZeroAddress.selector);
-        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, new bytes32[](0), new address[](0), sets, mems);
-
-        vm.expectRevert(ProtocolRegistry.LengthMismatch.selector);
-        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, new bytes32[](0), new address[](0), sets, new address[](1));
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values);
+        keys[1] = PG;
+        values[1] = address(guard);
+        vm.expectRevert(ProtocolRegistry.NoChange.selector);
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values);
+        // The first entry is the price guard, and it states a unit.
+        keys[0] = KEY;
+        vm.expectRevert(ProtocolRegistry.PriceGuardMissing.selector);
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values);
+        vm.expectRevert(ProtocolRegistry.PriceGuardMissing.selector);
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, new bytes32[](0), new address[](0));
+        (keys, values) = _seed();
+        values[0] = ref1; // states no unit
+        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.PointerNotThatContract.selector, PG, ref1));
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values);
+        values[0] = address(0x1101);
+        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.PointerHasNoCode.selector, PG, address(0x1101)));
+        new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values);
+        assertEq(reg.NUMERAIRE_SYMBOL(), bytes32("usd"));
     }
 
     function test_RequirePointer_RefusesAnUnsetKey() public {
-        bytes32 unset = keccak256("unset");
+        bytes32 unset = LIMIT;
         assertEq(reg.pointer(unset), address(0));
         vm.expectRevert(abi.encodeWithSelector(IProtocolRegistryReader.PointerUnset.selector, unset));
         reg.requirePointer(unset);
@@ -104,20 +159,20 @@ contract ProtocolRegistryTest is Test {
 
     function test_Pointer_WaitsTheDelayThenAnyoneExecutes() public {
         vm.prank(OWNER);
-        reg.proposePointer(KEY, GUARD_V2);
+        reg.proposePointer(KEY, ref2);
         (address next, uint256 at) = reg.pendingPointer(KEY);
-        assertEq(next, GUARD_V2);
-        assertEq(at, block.timestamp + DELAY);
+        assertEq(next, ref2);
+        assertEq(at, block.timestamp + WAIT);
 
         vm.warp(at - 1);
         vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.TooEarly.selector, at));
         reg.executePointer(KEY);
-        assertEq(reg.pointer(KEY), GUARD_V1, "unchanged before the delay");
+        assertEq(reg.pointer(KEY), ref1, "unchanged before the delay");
 
         vm.warp(at);
         vm.prank(STRANGER);
         reg.executePointer(KEY);
-        assertEq(reg.pointer(KEY), GUARD_V2);
+        assertEq(reg.pointer(KEY), ref2);
         (, at) = reg.pendingPointer(KEY);
         assertEq(at, 0, "pending cleared");
     }
@@ -125,26 +180,50 @@ contract ProtocolRegistryTest is Test {
     function test_Pointer_OnlyOwnerProposes_NoZero_NoSame_OnePending() public {
         vm.prank(STRANGER);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, STRANGER));
-        reg.proposePointer(KEY, GUARD_V2);
+        reg.proposePointer(KEY, ref2);
 
         vm.prank(GUARDIAN);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, GUARDIAN));
-        reg.proposePointer(KEY, GUARD_V2);
+        reg.proposePointer(KEY, ref2);
 
         vm.startPrank(OWNER);
         vm.expectRevert(ProtocolRegistry.ZeroAddress.selector);
         reg.proposePointer(KEY, address(0));
         vm.expectRevert(ProtocolRegistry.NoChange.selector);
-        reg.proposePointer(KEY, GUARD_V1);
-        reg.proposePointer(KEY, GUARD_V2);
+        reg.proposePointer(KEY, ref1);
+        reg.proposePointer(KEY, ref2);
         vm.expectRevert(ProtocolRegistry.ChangePending.selector);
-        reg.proposePointer(KEY, address(0x1003));
+        reg.proposePointer(KEY, address(guard));
         vm.stopPrank();
+    }
+
+    /// @notice Every pointer names a contract the platform calls: an address
+    ///         without code is refused when it is proposed, and again when it
+    ///         is applied.
+    function test_Pointer_RefusesAnAddressWithoutCode() public {
+        address wallet = makeAddr("wallet");
+        bytes memory refused = abi.encodeWithSelector(ProtocolRegistry.PointerHasNoCode.selector, KEY, wallet);
+        vm.prank(OWNER);
+        vm.expectRevert(refused);
+        reg.proposePointer(KEY, wallet);
+
+        vm.etch(wallet, hex"00");
+        vm.prank(OWNER);
+        reg.proposePointer(KEY, wallet);
+        vm.warp(block.timestamp + WAIT);
+        vm.etch(wallet, "");
+        vm.expectRevert(refused);
+        reg.executePointer(KEY);
+        assertEq(reg.pointer(KEY), ref1, "unchanged");
+
+        vm.etch(wallet, hex"00");
+        reg.executePointer(KEY);
+        assertEq(reg.pointer(KEY), wallet);
     }
 
     function test_Pointer_GuardianOrOwnerCancels_StrangerCannot() public {
         vm.prank(OWNER);
-        reg.proposePointer(KEY, GUARD_V2);
+        reg.proposePointer(KEY, ref2);
 
         vm.prank(STRANGER);
         vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.NotOwnerOrGuardian.selector, STRANGER));
@@ -152,93 +231,18 @@ contract ProtocolRegistryTest is Test {
 
         vm.prank(GUARDIAN);
         reg.cancelPointer(KEY);
-        vm.warp(block.timestamp + DELAY);
+        vm.warp(block.timestamp + WAIT);
         vm.expectRevert(ProtocolRegistry.NothingPending.selector);
         reg.executePointer(KEY);
-        assertEq(reg.pointer(KEY), GUARD_V1);
+        assertEq(reg.pointer(KEY), ref1);
 
         vm.prank(OWNER);
-        reg.proposePointer(KEY, GUARD_V2);
+        reg.proposePointer(KEY, ref2);
         vm.prank(OWNER);
         reg.cancelPointer(KEY);
         vm.expectRevert(ProtocolRegistry.NothingPending.selector);
         vm.prank(OWNER);
         reg.cancelPointer(KEY);
-    }
-
-    // ── Sets ──────────────────────────────────────────────────────────
-
-    function test_Set_AddWaitsTheDelay_RemoveIsInstant() public {
-        vm.prank(OWNER);
-        reg.proposeAdd(SET, ADAPTER);
-        uint256 at = reg.pendingAdd(SET, ADAPTER);
-        assertEq(at, block.timestamp + DELAY);
-        assertFalse(reg.isMember(SET, ADAPTER));
-
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.TooEarly.selector, at));
-        reg.executeAdd(SET, ADAPTER);
-
-        vm.warp(at);
-        vm.prank(STRANGER);
-        reg.executeAdd(SET, ADAPTER);
-        assertTrue(reg.isMember(SET, ADAPTER));
-        assertEq(reg.memberCount(SET), 1);
-        assertEq(reg.members(SET)[0], ADAPTER);
-
-        vm.prank(OWNER);
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.AlreadyMember.selector, SET, ADAPTER));
-        reg.proposeAdd(SET, ADAPTER);
-
-        vm.prank(GUARDIAN);
-        vm.expectEmit(true, true, true, true, address(reg));
-        emit ProtocolRegistry.MemberRemoved(SET, ADAPTER, GUARDIAN);
-        reg.remove(SET, ADAPTER);
-        assertFalse(reg.isMember(SET, ADAPTER));
-        assertEq(reg.memberCount(SET), 0);
-
-        vm.prank(GUARDIAN);
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.NotMember.selector, SET, ADAPTER));
-        reg.remove(SET, ADAPTER);
-    }
-
-    function test_Set_RemoveCancelsAPendingAdd() public {
-        vm.prank(OWNER);
-        reg.proposeAdd(SET, ADAPTER);
-
-        vm.prank(GUARDIAN);
-        vm.expectEmit(true, true, true, true, address(reg));
-        emit ProtocolRegistry.MemberAddCancelled(SET, ADAPTER, GUARDIAN);
-        reg.remove(SET, ADAPTER);
-        assertEq(reg.pendingAdd(SET, ADAPTER), 0);
-
-        vm.warp(block.timestamp + DELAY);
-        vm.expectRevert(ProtocolRegistry.NothingPending.selector);
-        reg.executeAdd(SET, ADAPTER);
-    }
-
-    function test_Set_RolesAndOnePendingPerMember() public {
-        vm.prank(GUARDIAN);
-        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, GUARDIAN));
-        reg.proposeAdd(SET, ADAPTER);
-
-        vm.startPrank(OWNER);
-        vm.expectRevert(ProtocolRegistry.ZeroAddress.selector);
-        reg.proposeAdd(SET, address(0));
-        reg.proposeAdd(SET, ADAPTER);
-        vm.expectRevert(ProtocolRegistry.ChangePending.selector);
-        reg.proposeAdd(SET, ADAPTER);
-        vm.stopPrank();
-
-        vm.prank(STRANGER);
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.NotOwnerOrGuardian.selector, STRANGER));
-        reg.cancelAdd(SET, ADAPTER);
-        vm.prank(STRANGER);
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.NotOwnerOrGuardian.selector, STRANGER));
-        reg.remove(SET, ADAPTER);
-
-        vm.prank(GUARDIAN);
-        reg.cancelAdd(SET, ADAPTER);
-        assertEq(reg.pendingAdd(SET, ADAPTER), 0);
     }
 
     // ── The delay ─────────────────────────────────────────────────────
@@ -309,21 +313,18 @@ contract ProtocolRegistryTest is Test {
     ///         way the delay later moves.
     function test_Delay_ChangeNeverMovesAPendingExecutionTime() public {
         vm.startPrank(OWNER);
-        reg.proposePointer(KEY, GUARD_V2);
-        reg.proposeAdd(SET, ADAPTER);
+        reg.proposePointer(KEY, ref2);
         vm.stopPrank();
-        uint256 pointerAt = block.timestamp + DELAY;
+        uint256 pointerAt = block.timestamp + WAIT;
 
         // A raise does not push the pending changes back...
         vm.prank(OWNER);
         reg.proposeDelay(20 days);
         (, uint256 at) = reg.pendingPointer(KEY);
         assertEq(at, pointerAt);
-        assertEq(reg.pendingAdd(SET, ADAPTER), pointerAt);
         vm.warp(pointerAt);
         reg.executePointer(KEY);
-        reg.executeAdd(SET, ADAPTER);
-        assertEq(reg.pointer(KEY), GUARD_V2);
+        assertEq(reg.pointer(KEY), ref2);
 
         // ...and a lowering, once applied, does not pull a pending one forward.
         vm.prank(OWNER);
@@ -331,7 +332,7 @@ contract ProtocolRegistryTest is Test {
         (, uint256 lowerAt) = reg.pendingDelay();
         vm.warp(block.timestamp + 1 days);
         vm.prank(OWNER);
-        reg.proposePointer(KEY, GUARD_V1);
+        reg.proposePointer(KEY, ref1);
         (, uint256 longAt) = reg.pendingPointer(KEY);
         assertEq(longAt, block.timestamp + 20 days);
         vm.warp(lowerAt);
@@ -343,60 +344,174 @@ contract ProtocolRegistryTest is Test {
         reg.executePointer(KEY);
     }
 
-    // ── Roles ─────────────────────────────────────────────────────────
-
     // ── Per-key minimum (#3540) ───────────────────────────────────────
 
     /// @dev `PriceGuardConfigTest` keeps the 7 days equal to the guard's own floor.
-    function test_MinDelayFor_PriceGuardIsSevenDays_OthersTheRegistryFloor() public view {
-        assertEq(reg.PRICE_GUARD_MIN_DELAY(), 7 days);
-        assertEq(reg.minDelayFor(RegistryKeys.PRICE_GUARD), reg.PRICE_GUARD_MIN_DELAY());
-        assertEq(reg.minDelayFor(KEY), reg.MIN_DELAY());
-        assertEq(reg.waitFor(RegistryKeys.PRICE_GUARD), 7 days);
-        assertEq(reg.waitFor(KEY), DELAY);
+    function test_MinDelayFor_EveryPointerIsSevenDays() public view {
+        assertEq(reg.PRICE_GUARD_MIN_DELAY(), WAIT);
+        bytes32[3] memory keys = [PG, KEY, LIMIT];
+        for (uint256 i; i < 3; ++i) {
+            assertEq(reg.minDelayFor(keys[i]), WAIT);
+            assertEq(reg.waitFor(keys[i]), WAIT);
+        }
+        assertEq(reg.minDelayFor("later"), reg.MIN_DELAY());
     }
 
     function test_PriceGuardPointer_CannotExecuteBeforeSevenDays() public {
-        bytes32 pg = RegistryKeys.PRICE_GUARD;
-        address v1 = address(0x1101);
-        address v2 = address(0x1102);
-        bytes32[] memory keys = new bytes32[](1);
-        address[] memory values = new address[](1);
-        keys[0] = pg;
-        values[0] = v1;
-        ProtocolRegistry r =
-            new ProtocolRegistry(OWNER, GUARDIAN, DELAY, keys, values, new bytes32[](0), new address[](0));
-
+        address v2 = address(new UnitGuard("usd"));
         vm.prank(OWNER);
-        r.proposePointer(pg, v2);
-        (, uint256 at) = r.pendingPointer(pg);
-        assertEq(at, block.timestamp + 7 days, "the guard's minimum, not the 3-day delay");
+        reg.proposePointer(PG, v2);
+        (, uint256 at) = reg.pendingPointer(PG);
+        assertEq(at, block.timestamp + WAIT, "the guard's minimum, not the 3-day delay");
 
-        vm.warp(block.timestamp + DELAY);
-        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.TooEarly.selector, at));
-        r.executePointer(pg);
         vm.warp(at - 1);
         vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.TooEarly.selector, at));
-        r.executePointer(pg);
-        assertEq(r.pointer(pg), v1, "unchanged before seven days");
-
+        reg.executePointer(PG);
+        assertEq(reg.pointer(PG), address(guard), "unchanged before seven days");
         vm.warp(at);
-        r.executePointer(pg);
-        assertEq(r.pointer(pg), v2);
+        reg.executePointer(PG);
+        assertEq(reg.pointer(PG), v2);
     }
 
-    function test_PriceGuardPointer_WaitsTheDelayWhenItIsLonger() public {
-        bytes32 pg = RegistryKeys.PRICE_GUARD;
-        bytes32[] memory keys = new bytes32[](1);
-        address[] memory values = new address[](1);
-        keys[0] = pg;
-        values[0] = address(0x1101);
-        ProtocolRegistry r =
-            new ProtocolRegistry(OWNER, GUARDIAN, 10 days, keys, values, new bytes32[](0), new address[](0));
+    function test_Pointer_WaitsTheDelayWhenItIsLonger() public {
+        ProtocolRegistry r = _new(10 days);
         vm.prank(OWNER);
-        r.proposePointer(pg, address(0x1102));
-        (, uint256 at) = r.pendingPointer(pg);
+        r.proposePointer(KEY, ref2);
+        (, uint256 at) = r.pendingPointer(KEY);
         assertEq(at, block.timestamp + 10 days);
+    }
+
+    // ── What stands behind a pointer ──────────────────────────────────
+
+    function test_Probe_RefusesAnUnknownKeyAndAnAddressWithNoCode() public {
+        vm.startPrank(OWNER);
+        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.UnknownKey.selector, bytes32("other")));
+        reg.proposePointer("other", ref2);
+        address empty = makeAddr("empty");
+        bytes32[3] memory keys = [PG, KEY, LIMIT];
+        for (uint256 i; i < 3; ++i) {
+            vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.PointerHasNoCode.selector, keys[i], empty));
+            reg.proposePointer(keys[i], empty);
+        }
+        vm.stopPrank();
+    }
+
+    function test_Probe_APriceGuardStatesTheRegistrysUnit() public {
+        address eur = address(new UnitGuard("eur"));
+        AnyLimits other = new AnyLimits(_limits());
+        vm.startPrank(OWNER);
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolRegistry.PointerInAnotherUnit.selector, PG, bytes32("eur"), bytes32("usd"))
+        );
+        reg.proposePointer(PG, eur);
+        // Another contract of ours is not a price guard.
+        vm.expectRevert(abi.encodeWithSelector(ProtocolRegistry.PointerNotThatContract.selector, PG, address(other)));
+        reg.proposePointer(PG, address(other));
+        vm.stopPrank();
+    }
+
+    /// What stood there at the proposal is looked at again at the execution.
+    function test_Probe_RunsAgainAtTheExecution() public {
+        UnitGuard v2 = new UnitGuard("usd");
+        vm.prank(OWNER);
+        reg.proposePointer(PG, address(v2));
+        vm.warp(block.timestamp + WAIT);
+        v2.set("eur");
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolRegistry.PointerInAnotherUnit.selector, PG, bytes32("eur"), bytes32("usd"))
+        );
+        reg.executePointer(PG);
+        assertEq(reg.pointer(PG), address(guard));
+        (address next,) = reg.pendingPointer(PG);
+        assertEq(next, address(v2), "it still waits, for a cancel or for the contract to be right");
+    }
+
+    function test_Probe_TheWithdrawalLimitStaysInsideItsBounds() public {
+        IOutflowLimitConfig.Limits memory l = _limits();
+        address good = address(new OutflowLimitConfig(OWNER, GUARDIAN, l));
+        l.threshold = 50_001e18;
+        address loose = address(new AnyLimits(l));
+        l = _limits();
+        l.vaultCap = 300_000e18;
+        address narrow = address(new AnyLimits(l));
+        l = _limits();
+        l.numeraire = "eur";
+        address eur = address(new OutflowLimitConfig(OWNER, GUARDIAN, l));
+
+        vm.startPrank(OWNER);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOutflowLimitBounds.LimitOutOfBounds.selector, uint8(0), 50_001e18, 100e18, 50_000e18
+            )
+        );
+        reg.proposePointer(LIMIT, loose);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOutflowLimitBounds.PlatformRoomBelowVaultRooms.selector, 500_000e18, 300_000e18
+            )
+        );
+        reg.proposePointer(LIMIT, narrow);
+        AnyLimits trusting = new AnyLimits(_limits());
+        trusting.setTrustedMost(11);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibOutflowLimitBounds.LimitOutOfBounds.selector, uint8(5), 11, 1, 10)
+        );
+        reg.proposePointer(LIMIT, address(trusting));
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolRegistry.PointerInAnotherUnit.selector, LIMIT, bytes32("eur"), bytes32("usd"))
+        );
+        reg.proposePointer(LIMIT, eur);
+        vm.expectRevert(
+            abi.encodeWithSelector(ProtocolRegistry.PointerNotThatContract.selector, LIMIT, address(guard))
+        );
+        reg.proposePointer(LIMIT, address(guard));
+
+        reg.proposePointer(LIMIT, good);
+        vm.stopPrank();
+        vm.warp(block.timestamp + WAIT);
+        reg.executePointer(LIMIT);
+        assertEq(reg.pointer(LIMIT), good);
+    }
+
+    // ── Roles ─────────────────────────────────────────────────────────
+
+    /// What the old owner proposed is void once the new one has accepted.
+    function test_AChangeOfOwnerVoidsWhatWaits() public {
+        vm.startPrank(OWNER);
+        reg.proposeDelay(10 days);
+        reg.proposeDelay(5 days);
+        reg.proposePointer(KEY, ref2);
+        reg.transferOwnership(address(0x7117));
+        vm.stopPrank();
+        (address next,) = reg.pendingPointer(KEY);
+        assertEq(next, ref2, "the offer alone voids nothing");
+        vm.prank(address(0x7117));
+        reg.acceptOwnership();
+
+        (address n, uint256 at) = reg.pendingPointer(KEY);
+        assertEq(n, address(0));
+        assertEq(at, 0);
+        (, at) = reg.pendingDelay();
+        assertEq(at, 0);
+        vm.warp(block.timestamp + 30 days);
+        bytes memory void_ = abi.encodeWithSelector(OwnerEpoch.ChangeFromEarlierOwner.selector, uint64(1), uint64(2));
+        vm.expectRevert(void_);
+        reg.executePointer(KEY);
+        vm.expectRevert(void_);
+        reg.executeDelay();
+        vm.prank(GUARDIAN);
+        vm.expectRevert(ProtocolRegistry.NothingPending.selector);
+        reg.cancelPointer(KEY);
+
+        // It stands in nobody's way.
+        vm.startPrank(address(0x7117));
+        reg.proposePointer(KEY, ref2);
+        reg.proposeDelay(6 days);
+        vm.stopPrank();
+        (, at) = reg.pendingPointer(KEY);
+        vm.warp(at);
+        reg.executePointer(KEY);
+        assertEq(reg.pointer(KEY), ref2);
     }
 
     function test_Roles_GuardianSetByOwner_RenounceDisabled() public {
@@ -423,5 +538,48 @@ contract ProtocolRegistryTest is Test {
         vm.prank(address(0x7117));
         reg.acceptOwnership();
         assertEq(reg.owner(), address(0x7117));
+    }
+
+    // ── A waiting change lapses ───────────────────────────────────────
+
+    /// @dev Each kind of change runs up to the last second of its 14 days.
+    ///      After it, it is refused by name, reads as none, and the same
+    ///      change can be proposed again with a full wait.
+    function test_Changes_LapseThenCanBeProposedAgain() public {
+        uint256 t0 = vm.getBlockTimestamp();
+        vm.startPrank(OWNER);
+        reg.proposeDelay(4 days); // a raise, at once, so there is room to lower
+        reg.proposePointer(KEY, ref2);
+        reg.proposeDelay(DELAY);
+        vm.stopPrank();
+        assertEq(reg.waitingChanges(), 2);
+
+        vm.warp(t0 + WAIT + 14 days);
+        (, uint256 at) = reg.pendingPointer(KEY);
+        assertEq(at, t0 + WAIT, "open through its last second");
+
+        vm.warp(t0 + WAIT + 14 days + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, t0 + WAIT + 14 days));
+        reg.executePointer(KEY);
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, t0 + 4 days + 14 days));
+        reg.executeDelay();
+        address next;
+        (next, at) = reg.pendingPointer(KEY);
+        assertEq(next, address(0));
+        assertEq(at, 0);
+        (, at) = reg.pendingDelay();
+        assertEq(at, 0);
+
+        vm.startPrank(OWNER);
+        reg.proposePointer(KEY, ref2);
+        reg.proposeDelay(DELAY);
+        vm.stopPrank();
+        assertEq(reg.waitingChanges(), 2, "replaced, not added");
+        vm.warp(vm.getBlockTimestamp() + WAIT);
+        reg.executePointer(KEY);
+        reg.executeDelay();
+        assertEq(reg.pointer(KEY), ref2);
+        assertEq(reg.delay(), DELAY);
+        assertEq(reg.waitingChanges(), 0);
     }
 }

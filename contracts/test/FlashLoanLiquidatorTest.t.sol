@@ -16,6 +16,9 @@ import {
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {LibDiscountedLiquidation} from "../src/libraries/LibDiscountedLiquidation.sol";
+import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
+import {ICloseOutPreview} from "../src/interfaces/ICloseOutPreview.sol";
+import {IPriceGuard} from "../src/interfaces/IPriceGuard.sol";
 import {ISwapAdapter} from "../src/interfaces/ISwapAdapter.sol";
 import {ZeroExAggregatorAdapter} from "../src/adapters/ZeroExAggregatorAdapter.sol";
 import {AggregatorAdapterBase} from "../src/adapters/AggregatorAdapterBase.sol";
@@ -93,9 +96,7 @@ contract FlashLoanLiquidatorTest is Test {
         swap.setRateMul(105);   // 1.05× = 5% profitable swap
         swap.setRateDiv(100);
 
-        address[] memory targets = new address[](1);
-        targets[0] = address(swap);
-        adapter = new ZeroExAggregatorAdapter(address(this), address(swap), targets);
+        adapter = new ZeroExAggregatorAdapter(address(swap));
         diamond.addSwapAdapter(address(adapter));
     }
 
@@ -237,13 +238,11 @@ contract FlashLoanLiquidatorTest is Test {
     }
 
     /// The nesting route behind its own registered aggregator adapter, which
-    /// pins the nester as both allowance and call target.
+    /// has the nester as its one venue.
     function _nester() internal returns (NestingSwap nester) {
         nester = new NestingSwap(liquidator, aavePool, balancerVault, swap, principal);
         principal.mint(address(nester), 10_000 ether);
-        address[] memory targets = new address[](1);
-        targets[0] = address(nester);
-        ZeroExAggregatorAdapter nestAdapter = new ZeroExAggregatorAdapter(address(this), address(nester), targets);
+        ZeroExAggregatorAdapter nestAdapter = new ZeroExAggregatorAdapter(address(nester));
         diamond.addSwapAdapter(address(nestAdapter));
         nester.setAdapter(address(nestAdapter));
     }
@@ -625,8 +624,8 @@ contract FlashLoanLiquidatorTest is Test {
         liquidator.liquidateViaBalancerV2(LOAN_ID, COLLATERAL_SEIZED, 0, address(adapter), _adapterData());
     }
 
-    /// @dev A hostile quote naming a call target outside the adapter's
-    ///      allow-list (here the principal token, to move this contract's
+    /// @dev A hostile quote naming a call target other than the adapter's
+    ///      venue (here the principal token, to move this contract's
     ///      standing profit) is refused by the adapter, and the approval
     ///      never reaches anything but the adapter.
     function testHostileQuoteTargetIsRefusedByTheAdapter() public {
@@ -797,12 +796,31 @@ contract MockDiamond {
     function getSwapAdapters() external view returns (address[] memory) { return adapters; }
     function isSwapAdapterDisabled(address a) external view returns (bool) { return disabled[a]; }
 
-    /// Mimics `ForcedSaleFacet.previewDiscountedLiquidation`.
-    function previewDiscountedLiquidation(uint256)
+    /// @dev When set, the answer to the discounted preview is this refusal.
+    bytes public previewRefusal;
+    function setPreviewRefusal(bytes calldata r) external { previewRefusal = r; }
+
+    /// Mimics `ForcedSalePreviewFacet.previewAsCloseOut` for the one kind the
+    /// receiver asks.
+    function previewAsCloseOut(ICloseOutPreview.CloseOutAsk[] calldata asks)
         external
         view
-        returns (LibDiscountedLiquidation.Preview memory p)
+        returns (ICloseOutPreview.CloseOutAnswer[] memory answers)
     {
+        require(
+            asks.length == 1 && asks[0].kind == ICloseOutPreview.CloseOutAskKind.Discounted, "one discounted ask"
+        );
+        answers = new ICloseOutPreview.CloseOutAnswer[](1);
+        if (previewRefusal.length != 0) {
+            answers[0].data = previewRefusal;
+        } else {
+            answers[0] = ICloseOutPreview.CloseOutAnswer(
+                true, ForcedSalePreviewFacet.previewDiscountedLiquidation.selector, abi.encode(_discounted())
+            );
+        }
+    }
+
+    function _discounted() private view returns (LibDiscountedLiquidation.Preview memory p) {
         p.status = status;
         p.principalAsset = principal;
         p.collateralAsset = collateral;
@@ -818,8 +836,10 @@ contract MockDiamond {
     // caller (#3205 part 2: the liquidator that paid is the only payee).
     function triggerLiquidationDiscounted(
         uint256 /* loanId */,
-        bytes calldata /* extraData */
+        uint256 maxDebt,
+        uint256 minCollateral
     ) external {
+        require(debt <= maxDebt && seizureAmount >= minCollateral, "outside the caller's limits");
         IERC20(principal).transferFrom(msg.sender, address(this), pullOverride == 0 ? debt : pullOverride);
         IERC20(collateral).transfer(msg.sender, deliveredOverride == 0 ? seizureAmount : deliveredOverride);
     }

@@ -4,6 +4,7 @@ import {
   FORCED_CLOSE_FACTS,
   decideForcedClose,
   forcedCloseFacts,
+  CALCULATE_LTV_SELECTOR,
   forcedCloseReadPlan,
   statesReachable,
   unreadViews,
@@ -22,7 +23,8 @@ import { DIAMOND_ABI_VIEM } from '../../src/contracts/diamond.ts';
  */
 const DOMAIN = {
   assetType: ['erc20', 'rental', undefined],
-  pairPrice: ['priced', 'unpriced', 'distrusted', undefined],
+  pairPrice: ['priced', 'no-collateral-price', 'no-principal-price', 'distrusted', undefined],
+  lastSalePhase: ['none', 'waiting', 'open', 'on-sale', 'in-kind', undefined],
 };
 const domainOf = (k) => DOMAIN[k] ?? [true, false, undefined];
 
@@ -45,7 +47,7 @@ describe('the drive mirrors decideForcedClose (#2133)', () => {
     }
     // Every value of every fact: the whole space, not a sample.
     expect(n).toBe(FORCED_CLOSE_FACTS.reduce((acc, k) => acc * domainOf(k).length, 1));
-  });
+  }, 60_000);
 });
 
 const DIAMOND = '0x' + '11'.repeat(20);
@@ -62,6 +64,8 @@ const ASSETS = [
   ['unknown', undefined, undefined, undefined],
 ];
 
+const ltvAnswer = (bps) => [{ ok: true, view_: CALCULATE_LTV_SELECTOR, data: `0x${bps.toString(16).padStart(64, '0')}` }];
+
 describe('the drive mirrors the read plan and its mapping (#2133)', () => {
   for (const [label, collateralAsset, principalAsset, priceGuard] of ASSETS) {
     it(`issues the page's reads in the page's order (assets ${label})`, () => {
@@ -71,7 +75,9 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
           address: e.contract.address,
           functionName: e.contract.functionName,
           args: e.contract.args ?? [],
-          abiIsDiamond: e.contract.abi === DIAMOND_ABI_VIEM,
+          // The page asks `previewAsCloseOut` through the shared library's own
+          // slice of the Diamond ABI, the same function.
+          abiIsDiamond: e.contract.abi === DIAMOND_ABI_VIEM || e.contract.functionName === 'previewAsCloseOut',
         }));
       const app = appForcedCloseReadPlan({
         diamond: DIAMOND,
@@ -109,8 +115,8 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
   const loanVariants = [
     undefined,
     null,
-    { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
-    { status: 1n, assetType: 1n, collateralAssetType: 2n, collateralAsset: ASSET.toUpperCase().replace('0X', '0x'), principalAsset: PRINCIPAL, collateralLiquidity: 1n, principalLiquidity: 0n, riskAndTermsConsentFromBoth: false },
+    { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: PRINCIPAL, collateralAmount: 5n, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
+    { status: 1n, assetType: 1n, collateralAssetType: 2n, collateralAsset: ASSET.toUpperCase().replace('0X', '0x'), principalAsset: PRINCIPAL, collateralAmount: 0n, collateralLiquidity: 1n, principalLiquidity: 0n, riskAndTermsConsentFromBoth: false },
     { status: 0, assetType: 2, collateralAssetType: 1, collateralAsset: '0x' + '33'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 1, riskAndTermsConsentFromBoth: 'yes' },
     { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: '0x' + '55'.repeat(20), collateralLiquidity: 'x', riskAndTermsConsentFromBoth: true },
     { status: 'x' },
@@ -121,8 +127,6 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     sequencer: [true, false],
     paused: [true, false],
     kyc: [[true, '0x'], [false, '0x5bfa8f2b'], 'nope'],
-    match: [[true, 3n], [false, 0n], 'nope'],
-    matchConfig: [[true, 0n, 0n], [false, 500n, 25n], [0n, 0n, 0n], 'nope'],
     priceCollateral: [[0, 2n * 10n ** 11n, 8], [1, 0n, 0], [2, 5n, 8], [0, 0n, 8], [9, 1n, 8], 'nope'],
     pricePrincipal: [[0n, 10n ** 8n, 8], [1n, 0n, 0], [2n, 7n, 8], [0, 1n]],
     decimalsCollateral: [18, 6, 37, 'x'],
@@ -130,7 +134,8 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     priceGuard: [GUARD, '0x' + '77'.repeat(20), '0x' + '00'.repeat(20), 7n],
     closeOutCollateral: [[5n, 8], [0n, 8], 'x'],
     closeOutPrincipal: [[9n, 18], ['1', 8]],
-    ltv: [12_000n, 9_000n, 'x'],
+    ltv: [ltvAnswer(12_000n), ltvAnswer(9_000n), [], 'x', [{ ok: false, view_: CALCULATE_LTV_SELECTOR, data: '0x1fb202b3' }], [{ ok: false, view_: CALCULATE_LTV_SELECTOR, data: '0xebb1e0ba' }]],
+    lastSale: [{ phase: 0 }, { phase: 3n }, { phase: 4 }, { phase: 9 }, 'nope'],
     risk: [[11_000n], ['x'], 'nope'],
   };
   const pick = (arr, seed) => arr[seed % arr.length];
@@ -181,9 +186,10 @@ const ALL_READ = {
   sequencerHealthy: true,
   paused: false,
   lenderKycAdmitted: true,
-  internalMatchCandidate: false,
+  collateralLeft: true,
   liquidAtOpening: true,
   pairPrice: 'priced',
+  lastSalePhase: 'none',
   ltvCollapsed: false,
 };
 
@@ -197,8 +203,17 @@ describe('statesReachable', () => {
     expect([...statesReachable({ ...ALL_READ, liquidAtOpening: false, consentFromBoth: false })]).toEqual([
       'blocked-no-consent',
     ]);
-    expect([...statesReachable({ ...ALL_READ, pairPrice: 'unpriced' })]).toEqual(['ready-unpriced-fallback']);
+    expect([...statesReachable({ ...ALL_READ, pairPrice: 'no-collateral-price' })]).toEqual(['blocked-price-missing']);
+    expect([...statesReachable({ ...ALL_READ, pairPrice: 'no-principal-price' })]).toEqual(['blocked-price-missing']);
     expect([...statesReachable({ ...ALL_READ, pairPrice: 'distrusted' })]).toEqual(['blocked-price-distrusted']);
+    const unpriced = { ...ALL_READ, pairPrice: 'no-collateral-price' };
+    expect([...statesReachable({ ...unpriced, lastSalePhase: 'on-sale' })]).toEqual(['blocked-last-sale']);
+    expect([...statesReachable({ ...unpriced, lastSalePhase: 'in-kind' })]).toEqual(['ready-in-kind']);
+    expect([...statesReachable({ ...unpriced, lastSalePhase: undefined })].sort()).toEqual([
+      'blocked-last-sale',
+      'blocked-price-missing',
+      'ready-in-kind',
+    ]);
     expect([...statesReachable({ ...ALL_READ, assetType: 'rental' })]).toEqual(['ready-rental']);
   });
 
@@ -231,18 +246,18 @@ describe('statesReachable', () => {
     expect(unreadViews(ALL_READ)).toEqual([]);
     expect(unreadViews({ ...ALL_READ, paused: undefined, ltvCollapsed: undefined })).toEqual([
       'paused',
-      'calculateLTV / getRiskConfig',
+      'previewAsCloseOut(Ltv) / getRiskConfig',
     ]);
     expect(unreadViews({ ...ALL_READ, pairPrice: undefined })).toEqual([
       'getAssetPriceStatus / decimals / getAssetPriceCloseOut',
     ]);
   });
 
-  it('widens an unread pair price over all three of its values', () => {
+  it('widens an unread pair price over all of its values', () => {
     expect([...statesReachable({ ...ALL_READ, pairPrice: undefined })].sort()).toEqual([
       'blocked-price-distrusted',
+      'blocked-price-missing',
       'ready-needs-route',
-      'ready-unpriced-fallback',
     ]);
   });
 });

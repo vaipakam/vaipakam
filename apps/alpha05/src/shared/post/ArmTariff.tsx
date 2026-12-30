@@ -122,7 +122,7 @@ export function ArmTariff({ side, flowKey, ctx, own, onDone }: ArmTariffProps) {
       const label = format(k.tariffLeg, { id: offerId.toString() });
       const now = await at.read((c, b) => readOfferTariff(c, diamond, offerId, b));
       if (tariffMatches(now.stored, choice)) return [{ status: 'done', label }];
-      return [{ status: 'not-done', label, reason: text(k.tariffLegMissing) }];
+      return [{ status: 'not-done', label, reason: text(k.tariffLegMissing), proof: 'read-back' }];
     },
   });
 

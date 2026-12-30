@@ -420,7 +420,7 @@ export function useDeskSignedBook(
 }
 
 /** One executed fill as the desk presents it (#1142): only what the loan
- *  executed at, never the live terms. `LoanExtended` rewrites the live rate
+ *  executed at, never the live terms. `LoanTermsChanged` rewrites the live rate
  *  and tenor and repayment or matching reduces the live principal, so a
  *  tape row, the last-fill header or a chart marker reading them would
  *  misreport a past print. A term the indexer cannot back is `null`, and
@@ -445,7 +445,7 @@ export function deskFillOf(loan: IndexedLoan): DeskFill {
 /** The tenor market a loan is a fill of: the indexer's own key, `null`
  *  when the loan is in no market (its agreed terms unconfirmed). A row
  *  without the key is in no market too: the live `durationDays` is not an
- *  agreed term (`LoanExtended` rewrites it), so it is never a stand-in. */
+ *  agreed term (`LoanTermsChanged` rewrites it), so it is never a stand-in. */
 export function marketTenorOf(
   loan: Pick<IndexedLoan, 'marketDurationDays'>,
 ): number | null {

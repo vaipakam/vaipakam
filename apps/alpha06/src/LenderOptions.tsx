@@ -25,7 +25,6 @@ const labels = new Map<string, string>([
   [toFunctionSelector('PositionCoolingDown(uint256,uint64,uint64)'), 'Position cooldown'],
   [toFunctionSelector('AdvanceLocksPosition(uint256)'), 'Advance outstanding'],
   [toFunctionSelector('SaleOfferAlreadyExists()'), 'Already listed'],
-  [toFunctionSelector('OffsetActiveOnLoan()'), 'Offset active'],
   [toFunctionSelector('EnforcedPause()'), 'Protocol paused'],
 ])
 function verdict(choice: Choice, locale: import('./language.ts').Language) {
@@ -324,7 +323,7 @@ export function Management({ s, review }: Props) {
                 <div><dt>{l('Protocol')}</dt><dd><bdi>{exact(split[1])}</bdi></dd></div>
               </dl>
               {!p.borrower && <button onClick={() => review({ kind: 'claim' })}>{l('Review fallback claim')}</button>}
-              {!p.borrower && !split[6] && (
+              {!p.borrower && (
                 <button onClick={() => review({ kind: 'retry' })}>{l('Review claim with swap retry')}</button>
               )}
               {finish?.[3] && <button onClick={() => review({ kind: 'finish' })}>{l('Review in-kind completion')}</button>}

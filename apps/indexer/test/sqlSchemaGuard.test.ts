@@ -37,7 +37,6 @@ import { describe, expect, it } from 'vitest';
 import { ACTIVE_RENTAL_SQL } from '../src/rentalRights';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
 import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
-import { lenderSliceOpenSql } from '../src/loanRoutes';
 import { pairCollateralSql } from '../src/pairScope';
 import { signedOfferPublicSql } from '../src/signedOfferPublic';
 
@@ -102,9 +101,8 @@ function extractPreparedSql(): Extracted[] {
         .replace(/\$\{signedTakeableSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedTakeableSql(p, at))
         .replace(/\$\{signedUnexpiredSql\('([\w.]*)', '([?\w]*)'\)\}/g, (_, p: string, at: string) => signedUnexpiredSql(p, at))
         .replace(/\$\{signedOfferCurrentSql\('(\w+)'\)\}/g, (_, table: string) => signedOfferCurrentSql(table))
-        // #4537 — the one-pair scope and the open lender slice, likewise.
-        .replace(/\$\{pairCollateralSql\('([\w.]+)'\)\}/g, (_, column: string) => pairCollateralSql(column))
-        .replace(/\$\{lenderSliceOpenSql\('([\w.]+)', '([\w.]+)'\)\}/g, (_, c: string, l: string) => lenderSliceOpenSql(c, l));
+        // #4537 — the one-pair scope, likewise.
+        .replace(/\$\{pairCollateralSql\('([\w.]+)'\)\}/g, (_, column: string) => pairCollateralSql(column));
       out.push({ file: f, sql, interpolated: sql.includes('${') });
     }
   }

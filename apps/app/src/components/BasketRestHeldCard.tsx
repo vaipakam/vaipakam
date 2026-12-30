@@ -6,8 +6,9 @@
  * borrower position's holder was flagged at that moment. The card reads the
  * chain's own per-leg record (`getBasketRestHeld`) and lists each held
  * amount. It is read-only: the borrower's ordinary claim on this page
- * (`claimAsBorrower`) releases every held rest before the borrower token
- * retires, and there is no separate entry (Codex #4824 r4), so the claim
+ * (`claimAsBorrower`) releases each held rest whose token accepts the move
+ * and keeps the borrower token while one stays held, so the same claim runs
+ * again for it; there is no separate entry (Codex #4824 r4), so the claim
  * button lives in one place and the claim preflight (`probeClaim`) counts the
  * held rest as something to claim. It renders nothing when nothing is held,
  * and says so when the record could not be read rather than guessing. The
@@ -37,7 +38,7 @@ export function BasketRestHeldCard({
 }: {
   loanId: number;
   /** The viewer holds the borrower position of a loan that has closed and
-   *  has not claimed it this session. */
+   *  has not finished claiming it this session. */
   enabled: boolean;
 }) {
   const t = copy.basketRest;

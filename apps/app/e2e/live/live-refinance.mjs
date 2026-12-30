@@ -1145,9 +1145,10 @@ function lenderReviewMismatches(rows, req, config) {
  */
 async function borrowerReviewMismatches(rows, config, cardText, loBlock) {
   const hiBlock = await pub.getBlock({ blockTag: 'latest' });
-  // RULE 1 (#2422 r10): the fee rates and grace buckets read AROUND the
-  // observation, not the preflight's.
-  const graceEnd = loanDue + graceSecondsFrom(config.graceBuckets, loan.durationDays);
+  // The old loan's grace never changes after it opened, so the preflight's
+  // figure is the page's; the new loan's is judged from the config read
+  // AROUND the observation (`lenderReviewMismatches`).
+  const graceEnd = loanDue + GRACE_SECONDS;
   const figuresAt = async (b) => {
     const lastFillable = lastFillableMoment(b.timestamp + REQUEST_WINDOW_SEC, graceEnd);
     const [, payoffNow, payoffBy, shareNow, shareBy] = await read('getRefinancePayoff', [LOAN_ID, 0n, lastFillable], b.number);
@@ -1757,9 +1758,11 @@ const pre = await precondition('reading the preconditions from chain', async () 
   const sanctionB = watched['screen:borrower'];
   const sanctionL = watched['screen:lender'];
 
-  // The loan's grace window, read the way the app reads it — the payoff
+  // The old loan's grace window, read the way the app reads it: the rows of
+  // the schedule it opened with (number 0 is the built-in one). The payoff
   // permit the borrower signs expires no later than its end.
-  const { graceBuckets } = watched;
+  const loanGraceRows =
+    Number(loan.graceSchedule) === 0 ? [] : await read('getGraceSchedule', [loan.graceSchedule], head);
   // THE PAYOFF ROUTE (#1558, #3295), read the way the app's
   // `readPayoffRoute` reads it: a Diamond that routes
   // setRefinancePayoffPermit pays the payoff through the request's permit;
@@ -1770,7 +1773,7 @@ const pre = await precondition('reading the preconditions from chain', async () 
   // The wallet's share of the payoff at the request's last fillable moment
   // as of now — the figure the app would sign the permit for. Zero means the
   // app asks for no permit at all (`permitNeeded`).
-  const preGraceEnd = loan.startTime + loan.durationDays * 86_400n + graceSecondsFrom(graceBuckets, loan.durationDays);
+  const preGraceEnd = loan.startTime + loan.durationDays * 86_400n + graceSecondsFrom(loanGraceRows, loan.durationDays);
   const preLastFillable = lastFillableMoment(block.timestamp + REQUEST_WINDOW_SEC, preGraceEnd);
   const walletShare = payoffRoute === 'permit' ? (await read('getRefinancePayoff', [LOAN_ID, 0n, preLastFillable], head))[4] : null;
   const posture = { paused, autoRefinance: autoRefi, partialFill };
@@ -1821,7 +1824,7 @@ const pre = await precondition('reading the preconditions from chain', async () 
     oracleSet,
     sanctionB,
     sanctionL,
-    graceBuckets,
+    loanGraceRows,
     payoffRoute,
     walletShare,
     preLastFillable,
@@ -1870,10 +1873,10 @@ for (const [who, r] of Object.entries(pre.watched).filter(([k]) => k.startsWith(
   );
 }
 // The loan's grace window, resolved exactly as the app resolves it: the
-// Diamond's buckets, or the app's default table when it publishes none.
-const GRACE_SECONDS = graceSecondsFrom(pre.graceBuckets, loan.durationDays);
+// schedule the loan opened with, or the built-in table for number 0.
+const GRACE_SECONDS = graceSecondsFrom(pre.loanGraceRows, loan.durationDays);
 console.log(
-  `pre   grace window: ${GRACE_SECONDS}s (${pre.graceBuckets.length ? 'from getGraceBuckets' : 'no buckets published — the app\u2019s default table'})`,
+  `pre   grace window: ${GRACE_SECONDS}s (schedule ${loan.graceSchedule}${pre.loanGraceRows.length ? '' : ', the built-in table'})`,
 );
 GRACE_END = loan.startTime + loan.durationDays * 86_400n + GRACE_SECONDS;
 // The payoff route (#1558). The approval route is the pre-#1558 bridge
@@ -2318,18 +2321,19 @@ async function verifyAttachedPermit() {
     BORROWER_PERMIT.offerId === requestId,
   )) stop('the payoff permit was signed for another request than the createOffer receipt created');
   const r = await read('getRefinancePayoff', [LOAN_ID, requestId, BORROWER_PERMIT.deadline]);
-  const [, , , , shareBy, signer, maxAmount, nonce, deadline, nonceSpent] = r;
+  const [, , , , shareBy, signer, maxAmount, nonce, deadline, nonceSpent, nonceKnown] = r;
   const ok =
     eq(signer, BORROWER) &&
     maxAmount === BigInt(message.permitted.amount) &&
     nonce === BigInt(message.nonce) &&
     deadline === BigInt(message.deadline) &&
+    nonceKnown === true &&
     nonceSpent === false &&
     maxAmount >= shareBy;
   check(
     `request #${requestId} carries the signed payoff permit on chain (signer, maximum, nonce, deadline; nonce unspent; covers the share at its deadline)`,
     ok,
-    `signer ${signer}, max ${fmtP(maxAmount)}, deadline ${deadline}, nonceSpent ${nonceSpent}, share at deadline ${fmtP(shareBy)}`,
+    `signer ${signer}, max ${fmtP(maxAmount)}, deadline ${deadline}, nonceSpent ${nonceKnown ? nonceSpent : 'unread'}, share at deadline ${fmtP(shareBy)}`,
   );
   if (!ok) stop(`request #${requestId}'s attached payoff permit is not the one this run signed — not arming the lender`);
 }

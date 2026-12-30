@@ -8,6 +8,7 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
 import {NFTPrepayListingFacet} from "../src/facets/NFTPrepayListingFacet.sol";
 import {NFTPrepayDutchListingFacet} from "../src/facets/NFTPrepayDutchListingFacet.sol";
@@ -516,7 +517,7 @@ contract NFTPrepayListingFacetTest is SetupTest {
         LibTestProtection.enable(address(diamond), borrowerHolder, 2 days);
         LibTestProtection.propose(address(diamond), borrowerHolder, borrowerHolder, nominee);
         vm.warp(block.timestamp + 2 days);
-        LibTestProtection.finalizeReplacement(address(diamond), borrowerHolder);
+        LibTestProtection.completeReplacement(address(diamond), borrowerHolder);
 
         vm.prank(borrowerHolder);
         vm.expectRevert(
@@ -1213,7 +1214,7 @@ contract NFTPrepayListingFacetTest is SetupTest {
     function _graceEnd() internal returns (uint256) {
         LibVaipakam.Loan memory loan = _baseLoan();
         uint256 endTime = uint256(loan.startTime) + (uint256(loan.durationDays) * 1 days);
-        return endTime + LibVaipakam.gracePeriod(loan.durationDays);
+        return endTime + LibGraceSchedule.period(loan.durationDays, 0);
     }
 
     /// @dev Live floor at the test's `block.timestamp`. SetupTest

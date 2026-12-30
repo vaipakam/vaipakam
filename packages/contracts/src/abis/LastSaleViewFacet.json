@@ -1,0 +1,390 @@
+[
+  {
+    "type": "function",
+    "name": "closesWithoutPrice",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "lastResortInKind",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "lastResortRecord",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "rec",
+        "type": "tuple",
+        "internalType": "struct IPriceSilence.SilenceRecord",
+        "components": [
+          {
+            "name": "recordedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "confirmedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "countedFor",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "waitFor",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "saleFor",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "source",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "ended",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "halvings",
+            "type": "uint8",
+            "internalType": "uint8"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "lastSale",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "v",
+        "type": "tuple",
+        "internalType": "struct ILastSaleTypes.LastSaleView",
+        "components": [
+          {
+            "name": "phase",
+            "type": "uint8",
+            "internalType": "enum ILastSaleTypes.LastSalePhase"
+          },
+          {
+            "name": "silentAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "source",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "recordedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "confirmedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "countedFor",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "waitFor",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "startedAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "saleFor",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "halvings",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "endsAt",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "lotAssets",
+            "type": "address[]",
+            "internalType": "address[]"
+          },
+          {
+            "name": "lots",
+            "type": "uint256[]",
+            "internalType": "uint256[]"
+          },
+          {
+            "name": "payAsset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "owed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "slowFrom",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "priceNow",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "lastSalePrice",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "price",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "owed",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "lastSaleStart",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "start",
+        "type": "tuple",
+        "internalType": "struct ILastSaleTypes.LastSaleStart",
+        "components": [
+          {
+            "name": "refusal",
+            "type": "bytes",
+            "internalType": "bytes"
+          },
+          {
+            "name": "asset",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "rec",
+            "type": "tuple",
+            "internalType": "struct IPriceSilence.SilenceRecord",
+            "components": [
+              {
+                "name": "recordedAt",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "confirmedAt",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "countedFor",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "waitFor",
+                "type": "uint32",
+                "internalType": "uint32"
+              },
+              {
+                "name": "saleFor",
+                "type": "uint32",
+                "internalType": "uint32"
+              },
+              {
+                "name": "source",
+                "type": "address",
+                "internalType": "address"
+              },
+              {
+                "name": "ended",
+                "type": "bool",
+                "internalType": "bool"
+              },
+              {
+                "name": "halvings",
+                "type": "uint8",
+                "internalType": "uint8"
+              }
+            ]
+          },
+          {
+            "name": "owed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "slowFrom",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "halvings",
+            "type": "uint8",
+            "internalType": "uint8"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "repaymentWindow",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "enum ILastSaleTypes.RepaymentWindow"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "requireCloseOutPrices",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "waitsForPrice",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bool",
+        "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  }
+]

@@ -132,8 +132,7 @@ export function parseTierSlots(t: unknown, d: unknown): TierSlots | null {
   return { thresholds: toB4(t as string[]), discounts: toB4(d as string[]) };
 }
 
-/** LIVE tier table — thresholds and discount bps are admin-tunable
- *  (`setVpfiTierThresholds` / `setVpfiTierDiscountBps`), so the
+/** LIVE tier table — thresholds and discounts are admin-tunable, so the
  *  education table must never hardcode them, and shows no figures
  *  until a read has produced them (see {@link VpfiTierTable}). */
 export function useVpfiTierTable(): VpfiTierTable {

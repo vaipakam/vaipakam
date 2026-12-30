@@ -107,10 +107,9 @@ incidentally, a keeper address — because they are safety/close-out paths whose
   side, **never to `msg.sender`**. A lender is explicitly barred from repaying
   their own loan (`LenderCannotRepayOwnLoan`).
 - `DefaultedFacet.triggerDefault` — anyone may trigger a time-based default;
-  settlement routes to the stored parties / treasury. One caller incentive
-  exists: if the default finds an internal-match candidate
-  (`attemptInternalMatchAutoDispatch`), the caller earns the bounded 1% matcher
-  bonus — a bounded incentive, not custody of the loan's principal/collateral.
+  settlement routes to the stored parties / treasury. A default matches
+  nothing: an internal match is sent only by naming its loans in
+  `RiskMatchLiquidationFacet.triggerInternalMatchLiquidation`.
 - `RiskFacet.triggerLiquidation` (and the partial / split paths) — permissionless
   HF-based liquidation; the liquidation settlement routes to the position-NFT
   holders, and only the separate liquidator *bonus* goes to the caller (a bounded

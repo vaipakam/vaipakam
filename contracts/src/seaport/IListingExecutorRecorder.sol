@@ -157,6 +157,10 @@ interface IListingExecutorRecorder {
         view
         returns (address conduit, bytes32 conduitKey);
 
+    /// @notice What a listing posted on an offer asks, and until when. Always
+    ///         one fixed price. Zeros when nothing is recorded.
+    function offerAskRead(bytes32 orderHash) external view returns (uint192 askPrice, uint64 endTime);
+
     /// @notice T-086 Round-7 (Issue #355) — the Seaport address bound
     ///         at executor-init time. Read by the auto-list path so
     ///         `LibPrepayOrder.buildAndHash` can construct the

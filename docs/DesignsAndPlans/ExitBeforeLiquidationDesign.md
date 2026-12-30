@@ -32,7 +32,7 @@ One more instruction on a loan, set by the holder of the borrower position:
 Two forms. The loan carries one of them or neither:
 
 1. **Close the loan (exit).** Sell the least collateral that repays the whole debt, close the loan, and leave the rest of the collateral for me to collect. Offered on every loan the manual full route serves.
-2. **Reduce the loan.** Sell the least collateral that brings the loan back to my target, and at least back inside the loan-to-value limit it opened with, and keep the loan open. Offered only where the loan allows partial repayment, since it is a partial repayment.
+2. **Reduce the loan.** Sell the least collateral that brings the loan back to my target, and keep the loan open. Offered only where the loan allows partial repayment, since it is a partial repayment.
 
 It needs no reserve and no money set aside. It spends only the collateral already pledged to that loan, and only to pay a debt the borrower already owes.
 
@@ -60,7 +60,7 @@ Written by the current borrower-position holder, or that holder's account manage
 | --- | --- | --- |
 | Form | close the loan, or reduce it | reduce only where the loan allows partial repayment |
 | Level | the health factor below which it runs | 1.03 to 1.40 |
-| Target (reduce only) | the health factor a reduction restores | above the level by the top-up's margin, at most 2.0. A reduction always restores at least the health factor at the loan's opening loan-to-value limit (4.3), so a lower target has no effect, and the app shows the figure that will apply |
+| Target (reduce only) | the health factor a reduction restores | above the level by the top-up's margin, at most 2.0. The target is the holder's own; the loan-to-value limit the loan opened with is not asked for |
 | Tolerance | how far below the oracle price the sale may fill | 0.5% up to the manual route's cap (3%); the default is 1% |
 | Act in a fast market | off: the run waits until the pair is calm (rule 4). On: the run does not wait | off by default; only the holder's own choice turns it on |
 
@@ -89,8 +89,8 @@ Written by the current borrower-position holder, or that holder's account manage
 
 `runReduce(loanId, adapterCalls, validUntil)`, callable by anyone, under the same conditions.
 
-- It sells the least collateral that brings the health factor to the higher of two figures, counting the proceeds at the floor: the holder's target, and the health factor at which the loan is back inside the loan-to-value limit it opened with. The manual partial route refuses a result above that limit, so a sale sized to a lower target would revert every time. The preview reports which of the two applied. Selling collateral to repay debt raises the health factor whenever the collateral is worth more than the debt after the tolerance, which holds for any loan at or above a health factor of 1.
-- Settlement is the manual partial route's, with its rules unchanged: the accrued interest is paid first, the rest retires principal, the loan's smallest partial repayment applies, and the health factor after must not be lower than before.
+- It sells the least collateral that brings the health factor to the holder's target, counting the proceeds at the floor. The one health rule of a partial repayment from collateral applies to the manual route and to this one, on a single asset and on a basket: the health factor, with everything owed at that moment counted (interest and late fee included), is no lower after the sale than before it. The limit the loan opened with is not asked for, so a borrower above it can still improve the loan by any amount. Selling collateral to repay debt raises the health factor whenever the collateral is worth more than the debt after the tolerance, which holds for any loan at or above a health factor of 1.
+- Settlement is the manual partial route's, with its rules unchanged: the accrued interest is paid first, the rest retires principal, the loan's smallest partial repayment applies, and the health rule above.
 - Where the amount needed is below the loan's smallest partial repayment, the smallest is used. Where it would repay the whole principal, the call closes the loan as 4.2 does.
 - The top-up's minimum interval (one hour to start) applies between two reductions on one loan.
 
@@ -100,7 +100,7 @@ Skipped, with the existing skip event naming the reason, when: the holder is no 
 
 A sale whose routes all fail reverts, so it leaves no event. The preview below reports that the instruction is due, and the keeper's alert tells the holder when a due instruction has not run.
 
-`previewExit(loanId)` returns whether the instruction is due, the skip reason if any, the amount to sell, the least proceeds a route must deliver, the calm rule's answer now (calm, moving or no checkpoint), whether the holder has switched the calm wait off and, for a reduction, which target applied. The keeper builds its quote from it and the app shows it.
+`previewExit(loanId)` returns whether the instruction is due, the skip reason if any, the amount to sell, the least proceeds a route must deliver, the calm rule's answer now (calm, moving or no checkpoint), whether the holder has switched the calm wait off and, for a reduction, the target. The keeper builds its quote from it and the app shows it.
 
 ### 4.5 What the caller can and cannot do
 
@@ -142,7 +142,7 @@ A caller cannot run it early, change the amount, redirect a payment or take any 
 4. Tolerance: a route delivering below the floor is undone and the next tried; all failing reverts with nothing moved; a tolerance outside the bounds is refused at setting; the default is 1%.
 5. Calm: a run is skipped while the pair has moved past the bound against either of the last two hourly checkpoints, and when a checkpoint is missing; it runs once both are within the bound; the liquidation routes are not affected by the test.
 6. Collateral that cannot cover the debt at the floor: skipped with its reason; the liquidation routes still work.
-7. Reduce: the sale is the least that reaches the higher of the holder's target and the opening loan-to-value limit, and the preview names which; a target below that limit still runs and does not revert; the smallest-partial rule; the whole-principal case closes the loan; the interval; refused at setting on a loan that does not allow partial repayment.
+7. Reduce: the sale is the least that reaches the holder's target; a target that leaves the loan above its opening loan-to-value limit runs; the smallest-partial rule; the whole-principal case closes the loan; the interval; refused at setting on a loan that does not allow partial repayment.
 8. With a top-up set: the level above the trigger is refused; the sale is skipped while a top-up could run and would suffice; it runs when the reserve is empty.
 9. Setting while the health factor is below the level is refused.
 10. Position transfer: the old holder's instruction is skipped; the new holder's works.
@@ -189,7 +189,7 @@ Build it as designed: the two manual routes gain one more authority, two executo
 
 1. **Steps in flight:** the existing "loan busy" skip, for all four states (4.4).
 2. **The borrower's leftovers:** the manual full route's settlement is kept, so they are held for the position and collected (rule 7).
-3. **Reduce sizing:** the higher of the holder's target and the opening loan-to-value limit (4.3).
+3. **Reduce sizing:** the holder's target (4.3).
 4. **Gas:** the caller is not repaid.
 5. **The optional wait below the level:** replaced by the calm test (rule 4), required by the security review of 2026-11-19 together with the 1% default tolerance.
 6. **The level's lower bound (1.03):** measured on each testnet once the keeper step runs there.

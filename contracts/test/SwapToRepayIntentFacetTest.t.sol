@@ -24,7 +24,8 @@ import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {NumeraireConfigFacet} from "../src/facets/NumeraireConfigFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
+import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {LibPositionNFT} from "../src/libraries/LibPositionNFT.sol";
 import {LibOneTxSwapFill} from "./helpers/LibOneTxSwapFill.sol";
@@ -111,6 +112,27 @@ contract SwapToRepayIntentFacetTest is SetupTest {
     // ══════════════════════════════════════════════════════════════
     //  Config surface — happy-path reads
     // ══════════════════════════════════════════════════════════════
+
+    /// @notice #5058: the lowest health factor for an order stays within 1.0
+    ///         to 2.0; both ends are allowed and zero means the default.
+    function test_setIntentMinCommitHF_range() public {
+        IntentConfigFacet cfg = IntentConfigFacet(address(diamond));
+        cfg.setIntentMinCommitHF(1e18);
+        assertEq(cfg.getIntentMinCommitHF(), 1e18);
+        cfg.setIntentMinCommitHF(2e18);
+        assertEq(cfg.getIntentMinCommitHF(), 2e18);
+        bytes32 name = "intentMinCommitHF";
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, name, 1e18 - 1, 1e18, 2e18)
+        );
+        cfg.setIntentMinCommitHF(1e18 - 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.ParameterOutOfRange.selector, name, 2e18 + 1, 1e18, 2e18)
+        );
+        cfg.setIntentMinCommitHF(2e18 + 1);
+        cfg.setIntentMinCommitHF(0);
+        assertEq(cfg.getIntentMinCommitHF(), 1.2e18);
+    }
 
     function test_Config_MasterSwitchPersisted() public view {
         assertTrue(
@@ -263,6 +285,25 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         SwapToRepayIntentFacet(address(diamond)).forceCancelIntentFor(
             LOAN_ID, SwapToRepayIntentFacet.ForceCancelReason.PeriodicShortfallDue
         );
+    }
+
+    /// @dev A loan with an open limit order is a leg of a match only where
+    ///      the match would cancel that order first.
+    function test_matchLeg_openOrder_onlyWhereTheMatchCancelsIt() public {
+        vm.prank(owner);
+        ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
+        SwapToRepayIntentFacet.FusionOrderParams memory params = _armHappyCommit();
+        vm.prank(borrowerEoa);
+        SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(LOAN_ID, params);
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector, LOAN_ID), abi.encode(uint256(9_900)));
+
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, LOAN_ID));
+        RiskMatchLiquidationFacet(address(diamond)).requireInternalMatchLeg(LOAN_ID);
+
+        vm.mockCall(
+            address(diamond), abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, LOAN_ID), abi.encode(uint256(0.9e18))
+        );
+        RiskMatchLiquidationFacet(address(diamond)).requireInternalMatchLeg(LOAN_ID);
     }
 
     /// @dev #2732 — puts the scaffold loan on a Monthly cadence over 60
@@ -687,36 +728,62 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(LOAN_ID, params);
     }
 
-    /// @dev A loan whose collateral is committed to a live auction is never an
-    ///      internal-match candidate: part of its collateral is owed to the
-    ///      order and the rest backs the borrower's post-settlement claim.
-    ///      The precondition row proves the same loan IS a candidate before
-    ///      the commit, so the post-commit row cannot pass vacuously.
-    function test_LiveIntent_IsNeverAnInternalMatchCandidate() public {
+    /// @dev A match cancels a named loan's open order when the loan is past
+    ///      its grace end, whatever its health: the same clock and the same
+    ///      reason as the time-based default. Before the grace end a healthy
+    ///      loan's order stands and the match is refused.
+    function test_match_cancelsTheOrderOfAnOverdueLoan() public {
         SwapToRepayIntentFacet.FusionOrderParams memory params = _armHappyCommit();
-        // Index both loans the way loan initiation would, with a liquidation
-        // floor below SetupTest's mocked LTV so each is match-eligible.
+        address borrower2 = makeAddr("borrower2");
+        address vault2 = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower2);
+        principalAsset.mint(vault2, 3 * LOAN_PRINCIPAL);
         LibVaipakam.Loan memory a = LoanFacet(address(diamond)).getLoanDetails(LOAN_ID);
+        // The match pays both lenders into the vault they already have.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(a.lender);
         a.id = LOAN_ID;
-        a.liquidationLtvBpsAtInit = 6_000;
+        a.liquidationLtvBpsAtInit = 8_500;
         TestMutatorFacet(address(diamond)).scaffoldActiveLoan(LOAN_ID, a);
-        LibVaipakam.Loan memory b = a;
-        b.id = 2;
-        b.principalAsset = address(collateralAsset);
-        b.collateralAsset = address(principalAsset);
-        b.lenderTokenId = 3;
-        b.borrowerTokenId = 4;
-        TestMutatorFacet(address(diamond)).scaffoldActiveLoan(2, b);
-        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector), abi.encode(uint256(6_666)));
+        a.id = 2;
+        a.borrower = borrower2;
+        a.principalAsset = address(collateralAsset);
+        a.collateralAsset = address(principalAsset);
+        a.principal = 2 * LOAN_PRINCIPAL;
+        a.collateralAmount = 3 * LOAN_PRINCIPAL;
+        a.lenderTokenId = 203;
+        a.borrowerTokenId = 204;
+        TestMutatorFacet(address(diamond)).scaffoldActiveLoan(2, a);
+        TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(
+            borrower2, address(principalAsset), 3 * LOAN_PRINCIPAL
+        );
+        LibTestPositionNFT.mockHolder(address(diamond), 203, a.lender);
+        LibTestPositionNFT.mockHolder(address(diamond), 204, borrower2);
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector, 1), abi.encode(uint256(5_000)));
+        vm.mockCall(address(diamond), abi.encodeWithSelector(RiskFacet.calculateLTV.selector, 2), abi.encode(uint256(9_000)));
         ConfigFacet(address(diamond)).setInternalMatchEnabled(true);
 
-        (bool found, uint256 cid) = MetricsFacet(address(diamond)).hasInternalMatchCandidate(2);
-        assertTrue(found && cid == LOAN_ID, "precondition: before the commit the loan IS a candidate");
-
+        vm.recordLogs();
         vm.prank(borrowerEoa);
         SwapToRepayIntentFacet(address(diamond)).commitSwapToRepayIntent(LOAN_ID, params);
-        (found, cid) = MetricsFacet(address(diamond)).hasInternalMatchCandidate(2);
-        assertFalse(found && cid == LOAN_ID, "with a live auction it is not");
+        bytes32 orderHash = _committedOrderHash();
+
+        (,,, uint256 graceEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(LOAN_ID);
+        vm.warp(graceEnd);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.IntentPending.selector, LOAN_ID));
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_ID, 2, 0);
+
+        vm.warp(graceEnd + 1);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit SwapToRepayIntentFacet.SwapToRepayIntentForceCancelled(
+            LOAN_ID, orderHash, SwapToRepayIntentFacet.ForceCancelReason.TimeDefaultDue, address(diamond)
+        );
+        RiskMatchLiquidationFacet(address(diamond)).triggerInternalMatchLiquidation(LOAN_ID, 2, 0);
+        vm.expectRevert(abi.encodeWithSelector(SwapToRepayIntentFacet.IntentNoCommit.selector, LOAN_ID));
+        SwapToRepayIntentFacet(address(diamond)).getIntentCommit(LOAN_ID);
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN_ID).status),
+            uint8(LibVaipakam.LoanStatus.InternalMatched),
+            "and the loan is matched"
+        );
     }
 
     // ══════════════════════════════════════════════════════════════
@@ -731,8 +798,12 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(
             eoa, address(collateralAsset), LOAN_COLLATERAL
         );
+        // Minted a day back, as {_scaffoldLoan} does: the side is past its wait.
+        uint256 nowTs = vm.getBlockTimestamp();
+        vm.warp(nowTs - 1 days);
         TestMutatorFacet(address(diamond)).mintNFTRaw(lenderEoa, loanId * 2 - 1);
         TestMutatorFacet(address(diamond)).mintNFTRaw(eoa, loanId * 2);
+        vm.warp(nowTs);
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(LOAN_ID);
         loan.id = loanId;
         loan.borrower = eoa;
@@ -818,6 +889,8 @@ contract SwapToRepayIntentFacetTest is SetupTest {
         vm.warp(nowTs);
 
         LibVaipakam.Loan memory loan;
+        loan.id = loanId;
+        loan.treasuryFeeBps = 200;
         loan.principal = LOAN_PRINCIPAL;
         loan.principalAsset = address(principalAsset);
         loan.collateralAmount = LOAN_COLLATERAL;

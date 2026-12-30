@@ -267,7 +267,7 @@ try {
   loan = await read('getLoanDetails', [LOAN_ID]);
   const [, , , claims] = await read('getInterestLedger', [LOAN_ID]);
   claimOwed = claims.find((c) => c.seller.toLowerCase() === WALLET.toLowerCase())?.grossOwed ?? null;
-  heldBefore = await read('getSellerInterestHeld', [LOAN_ID, WALLET, loan.principalAsset]);
+  [heldBefore] = await read('getSellerInterestHeld', [LOAN_ID, WALLET, loan.principalAsset]);
   [symbol, decimals] = await Promise.all([
     pub.readContract({ address: loan.principalAsset, abi: ERC20, functionName: 'symbol' }),
     pub.readContract({ address: loan.principalAsset, abi: ERC20, functionName: 'decimals' }),
@@ -565,7 +565,7 @@ try {
         );
       }
       try {
-        const left = await readPinned(() =>
+        const [left] = await readPinned(() =>
           pub.readContract({
             address: DIAMOND,
             abi: DIAMOND_ABI,

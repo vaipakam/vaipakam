@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { BaseError, ContractFunctionRevertedError, encodeAbiParameters, encodeEventTopics, parseAbi, type Log, type PublicClient } from 'viem';
-import { diamondMayMove, holds, MAX_1155_QUANTITY, NFT_ABI, parseQuantity, parseTokenId, quantityMoved, readErc1155, readErc721, readStandard, tokenMoved } from './nft';
+import { MAX_1155_QUANTITY, NFT_ABI, parseQuantity, parseTokenId, quantityMoved, readStandard, tokenMoved } from './nft';
 
 type Hex = `0x${string}`;
 const ASSET: Hex = '0x1111111111111111111111111111111111111111';
@@ -51,49 +51,6 @@ describe('the standard a collection claims (ERC-165)', () => {
   });
 });
 
-describe('a token as the wallet and the protocol stand on it', () => {
-  it('reads the holder and both approvals at one block', async () => {
-    const c = client({ ownerOf: () => WALLET, getApproved: () => DIAMOND, isApprovedForAll: () => false });
-    const s = await readErc721(c, ASSET, 7n, WALLET, DIAMOND);
-    expect(s).toEqual({ owner: WALLET, approved: DIAMOND, approvedForAll: false, blockNumber: 10n });
-    expect(holds(s, WALLET)).toBe(true);
-    expect(diamondMayMove(s, DIAMOND)).toBe(true);
-    for (const call of (c.readContract as ReturnType<typeof vi.fn>).mock.calls) expect(call[0].blockNumber).toBe(10n);
-  });
-  it('reads a token that does not exist as no holder, and a failed read as a failure', async () => {
-    const missing = await readErc721(
-      client({
-        ownerOf: () => {
-          throw revert('ownerOf');
-        },
-      }),
-      ASSET,
-      7n,
-      WALLET,
-      DIAMOND,
-      5n,
-    );
-    expect(missing).toEqual({ owner: null, approved: null, approvedForAll: false, blockNumber: 5n });
-    await expect(
-      readErc721(
-        client({
-          ownerOf: () => {
-            throw new Error('rpc down');
-          },
-        }),
-        ASSET,
-        7n,
-        WALLET,
-        DIAMOND,
-      ),
-    ).rejects.toThrow('rpc down');
-  });
-  it('lets the protocol move a token under a collection approval too', () => {
-    expect(diamondMayMove({ owner: WALLET, approved: null, approvedForAll: true, blockNumber: 1n }, DIAMOND)).toBe(true);
-    expect(diamondMayMove({ owner: WALLET, approved: VAULT, approvedForAll: false, blockNumber: 1n }, DIAMOND)).toBe(false);
-  });
-});
-
 describe('a token id as typed', () => {
   it('takes whole digits only, within the chain range', () => {
     expect(parseTokenId(' 42 ')).toBe(42n);
@@ -118,20 +75,6 @@ describe("the token's move, from the transaction's own logs", () => {
   it('never reads an ERC-20 transfer (three topics) as the token', () => {
     const erc20 = { address: ASSET, topics: encodeEventTopics({ abi, eventName: 'Transfer', args: { from: WALLET, to: VAULT } }), data: '0x07' } as unknown as Log;
     expect(tokenMoved([erc20], ASSET, 7n, WALLET, VAULT)).toBe(false);
-  });
-});
-
-describe('an ERC-1155 token as the wallet and the protocol stand on it', () => {
-  it('reads the balance and the operator approval at one fresh block', async () => {
-    const c = client({ balanceOf: ([who, id]) => (who === WALLET && id === 7n ? 5n : 0n), isApprovedForAll: ([, op]) => op === DIAMOND });
-    expect(await readErc1155(c, ASSET, 7n, WALLET, DIAMOND)).toEqual({ balance: 5n, approvedForAll: true, blockNumber: 10n });
-    expect(c.getBlockNumber).toHaveBeenCalledWith({ cacheTime: 0 });
-    for (const call of (c.readContract as ReturnType<typeof vi.fn>).mock.calls) expect(call[0].blockNumber).toBe(10n);
-  });
-  it('reads at the block it is given', async () => {
-    const c = client({ balanceOf: () => 1n, isApprovedForAll: () => false });
-    expect((await readErc1155(c, ASSET, 7n, WALLET, DIAMOND, 20n)).blockNumber).toBe(20n);
-    expect(c.getBlockNumber).not.toHaveBeenCalled();
   });
 });
 

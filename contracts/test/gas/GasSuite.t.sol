@@ -211,7 +211,9 @@ contract GasSuiteTest is GasSuiteBase {
         _skip(5 days);
         address buyer = _provisionFundedActor("gasBuyer", mockERC20, PRINCIPAL * 2);
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
-        p.durationDays = DURATION_DAYS - 5;
+        // The buyer's term names the grace a loan of that length has, so an
+        // offer five days shorter would not reach this loan's grace end.
+        p.durationDays = DURATION_DAYS;
         uint256 buyOfferId = _createOffer(buyer, p);
         _measure(
             "exit_sale_direct",
@@ -282,7 +284,7 @@ contract GasSuiteTest is GasSuiteBase {
             "vault_withdraw",
             lender,
             abi.encodeCall(
-                VaultDepositoryFacet.withdrawFromVault, (lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether, lender)
+                VaultDepositoryFacet.withdrawFromVault, (lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, 50 ether, lender, 50 ether)
             )
         );
     }

@@ -46,7 +46,7 @@
 // is sent. Armed by AUTOMATION_NOTICE_ENABLED; read-only, it sends no
 // transaction. Ships disarmed.
 
-import { decodeErrorResult, type Abi, type Address } from 'viem';
+import { type Abi, type Address } from 'viem';
 import {
   AdminFacetABI,
   AutoLifecycleFacetABI,
@@ -67,6 +67,7 @@ import { batchedRead, chunkedRead, type BatchResult, type ReadClient } from './b
 import { revertName } from './callErrors';
 import { stillSo } from './dueNoticeState';
 import { fundingVerdict } from './autoLifecycle';
+import { refusalName } from './refusalBytes';
 import { TERMS_REFUSAL } from './termsRefusal';
 import { positionHolderCalls, positionHolderFrom, positionNftForDiamond } from './positionNft';
 import type { AlertDelivery, DeliveryOutcome } from './alertDelivery';
@@ -195,17 +196,6 @@ export function extendReason(r: ExtendReads): AutoStepReason {
   if (r.refusal !== '') return 'refused';
   if (r.unfunded === null) return 'unread';
   return r.unfunded ? 'unfunded' : 'waiting';
-}
-
-/** A preview's refusal bytes as the error's name: '' for none, null when the
- *  bytes do not decode against the Diamond's errors. */
-export function refusalName(data: `0x${string}`): string | null {
-  if (data === '0x') return '';
-  try {
-    return decodeErrorResult({ abi: DIAMOND_ABI_VIEM as Abi, data }).errorName;
-  } catch {
-    return null;
-  }
 }
 
 /** Why a standing refinance request has not been filled, from the acceptance
@@ -626,7 +616,7 @@ async function readReasons(
       const lender = reads[3 * i];
       const preview = reads[3 * i + 1];
       const funding = reads[3 * i + 2];
-      const f = ok(funding) ? (funding.result as readonly [Address, bigint, bigint, bigint, bigint]) : null;
+      const f = ok(funding) ? (funding.result as readonly [Address, bigint, bigint, bigint, bigint, bigint]) : null;
       out.get(l.loanId)!.set(
         'extend',
         extendReason({

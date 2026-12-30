@@ -1,16 +1,37 @@
 import { describe, expect, it } from 'vitest';
+import type { NftStake } from '../nft/nftStake';
+import type { Protection } from '../protection/payout';
 import { listParams, parseUnits, type ListDraft } from './listModel';
 import { listReceipt } from './listReceipt';
-import { listApprovalPrompts, listBlockers, listChangedBetween, listCost, listLack, listPromptCount, rentalListPair, type ListReview } from './listReview';
+import { listBlockers, listChangedBetween, listCost, listPromptCount, rentalListPair, type ListReview } from './listReview';
 
 type Hex = `0x${string}`;
 
 const NFT: Hex = '0x5555555555555555555555555555555555555555';
 const USDC: Hex = '0x6666666666666666666666666666666666666666';
 const ME: Hex = '0x1111111111111111111111111111111111111111';
-const OTHER: Hex = '0x2222222222222222222222222222222222222222';
 const DIAMOND: Hex = '0x3333333333333333333333333333333333333333';
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
+const VAULT: Hex = '0x7777777777777777777777777777777777777777';
+const OFF: Protection = { enabled: false, locked: false, delaySeconds: 0, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' };
+
+/** Where the NFT stands: in the wallet, which has a vault, unless a test says otherwise. */
+function stake(over: Partial<NftStake> = {}): NftStake {
+  return {
+    asset: NFT,
+    standard: 'erc721',
+    tokenId: 42n,
+    quantity: 1n,
+    account: ME,
+    exists: true,
+    inWallet: 1n,
+    vault: VAULT,
+    inVault: 0n,
+    protection: OFF,
+    blockNumber: 1n,
+    ...over,
+  };
+}
 
 /** A copy stand-in that returns the key, so a test reads which line was chosen. */
 const copy = {
@@ -31,14 +52,16 @@ function review(over: Partial<ListReview> = {}): ListReview {
     diamond: DIAMOND,
     draft: d,
     params: listParams(d),
-    holding: { kind: 'erc721', state: { owner: ME, approved: null, approvedForAll: false, blockNumber: 1n } },
+    stake: stake(),
+    transfer: { kind: 'moves', blockNumber: 1n },
     paymentClass: 'liquid',
     bufferBps: 500n,
     graceSeconds: 86_400n,
     maxDurationDays: 365n,
     protocolShareBps: 200n,
     vault: ZERO,
-    verdict: { kind: 'needs-approval' },
+    renterRecord: 'kept',
+    verdict: { kind: 'ok' },
     readAt: 1,
     ...over,
   };
@@ -61,20 +84,19 @@ describe('listParams', () => {
 });
 
 describe('listBlockers', () => {
-  it('opens nothing when the wallet holds the NFT and only the approval stands between', () => {
+  it('opens nothing when the wallet holds the NFT, and counts its send, and a vault to create first', () => {
     expect(listBlockers(review(), null, copy)).toEqual([]);
-    expect(listApprovalPrompts(review())).toBe(1);
-    expect(listPromptCount(review())).toBe(3);
+    expect(listPromptCount(review())).toBe(2);
+    expect(listPromptCount(review({ stake: stake({ vault: null }) }))).toBe(3);
+    expect(listPromptCount(review({ stake: stake({ inWallet: 0n, inVault: 1n }) }))).toBe(2);
   });
   it('says when the token does not exist or another wallet holds it', () => {
-    expect(listBlockers(review({ holding: { kind: 'erc721', state: { owner: null, approved: null, approvedForAll: false, blockNumber: 1n } } }), null, copy)).toEqual(['rentList.blockNoToken']);
-    expect(listBlockers(review({ holding: { kind: 'erc721', state: { owner: OTHER, approved: null, approvedForAll: false, blockNumber: 1n } } }), null, copy)).toEqual(['rentList.blockNotHeld']);
+    expect(listBlockers(review({ stake: stake({ exists: false, inWallet: 0n }) }), null, copy)).toEqual(['nftSend.blockNoToken']);
+    expect(listBlockers(review({ stake: stake({ inWallet: 0n }) }), null, copy)).toEqual(['nftSend.blockNotHeld']);
   });
-  it('counts an ERC-1155 shortfall and two prompts for the operator approval', () => {
-    const r = review({ draft: draft({ standard: 'erc1155', quantity: 5n }), holding: { kind: 'erc1155', state: { balance: 3n, approvedForAll: false, blockNumber: 1n } } });
-    expect(listLack(r)).toEqual({ kind: 'units', missing: 2n });
-    expect(listBlockers(r, null, copy)).toEqual(['rentList.blockUnits']);
-    expect(listApprovalPrompts(r)).toBe(2);
+  it('counts what one place holds of an ERC-1155 token', () => {
+    const r = review({ draft: draft({ standard: 'erc1155', quantity: 5n }), stake: stake({ standard: 'erc1155', quantity: 5n, inWallet: 3n }) });
+    expect(listBlockers(r, null, copy)).toEqual(['nftSend.blockUnits']);
   });
   it('words a refusal for an owner, names a risk step, and refuses a distrusted payment token', () => {
     expect(listBlockers(review({ verdict: { kind: 'refused', code: 'VpfiNotAllowedAsRentalPrepay', reason: 'x' } }), null, copy)).toEqual(['rentList.blockRefused']);
@@ -87,8 +109,8 @@ describe('listChangedBetween', () => {
   it('names the buffer, the verdict and the token when each moved, and nothing when nothing did', () => {
     expect(listChangedBetween(review(), review(), copy)).toBeNull();
     expect(listChangedBetween(review(), review({ bufferBps: 700n }), copy)).toBe('rent.changedBuffer');
-    expect(listChangedBetween(review(), review({ verdict: { kind: 'ok' } }), copy)).toBe('rentList.changedVerdict');
-    expect(listChangedBetween(review(), review({ holding: { kind: 'erc721', state: { owner: ME, approved: DIAMOND, approvedForAll: false, blockNumber: 2n } } }), copy)).toBe('request.changedToken');
+    expect(listChangedBetween(review(), review({ verdict: { kind: 'refused', code: 'X', reason: 'x' } }), copy)).toBe('rentList.changedVerdict');
+    expect(listChangedBetween(review(), review({ stake: stake({ inVault: 1n }) }), copy)).toBe('request.changedToken');
   });
 });
 
@@ -102,18 +124,28 @@ describe('listReceipt', () => {
     expect(receipt.rows.find((x) => x.label === 'rentList.rowEarn')?.value).toMatchObject({ text: 'rentList.earn' });
     expect(receipt.rows.find((x) => x.label === 'rent.rowRule')?.value).toMatchObject({ text: 'rentList.ruleProRata' });
     expect(receipt.consequences).toContain('rentList.loseOpen');
-    expect(receipt.prompts).toBe(3);
+    expect(receipt.prompts).toBe(2);
   });
-  it('says when the protocol share could not be read, and names the take-back for an ERC-1155 approval', () => {
+  it('says when the protocol share could not be read, and where the token rests if the step after its send stops', () => {
     const r = review({
       protocolShareBps: null,
       draft: draft({ standard: 'erc1155', quantity: 2n, expiresAt: 1_900_000_000n }),
-      holding: { kind: 'erc1155', state: { balance: 2n, approvedForAll: false, blockNumber: 1n } },
+      stake: stake({ standard: 'erc1155', quantity: 2n, inWallet: 2n }),
     });
     const receipt = listReceipt(r, null, copy);
     expect(receipt.rows.find((x) => x.label === 'rentList.rowEarn')?.value).toMatchObject({ text: 'rentList.earnUnread' });
     expect(receipt.consequences).toContain('rentList.loseLapse');
-    expect(receipt.consequences).toContain('rentList.loseOperator');
-    expect(receipt.prompts).toBe(4);
+    expect(receipt.consequences).toContain('nftSend.afterStop');
+    expect(receipt.prompts).toBe(2);
+  });
+});
+
+describe('the collection’s record of the renter (#5062)', () => {
+  it('is a line of the review, never a block, and a new answer reads as a change', () => {
+    const seen = review({ renterRecord: 'kept' });
+    const gone = review({ renterRecord: 'none' });
+    expect(listReceipt(gone, null, copy).rows.find((x) => x.label === 'renterRecord.row')?.value).toMatchObject({ text: 'renterRecord.ownerNone' });
+    expect(listBlockers(gone, null, copy)).toEqual(listBlockers(seen, null, copy));
+    expect(listChangedBetween(seen, gone, copy)).toBe('renterRecord.changed');
   });
 });

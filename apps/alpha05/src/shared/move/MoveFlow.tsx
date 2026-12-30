@@ -8,7 +8,7 @@ import { useCopy } from '../copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { readValidUntil } from '../tx/deadline';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
 import { askThrough } from '../tx/simulate';
 import { useStoredValue, useTxNote } from '../tx/txStore';
@@ -76,11 +76,11 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
 
   const collateralLeg = (id: bigint, asset: Hex, got: Added | null, expected: bigint): LegOutcome[] => {
     const name = (v: string) => format('move.legCollateral', { id: id.toString(), amount: v });
-    if (got === null) return [{ status: 'not-done', label: name(shown(asset, expected)), reason: text('move.legMissing') }];
+    if (got === null) return [missing(name(shown(asset, expected)), text('move.legMissing'))];
     return [
       got.newCollateralAmount === expected
         ? { status: 'done', label: name(shown(asset, expected)) }
-        : { status: 'not-done', label: name(shown(asset, got.newCollateralAmount)), reason: format('takeBack.leftOther', { amount: exact(asset, got.newCollateralAmount), expected: exact(asset, expected) }) },
+        : { status: 'done', label: name(shown(asset, got.newCollateralAmount)), note: format('takeBack.leftOther', { amount: exact(asset, got.newCollateralAmount), expected: exact(asset, expected) }) },
       got.newHf === 0n
         ? { status: 'unknown', label: text('addColl.rowHfNow'), reason: text('takeBack.hfAfterNone') }
         : { status: 'done', label: format('move.legHf', { id: id.toString(), hf: formatScaled(got.newHf), ltv: formatBps(got.newLtv) }) },
@@ -94,7 +94,7 @@ export function MoveFlow({ flowKey, own, chain, meta, draft, onChange, onClose }
     const first = collateralLeg(from, token, collateralWithdrawn(logs, diamond, from), r.from.loan.collateralAmount - amount);
     if (!r.sale) return [...first, ...collateralLeg(to, token, collateralAdded(logs, diamond, to), r.to.loan.collateralAmount + amount)];
     const sold = soldAndRepaid(logs, diamond, to);
-    if (sold === null) return [...first, { status: 'not-done', label: format('move.legRepaidLoan', { id: to.toString() }), reason: text('move.legNoSale') }];
+    if (sold === null) return [...first, missing(format('move.legRepaidLoan', { id: to.toString() }), text('move.legNoSale'))];
     return [
       ...first,
       { status: 'done', label: format('move.legSold', { sold: shown(token, sold.sold), received: shown(owed, sold.received) }) },

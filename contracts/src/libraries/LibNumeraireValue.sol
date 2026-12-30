@@ -80,6 +80,22 @@ library LibNumeraireValue {
         }
     }
 
+    /// @notice {toValue}, rounded up, for a figure that must never stop the
+    ///         step it is read for: `ok` is false where the price or the
+    ///         decimals give no value, and a value too large to state reads as
+    ///         the largest one.
+    function trySaturatedValue(uint256 amount, uint256 price, uint8 feedDecimals, uint8 tokenDecimals)
+        internal
+        pure
+        returns (bool ok, uint256 value)
+    {
+        uint256 scale = uint256(feedDecimals) + uint256(tokenDecimals);
+        if (price == 0 || scale > VALUE_DECIMALS + 77) return (false, 0);
+        (bool fits, uint256 product) = Math.tryMul(amount, price);
+        if (fits && scale < VALUE_DECIMALS) (fits,) = Math.tryMul(product, 10 ** (VALUE_DECIMALS - scale));
+        return (true, fits ? toValue(amount, price, feedDecimals, tokenDecimals, true) : type(uint256).max);
+    }
+
     /// @notice Token amount, in base units, whose value at `price` is
     ///         `value` (1e18 numeraire) — the inverse of {toValue}.
     /// @dev    With `roundUp`, the result is the SMALLEST amount whose

@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LibPoolRange} from "../libraries/LibPoolRange.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {IConfidencePoolReader} from "../interfaces/IConfidencePoolReader.sol";
@@ -29,6 +30,12 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
     ///         so its selector is the one `ConfidenceTierFacet.recordReading`
     ///         turns into a refused keeper hour.
     error ReadingRefused(address asset, address pool);
+    /// @notice There is no pool of `asset` to read now: none keeps an average
+    ///         record over the reading window (PRC-549), or a price the search
+    ///         needs cannot be read. No reading is recorded for anyone, the
+    ///         keeper included: a missing price is never a failing reading.
+    ///         The hour gets no verdict and is not a refused one.
+    error NoPoolToRead(address asset);
 
     /// @dev One pool as the search found it, with what is known of it
     ///      before any walk: its depth at its average (PRC-552's
@@ -46,6 +53,10 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         uint256 depth;
         /// @dev The price at its average tick, worked out once per reading.
         uint160 sqrtMean;
+        /// @dev The tested amounts, in the units of the asset that is sold
+        ///      into the pool: the read asset for a sale, the quote asset
+        ///      for a purchase.
+        uint256[4] amounts;
         /// @dev Sizes it fails in both figures: the quote asset it holds is
         ///      less than the least a sale within the slippage bound must be
         ///      paid, and a pool never pays more than it holds.
@@ -109,7 +120,19 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
     ///      admission band checked from the one pre-read of its state, so a
     ///      material pool off the band refuses the reading however early the
     ///      sizes were decided (PRC-552). The lead is the pool that clears
-    ///      the highest size among those walked.
+    ///      the highest size among those walked for a sale.
+    ///
+    ///      Both directions (row 60b): a close-out sells the collateral and
+    ///      buys the lent asset, and an asset may stand on either side, so a
+    ///      size counts only when a sale AND a purchase of it each stay
+    ///      within the slippage bound, each in its own best pool. It fails
+    ///      when either direction shows it failing, and is undecided when
+    ///      neither fails it and one is undecided. A purchase of the asset is
+    ///      a sale of the quote asset into the same pool, so the same walk
+    ///      reads it, the other way from the same average. The sale is given
+    ///      half the bound; the purchase what is left, never less than half.
+    ///      Each direction walks first the pool that led it in the last
+    ///      recorded keeper reading.
     function readPools(address asset, address[] calldata slots, uint256[] calldata marks)
         external
         view
@@ -120,7 +143,8 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             address[] memory pools,
             address[] memory stopped,
             address[] memory unread,
-            address lead
+            address lead,
+            address purchaseLead
         )
     {
         if (msg.sender != address(this)) revert IVaipakamErrors.UnauthorizedCrossFacetCall();
@@ -135,35 +159,112 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             if (amounts[i] != 0) run.tested |= uint256(1) << i;
         }
         (Found[] memory fs, uint256 deepest) = _found(slots, marks, amounts, run);
-        uint256[] memory order = _order(fs, LibVaipakam.storageSlot().confidenceTier[asset].leadPool);
-        Tally memory t;
-        // Each pool's note, plus one (zero = not yet read).
+        if (fs.length == 0) revert NoPoolToRead(asset);
+        LibVaipakam.ConfidenceTier storage c = LibVaipakam.storageSlot().confidenceTier[asset];
         uint256[] memory notes = new uint256[](fs.length);
-        uint256[3] memory count;
-        for (uint256 o; o < order.length; ++o) {
-            uint256 at = order[o];
-            uint256 note = _take(asset, fs[at], amounts, run, t, deepest);
-            notes[at] = note + 1;
-            ++count[note];
+        // Each direction has its own share, so neither can use up the reads
+        // the other needs; what the sale leaves passes to the purchase.
+        run.left = LibPoolRange.READ_CEILING;
+        Tally memory t = _readAll(asset, fs, _order(fs, c.leadPool), run, deepest, notes);
+        // The purchase side is read only for the sizes a sale does not fail:
+        // it could not change another.
+        run.tested &= t.capPass | t.capUnd | t.livePass | t.liveUnd;
+        if (run.tested != 0) {
+            run.left += LibPoolRange.TOTAL_READ_CEILING - LibPoolRange.READ_CEILING;
+            _turnToPurchase(asset, fs, run);
+            Tally memory p = _readAll(asset, fs, _order(fs, c.purchaseLeadPool), run, deepest, notes);
+            purchaseLead = p.lead;
+            t.capUnd = (t.capPass | t.capUnd) & (p.capPass | p.capUnd);
+            t.capPass &= p.capPass;
+            t.capUnd &= ~t.capPass;
+            t.livePass = (t.livePass | t.liveUnd) & (p.livePass | p.liveUnd);
+        } else {
+            // A sale of every tested size fails.
+            (t.capPass, t.capUnd, t.livePass) = (0, 0, 0);
         }
-        // A size no pool clears is undecided where a pool not reached might.
-        t.capUnd = (t.capUnd | t.capUnknown) & ~t.capPass;
         tier = LibPoolRange.tierOfPassing(t.capPass);
         tierAtMost = LibPoolRange.tierOfPassing(t.capPass | t.capUnd);
-        liveTier = LibPoolRange.tierOfPassing(t.livePass | t.liveUnd | t.liveUnknown);
+        liveTier = LibPoolRange.tierOfPassing(t.livePass);
         lead = t.lead;
+        uint256[3] memory count;
+        for (uint256 i; i < fs.length; ++i) ++count[notes[i]];
         pools = new address[](count[0] + count[1]);
         stopped = new address[](count[1]);
         unread = new address[](count[2]);
         delete count;
         for (uint256 i; i < fs.length; ++i) {
-            uint256 note = notes[i] - 1;
+            uint256 note = notes[i];
             if (note == LibPoolRange.NOTE_UNREAD) {
                 unread[count[2]++] = fs[i].pool;
                 continue;
             }
             pools[count[0]++] = fs[i].pool;
             if (note == LibPoolRange.NOTE_STOPPED) stopped[count[1]++] = fs[i].pool;
+        }
+    }
+
+    /// @dev Read every pool in `order` for the direction `fs` is set to, and
+    ///      return what they show together. `notes` keeps, per pool, the
+    ///      highest note either direction gave it. On return the capped
+    ///      figure's undecided sizes hold no passed one, and each figure's
+    ///      undecided sizes hold those a pool not reached might decide.
+    function _readAll(
+        address asset,
+        Found[] memory fs,
+        uint256[] memory order,
+        Run memory run,
+        uint256 deepest,
+        uint256[] memory notes
+    ) private view returns (Tally memory t) {
+        for (uint256 o; o < order.length; ++o) {
+            uint256 at = order[o];
+            uint256 note = _take(asset, fs[at], run, t, deepest);
+            if (note > notes[at]) notes[at] = note;
+        }
+        // A size no pool clears is undecided where a pool not reached might.
+        t.capUnd = (t.capUnd | t.capUnknown) & ~t.capPass;
+        t.liveUnd |= t.liveUnknown;
+    }
+
+    /// @dev Set every pool to be read for a purchase: the quote asset is sold
+    ///      into it, for each tested size as much of it as that size of the
+    ///      asset is worth at the pool's average price, and the pool pays in
+    ///      the asset, so what it holds of the asset is the most it can pay
+    ///      (unreadable = nothing).
+    function _turnToPurchase(address asset, Found[] memory fs, Run memory run) private view {
+        for (uint256 i; i < fs.length; ++i) {
+            Found memory f = fs[i];
+            uint256[4] memory spend;
+            for (uint256 si; si < 4; ++si) {
+                spend[si] = LibPoolRange.leastPayment(f.amounts[si], f.sqrtMean, f.down, 0);
+            }
+            f.amounts = spend;
+            f.down = !f.down;
+            (, f.balance) =
+                LibPriceGuard.venueReadWord(asset, abi.encodeWithSignature("balanceOf(address)", f.pool), 256);
+            // The order of a purchase's walks: by what each pool holds of
+            // the asset.
+            f.worth = f.balance;
+            _markFails(f, run);
+        }
+    }
+
+    /// @dev The tested sizes `f` fails exactly, with no walk.
+    function _markFails(Found memory f, Run memory run) private pure {
+        (f.balFail, f.capFail) = (0, 0);
+        LibPoolRange.Path memory whole = LibPoolRange.stoppedPath(f.mean, f.avgLiq, f.down, run.range);
+        for (uint256 si; si < 4; ++si) {
+            uint256 bit = uint256(1) << si;
+            if (run.tested & bit == 0) continue;
+            if (f.amounts[si] == 0) {
+                // Worth less than one unit of the quote asset: no size.
+                f.balFail |= bit;
+                continue;
+            }
+            if (f.balance < LibPoolRange.leastPayment(f.amounts[si], f.sqrtMean, f.down, run.limit)) f.balFail |= bit;
+            (bool passed, uint256 imp) =
+                LibPoolRange.saleImpactBps(whole, f.sqrtMean, f.amounts[si], f.fee, f.down, false);
+            if (!passed && imp > run.limit) f.capFail |= bit;
         }
     }
 
@@ -198,16 +299,8 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             f.sqrtMean = sqrtMean;
             f.depth = LibPoolRange.assetDepth(f.avgLiq, sqrtMean, f.down);
             if (f.depth > deepest) deepest = f.depth;
-            LibPoolRange.Path memory whole = LibPoolRange.stoppedPath(f.mean, f.avgLiq, f.down, run.range);
-            for (uint256 si; si < 4; ++si) {
-                if (amounts[si] == 0) continue;
-                if (f.balance < LibPoolRange.leastPayment(amounts[si], sqrtMean, f.down, run.limit)) {
-                    f.balFail |= uint256(1) << si;
-                }
-                (bool passed, uint256 imp) =
-                    LibPoolRange.saleImpactBps(whole, sqrtMean, amounts[si], f.fee, f.down, false);
-                if (!passed && imp > run.limit) f.capFail |= uint256(1) << si;
-            }
+            f.amounts = amounts;
+            _markFails(f, run);
         }
     }
 
@@ -251,7 +344,6 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
     function _take(
         address asset,
         Found memory f,
-        uint256[4] memory amounts,
         Run memory run,
         Tally memory t,
         uint256 deepest
@@ -261,8 +353,7 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         // material one refuses the reading and an immaterial one is named
         // and gives nothing. The pre-read every candidate already had is
         // enough to tell.
-        int256 off = int256(f.cur) - int256(f.mean);
-        if ((off < 0 ? -off : off) > int256(run.band)) return _unread(asset, f, deepest);
+        if (!LibPoolRange.withinBand(f.cur, f.mean, run.band)) return _unread(asset, f, deepest);
         // Walk only for sizes still open: not yet cleared by a pool read
         // before (the reading gas ruling's stop once decided, 2026-12-14),
         // and not failed here exactly. A size cleared in the capped figure is
@@ -278,7 +369,7 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
             return LibPoolRange.NOTE_STOPPED;
         }
         uint256 spent;
-        (mark, spent) = _readPool(f, amounts, run);
+        (mark, spent) = _readPool(f, run);
         run.left -= spent;
         note = mark & LibPoolRange.NOTE_MASK;
         if (note == LibPoolRange.NOTE_UNREAD) return _unread(asset, f, deepest);
@@ -319,17 +410,18 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
     ///      the reads it spent. Its bound is its own reach, under the
     ///      per-pool ceiling and the reads the reading has left; a walk
     ///      stopped at either leaves its sizes undecided, never failed.
-    function _readPool(Found memory f, uint256[4] memory amountsIn, Run memory run)
+    function _readPool(Found memory f, Run memory run)
         private
         view
         returns (uint256 mark, uint256 spent)
     {
         mark = f.depth << LibPoolRange.DEPTH_SHIFT;
         int24 spacing = LibPoolRange.spacingOf(f.pool);
+        uint256[4] memory amountsIn = f.amounts;
         uint8 poolLayout = LibPoolRange.LAYOUT_UNISWAP_V3;
         uint256 limit = run.limit;
         uint256 range = run.range;
-        bool assetIsToken0 = f.down;
+        bool down = f.down;
         uint24 fee = f.fee;
         // One bound per pool, counted in reads and sized to the pool's whole
         // reach, shared by both walks (#4083 walk-bound ruling), and never
@@ -344,7 +436,7 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         // (masked out of every figure by the caller), decided as the walk
         // goes; it ends once every one is decided (#4510).
         LibPoolRange.Sale memory w = LibPoolRange.openSale(
-            f.sqrtMean, amountsIn, 0x0f & ~f.balFail, fee, f.avgLiq, limit, assetIsToken0, f.mean, range
+            f.sqrtMean, amountsIn, run.tested & ~f.balFail, fee, f.avgLiq, limit, down, f.mean, range
         );
         if (budget) {
             // A walk stopped at the bound before the average tick credits
@@ -362,7 +454,7 @@ contract ConfidenceReadingFacet is IConfidencePoolReader {
         // The passing and live bits, at their places in the mark.
         uint256 bits;
         for (uint256 i; i < 4; ++i) {
-            if (amountsIn[i] == 0) continue;
+            if (run.tested & (uint256(1) << i) == 0) continue;
             // The figure credited no more than the average depth: it can
             // clear a step (PRC-544).
             if (w.passed & (uint256(1) << i) != 0) {

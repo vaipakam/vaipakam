@@ -119,10 +119,14 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
     /**
      * @notice Whether {matchBasketSlot} would pass its match checks now, and
      *         on what terms.
-     * @dev    The entry gates (`Paused`, `Sanctioned`, `MatcherDisabled`),
-     *         then the slot (`WrongOfferType` when it is not active or the
+     * @dev    The entry gates: `Paused`; `Sanctioned` when the opening screen
+     *         refuses the solver or the slot's owner, or cannot be read;
+     *         `MatcherDisabled` when matching or standing slots are switched
+     *         off, or the owner is a paused aggregator adapter. Then
+     *         the slot (`WrongOfferType` when it is not active or the
      *         borrower offer is not a stored basket), then the match checks on
-     *         the slot's side and the stored offer, then the solver's
+     *         the slot's side and the stored offer, the cadence rule for each
+     *         leg (`CadenceNotAdmitted`), then the solver's
      *         capacity. NOT previewed: the slot's admission (age, keeper
      *         consent, smallest fill, exposure, term, lend-until, lifecycle,
      *         the calm check per leg), the borrower offer's stored refusals,
@@ -143,12 +147,15 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
             result.errorCode = LibOfferMatch.MatchError.Paused;
             return result;
         }
-        if (LibVaipakam.openingScreenBlocks(matcher)) {
+        if (LibVaipakam.openingScreenBlocks(matcher) || LibVaipakam.openingScreenBlocks(lender)) {
             result.errorCode = LibOfferMatch.MatchError.Sanctioned;
             return result;
         }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        if (!s.protocolCfg.partialFillEnabled) {
+        if (
+            !s.protocolCfg.partialFillEnabled || !s.protocolCfg.lenderIntentEnabled
+                || (s.isAggregatorAdapter[lender] && LibVaipakam.cfgAggregatorAdaptersPaused())
+        ) {
             result.errorCode = LibOfferMatch.MatchError.MatcherDisabled;
             return result;
         }
@@ -159,7 +166,7 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
             result.errorCode = LibOfferMatch.MatchError.WrongOfferType;
             return result;
         }
-        (result,) = LibBasketMatch.preview(
+        result = LibBasketMatch.previewFill(
             _slotSide(lender, lendingAsset, intent, cp), named, cp
         );
         if (result.errorCode == LibOfferMatch.MatchError.Ok && !LibServiceCapacity.fillCovered(s, matcher, initiator)) {
@@ -200,6 +207,8 @@ contract BasketSlotMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
         L.linkKind = intent.linkKind;
         L.linkMarginBps = intent.linkMarginBps;
         L.termsSetAt = intent.termsSetAt;
+        L.principalLiquidity = intent.lendingLiquidity;
+        L.collateralLiquidity = intent.collateralLiquidity;
     }
 
     /// @dev The calm check for each of the borrower's legs the slot accepts:

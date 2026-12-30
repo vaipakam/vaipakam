@@ -9,8 +9,8 @@ import type { TrackedTx } from './useTrackedTx';
  * each block while it is on screen and nothing has been signed. A blocker
  * that clears lifts without reopening the panel; a change to the figures
  * replaces the review and takes back what the reader had said to the old
- * ones: the consent, where the step has one (`onChanged`), and otherwise the
- * next press of Confirm, which then only says the change was seen (`tx`).
+ * ones: the consent, where the step needs one (`clearConsent`), and otherwise
+ * the next press of Confirm, which then only says the change was seen (`tx`).
  *
  * One rule for every flow (taking an offer, posting a request), so that a
  * late answer can never land on the wrong review. A refresh's answer is
@@ -22,7 +22,7 @@ import type { TrackedTx } from './useTrackedTx';
  *    changed request meanwhile).
  * Otherwise it is dropped.
  */
-interface Refresh<R extends { readAt: number }> {
+interface Refresh<R extends { readAt: number; identity?: string }> {
   chainId: number;
   /** The review is on screen and nothing has been signed. */
   active: boolean;
@@ -37,21 +37,32 @@ interface Refresh<R extends { readAt: number }> {
   setReview: (next: (current: R | null) => R | null) => void;
 }
 
-/** One of the two is required: a changed review always takes something back. */
-export type ReviewRefresh<R extends { readAt: number }> = Refresh<R> &
+/** Whether `b` is the same review read again: one subject, read for one
+ *  wallet on one network. */
+export function sameReview<R extends { identity?: string }>(o: { sameSubject: (a: R, b: R) => boolean }, a: R, b: R): boolean {
+  return a.identity === b.identity && o.sameSubject(a, b);
+}
+
+/** Takes back a consent: the state setter that holds it, called with null. */
+type ClearConsent = (none: null) => void;
+
+/** One of the two is required: a changed review always takes something back.
+ *  A step that can go on without a consent names its tracker, also when it
+ *  asks for one in some cases only. */
+export type ReviewRefresh<R extends { readAt: number; identity?: string }> = Refresh<R> &
   (
     | {
         /** The flow's tracker: its review says what changed, and the next
          *  press of Confirm acknowledges it instead of going on. */
         tx: Pick<TrackedTx, 'key'>;
         changed: (before: R, next: R) => string | null;
-        onChanged?: () => void;
+        clearConsent?: ClearConsent;
       }
     | {
         tx?: undefined;
-        /** Called after a changed review replaced the stored one: it clears
-         *  the consent given against the old figures. */
-        onChanged: () => void;
+        /** The consent without which Confirm stays shut: given against the
+         *  old figures, it is cleared when a changed review replaces them. */
+        clearConsent: ClearConsent;
       }
   );
 
@@ -67,7 +78,7 @@ export function useMounted(): { readonly current: boolean } {
   return mounted;
 }
 
-export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<R>): void {
+export function useReviewRefresh<R extends { readAt: number; identity?: string }>(o: ReviewRefresh<R>): void {
   const visible = useVisible();
   const store = useTxStore();
   const head = useBlockNumber({ chainId: o.chainId, watch: o.active && visible, query: { enabled: o.active } });
@@ -97,12 +108,12 @@ export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<
         (next) => {
           if (!mounted.current || !activeNow.current) return;
           const waiting = o.tx !== undefined && store.get(o.tx.key).moved !== null;
-          if (!waiting || seen.current === null || !o.sameSubject(seen.current, before)) seen.current = before;
+          if (!waiting || seen.current === null || !sameReview(o, seen.current, before)) seen.current = before;
           const what = o.changed(seen.current, next);
           const changed = what !== null && what !== false;
           let replaced = false;
           o.setReview((current) => {
-            if (current === null || !o.sameSubject(current, before)) return current;
+            if (current === null || !sameReview(o, current, before)) return current;
             replaced = true;
             // An unchanged read keeps the time the reader last saw new figures.
             return changed ? next : { ...next, readAt: before.readAt };
@@ -113,7 +124,7 @@ export function useReviewRefresh<R extends { readAt: number }>(o: ReviewRefresh<
             return;
           }
           if (o.tx && typeof what === 'string') markMoved(store, o.tx.key, what);
-          o.onChanged?.();
+          o.clearConsent?.(null);
         },
         // A failed refresh leaves the last review standing; Confirm re-reads.
         () => undefined,

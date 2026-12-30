@@ -280,8 +280,9 @@ transfer is refused and unlocking waits the account's delay. So the choice
 offered to a holder is the lock: when protected mode is switched on, the app
 pre-selects "Lock my position tokens", with a clear way to switch it off for
 a holder who wants to list a position. The contracts do not change.
-Switching protected mode on does not by itself lock the tokens; a vault lock,
-a handover and the manager's own lock do.
+Switching protected mode on does not by itself lock the tokens; the manager's
+own lock does, and while the account is locked, or once it was replaced, its
+vault's own answer holds them (VaultOutflowPolicyDesign §3.9).
 
 What the app and the alert are to show (none of it is built yet): every
 approval of a position token alerts its holder (#3719); each position shows

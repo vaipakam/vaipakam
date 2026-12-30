@@ -31,7 +31,7 @@ describe('rent days at a close (the settler’s rule)', () => {
 });
 
 describe('what a close settles', () => {
-  const loan = { ...terms, prepayAmount: 10n, bufferAmount: 1n, treasuryFeeBpsAtInit: 1_000 };
+  const loan = { ...terms, prepayAmount: 10n, bufferAmount: 1n, treasuryFeeBps: 1_000 };
   it('refunds the prepayment less rent and late fee, and splits rent plus late fee with the protocol', () => {
     const f = figuresAt(loan, START + DAY + 1n, 0n);
     expect(f).toMatchObject({ days: 2n, rent: 4n, lateFee: 0n, refund: 7n });
@@ -43,9 +43,5 @@ describe('what a close settles', () => {
   it('has no refund when the prepayment cannot cover the close (the protocol refuses)', () => {
     expect(figuresAt(loan, START + 7n * DAY, 2n).refund).toBeNull();
     expect(figuresAt({ ...loan, prepayAmount: 3n }, START + DAY + 1n, 0n).refund).toBeNull();
-  });
-  it('takes the older fixed share for a rental that recorded none', () => {
-    const f = figuresAt({ ...loan, treasuryFeeBpsAtInit: 0, principal: 100n, prepayAmount: 1000n }, START, 0n);
-    expect(f.protocolShare).toBe(1n);
   });
 });

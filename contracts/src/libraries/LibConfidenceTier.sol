@@ -85,6 +85,13 @@ library LibConfidenceTier {
     ///         their blocks are at least this far apart. Fixed in code.
     uint256 internal constant CONFIRMATION_GAP_SEC = 5 minutes;
 
+    /// @notice PRM-164: how long a silence of the keeper leaves an asset the
+    ///         level it had (PRC-661). Fixed in code.
+    uint256 internal constant KEPT_SILENCE_SEC = 7 days;
+    /// @notice PRC-661: a further silence longer than this, while the tier is
+    ///         being earned again, ends the kept level. Fixed in code.
+    uint256 internal constant KEPT_BREAK_SEC = 24 hours;
+
     /// @notice Why a step was lost.
     enum LossCause { None, Failure, Silence, Lowering, SourceLeft }
 
@@ -109,7 +116,8 @@ library LibConfidenceTier {
         uint8 lostFrom;
         uint8 lostTo;
         LossCause cause;
-        bool restored;
+        /// @dev The held step a run of clearing hours restored (0 = none).
+        uint8 restored;
         /// @dev PRC-527: the held step fell from `waitFrom` to `waitTo`
         ///      because it stayed lapsed past the first steps' time at
         ///      depth; it waits again (0 = no change).
@@ -197,9 +205,24 @@ library LibConfidenceTier {
         if (b & HOUR_COUNTS != 0) setHourByte(asset, hour, b & ~HOUR_COUNTS);
     }
 
+    /// @notice The hour that no longer counts toward a step up though its
+    ///         byte still says so, because nothing has written the held
+    ///         step's lapse yet ({uncountLapseHour}); `type(uint256).max`
+    ///         for none. `c` and `o` are what {settle} answered at `nowTs`.
+    ///         The reads leave it out, as the next write will.
+    function pendingLapseHour(LibVaipakam.ConfidenceTier memory c, Settled memory o, uint256 nowTs)
+        internal
+        view
+        returns (uint256)
+    {
+        uint256 at = o.lapsedStep != 0 ? o.lapsedAt : lapseOf(c, c.held, nowTs);
+        return at == 0 ? type(uint256).max : at / 1 hours;
+    }
+
     /// @notice The hours in `[from, to)` whose verdict counts and cleared
-    ///         `minTier`.
-    function countClearing(address asset, uint256 from, uint256 to, uint256 minTier)
+    ///         `minTier`, without the hour `leftOut`
+    ///         ({pendingLapseHour}).
+    function countClearing(address asset, uint256 from, uint256 to, uint256 minTier, uint256 leftOut)
         internal
         view
         returns (uint256 n)
@@ -215,7 +238,8 @@ library LibConfidenceTier {
                 for (; h < end; ++h) {
                     uint256 b = (w >> ((h & 31) * 8)) & 0xff;
                     if (
-                        b & HOUR_HAS_VERDICT != 0 && b & HOUR_COUNTS != 0 && (b & HOUR_TIER_MASK) >= minTier
+                        h != leftOut && b & HOUR_HAS_VERDICT != 0 && b & HOUR_COUNTS != 0
+                            && (b & HOUR_TIER_MASK) >= minTier
                     ) ++n;
                 }
             }
@@ -243,6 +267,12 @@ library LibConfidenceTier {
                 noteLapses(c, nowTs, (uint256(c.lastReadingHour) + 1) * 1 hours);
             _finalize(c, o, c.lastReadingHour, hourByte(asset, c.lastReadingHour));
             c.finalizedHour = c.lastReadingHour;
+            // PRC-661: the ended hour may have given the tier back, or taken
+            // it: what the level may keep follows it. An hour of refused
+            // readings alone is silence and changes nothing here.
+            if (c.recordedAt / 1 hours == c.lastReadingHour) {
+                noteTier(c, (uint256(c.lastReadingHour) + 1) * 1 hours);
+            }
         }
         if (c.held != 0 && nowTs - c.lastReadingAt > firstStepHours() * 1 hours) {
             // PRC-527: silence past the first steps' time at depth loses
@@ -271,6 +301,7 @@ library LibConfidenceTier {
                 // forge-lint: disable-next-line(unsafe-typecast)
                 loseTo(c, 0, uint32(nowHour));
                 c.topProofFrom = 0;
+                endKept(c);
             }
         }
     }
@@ -323,8 +354,12 @@ library LibConfidenceTier {
         );
         if (!read) return Source.Unreadable;
         (bool okBool, uint256 departed) = LibSafeRead.asUint(ret, 0, 1);
-        if (!okBool) return Source.Unreadable;
-        return departed == 1 ? Source.Left : Source.Stands;
+        (bool okAt, uint256 at) = LibSafeRead.asUint(ret, 1, 64);
+        if (!okBool || !okAt) return Source.Unreadable;
+        if (departed == 0) return Source.Stands;
+        // A departure names its epoch. One that names none is a question the
+        // register left unanswered, and nothing is erased on it.
+        return at == 0 ? Source.Unreadable : Source.Left;
     }
 
     /// @dev The price guard's route for `asset`: whether it is priced
@@ -446,12 +481,22 @@ library LibConfidenceTier {
     ///         none has) once `nowTs` is past it.
     function lapseOf(LibVaipakam.ConfidenceTier memory c, uint8 s, uint256 nowTs) internal view returns (uint256) {
         if (s == 0 || s > c.held) return 0;
+        uint256 at = lapseTime(c, s);
+        return c.stepLapsedAt[s] != 0 || nowTs > at ? at : 0;
+    }
+
+    /// @notice The one time held step `s` lapsed at or will: the lapse noted
+    ///         for it, which hours clearing it toward its restore do not
+    ///         move; else the end of the confidence age after the last ended
+    ///         hour that cleared it (the hour it was held in if none has).
+    ///         Zero when the step is not held.
+    function lapseTime(LibVaipakam.ConfidenceTier memory c, uint8 s) internal view returns (uint256) {
+        if (s == 0 || s > c.held) return 0;
         uint256 noted = c.stepLapsedAt[s];
         if (noted != 0) return noted;
         uint256 h = c.clearedAtHour[s];
         if (h == 0) h = c.heldAtHour[s];
-        uint256 at = (h + 1) * 1 hours + confidenceAgeSec();
-        return nowTs > at ? at : 0;
+        return (h + 1) * 1 hours + confidenceAgeSec();
     }
 
     /// @notice The held step as it reads: the highest step at or below it
@@ -477,22 +522,21 @@ library LibConfidenceTier {
         return lapseOf(c, c.held, nowTs);
     }
 
-    /// @notice When step `step` lapses unless another hour clears it: the
-    ///         end of the last ended hour that cleared it plus the
-    ///         confidence age (0 = no hour has cleared it).
-    function clearedUntil(LibVaipakam.ConfidenceTier memory c, uint8 step) internal view returns (uint256) {
-        uint32 h = c.clearedAtHour[step];
-        return h == 0 ? 0 : (uint256(h) + 1) * 1 hours + confidenceAgeSec();
-    }
-
     /// @notice How many clearing hours in a row, begun at or after its
-    ///         lapse, step `s` has toward its restore (0 = none, or not
-    ///         lapsed).
-    function restoreHours(LibVaipakam.ConfidenceTier memory c, uint8 s) internal pure returns (uint256) {
+    ///         lapse, step `s` has toward its restore at `nowTs` (0 = none,
+    ///         or not lapsed). The run stands only while its last hour is
+    ///         the most recently ended one: any other hour after it ends it.
+    ///         `c` is settled to `nowTs`.
+    function restoreHours(LibVaipakam.ConfidenceTier memory c, uint8 s, uint256 nowTs)
+        internal
+        pure
+        returns (uint256)
+    {
         uint256 at = c.stepLapsedAt[s];
         if (at == 0) return 0;
         uint256 from = _restoreFrom(c, s, at);
         uint256 last = c.clearedAtHour[s];
+        if (last + 1 < nowTs / 1 hours) return 0;
         return last >= from ? last - from + 1 : 0;
     }
 
@@ -593,6 +637,95 @@ library LibConfidenceTier {
         c.countFromHour = fromHour;
     }
 
+    // ─── The level kept through a silence (PRC-661) ───────────────────────
+    //
+    // A silence of the keeper is no news about a market. An asset whose tier
+    // reads lower through silence alone keeps, for the LEVEL an account must
+    // hold and for nothing else, the tier it had: for {KEPT_SILENCE_SEC} of
+    // silence, then for twice the time earning that tier takes, counted from
+    // the first new reading, unless a second silence passes
+    // {KEPT_BREAK_SEC}. A failing reading, a hold below it, a lowering and a
+    // source that left end it at once, also one that stood when the silence
+    // began. Only RECORDED keeper readings break a silence: a refused hour
+    // counts as silence. The tier itself, and every figure read from it, is
+    // untouched. The one reader, `RiskAccessFacet.assetRiskLevel`, asks the
+    // market's live test of the kept tier on top, at each use.
+
+    /// @dev Note the tier `c` reads at `at` as the one a silence beginning
+    ///      now would keep: none while hours are failing, while the last
+    ///      recorded hour has a reading below it as it stood, or while a hold
+    ///      is below it. A kept tier that is earned again is kept no longer.
+    function noteTier(LibVaipakam.ConfidenceTier memory c, uint256 at) internal view {
+        uint8 t = held(c, at);
+        if (t != 0) {
+            bool hold = c.holdTier != 0 && c.holdTier - 1 < t && c.holdAt + confidenceAgeSec() >= at;
+            if (hold || c.failRun != 0 || c.minLive < t) t = 0;
+        }
+        c.recordedTier = t;
+        if (t >= c.keptTier) (c.keptTier, c.keptBackAt) = (0, 0);
+    }
+
+    /// @dev End what the level keeps, and what it could keep.
+    function endKept(LibVaipakam.ConfidenceTier memory c) internal pure {
+        (c.recordedTier, c.keptTier, c.keptBackAt) = (0, 0, 0);
+    }
+
+    /// @dev A keeper reading with the live figure `live` was recorded at
+    ///      `nowTs` and is folded into `c`: the first after a silence that
+    ///      cost the tier starts the time to earn it again; a later one keeps
+    ///      it going or, failing, ends it. `c` is settled to `nowTs`.
+    function noteRecorded(LibVaipakam.ConfidenceTier memory c, uint256 nowTs, uint8 live) internal view {
+        uint8 k = kept(c, nowTs);
+        if (c.keptTier != 0 && (k != c.keptTier || live < k)) {
+            (c.keptTier, c.keptBackAt) = (0, 0);
+            k = kept(c, nowTs);
+        }
+        if (c.keptTier == 0 && k != 0 && live >= k && held(c, nowTs) < k) {
+            c.keptTier = k;
+            // forge-lint: disable-next-line(unsafe-typecast)
+            c.keptBackAt = uint40(nowTs);
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        c.recordedAt = uint40(nowTs);
+        noteTier(c, nowTs);
+    }
+
+    /// @dev {keptUntil} without the end.
+    function kept(LibVaipakam.ConfidenceTier memory c, uint256 nowTs) internal view returns (uint8 tier) {
+        (tier,) = keptUntil(c, nowTs);
+    }
+
+    /// @notice The tier `c`'s level keeps at `nowTs`, and the last second it
+    ///         does (zero, zero = none). While the tier still reads, what a
+    ///         silence beginning at the last recorded reading would keep. `c`
+    ///         is settled to `nowTs`.
+    function keptUntil(LibVaipakam.ConfidenceTier memory c, uint256 nowTs)
+        internal
+        view
+        returns (uint8 tier, uint256 until)
+    {
+        tier = c.keptTier;
+        if (tier != 0) {
+            until = c.keptBackAt + 2 * earningHours(tier) * 1 hours;
+            uint256 broken = uint256(c.recordedAt) + KEPT_BREAK_SEC;
+            if (broken < until) until = broken;
+            if (nowTs <= until) return (tier, until);
+        }
+        // Silence alone: the last hour that cleared the tier is that of the
+        // last recorded reading, or the one before it. An older one means the
+        // readings themselves had stopped clearing it.
+        tier = c.recordedTier;
+        until = uint256(c.recordedAt) + KEPT_SILENCE_SEC;
+        if (tier == 0 || nowTs > until || uint256(c.clearedAtHour[tier]) + 1 < c.recordedAt / 1 hours) return (0, 0);
+    }
+
+    /// @notice The hours at depth that earning `tier` from none takes
+    ///         (PRM-064 for each of the first two steps, PRM-101 for the top).
+    function earningHours(uint8 tier) internal view returns (uint256 h) {
+        h = firstStepHours() * (tier < 2 ? tier : 2);
+        if (tier == 3) h += topStepHours();
+    }
+
     /// @notice Fold a keeper reading recorded at `nowTs` (capped figure
     ///         `tier`, live figure `live`) into `c`'s state for its hour, and
     ///         return the hour's byte as it now stands (PRC-545).
@@ -667,7 +800,7 @@ library LibConfidenceTier {
         uint8 h = c.held;
         for (uint8 s = 1; s <= clearedTo; ++s) {
             if (_clearStep(c, s, hour) && s == h) {
-                o.restored = true;
+                o.restored = s;
                 // The proving time needs hours with no lapse (PRC-542).
                 if (h == 3) c.topProofFrom = hour + 1;
             }

@@ -12,11 +12,14 @@
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { offerAmount } from '../offers/offerLine';
 import { textValue, type Receipt, type ReceiptText } from '../receipt/types';
-import { assetName, exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { exactTokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan } from '../ui/format';
-import { takeApprovalPrompts, takeCost, takeNeedsApproval, takePromptCount, type TakeReview } from './takeReview';
+import { nftConsequences, nftRoute, nftRowText } from '../nft/nftStake';
+import { takeCost, takePromptCount, type TakeReview } from './takeReview';
 import { rentalRiskKey } from '../risk/keyRisks';
+import { counterpartyText } from '../offers/parties';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
+import { renterRecordRow } from './renterRecord';
 
 type Hex = `0x${string}`;
 
@@ -28,22 +31,12 @@ export function takeReceipt(r: TakeReview, meta: TokenMetaMap | null, copy: Pick
   const cost = takeCost(r);
   const pay = o.prepayAsset;
   const nft = offerAmount(o, o.amount, meta, format);
-  const collection = assetName(o.lendingAsset, meta);
   const exact = (v: bigint) => exactTokenAmount(v, pay, meta, format);
   const amount = (value: bigint) => ({ kind: 'amount' as const, asset: pay, amount: value });
   const textRow = (label: CopyKey, value: ReceiptText, binding: boolean, movesOut = false) => ({ label: text(label), value: textValue(value), binding, movesOut });
-  const multi = r.holding.kind === 'erc1155';
-  const approval = !takeNeedsApproval(r)
-    ? multi
-      ? format('request.approvalOperatorEnough', { collection })
-      : text('request.approvalTokenEnough')
-    : multi
-      ? format('rentTake.approvalOperator', { collection })
-      : format('rentList.approvalToken', { token: nft });
-
   const rows: Receipt['rows'] = [
     textRow('rentList.rowLock', nft, true, true),
-    textRow('rentTake.rowRenter', o.creator, true),
+    textRow('rentTake.rowRenter', counterpartyText(r.counterparty, copy), true),
     textRow('rentTake.rowUse', text('rentTake.use'), true),
     { label: text('rent.rowDailyFee'), value: amount(cost.dailyFee), binding: true },
     textRow('rent.rowTerm', format('rentTake.term', { days: BigInt(offerTermNow(o)).toString() }), true),
@@ -60,9 +53,10 @@ export function takeReceipt(r: TakeReview, meta: TokenMetaMap | null, copy: Pick
     textRow('rent.rowGrace', format('rent.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),
     textRow('rentList.rowDefault', text('rentList.default'), true),
     textRow('rent.rowCollateral', text('rent.noCollateral'), true),
+    renterRecordRow(r.renterRecord, 'owner', copy),
     textRow('rent.rowPositions', text('rentTake.positions'), false),
     textRow('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
-    textRow('accept.rowApproval', approval, false, takeNeedsApproval(r)),
+    textRow('nftSend.rowLabel', nftRowText(r.stake, copy), false, nftRoute(r.stake).kind === 'send'),
   ];
 
   const consequences: ReceiptText[] = [
@@ -70,7 +64,7 @@ export function takeReceipt(r: TakeReview, meta: TokenMetaMap | null, copy: Pick
     text('rentList.loseUse'),
     text('rentList.loseNoAutoClose'),
     ...(cost.bufferFrom === 'today' ? [text('rentTake.loseBufferToday')] : []),
-    ...(takeApprovalPrompts(r) === 2 ? [format('rentTake.loseOperator', { collection })] : []),
+    ...nftConsequences(r.stake, copy),
     text('rent.loseBinding'),
   ];
 

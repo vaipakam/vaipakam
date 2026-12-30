@@ -32,10 +32,12 @@ const STEP = {
   setIdle: 'ready.stepSetIdle',
   release: 'ready.stepRelease',
   cancelTopUp: 'ready.stepCancelTopUp',
+  cancelIdle: 'ready.stepCancelIdle',
 } as const satisfies Record<ReadyAction, string>;
 
+const choiceId = (c: ReadyChoice) => (c.action === 'setIdle' ? `idle:${c.idle}` : c.action === 'cancelIdle' ? 'cancelIdle' : `${c.action}:${c.asset.toLowerCase()}`);
 const sameChoice = (a: ReadyChoice, b: ReadyChoice) =>
-  a.action === b.action && (a.action === 'setIdle' ? a.idle === (b as typeof a).idle : a.asset.toLowerCase() === (b as typeof a).asset.toLowerCase());
+  choiceId(a) === choiceId(b);
 
 interface Props {
   chain: SupportedChain;
@@ -60,7 +62,7 @@ export function ReadyActionFlow({ chain, own, storeKey, choice, onClose }: Props
   const config = useConfig();
   const diamond = chain.diamondAddress;
   const identity = reviewIdentity(own);
-  const asset = choice.action === 'setIdle' ? null : choice.asset;
+  const asset = 'asset' in choice ? choice.asset : null;
   const meta = useTokenMeta(asset === null ? [] : [asset]).data;
   const amountText = (a: Hex, amount: bigint) => tokenAmount(amount, a, meta ?? null, format);
   const [review, setReview] = useStoredValue<ReadyReview>(`${storeKey}:review`);
@@ -118,7 +120,7 @@ export function ReadyActionFlow({ chain, own, storeKey, choice, onClose }: Props
   });
 
   const reviewOpened = useRef(false);
-  const choiceKey = choice.action === 'setIdle' ? `idle:${choice.idle}` : `${choice.action}:${choice.asset}`;
+  const choiceKey = choiceId(choice);
   useEffect(() => {
     const open = tx.phase.kind === 'idle' || tx.phase.kind === 'review';
     if (!open) return;

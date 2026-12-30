@@ -88,7 +88,7 @@ describe('the integrator in the signed terms', () => {
     parallelSaleOrderHash: '0x' as const,
     periodicInterestCadence: 0,
   };
-  const ctx = { acceptor: A, linkedLoanId: 0n, riskTermsHash: '0x' as const, nonce: 1n, deadline: 1n, illiquidLending: false, illiquidCollateral: false };
+  const ctx = { acceptor: A, linkedLoanId: 0n, riskTermsHash: '0x' as const, nonce: 1n, deadline: 1n, settingsVersion: 0n, illiquidLending: false, illiquidCollateral: false };
   it('names none unless the reader kept one', () => {
     expect(buildAcceptTerms(offer as never, ctx).integrator).toBe('0x0000000000000000000000000000000000000000');
     expect(buildAcceptTerms(offer as never, { ...ctx, integrator: I }).integrator).toBe(I);

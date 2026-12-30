@@ -141,7 +141,7 @@ contract OfferHolderRightsTest is SetupTest {
         assertEq(_free(lender, mockERC20) - freeBefore, 1500 ether, "as the creator's free balance");
         assertEq(_bal(mockERC20, lender), walletBefore, "no wallet payment");
         vm.prank(lender);
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, 1500 ether, lender);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, 0, mockERC20, 0, 1500 ether, lender, 1500 ether);
         assertEq(_bal(mockERC20, lender) - walletBefore, 1500 ether, "the owner's own withdrawal reaches the wallet");
     }
 
@@ -181,6 +181,9 @@ contract OfferHolderRightsTest is SetupTest {
         vm.warp(block.timestamp + 2 days);
         uint256 creatorBefore = _bal(mockERC20, lender);
         uint256 buyerBefore = _bal(mockERC20, buyer);
+        // Someone else's step never makes the holder's vault: without one the
+        // refund would wait for the holder to open it.
+        _vault(buyer);
 
         vm.prank(cleaner);
         OfferCancelFacet(address(diamond)).cancelOffer(id);

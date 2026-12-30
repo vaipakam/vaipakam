@@ -12,7 +12,10 @@ import { AutoLendManage, manageKeyFor, useManageOpen, useOpenManages, type OpenM
 import { manageOffers, type ManageKind, type ManagePair } from './manage';
 import { AutoLendChange, useChangeOpen } from './AutoLendChange';
 import { InstantSlotCard } from './InstantSlotCard';
+import { LendingCards } from './LendingCards';
+import { StopPairFlow, useStopPair } from './StopPairFlow';
 import { CalmCheckCard } from './CalmCheckCard';
+import { RelendSlotCard } from './RelendSlotCard';
 import { SlotHistoryCard } from './SlotHistoryCard';
 import { WhyIntentPanel } from './WhyIntentPanel';
 import { WaitingFactsPanel } from './WaitingFactsPanel';
@@ -49,6 +52,7 @@ export function AutoLendSection() {
   const meta = useTokenMeta(assets).data;
   const who = `${own?.chainId ?? ''}:${own?.account ?? ''}`;
   const opened = useOpenManages();
+  const [stopping, setStopping] = useStopPair();
   if (read.state === 'reading' && read.data === null) return <p className="tier-b">{text('autoLend.sectionReading')}</p>;
   if (read.data === null) {
     return read.state === 'failed' ? <p className="tier-a">{format('autoLend.sectionFailed', { reason: read.error ?? '' })}</p> : null;
@@ -68,9 +72,25 @@ export function AutoLendSection() {
   const live = new Set([
     ...rows.map((r) => keyOf({ lending: r.intent.lendingAsset, pair: { collateral: r.intent.collateralAsset, slot: r.intent.slot } })),
     ...loose.map((b) => keyOf({ lending: b.lendingAsset, pair: null })),
+    // #4102 — an asset's lending card holds its balance's own step.
+    ...rows.filter((r) => r.active || r.intent.livePrincipal > 0n).map((r) => keyOf({ lending: r.intent.lendingAsset, pair: null })),
   ]);
   const gone = opened.filter((o) => o.who === who && !live.has(keyOf(o)));
   const held = chain !== null && own !== null ? gone.map((o) => <HeldManage key={keyOf(o)} row={o} chain={chain} own={own} meta={meta ?? null} onDone={read.refetch} />) : [];
+  if (chain !== null && own !== null && stopping !== null && stopping.who === who)
+    held.push(
+      <StopPairFlow
+        key="stop-pair"
+        pair={stopping}
+        chain={chain}
+        own={own}
+        meta={meta ?? null}
+        onClose={() => {
+          setStopping(null);
+          read.refetch();
+        }}
+      />,
+    );
   if (rows.length === 0 && loose.length === 0) return held.length === 0 ? null : <section className="positions-section autolend-section">{held}</section>;
   const amt = (v: bigint, a: Hex) => tokenAmount(v, a, meta, format);
   return (
@@ -88,6 +108,7 @@ export function AutoLendSection() {
           {text(POSTURE_TEXT[posture])}
         </p>
       )}
+      {chain !== null && own !== null && rows.length > 0 && <LendingCards chain={chain} own={own} meta={meta ?? null} onDone={read.refetch} />}
       <ShareLentBlock rows={rows} at={at} total={total} balances={balances} amt={amt} meta={meta ?? null} />
       {chain !== null && own !== null && <WaitingFactsPanel assets={balanceAssets} chain={chain} own={own} meta={meta ?? null} />}
       <ul className="card-list">
@@ -114,6 +135,7 @@ export function AutoLendSection() {
               {state === 'stopped' && <p className="tier-a">{text('autoLend.cardStoppedNote')}</p>}
               {chain !== null && <SlotHistoryCard intent={i} chain={chain} />}
               {chain !== null && own !== null && state === 'active' && <CalmCheckCard intent={i} chain={chain} own={own} meta={meta ?? null} />}
+              {chain !== null && own !== null && state === 'active' && <RelendSlotCard intent={i} chain={chain} own={own} meta={meta ?? null} />}
               {chain !== null && own !== null && state === 'active' && i.couldFill > 0n && <WhyIntentPanel intent={i} chain={chain} own={own} />}
               {chain !== null && own !== null && <InstantSlotCard intent={i} active={state === 'active'} chain={chain} own={own} meta={meta ?? null} />}
               {chain !== null && own !== null && <ManageRow row={r} state={state} unlent={balances.get(i.lendingAsset.toLowerCase()) ?? 0n} chain={chain} own={own} meta={meta ?? null} onDone={read.refetch} />}

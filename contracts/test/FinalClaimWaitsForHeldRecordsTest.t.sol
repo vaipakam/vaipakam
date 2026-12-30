@@ -16,6 +16,10 @@ contract FinalClaimHarness {
         LibLenderSide.markFinalClaimed(LibVaipakam.storageSlot(), loanId);
     }
 
+    function prepare(uint256 loanId) external {
+        LibLenderSide.prepareFinalClaim(LibVaipakam.storageSlot(), loanId);
+    }
+
     function claimed(uint256 loanId) external view returns (bool) {
         return LibVaipakam.storageSlot().lenderClaims[loanId].claimed;
     }
@@ -23,10 +27,11 @@ contract FinalClaimHarness {
 
 /**
  * @title  FinalClaimWaitsForHeldRecordsTest
- * @notice #3396 — the lender side's claim becomes final in one step, and that
- *         step refuses while an open-loan record parked on the loan is not yet
- *         released, whatever terminal reaches it. Once none is open it marks
- *         the claim final.
+ * @notice Marking the lender side's claim taken in one step, as the re-lend of
+ *         a repaid loan's money does, refuses while a payment made on the open
+ *         loan still waits: that step ends the claim, so nothing may come after
+ *         it. The holder's own claim does not wait: the step it runs first pays
+ *         what is there and leaves the claim open for the rest.
  */
 contract FinalClaimWaitsForHeldRecordsTest is Test {
     FinalClaimHarness internal h;
@@ -40,6 +45,12 @@ contract FinalClaimWaitsForHeldRecordsTest is Test {
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.HeldLenderLegsParked.selector, 1, 2));
         h.finalize(1);
         assertFalse(h.claimed(1), "not final");
+    }
+
+    function test_holdersClaimDoesNotWait() public {
+        h.setOpenRecords(1, 2);
+        h.prepare(1);
+        assertFalse(h.claimed(1), "still open for what comes later");
     }
 
     function test_finalOnceNoneIsOpen() public {

@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LoanClockFacet} from "./LoanClockFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibOpeningAssets} from "../libraries/LibOpeningAssets.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
@@ -275,8 +277,8 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
 
     /// @dev The one body of both slot routes. `caller` is who started it;
     ///      `buy` selects the sale at a price (else the face-value takeover);
-    ///      `least` is the seller's least on a sale, 0 on the holder's own
-    ///      takeover; under an instruction it becomes the holder's price.
+    ///      `least` is the seller's least on a sale; on a takeover it is the
+    ///      whole principal, and under an instruction the holder's price.
     function _takeover(address caller, uint256 loanId, address incoming, uint8 slot, bool buy, uint256 least)
         private
         returns (uint256 paid)
@@ -285,9 +287,10 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Loan storage loan = s.loans[loanId];
         (address holder, , bool byInstruction, uint256 price) =
             _requireAdmissible(s, loan, loanId, caller, incoming, slot, buy);
-        // Under the holder's instruction the holder receives exactly its
-        // price, measured on arrival, whatever the caller passed.
-        if (byInstruction) least = price;
+        // At face value the holder receives the whole principal, and under
+        // the holder's instruction exactly its price, measured on arrival,
+        // whatever the caller passed.
+        if (byInstruction || !buy) least = price;
         // The position-move gate's own call also clears a stale sanctions
         // registry entry on a clean read, which the shared view only reads.
         LibFacet.crossFacetCall(
@@ -297,21 +300,21 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
 
         // The incoming slot owner's lending balance (#3811) pays the price
         // (face value on a takeover) into the outgoing holder's vault,
-        // measured on arrival.
+        // measured on arrival and refused unless the whole price arrived.
         uint256 principal = loan.principal;
         LibEncumbrance.unlienLendingBalance(incoming, loan.principalAsset, price);
         LibVaultOutflow.toDiamondExact(incoming, loan.principalAsset, price, loanId, OutflowReason.SALE);
-        paid = LibFacet.creditOwnVault(loan.principalAsset, holder, price);
+        paid = LibFacet.creditOwnVaultExact(loan.principalAsset, holder, price);
         // One measured floor for every route: the seller's least on a sale,
-        // the holder's price under an instruction (face value on a takeover,
-        // so a fee on the payout leg cannot deliver less than the holder
-        // agreed to), and none on the holder's own takeover (least is 0).
+        // the holder's price under an instruction, and the whole principal on
+        // a takeover, so a fee on the payout leg cannot deliver less than
+        // face value.
         if (paid < least) revert SlotSaleBelowLeast(paid, least);
-        // The holder's instruction is spent with the position.
-        delete s.saleInstruction[loanId];
+        // The holder's sale instruction ends with the position
+        // ({LibLoan.migrateLenderPosition}).
 
-        // The loan's held reservation moves as on a direct sale.
-        LibEncumbrance.migrateActiveHeld(loanId, incoming);
+        // Nothing is held for the position here: the admission rule above
+        // refuses a loan with money held, so there is none to move.
 
         // The outgoing slot's exposure is released (it leaves the slot figure
         // with its origin); the position moves, the outgoing holder's earned
@@ -423,6 +426,7 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
         // A paused asset opens no new exposure, as on every other slot fill.
         LibFacet.requireAssetNotPaused(loan.principalAsset);
         LibFacet.requireAssetNotPaused(LibLoanCollateral.asset(loan));
+        LibOpeningAssets.requireRecordsMatch(loan, intent.lendingLiquidity, intent.collateralLiquidity);
         if (buy) {
             LibVaipakam.BuyingSlot memory b = s.buyingSlot[incoming][loan.principalAsset][LibLoanCollateral.asset(loan)][slot];
             if (!b.consent) revert SlotNotBuying();
@@ -439,6 +443,9 @@ contract InstantTakeoverFacet is DiamondReentrancyGuard, DiamondPausable {
             // the collateral swap reads too ({LibSlotAsNew}).
             (bool termFits, uint256 maturity, uint256 floorBps) = LibSlotAsNew.termAndFloor(intent, loan);
             if (!termFits) revert InstantTakeoverTermPastSlot(maturity);
+            // The slot's owner didn't pick this loan, so its last day, grace
+            // included, is held to the slot's terms too.
+            LoanClockFacet(address(this)).requireStandingBuyerEnd(loan.id, LibSlotAsNew.latestDue(intent));
             price = buy
                 ? LibSlotSale.price(
                     loan.principal,

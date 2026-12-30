@@ -40,7 +40,7 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
  */
 contract PledgeRecordTest is SetupTest {
     uint256 internal constant PRINCIPAL = 1000 ether;
-    uint256 internal constant COLLATERAL = 2000 ether;
+    uint256 internal constant COLLATERAL = 4000 ether;
     uint256 internal constant TOP_UP = 100 ether;
 
     function setUp() public {

@@ -41,7 +41,9 @@ contract GasSuiteInstructionsTest is GasSuiteBase {
         // The suite's setup clears every mock, the collateral's measured tier
         // with them, and this loan pledges more than the exposure limit of an
         // asset with no measured tier. Say again what SetupTest says of it.
+        // The lent asset has a limit of its own, sized from the same tiers.
         LibTestExposure.deepAsset(address(diamond), mockCollateralERC20, 3);
+        LibTestExposure.deepAsset(address(diamond), mockERC20, 3);
         runner = makeAddr("gasRunner");
         LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Lender);
         p.interestRateBps = 1200;

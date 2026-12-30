@@ -12,6 +12,8 @@ import {LibRevert} from "./LibRevert.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {LibRefinanceNetting} from "./LibRefinanceNetting.sol";
 import {LibLendingBalance} from "./LibLendingBalance.sol";
+import {LibLoanLien} from "./LibLoanLien.sol";
+import {LibEntitlement} from "./LibEntitlement.sol";
 
 /**
  * @title  LibEncumbrance
@@ -166,7 +168,11 @@ library LibEncumbrance {
         // release lifts it, and that release deletes the parked row first.
         // Every other release, the borrower claim's included, leaves it.
         if (s.parkedLenderLeg[loanId].collateralLien) return;
-        _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, false);
+        // The end of the loan's row in the vault, stated by name with what is
+        // left under it: a full draw alone leaves the row standing.
+        uint256[] memory left = new uint256[](1);
+        left[0] = lien.amount;
+        LibVaultLedger.lienEnd(lien.user, loanId, left);
         _unpledge(loanId, lien.asset, lien.assetType, lien.amount);
         lien.released = true;
         // #569 round-7 P1 — zero the per-loan amount on release so a
@@ -182,7 +188,7 @@ library LibEncumbrance {
     /// @notice Decrement an active collateral lien by `consumed`. Used
     ///         by any flow that legitimately moves SOME collateral out
     ///         of the borrower's vault while leaving the loan ACTIVE:
-    ///           - {RiskFacet.triggerPartialLiquidation} (slice swap),
+    ///           - a liquidation's part sale (slice swap),
     ///           - {RepayFacet._autoLiquidatePeriodShortfall} (periodic
     ///             interest shortfall slice),
     ///           - {RepayFacet} NFT-rental daily/partial deduction
@@ -230,18 +236,11 @@ library LibEncumbrance {
 
         // #569 Codex #572 round-4 P1 — create-if-absent: a released / empty
         // lien is CREATED here, sized to `added` and keyed to the loan's
-        // collateral identity, never to `collateralAmount`. Its caller since
-        // #1566 slice 2 is fallback ENTRY (`FallbackCustodyFacet.enterFallback`):
-        // the liquidation or default released the lien when it withdrew the
-        // collateral to swap it, the swap failed, and entry returns exactly
-        // that custody to the borrower's vault and re-liens exactly that
-        // amount. A FallbackPending top-up (`AddCollateralFacet.addCollateral`)
-        // then lands on the live lien and adds to it, so the top-up is
-        // protected immediately — even if it doesn't cure the loan in the
-        // same call — and cannot be drained (e.g. VPFI via
-        // `withdrawVPFIFromVault`). Before slice 2 the custody rested in the
-        // Diamond with the lien released and the top-up created the row; a
-        // top-up on a pre-slice-2 row (Diamond refreshed in place) still does.
+        // collateral identity, never to `collateralAmount`. A FallbackPending
+        // loan keeps its lien from its opening through the fallback entry, so
+        // a top-up (`AddCollateralFacet.addCollateral`) and a failed retry's
+        // restore land on the live lien and add to it: a top-up is protected
+        // immediately, even if it doesn't cure the loan in the same call.
         // No-op on NFT rentals (D-1).
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (lien.released || lien.user == address(0)) {
@@ -257,6 +256,7 @@ library LibEncumbrance {
                 released: false
             });
             _row(loan.borrower, LibVaultLienTypes.COLLATERAL, loanId, asset, tokenId, added, true);
+            _stateTerms(loanId);
             _pledge(loanId, asset, cType, added);
         } else {
             _row(lien.user, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, added, true);
@@ -370,12 +370,18 @@ library LibEncumbrance {
     function holdForOfferToken(
         address creator,
         uint256 positionToken,
+        uint8 kind,
         address asset,
         uint256 tokenId,
         uint256 amount
     ) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (s.offerTokenHeld[positionToken][asset][tokenId] == 0) {
+            s.offerTokenHeldAssets[positionToken].push(
+                LibVaipakam.OfferHeldAsset({asset: asset, kind: kind, tokenId: tokenId})
+            );
+        }
         s.offerTokenHeld[positionToken][asset][tokenId] += amount;
         s.offerTokenHeldFrom[positionToken] = creator;
         _row(creator, LibVaultLienTypes.OFFER_HOLD, LibVaultLienTypes.holdRef(positionToken, asset, tokenId), asset, tokenId, amount, true);
@@ -393,6 +399,13 @@ library LibEncumbrance {
         creator = s.offerTokenHeldFrom[positionToken];
         if (amount == 0) return (creator, 0);
         s.offerTokenHeld[positionToken][asset][tokenId] = 0;
+        LibVaipakam.OfferHeldAsset[] storage rows = s.offerTokenHeldAssets[positionToken];
+        for (uint256 i; i < rows.length; ++i) {
+            if (rows[i].asset != asset || rows[i].tokenId != tokenId) continue;
+            rows[i] = rows[rows.length - 1];
+            rows.pop();
+            break;
+        }
         _row(creator, LibVaultLienTypes.OFFER_HOLD, LibVaultLienTypes.holdRef(positionToken, asset, tokenId), asset, tokenId, amount, false);
     }
 
@@ -560,7 +573,8 @@ library LibEncumbrance {
     /// @notice Release the active-held reservation in full, under the RECORDED
     ///         asset (loan-keyed) so it unwinds the exact aggregate the reserve
     ///         ticked even after a migration re-pointed `loan.lender`. Idempotent
-    ///         no-op when nothing was parked. Called at `claimAsLender`, alongside {releaseLenderProceeds}, before the held withdraw.
+    ///         no-op when nothing was parked. Called where the held store is taken
+    ///         ({LibLenderSide.takeHeld}), before the money leaves.
     function releaseActiveHeld(uint256 loanId, address lender) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 reserved = s.heldForLenderEncumbered[loanId];
@@ -753,9 +767,11 @@ library LibEncumbrance {
     ///         borrower's vault as free balance, under the auction's lien.
     ///         The one writer, with {unlienAuctionCollateral}, of
     ///         `RateAuction.collateralHeld`; both also move the owner's
-    ///         `auctionHeld` total and the shared `encumbered` aggregate
-    ///         (tokenId 0), so the held amount is never free balance and the
-    ///         two figures cannot drift apart (AUC-074). The collateral is
+    ///         `auctionHeld` total and the auction's own lien row in that
+    ///         vault, with its liened figure (tokenId 0), so the held amount
+    ///         is never free balance, the vault itself refuses a release past
+    ///         what this auction holds, and the figures cannot drift apart
+    ///         (AUC-074). The collateral is
     ///         NOT counted as pledged: an auction pays no fee and must not
     ///         move the concentration cap for every borrower of the asset
     ///         (design section 13, item 5).
@@ -765,7 +781,7 @@ library LibEncumbrance {
         LibVaipakam.RateAuction storage a = s.rateAuctions[auctionId];
         a.collateralHeld += amount;
         s.auctionHeld[a.borrower][a.collateralAsset] += amount;
-        _lien(a.borrower, a.collateralAsset, 0, amount);
+        _row(a.borrower, LibVaultLienTypes.AUCTION_COLLATERAL, auctionId, a.collateralAsset, 0, amount, true);
     }
 
     /// @notice Release `amount` of an auction's collateral lien: to free
@@ -782,12 +798,13 @@ library LibEncumbrance {
             a.collateralHeld = held - amount;
             s.auctionHeld[a.borrower][a.collateralAsset] -= amount;
         }
-        _decrementAggregate(a.borrower, a.collateralAsset, 0, amount);
+        _row(a.borrower, LibVaultLienTypes.AUCTION_COLLATERAL, auctionId, a.collateralAsset, 0, amount, false);
     }
 
     /// @notice Hold `amount` more of a bidder's money, already in the
-    ///         bidder's vault as free balance, under the bid's lien. The one
-    ///         writer, with {unlienAuctionBid}, of `AuctionBid.held`.
+    ///         bidder's vault as free balance, under the bid's own lien row
+    ///         there. The one writer, with {unlienAuctionBid}, of
+    ///         `AuctionBid.held`.
     function lienAuctionBid(uint256 bidId, uint256 amount) internal {
         if (amount == 0) return;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -795,7 +812,7 @@ library LibEncumbrance {
         address asset = s.rateAuctions[b.auctionId].lendingAsset;
         b.held += amount;
         s.auctionHeld[b.bidder][asset] += amount;
-        _lien(b.bidder, asset, 0, amount);
+        _row(b.bidder, LibVaultLienTypes.AUCTION_BID, bidId, asset, 0, amount, true);
     }
 
     /// @notice Release `amount` of a bid's lien: to free balance (a release)
@@ -812,7 +829,7 @@ library LibEncumbrance {
             b.held = held - amount;
             s.auctionHeld[b.bidder][asset] -= amount;
         }
-        _decrementAggregate(b.bidder, asset, 0, amount);
+        _row(b.bidder, LibVaultLienTypes.AUCTION_BID, bidId, asset, 0, amount, false);
     }
 
     // ─── Fill collateral lien — #3851 ───────────────────────────────────
@@ -873,24 +890,41 @@ library LibEncumbrance {
     ///         balance; nothing else writes it. The caller MUST already
     ///         hold `amount` free in `owner`'s vault, and then reconciles the
     ///         ledger (`MarketLedgerFacet.syncBalance`).
-    ///         `renewal` = a keeper's roll or recommit of a repaid loan's
-    ///         proceeds, which still widens the vault row here (#3379 B3 part
-    ///         2c-3b binds it to the row's own record of what its loans
-    ///         returned and the renewal terms its owner signed). Otherwise the
-    ///         owner's own `LendingBalance` commitment already widened the row
-    ///         in the vault, in the same call (2c-3a).
-    function lienLendingBalance(address owner, address lendingAsset, uint256 amount, bool renewal) internal {
-        if (amount == 0) return;
+    ///         `renewLoan` non-zero = a roll or recommit of what that loan
+    ///         returned: the vault widens the row itself, only as a renewal of
+    ///         a loan the row funded and within the renewal terms its owner
+    ///         signed (`VaultLedger.lienRenew`); `closes` = the loan's last
+    ///         return. Zero = the owner's own `LendingBalance` commitment,
+    ///         which already widened the row in the vault in the same call.
+    ///         Returns what the balance grew by: `amount`, or on a renewal
+    ///         only its principal where the owner's terms do not renew
+    ///         interest (the interest then stays free in the vault).
+    function lienLendingBalance(
+        address owner,
+        address lendingAsset,
+        uint256 amount,
+        uint256 renewLoan,
+        bool closes
+    ) internal returns (uint256) {
+        if (amount == 0) return 0;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (renewLoan != 0) {
+            // The vault counts as returned principal only what it recorded as
+            // arrived while the loan was open, and on the last return the
+            // principal the final repayment paid: a roll runs only on a loan
+            // repaid in full, whose record keeps that figure. What it set
+            // aside is what the balance grows by.
+            amount = LibVaultLedger.lienRenew(
+                owner, lendingAsset, renewLoan, amount, closes ? s.loans[renewLoan].principal : 0, closes
+            );
+        }
         uint256 before = s.lendingBalance[owner][lendingAsset];
         s.lendingBalance[owner][lendingAsset] = before + amount;
         // #4163 — the balance's waiting-since time moves with the arrival.
         LibLendingBalance.noteArrival(owner, lendingAsset, before, amount);
         s.setAsideByAsset[lendingAsset] += amount;
-        if (renewal) {
-            _row(owner, LibVaultLienTypes.LENDING_MANDATE, uint256(uint160(lendingAsset)), lendingAsset, 0, amount, true);
-        }
         LibLendingBalance.syncFeed(owner, lendingAsset);
+        return amount;
     }
 
     /// @notice Release `amount` of `owner`'s lending balance to free balance:
@@ -1009,8 +1043,10 @@ library LibEncumbrance {
             oldLien.assetType == LibLoanCollateral.assetType(newLoan);
 
         if (sameKey) {
-            // #3379 B3 part 2 — the vault row moves to the new loan, same vault.
-            LibVaultLedger.lienRekey(oldLien.user, LibVaultLienTypes.COLLATERAL, oldLoanId, newLoanId);
+            // #3379 B3 part 3 — the old loan's row ends and the same amount
+            // stands under a new row, same vault; the new loan's terms are
+            // stated below, once its lien record exists.
+            LibVaultLedger.lienReplace(oldLien.user, oldLoanId, newLoanId);
             // Same (user, asset, tokenId, amount, kind) → just move
             // the record key.
             s.loanCollateralLien[newLoanId] = LibVaipakam.Encumbrance({
@@ -1046,6 +1082,7 @@ library LibEncumbrance {
             // refinanced-away loan. The `released` flag is the source of truth;
             // zeroing `amount` removes the footgun.
             oldLien.amount = 0;
+            _stateTerms(newLoanId);
             notifyTierExclusion(oldLoanId, false);
             return true;
         }
@@ -1058,19 +1095,21 @@ library LibEncumbrance {
         return false;
     }
 
-    // ─── Offer-principal lock — per-offer (ERC20 Lender only) ───────────
+    // ─── Offer lien — per offer ─────────────────────────────────────────
 
-    /// @notice Create an offer-principal lock at offer-create time.
-    ///         Only ERC20 Lender offers reach this path — call sites
-    ///         (in `OfferCreateFacet._pullCreatorAssetsClassic`)
-    ///         already gate on `offerType == Lender && assetType == ERC20`.
+    /// @notice Create the lien on what an offer's creator set aside for it
+    ///         (`LibOfferCreate.creatorStake`, the one rule): an ERC-20 lender
+    ///         offer's principal, a borrower offer's collateral (ERC-20 or
+    ///         NFT) or a rental's prepayment.
     ///         With `rowOpened` the creator's vault already opened the lien's
     ///         row under the creator's commitment (#3379 B3 part 2c), so only
     ///         the Diamond's own record is written here.
     function createOfferPrincipalLien(
         uint256 offerId,
         address creator,
-        address lendingAsset,
+        LibVaipakam.AssetType kind,
+        address asset,
+        uint256 tokenId,
         uint256 amount,
         bool rowOpened
     ) internal {
@@ -1082,13 +1121,13 @@ library LibEncumbrance {
 
         s.offerPrincipalLien[offerId] = LibVaipakam.Encumbrance({
             user: creator,
-            asset: lendingAsset,
-            tokenId: 0,
+            asset: asset,
+            tokenId: tokenId,
             amount: amount,
-            assetType: LibVaipakam.AssetType.ERC20,
+            assetType: kind,
             released: false
         });
-        if (!rowOpened) _row(creator, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, lendingAsset, 0, amount, true);
+        if (!rowOpened) _row(creator, LibVaultLienTypes.OFFER_PRINCIPAL, offerId, asset, tokenId, amount, true);
     }
 
     /// @notice Decrement the offer-principal lock by `consumed` — used
@@ -1239,36 +1278,48 @@ library LibEncumbrance {
 
     /// @notice #3379 B3 part 2c-3c — state the loan behind the new collateral
     ///         row of `loanId` to the borrower's vault, once, at its opening:
-    ///         the principal lent, the rate, the term and its full-term
-    ///         choice, the late-fee cap on that principal, the loan's maturity
-    ///         as the earliest take for a missed due date, both position tokens
-    ///         and no fees. A row the borrower's accepted commitment opened
+    ///         what {_loanTerms} gives. A row the borrower's accepted commitment opened
     ///         refuses a statement that is not the loan it signed. Run only by
     ///         `CollateralLienFacet.stateCollateralTerms`. States nothing where
-    ///         no collateral row opened: an NFT rental, or a loan with no
-    ///         collateral (a lender sale's vehicle), by the same rule as
-    ///         {createCollateralLien} and {recreateCollateralLien}.
+    ///         no collateral row stands: an NFT rental, or a loan with no
+    ///         collateral (a lender sale's vehicle).
     function stateTerms(uint256 loanId, LibVaipakam.Loan storage loan) internal {
-        if (loan.assetType != LibVaipakam.AssetType.ERC20) return;
-        // #4537 part B — a basket's lien records the loan's terms like a
-        // single collateral's; its per-leg limits sit on its legs.
-        if (!LibLoanCollateral.isBasket(loan)) {
-            (,, uint256 amount) = _encodeCollateralFields(loan);
-            if (amount == 0) return;
+        address user = lienUser(loanId, loan);
+        if (user == address(0)) return;
+        if (!LibLoanCollateral.isBasket(loan) && LibVaipakam.storageSlot().loanCollateralLien[loanId].amount == 0) {
+            return;
         }
+        LibVaultLedger.setCollateralTerms(user, loanId, _loanTerms(loan));
+    }
+
+    /// @dev The loan as its collateral lien records it: the principal, the
+    ///      interest already accrued on it and not paid (zero at an opening;
+    ///      a mid-loan step that opens a new row, a collateral swap, carries
+    ///      it), the rate, the term and its full-term choice, the late-fee cap
+    ///      on that principal, the loan's maturity as the earliest take for a
+    ///      missed due date, the loan-to-value limit recorded at its opening
+    ///      (a basket's sit on its legs; zero where none was recorded: a
+    ///      collateral not liquid at opening), both position tokens and no
+    ///      fees.
+    function _loanTerms(LibVaipakam.Loan storage loan)
+        private
+        view
+        returns (LibVaultLienTypes.Lien memory t)
+    {
         uint256 principal = loan.principal;
         uint256 termSecs = loan.durationDays * 1 days;
-        LibVaultLienTypes.Lien memory t;
         t.ownToken = loan.borrowerTokenId;
         t.otherToken = loan.lenderTokenId;
         t.principalOwed = principal;
+        t.interestBound =
+            LibEntitlement.creditSettledInterest(loan, LibEntitlement.accruedInterestToTime(loan, block.timestamp));
         t.highestRateBps = uint32(loan.interestRateBps);
         t.termSecs = uint32(termSecs);
         t.fullTermMin = loan.useFullTermInterest;
         t.lateFeeCap = (principal * LibVaipakam.LATE_FEE_CAP_BPS + LibVaipakam.BASIS_POINTS - 1)
             / LibVaipakam.BASIS_POINTS;
         t.earliestTake = uint64(loan.startTime + termSecs);
-        LibVaultLedger.setCollateralTerms(loan.borrower, loanId, t);
+        if (!LibLoanCollateral.isBasket(loan)) t.ltvBps = loan.initLtvCapBpsAtInit;
     }
 
     /// @dev #3379 B3 — lower the liened figure (see {_lien}).
@@ -1416,10 +1467,57 @@ library LibEncumbrance {
         if (lien.released || lien.user == address(0)) return; // nothing to move
         address from = lien.user;
         if (from == newUser) return;
-        _row(from, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, false);
-        _row(newUser, LibVaultLienTypes.COLLATERAL, loanId, lien.asset, lien.tokenId, lien.amount, true);
-        lien.user = newUser;
+        LibLoanLien.moveTo(loanId, newUser);
         notifyTierExclusion(loanId, false);
+    }
+
+    /// @notice Move loan `loanId`'s single-collateral lien, whole, from the
+    ///         vault that holds it to `newUser`'s: the loan's own row, with
+    ///         its terms, the owner's commitment and the interest bound. The
+    ///         one move `CollateralLienFacet.moveCollateralLien` runs; the
+    ///         tokens follow it, and a short arrival then changes the amount
+    ///         only. A lien already there, released or absent moves nothing.
+    function moveCollateralLien(uint256 loanId, address newUser) internal {
+        LibVaipakam.Encumbrance storage lien = LibVaipakam.storageSlot().loanCollateralLien[loanId];
+        address from = lien.user;
+        if (lien.released || from == address(0) || from == newUser) return;
+        LibVaultLedger.lienMove(from, newUser, loanId, lien.amount);
+        lien.user = newUser;
+    }
+
+    /// @notice The vault owner whose vault holds loan `loanId`'s collateral
+    ///         lien, single or basket; zero when none stands.
+    function lienUser(uint256 loanId, LibVaipakam.Loan storage loan) internal view returns (address) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        if (LibLoanCollateral.isBasket(loan)) {
+            LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+            return b.released ? address(0) : b.user;
+        }
+        LibVaipakam.Encumbrance storage lien = s.loanCollateralLien[loanId];
+        return lien.released ? address(0) : lien.user;
+    }
+
+    /// @notice Keep the vault's row of `loanId` on its loan after the
+    ///         principal or the lender side's position token changed. Moves
+    ///         nothing; a loan with no standing lien is left as it is, so it
+    ///         never stops the step that calls it. Run only by
+    ///         `CollateralLienFacet.followLoan`.
+    function followLoan(uint256 loanId) internal {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        address user = lienUser(loanId, loan);
+        if (user == address(0)) return;
+        LibVaultLedger.lienFollow(user, loanId, loan.principal, loan.lenderTokenId);
+    }
+
+    /// @notice State the new terms of the open loan `loanId` to the vault that
+    ///         holds its collateral lien, on the standing row. Run only by
+    ///         `CollateralLienFacet.restateCollateralTerms`, after the loan's
+    ///         rate, start and term are written.
+    function restateTerms(uint256 loanId) internal {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        address user = lienUser(loanId, loan);
+        if (user == address(0)) return;
+        LibVaultLedger.restateCollateralTerms(user, loanId, _loanTerms(loan));
     }
 
     // ─── #2342 — VPFI fee-tier exclusion, anchored to this ledger ───────
@@ -1465,6 +1563,40 @@ library LibEncumbrance {
         }
     }
 
+    /// @notice The VPFI under basket loan `loanId`'s split lien that is owed
+    ///         to someone other than `stored`, the borrower whose vault holds
+    ///         it: the lender slice when `lenderHolder` is someone else, and
+    ///         the held borrower rest when `borrowerHolder` is. A zero holder
+    ///         (a retired position) is owed nothing. Zero for a loan with no
+    ///         split lien, and for a basket with no VPFI leg.
+    /// @dev    #4537 — read by `LibTierExclusion` beside
+    ///         {vpfiReservedOnSide}. A basket names each asset once, so at
+    ///         most one leg is VPFI.
+    function basketVpfiOwed(uint256 loanId, address stored, address lenderHolder, address borrowerHolder)
+        internal
+        view
+        returns (uint256 owed)
+    {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.BasketLien storage b = s.loanBasketLien[loanId];
+        if (!b.split || b.released) return 0;
+        (bool found, uint256 i) = _vpfiLeg(loanId);
+        if (!found) return 0;
+        uint256 rest = s.basketRestHeld[loanId][i];
+        if (lenderHolder != address(0) && lenderHolder != stored) owed = b.amounts[i] - rest;
+        if (borrowerHolder != address(0) && borrowerHolder != stored) owed += rest;
+    }
+
+    /// @dev Which leg of basket loan `loanId` is VPFI, if one is.
+    function _vpfiLeg(uint256 loanId) private view returns (bool found, uint256 index) {
+        address vpfi = LibVaipakam.storageSlot().vpfiToken;
+        if (vpfi == address(0)) return (false, 0);
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].asset == vpfi) return (true, i);
+        }
+    }
+
     /// @dev Re-derive the loan's fee-tier exclusion after a per-loan record
     ///      changed, but only when the side already carries one. A side
     ///      carries an exclusion record in two cases, both set by
@@ -1495,6 +1627,11 @@ library LibEncumbrance {
             ? s.tierExclusionLenderVault[loanId]
             : s.tierExclusionBorrowerVault[loanId];
         if (charged == address(0)) return;
+        _syncTierExclusion(loanId);
+    }
+
+    /// @dev Re-derive the loan's fee-tier exclusion at its one host.
+    function _syncTierExclusion(uint256 loanId) private {
         (bool ok, bytes memory ret) = address(this).call(
             abi.encodeWithSelector(TIER_EXCLUSION_SYNC_SELECTOR, loanId)
         );
@@ -1608,12 +1745,13 @@ library LibEncumbrance {
         address asset = legs[legIndex].asset;
         _row(b.user, LibVaultLienTypes.COLLATERAL, loanId, asset, 0, amount, false);
         _unpledge(loanId, asset, LibVaipakam.AssetType.ERC20, amount);
+        notifyTierExclusion(loanId, false);
     }
 
     /// @notice Raise the lien on leg `legIndex` of basket loan `loanId` by
-    ///         `amount`, and that asset's pledged total with it: a part of the
-    ///         leg that left the lien for a sale no route took, already back
-    ///         in the lien holder's vault, goes back under the leg's lien.
+    ///         `amount`, and that asset's pledged total with it: a
+    ///         top-up's amount, already in the lien holder's vault, goes under
+    ///         the leg's lien.
     ///         Refuses a raise beyond what that vault holds free of the
     ///         asset, a leg the basket does not have, and a lien that has
     ///         ended. Moves no token.
@@ -1654,6 +1792,10 @@ library LibEncumbrance {
         if (b.released || b.user == address(0)) revert BasketLienEnded(loanId);
         if (b.split) revert BasketLienSplit(loanId);
         b.split = true;
+        // The split is what makes VPFI in this vault owed to a holder, so it
+        // starts the exclusion record rather than following one.
+        (bool found,) = _vpfiLeg(loanId);
+        if (found) _syncTierExclusion(loanId);
     }
 
     /// @notice Release what is left of basket loan `loanId`'s lien, every leg
@@ -1668,13 +1810,14 @@ library LibEncumbrance {
         if (b.split && (b.amounts[0] | b.amounts[1] | b.amounts[2]) != 0) revert BasketLienSplit(loanId);
         user = b.user;
         LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
+        uint256[] memory left = new uint256[](legs.length);
         for (uint256 i; i < legs.length; ++i) {
-            uint256 held = b.amounts[i];
-            if (held == 0) continue;
+            left[i] = b.amounts[i];
             b.amounts[i] = 0;
-            _row(user, LibVaultLienTypes.COLLATERAL, loanId, legs[i].asset, 0, held, false);
-            _unpledge(loanId, legs[i].asset, LibVaipakam.AssetType.ERC20, held);
+            _unpledge(loanId, legs[i].asset, LibVaipakam.AssetType.ERC20, left[i]);
         }
+        // The end of the loan's row, by name, with what is left of each leg.
+        LibVaultLedger.lienEnd(user, loanId, left);
         b.released = true;
     }
 
@@ -1690,18 +1833,8 @@ library LibEncumbrance {
         if (b.released || b.user == address(0) || b.user == newUser) return address(0);
         if (b.split) revert BasketLienSplit(loanId);
         from = b.user;
-        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loanId);
-        uint256 n = legs.length;
-        LibVaultLienTypes.Leg[] memory v = new LibVaultLienTypes.Leg[](n);
-        uint256 total;
-        for (uint256 i; i < n; ++i) {
-            uint256 held = b.amounts[i];
-            v[i] = LibVaultLienTypes.Leg({asset: legs[i].asset, amount: held, ltvBps: legs[i].openingCapBps});
-            total += held;
-            if (held != 0) _row(from, LibVaultLienTypes.COLLATERAL, loanId, legs[i].asset, 0, held, false);
-        }
+        LibVaultLedger.lienMove(from, newUser, loanId, b.amounts[0] + b.amounts[1] + b.amounts[2]);
         b.user = newUser;
-        if (total != 0) LibVaultLedger.lienOpenBasket(newUser, LibVaultLienTypes.COLLATERAL, loanId, v);
     }
 
     /// @notice What basket loan `loanId`'s live lien holds of `asset` (0 for

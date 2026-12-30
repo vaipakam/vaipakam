@@ -9,6 +9,7 @@ import {LibScanPage} from "../libraries/LibScanPage.sol";
 // #195 / #3744 — an inline access gate admits the manager of the offer
 // token's holder OR any caller against an expired offer; see
 // `cancelOffer` for the full rule.
+import {LibLegAttempt} from "../libraries/LibLegAttempt.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -91,7 +92,23 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     /// @custom:event-category state-change/offer-mutation
     event OfferClosed(uint256 indexed offerId, OfferCloseReason reason);
 
+    /// @notice PLT-129 — `by` marked an open offer closed while the platform
+    ///         was paused: its end time is `endsAt` now, so nobody can fill it
+    ///         any more. Nothing moved; what the offer holds stays where it is
+    ///         until somebody clears it after the pause ({cancelOffer}).
+    /// @param  offerId The offer.
+    /// @param  holder  The holder of the offer's position token.
+    /// @param  by      Who marked it: the holder, or the holder's manager.
+    /// @param  endsAt  The offer's end time from now on.
+    /// @custom:event-category state-change/offer-mutation
+    event OfferClosedInPause(uint256 indexed offerId, address indexed holder, address indexed by, uint64 endsAt);
+
     // ── Errors ──────────────────────────────────────────────────────
+    /// @notice No open offer has this id.
+    error InvalidOffer();
+    /// @notice PLT-129 — only the holder of the offer's position token, or
+    ///         the holder's manager, may mark it closed.
+    error OnlyOfferHolderMayClose(address holder, address caller);
     error OfferAlreadyAccepted();
     /// @notice T-086 Round-8 (#358) Codex round-2 P1 #1 — raised when
     ///         cancelOffer is called on an offer already consumed by a
@@ -121,7 +138,9 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
 
     /// @notice #3744 — an offer's escrow went back to the holder of the
     ///         offer's position token: it is free balance in `holder`'s vault
-    ///         now.
+    ///         now. `amount` is what left the offer; `received` is what
+    ///         `holder`'s vault measured, less only when the token itself
+    ///         delivers less than it is sent.
     /// @custom:event-category state-change/vault-mutation
     event OfferEscrowReturned(
         uint256 indexed offerId,
@@ -129,7 +148,8 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         address indexed holder,
         address asset,
         uint256 tokenId,
-        uint256 amount
+        uint256 amount,
+        uint256 received
     );
 
     /// @notice #3744 — the holder of the offer's position token could not be
@@ -148,14 +168,18 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
     );
 
     /// @notice #3744 — the holder of `positionToken` collected escrow held
-    ///         for it into its vault's free balance.
+    ///         for it into its vault's free balance. `amount` is what was
+    ///         held and is held no more; `received` is what the vault
+    ///         measured, less only when the token itself delivers less than
+    ///         it is sent.
     /// @custom:event-category state-change/vault-mutation
     event OfferRefundCollected(
         uint256 indexed positionToken,
         address indexed holder,
         address asset,
         uint256 tokenId,
-        uint256 amount
+        uint256 amount,
+        uint256 received
     );
 
     // ─── #3744 — the offer's escrow follows its position token ────────────
@@ -170,7 +194,7 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
      *         policy's same-vault payout). Otherwise the escrow moves from the
      *         creator's vault into the holder's. For a step someone else
      *         triggered (`byHolder` false) a holder who cannot be paid (a
-     *         flagged wallet, a vault that cannot be made) never blocks it:
+     *         barred wallet, a vault that cannot be made) never blocks it:
      *         the amount stays in the creator's vault, held for the token.
      */
     function refundOfferEscrow(
@@ -187,12 +211,14 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         uint256 token = offer.positionTokenId;
         address holder = LibOfferRefund.holder(offer);
         bool held;
+        uint256 received;
         if (token == 0 || offer.refinanceTargetLoanId != 0) {
             // No position token (none is minted for every offer shape), or a
             // refinance request, which is always its creator's (its token,
             // once moved, carries nothing to its holder): the escrow is
             // already in the creator's vault and only becomes free there.
-            LibVaultOutflow.releaseOwn(creator, kind, asset, tokenId, amount, offerId, OutflowReason.OFFER_REFUND);
+            received =
+                LibVaultOutflow.releaseOwn(creator, kind, asset, tokenId, amount, offerId, OutflowReason.OFFER_REFUND);
         } else {
             // The creator is only the funding anchor once the token has moved:
             // a flag on it after the transfer must not strand the clean
@@ -202,18 +228,47 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
             if (holder != creator) LibSanctionedLock.beginMoveOut(s, creator);
             if (holder == creator || byHolder) {
-                LibVaultOutflow.toOfferHolder(creator, kind, asset, tokenId, amount, offerId, token);
-            } else if (
-                LibVaipakam.isSanctionedAddress(holder)
-                    || !LibVaultOutflow.tryToOfferHolder(creator, kind, asset, tokenId, amount, offerId, token)
-            ) {
-                LibEncumbrance.holdForOfferToken(creator, token, asset, tokenId, amount);
-                held = true;
+                received = LibVaultOutflow.toOfferHolder(creator, kind, asset, tokenId, amount, offerId, token);
+            } else {
+                held = LibVaipakam.isRecipientBarred(holder);
+                if (!held) {
+                    bool ok;
+                    (ok, received) = _tryToHolder(creator, kind, asset, tokenId, amount, offerId, token);
+                    held = !ok;
+                }
+                if (held) LibEncumbrance.holdForOfferToken(creator, token, kind, asset, tokenId, amount);
             }
             if (holder != creator) LibSanctionedLock.endMoveOut(s);
         }
         if (held) emit OfferRefundHeld(offerId, token, holder, asset, tokenId, amount);
-        else emit OfferEscrowReturned(offerId, token, holder, asset, tokenId, amount);
+        else emit OfferEscrowReturned(offerId, token, holder, asset, tokenId, amount, received);
+    }
+
+    /// @dev The payout of a step someone else triggered, tried under the one
+    ///      attempt rule ({LibLegAttempt}): false when the token or the
+    ///      holder's vault refuses it. A step short of gas reverts and is
+    ///      never held. A return of the holder's own money pays what arrives:
+    ///      a token that delivers less than it is sent leaves `ok` true, and
+    ///      `received` is what the holder's vault measured.
+    function _tryToHolder(
+        address creator,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        uint256 offerId,
+        uint256 token
+    ) private returns (bool ok, uint256 received) {
+        bytes memory ret;
+        (ok, ret) = LibLegAttempt.attempt(
+            LibVaultOutflow.offerHolderCall(creator, kind, asset, tokenId, amount, offerId, token)
+        );
+        if (ok) received = abi.decode(ret, (uint256));
+        else {
+            LibLegAttempt.requireRefused(
+                LibLegAttempt.vaultHolds(creator, kind, asset, tokenId, amount, true, offerId), ret
+            );
+        }
     }
 
     /**
@@ -241,9 +296,9 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // strand the holder's escrow (see `refundOfferEscrow`).
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (holder != creator) LibSanctionedLock.beginMoveOut(s, creator);
-        LibVaultOutflow.toOfferHolder(creator, kind, asset, tokenId, amount, 0, positionToken);
+        uint256 received = LibVaultOutflow.toOfferHolder(creator, kind, asset, tokenId, amount, 0, positionToken);
         if (holder != creator) LibSanctionedLock.endMoveOut(s);
-        emit OfferRefundCollected(positionToken, holder, asset, tokenId, amount);
+        emit OfferRefundCollected(positionToken, holder, asset, tokenId, amount, received);
     }
 
     /// @notice What is held for offer position token `positionToken` in
@@ -344,6 +399,32 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         return _vehicleRouteDead(LibVaipakam.storageSlot(), offerId);
     }
 
+    /// @notice PLT-129 — mark an open offer closed while the platform is
+    ///         paused. Its end time becomes this moment (an earlier one
+    ///         stays), so no fill can take it once the pause ends. No money
+    ///         and no token moves; after the pause anyone may clear the offer
+    ///         with {cancelOffer}, which returns what it holds to its holder's
+    ///         vault.
+    /// @dev    Only in a pause: at any other time the holder cancels. The end
+    ///         time is the one record every fill already asks
+    ///         ({LibVaipakam.isOfferExpired}), and no step moves it forward
+    ///         after an offer is posted. An account lock does not refuse this,
+    ///         because nothing moves.
+    /// @param  offerId The offer, partly filled or not.
+    function closeOfferInPause(uint256 offerId) external nonReentrant whenPaused {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Offer storage offer = s.offers[offerId];
+        if (offer.creator == address(0)) revert InvalidOffer();
+        // As in {cancelOffer}: the offer's own state is refused first.
+        if (offer.accepted) revert OfferAlreadyAccepted();
+        if (s.offerConsumedBySale[offerId]) revert OfferAlreadyConsumedBySale(uint96(offerId));
+        address holder = LibOfferRefund.holder(offer);
+        if (msg.sender != LibProtectedAccount.manager(holder)) revert OnlyOfferHolderMayClose(holder, msg.sender);
+
+        if (!LibVaipakam.isOfferExpired(offer)) offer.expiresAt = uint64(block.timestamp);
+        emit OfferClosedInPause(offerId, holder, msg.sender, offer.expiresAt);
+    }
+
     function cancelOffer(uint256 offerId) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Offer storage offer = s.offers[offerId];
@@ -394,17 +475,11 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         }
 
         // ── Cancel cooldown (#664) ──────────────────────────────────
-        // Applies to EVERY unfilled offer, whichever path will bind it.
-        // A creator who watches the mempool can otherwise race a
-        // `cancelOffer` in front of a counterparty's `acceptOffer` (or a
-        // `matchOffers`) and have it revert; the direct-accept book is
-        // live whether or not range matching is switched on, so the
-        // cooldown is not tied to `partialFillEnabled`.
-        //
-        // What it does NOT do, stated so nobody reads more into it: it
-        // only covers the first `MIN_OFFER_CANCEL_DELAY` after creation.
-        // Past that, a cancel and an accept for the same offer are an
-        // ordinary transaction race, and whichever lands first wins.
+        // Applies to EVERY unfilled offer, whichever path will bind it: for
+        // the first `MIN_OFFER_CANCEL_DELAY` (5 seconds) after creation, the
+        // time in which it cannot fill yet, so nobody can post and cancel in
+        // one transaction. Past that, a cancel and a fill of the same offer
+        // are an ordinary race, and whichever lands first wins.
         //
         // Partial-filled offers (`amountFilled > 0`) bypass it — the
         // creator already committed value through prior matches.
@@ -552,28 +627,22 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             // the creator's vault. The stored flag is immune to that drift.
             bool carryOver = offer.refinanceCarryOver;
             if (offer.assetType == LibVaipakam.AssetType.ERC20) {
+                // #573 — release the offer's own lien, over ERC-20 and NFT
+                // collateral alike, BEFORE the refund withdraw: the lien
+                // covers exactly the unfilled collateral about to be
+                // returned, and the vault withdraws only what no lien holds.
+                // A no-op on an offer that carried none
+                // (a basket has its own, released below); prior matches of a
+                // partial fill already lowered it.
+                LibFacet.crossFacetCall(
+                    abi.encodeWithSelector(EncumbranceMutateFacet.releaseOfferPrincipalLien.selector, offerId), bytes4(0)
+                );
                 if (LibLoanCollateral.isBasket(offer)) {
                     // #4537 — a borrower's basket offer: release its one lien
                     // and return every leg (a basket offer fills whole, so
                     // nothing of a leg was used).
                     _refundBasketLegs(offerId, offer, byHolder);
                 } else if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC20) {
-                    // #573 — release the offer-collateral lock BEFORE the
-                    // refund withdraw (symmetric to the lender-principal
-                    // release above). The remaining lock covers exactly
-                    // the unfilled collateral about to be returned; left
-                    // active, the vault-withdraw chokepoint would treat it
-                    // as encumbered and block the creator's own refund.
-                    // Idempotent + a no-op on offers that never carried a
-                    // lock (covers the partial-filled case — prior matches
-                    // decremented it).
-                    LibFacet.crossFacetCall(
-                        abi.encodeWithSelector(
-                            EncumbranceMutateFacet.releaseOfferPrincipalLien.selector,
-                            offerId
-                        ),
-                        bytes4(0)
-                    );
                     // Issue #164 — `createOffer` pre-vaults the
                     // UPPER bound (`collateralAmountMax`, post auto-
                     // collapse). Legacy fallback (`collateralAmountMax

@@ -66,7 +66,7 @@ function record(p: Partial<EditOfferRecord> = {}): EditOfferRecord {
 const with_ = (o: EditOfferRecord, p: Partial<EditTerms>): EditTerms => ({ ...currentTerms(o), ...p });
 
 function facts(o: EditOfferRecord | null, p: Partial<EditFacts> = {}): EditFacts {
-  return { offer: o, state: 'open', linkedLoanId: 0n, paused: false, protection: OPEN, minTermsAgeSec: 30n, chainNow: NOW, block: 1n, mayChange: true, ...p };
+  return { offer: o, collateral: 'single', state: 'open', linkedLoanId: 0n, paused: false, protection: OPEN, minTermsAgeSec: 30n, chainNow: NOW, block: 1n, mayChange: true, offerListing: 'none', ...p };
 }
 
 function review(o: EditOfferRecord, terms: EditTerms, p: Partial<EditReview> = {}, f: Partial<EditFacts> = {}): EditReview {
@@ -172,7 +172,9 @@ describe('editBlockers', () => {
     expect(editBlockers(review(record(), t, {}, { mayChange: null }), ME, copy, short)).toEqual(['offerEdit.unread']);
     expect(editBlockers(review(o, t, {}, { paused: true }), ME, copy, short)).toEqual(['offerEdit.paused']);
     expect(editBlockers(review(o, t, {}, { linkedLoanId: 3n }), ME, copy, short)).toEqual(['offerEdit.linked']);
-    expect(editBlockers(review(record({ parallelSaleOrderHash: `0x${'1'.repeat(64)}` }), t), ME, copy, short)).toEqual(['offerEdit.saleLocked']);
+    expect(editBlockers(review(o, t, {}, { offerListing: 'live' }), ME, copy, short)).toEqual(['offerEdit.saleLocked']);
+    expect(editBlockers(review(o, t, {}, { offerListing: 'ended' }), ME, copy, short)).toEqual(['offerEdit.saleEnded']);
+    expect(editBlockers(review(o, t, {}, { offerListing: 'unread' }), ME, copy, short)).toEqual(['offerEdit.saleUnread']);
   });
   it('refuses a rental offer', () => {
     expect(editBlockers(review(record({ assetType: 1 }), t), ME, copy, short)).toEqual(['offerEdit.rental']);
@@ -277,7 +279,7 @@ function transferLog(token: Hex, from: Hex, to: Hex, value: bigint): Log {
 describe('measureEdit', () => {
   const o = record();
   it('reports no change when the logs record none', () => {
-    expect(measureEdit(review(o, with_(o, { interestRateBps: 400n })), [], DIAMOND, ME, words, copy)[0]!.status).toBe('not-done');
+    expect(measureEdit(review(o, with_(o, { interestRateBps: 400n })), [], DIAMOND, ME, words, copy)[0]!.status).toBe('unknown');
   });
   it('checks the recorded figures against the review', () => {
     const t = with_(o, { interestRateBps: 400n });
@@ -298,7 +300,7 @@ describe('measureEdit', () => {
     expect(legs[1]!.label).toBe('offerEdit.legReleased:{"what":"50"}');
     // A wallet transfer is not the release: only the protocol's record counts.
     const wallet = measureEdit(review(o, t), [modifiedLog(9n, t), transferLog(TOKEN, VAULT, ME, 50n)], DIAMOND, ME, words, copy);
-    expect(wallet[1]!.status).toBe('not-done');
+    expect(wallet[1]!.status).toBe('unknown');
     const short = measureEdit(review(o, t), [modifiedLog(9n, t), outflowLog(ME, TOKEN, 20n)], DIAMOND, ME, words, copy);
     expect(short[1]!.status).toBe('unknown');
     const other = measureEdit(review(o, t), [modifiedLog(9n, t), outflowLog(ME, TOKEN, 50n, '0x00000000000000000000000000000000000000f2')], DIAMOND, ME, words, copy);
@@ -309,7 +311,7 @@ describe('measureEdit', () => {
     const own = measureEdit(review(o, t), [modifiedLog(9n, t), outflowLog(ME, TOKEN, 50n, VAULT, 9n, 19)], DIAMOND, ME, words, copy);
     expect(own[1]!.label).toBe('offerEdit.legReleased:{"what":"50"}');
     const holder = measureEdit(review(o, t), [modifiedLog(9n, t), outflowLog(ME, TOKEN, 50n, VAULT, 9n, 2)], DIAMOND, ME, words, copy);
-    expect(holder[1]!.status).toBe('not-done');
+    expect(holder[1]!.status).toBe('unknown');
   });
 });
 

@@ -44,8 +44,8 @@ library LibRateAuction {
     uint8 internal constant BID_RELEASED = 2;
     /// @notice The bid's fill became a loan; any remainder was released.
     uint8 internal constant BID_LOAN_OPENED = 3;
-    /// @notice The settle reached the bid in its turn and its loan did not
-    ///         open (AUC-063); its money may be released at once.
+    /// @notice The bid had its turn in the settle and its loan did not open
+    ///         for a reason of its own (AUC-063); its money may be released at once.
     uint8 internal constant BID_SKIPPED = 4;
 
     /// @notice What a release of a bid states as its reason.
@@ -58,7 +58,7 @@ library LibRateAuction {
     ///         behind the bids that used what was left, or the one whose
     ///         share was below the smallest loan (AUC-053, AUC-054).
     uint8 internal constant RELEASE_NOT_FILLED = 6;
-    /// @notice The settle has passed: a bid it skipped, or the collateral no
+    /// @notice The settle is over for it: a bid it skipped, or the collateral no
     ///         loan took once every filled bid has had its turn.
     uint8 internal constant RELEASE_NOT_LENT = 7;
 
@@ -76,13 +76,13 @@ library LibRateAuction {
     /// @dev What one bid's turn in a settle call came to (AUC-063a): its
     ///      loan opened; skipped, because the refusal was the bid's own (its
     ///      money, its bidder flagged, its Terms or risk standing, its own
-    ///      limits) and its turn is spent; or waiting, because the refusal is
-    ///      shared (the pair's price, the borrower, a pause, anything not
-    ///      known to be the bid's own), no turn is spent and the next call
-    ///      tries the same bid again.
+    ///      limits) and its turn is spent; or not opened now, for any other
+    ///      reason (the pair's price or risk level, the borrower, a pause,
+    ///      anything not known to be the bid's own): nothing changed, and a
+    ///      later call may name the bid again until the end time.
     uint8 internal constant SETTLE_OPENED = 1;
     uint8 internal constant SETTLE_SKIPPED = 2;
-    uint8 internal constant SETTLE_WAITING = 3;
+    uint8 internal constant SETTLE_NOT_OPENED = 3;
     /// @dev Bounded at 2 until a settled loan costs less (#3851, #4184,
     ///      re-measured on #4199): 2 loans take about 10.7M gas, 3 about
     ///      14.9M.
@@ -195,6 +195,13 @@ library LibRateAuction {
         return block.timestamp >= endAt(a);
     }
 
+    /// @notice Whether every bid the close filled has had its turn: its loan
+    ///         opened or it was skipped. Meaningful once closed, when at least
+    ///         one bid is filled.
+    function settled(LibVaipakam.RateAuction storage a) internal view returns (bool) {
+        return uint256(a.loansOpened) + a.bidsSkipped == a.loansToFill;
+    }
+
     /// @notice The closing time a bid or improvement placed now leaves: moved
     ///         to ten minutes from now when inside the last ten minutes, never
     ///         past one hour after the first closing time (AUC-039).
@@ -280,6 +287,16 @@ library LibRateAuction {
 
     function clearSettle() internal {
         bindSettle(0, 0);
+    }
+
+    /// @notice Whether an auction's loan is opening in this call. Its size was
+    ///         admitted at the open, against the smallest loan of that moment,
+    ///         so the offer value floor is not asked of it again (AUC-054).
+    function settling() internal view returns (bool bound) {
+        bytes32 ka = SETTLE_AUCTION;
+        assembly ("memory-safe") {
+            bound := iszero(iszero(tload(ka)))
+        }
     }
 
     /// @notice Whether `wallet` is a party of the auction loan opening now,

@@ -83,11 +83,10 @@ contract GovernanceRootTimelockTest is Test {
     function _handover() internal {
         ac.grantRole(LibAccessControl.DEFAULT_ADMIN_ROLE, address(timelock));
         ac.grantRole(LibAccessControl.EMERGENCY_REVOKER_ROLE, governanceSafe);
-        bytes32[6] memory tlRoles = [
+        bytes32[5] memory tlRoles = [
             LibAccessControl.ADMIN_ROLE,
             LibAccessControl.UNPAUSER_ROLE,
             LibAccessControl.KYC_ADMIN_ROLE,
-            LibAccessControl.ORACLE_ADMIN_ROLE,
             LibAccessControl.RISK_ADMIN_ROLE,
             LibAccessControl.VAULT_ADMIN_ROLE
         ];
@@ -220,6 +219,16 @@ contract GovernanceRootTimelockTest is Test {
         vm.prank(governanceSafe);
         ac.emergencyRevokeRole(LibAccessControl.PAUSER_ROLE, pauserSafe, "pauser key leaked");
         assertFalse(ac.hasRole(LibAccessControl.PAUSER_ROLE, pauserSafe));
+    }
+
+    /// Nothing to remove: the call ends quietly, with no event and no revert.
+    function test_Revoker_AnnouncesNothingWhenTheRoleWasNotHeld() public {
+        uint64 epoch = ac.roleEpoch();
+        vm.recordLogs();
+        vm.prank(governanceSafe);
+        ac.emergencyRevokeRole(LibAccessControl.KEEPER_ROLE, attacker, "x");
+        assertEq(vm.getRecordedLogs().length, 0);
+        assertEq(ac.roleEpoch(), epoch);
     }
 
     function test_Revoker_CannotRevokeRootAdmin() public {

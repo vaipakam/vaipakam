@@ -29,26 +29,27 @@ export interface OpeningStampReview {
 /**
  * @param subject            Whether the signing party binds a stamp
  *                           (`acceptorBindsStamp` / `makerBindsStamp`) and
- *                           the collateral, or null while there is nothing
+ *                           the pair, or null while there is nothing
  *                           to review yet.
  * @param collateralIlliquid The review shows the collateral as illiquid:
  *                           such a collateral stamps neither figure, so
  *                           nothing is shown or bound.
  */
 export function useOpeningStampReview(
-  subject: { binds: boolean; collateralAsset: string } | null,
+  subject: { binds: boolean; collateralAsset: string; lendingAsset: string } | null,
   collateralIlliquid: boolean,
 ): OpeningStampReview {
   const { readChain } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const shown = subject !== null && subject.binds && !collateralIlliquid;
   const asset = (subject?.collateralAsset ?? '') as `0x${string}`;
+  const lending = (subject?.lendingAsset ?? '') as `0x${string}`;
   const q = useQuery({
-    queryKey: ['openingStamp', readChain.chainId, asset.toLowerCase()],
+    queryKey: ['openingStamp', readChain.chainId, asset.toLowerCase(), lending.toLowerCase()],
     enabled: shown && Boolean(client),
     staleTime: 30_000,
     refetchInterval: idleAware(60_000),
-    queryFn: () => readOpeningStamp(client!, readChain.diamondAddress, asset),
+    queryFn: () => readOpeningStamp(client!, readChain.diamondAddress, asset, lending),
   });
   // A failed refresh counts as unknown, like the review's other live reads:
   // an older answer is not shown as the current one.

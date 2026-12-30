@@ -17,6 +17,7 @@ const titles: Record<string, string> = {
   OfferMatched: 'Order matched',
   OfferAccepted: 'Order accepted',
   LoanExtended: 'Loan renewed',
+  LoanTermsChanged: 'Loan terms changed',
   LoanCuredFromFallback: 'Loan restored from fallback',
   LoanFallbackPending: 'Fallback pending',
   LoanPartiallyLiquidated: 'Loan partially liquidated',
@@ -32,6 +33,8 @@ const titles: Record<string, string> = {
   InterestPaidFromWallet: 'Interest paid from wallet',
   BorrowerSurplusClaimed: 'Borrower surplus claimed',
   PartialCollateralWithdrawn: 'Collateral withdrawn',
+  BasketCollateralAdded: 'Collateral added',
+  BasketCollateralWithdrawn: 'Collateral withdrawn',
   CollateralSwapped: 'Collateral converted',
   SettlementLegParked: 'Settlement payment held',
   SettlementLegReleased: 'Settlement payment released',
@@ -84,7 +87,7 @@ type Event = {
   logIndex: number
   txHash: string
   args?: {
-    borrowerSide?: boolean; allowed?: boolean; holder?: string; by?: string; runner?: string; loanId?: string
+    byAgreement?: boolean; borrowerSide?: boolean; allowed?: boolean; holder?: string; by?: string; runner?: string; loanId?: string
     instruction?: number | string; lender?: string; owner?: string; lendingAsset?: string; amount?: string; rolledAmount?: string }
 }
 export type WalletPage = {
@@ -114,6 +117,7 @@ export function personalEvents(page: WalletPage, account: string, chain = networ
     )
       throw Error('Invalid event')
     let title = Object.hasOwn(titles, event.kind) ? titles[event.kind] : undefined
+    if (event.kind === 'LoanTermsChanged' && event.args?.byAgreement === false) title = 'Loan renewed'
     if (event.kind === 'StandingInstructionSkipped' || event.kind === 'StandingInstructionAttemptFailed') {
       const kind = Number(event.args?.instruction)
       title =
@@ -204,6 +208,7 @@ const headlineOrder = [
   'StandingInstructionAttemptFailed',
   'LoanRefinanced',
   'LoanExtended',
+  'LoanTermsChanged',
   'LoanPreclosedDirect',
   'LoanSaleCompleted',
   'LoanSoldToSlot',

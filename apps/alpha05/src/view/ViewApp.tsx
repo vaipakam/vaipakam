@@ -210,7 +210,7 @@ function LoansSection({ data }: { data: ViewData }) {
                     <ObligationLines row={r} deadlines={d} meta={meta} />
                     {d?.periodic && !d.periodic.enforced && <p className="tier-b">{text('positions.interestCheckpointsOff')}</p>}
                     {d && d.pauseCredit > 0n && <p className="tier-b">{format('positions.loanPauseCredit', { credit: formatSpan(Number(d.pauseCredit)) })}</p>}
-                    <p className="tier-b">{r.healthFactor > 0n ? format('positions.loanHealth', { hf: formatScaled(r.healthFactor) }) : text('positions.loanHealthNone')}</p>
+                    <p className="tier-b">{r.healthFactor !== null ? format('positions.loanHealth', { hf: formatScaled(r.healthFactor) }) : text('positions.loanHealthNone')}</p>
                   </li>
                 );
               })}

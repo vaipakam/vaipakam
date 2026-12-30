@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
@@ -29,14 +30,15 @@ type Hex = `0x${string}`;
 
 /** The store key a seller withdrawal on one loan keeps its state under. */
 export const SELLER_CLAIM_KEY_PREFIX = 'claim.seller.';
-export function sellerClaimKey(loanId: bigint): string {
-  return `${SELLER_CLAIM_KEY_PREFIX}${loanId.toString()}`;
+export function sellerClaimKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey(SELLER_CLAIM_KEY_PREFIX.slice(0, -1), scope, loanId);
 }
 
 /** Whether the withdrawal on a loan is open or in flight, so a page keeps
  *  its panel on screen until the reader closes the finish card. */
 export function useSellerClaimHeld(loanId: bigint): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = sellerClaimKey(loanId);
+  const flowScope = useFlowScope();
+  const key = sellerClaimKey(flowScope, loanId);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
@@ -70,7 +72,8 @@ export function SellerClaim({ loanId, chain, own, meta, onClose }: SellerClaimPr
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = sellerClaimKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = sellerClaimKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<SellerClaimReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);

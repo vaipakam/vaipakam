@@ -6,9 +6,10 @@
  * `initiationFeeRule.test.mjs` pins it to the app's module over a grid of
  * settings and terms, so the two cannot drift.
  *
- * Under the three settings the Diamond reports (`getLoanInitiationFee`): a
+ * Under the four settings the Diamond reports (`getLoanInitiationFee`): a
  * loan up to the first period pays the first-period rate by the day; a longer
- * one pays it plus the yearly rate by the day after the first period. A drive
+ * one pays it plus the yearly rate by the day after the first period, and never
+ * more than the yearly limit by the day. A drive
  * never assumes one rate holds for its term — it reads the settings and
  * computes the rate at that term.
  */
@@ -19,14 +20,14 @@ const YEAR_DAYS = 365n;
 
 /**
  * The settings from `getLoanInitiationFee`'s answer (a tuple in output
- * order: firstPeriodBps, firstPeriodDays, yearlyBps, then the four bounds)
+ * order: firstPeriodBps, firstPeriodDays, yearlyBps, yearlyLimitBps, then the five bounds)
  * as named bigints.
  * @param {readonly (bigint|number)[]} r
  */
 export function lifTermsOf(r) {
-  if (!Array.isArray(r) || r.length !== 7) throw new Error(`initiationFeeRule: getLoanInitiationFee answered ${String(r)}`);
-  const [firstPeriodBps, firstPeriodDays, yearlyBps] = r.map((x) => BigInt(x));
-  return { firstPeriodBps, firstPeriodDays, yearlyBps };
+  if (!Array.isArray(r) || r.length !== 9) throw new Error(`initiationFeeRule: getLoanInitiationFee answered ${String(r)}`);
+  const [firstPeriodBps, firstPeriodDays, yearlyBps, yearlyLimitBps] = r.map((x) => BigInt(x));
+  return { firstPeriodBps, firstPeriodDays, yearlyBps, yearlyLimitBps };
 }
 
 /** The rate for an agreed term of `termDays`, as `num / den` basis points. */
@@ -35,8 +36,9 @@ export function lifRateFraction(terms, termDays) {
   const r1 = BigInt(terms.firstPeriodBps);
   const n = BigInt(terms.firstPeriodDays);
   const y = BigInt(terms.yearlyBps);
-  if (t <= n) return { num: r1 * t, den: n };
-  return { num: r1 * YEAR_DAYS + y * (t - n), den: YEAR_DAYS };
+  const rate = t <= n ? { num: r1 * t, den: n } : { num: r1 * YEAR_DAYS + y * (t - n), den: YEAR_DAYS };
+  const limitNum = BigInt(terms.yearlyLimitBps) * t;
+  return rate.num * YEAR_DAYS > limitNum * rate.den ? { num: limitNum, den: YEAR_DAYS } : rate;
 }
 
 /** The fee on `amount` for `termDays`, before any discount, rounded down
@@ -66,6 +68,6 @@ export function lifRatePercentText(terms, termDays) {
 export function describeLifTerms(terms) {
   return (
     `${terms.firstPeriodBps} bps for ${terms.firstPeriodDays} days by the day, then ` +
-    `${terms.yearlyBps} bps a year by the day beyond`
+    `${terms.yearlyBps} bps a year by the day beyond, at most ${terms.yearlyLimitBps} bps a year by the day`
   );
 }

@@ -117,6 +117,18 @@ export const ACCEPT_ERROR_NAMES = [
   'SignedOfferListTimeWithoutBoth',
   'SignedOfferOpenTimeNotAfterListTime',
   'SignedOfferListNotYetOpen',
+  // Two more signed-offer codes, reported only by the signed-offer preview.
+  'SignedOfferSettingsChanged',
+  'SignedOfferPriceLimitMalformed',
+  // The total owed in the lending asset would pass the platform's limit.
+  'LendingLimitReached',
+  // An asset is no longer liquid, or not, as the maker agreed to it, or its
+  // price cannot be trusted now.
+  'AssetsNotAsAgreed',
+  // The listed loan's sale could not complete as listed.
+  'SaleCannotComplete',
+  // A wallet that would hold a side of the loan has no vault yet.
+  'PayeeHasNoVault',
 ] as const;
 
 export type AcceptErrorName = (typeof ACCEPT_ERROR_NAMES)[number];
@@ -202,6 +214,12 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   SignedOfferListTimeWithoutBoth: null,
   SignedOfferOpenTimeNotAfterListTime: null,
   SignedOfferListNotYetOpen: null,
+  SignedOfferSettingsChanged: null,
+  SignedOfferPriceLimitMalformed: null,
+  LendingLimitReached: 'lendingLimitReached',
+  AssetsNotAsAgreed: 'assetsNotAsAgreed',
+  SaleCannotComplete: 'saleCannotComplete',
+  PayeeHasNoVault: 'payeeHasNoVault',
 };
 
 /**

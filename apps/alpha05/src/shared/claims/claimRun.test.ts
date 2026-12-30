@@ -205,7 +205,7 @@ describe('claim run: measured outcome', () => {
     expect(measureClaimRun(review({ action: 'run' }), [runLog(7n, false)], DIAMOND, HOLDER_VAULT, words)[1]).toMatchObject({ status: 'unknown', reason: 'claimRun.paidNone' });
   });
   it('says a run that left no record was not done', () => {
-    expect(measureClaimRun(review({ action: 'run' }), [], DIAMOND, null, words)[0]).toMatchObject({ status: 'not-done', reason: 'claimRun.notDoneRun' });
+    expect(measureClaimRun(review({ action: 'run' }), [], DIAMOND, null, words)[0]).toMatchObject({ status: 'unknown', reason: 'claimRun.notDoneRun' });
   });
 });
 

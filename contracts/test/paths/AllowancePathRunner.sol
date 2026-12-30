@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultLienTypes} from "../../src/vault/LibVaultLienTypes.sol";
+import {TestMutatorFacet} from "../mocks/TestMutatorFacet.sol";
 import {SetupTest} from "../SetupTest.t.sol";
 import {ERC20Mock} from "../mocks/ERC20Mock.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
@@ -80,6 +82,11 @@ abstract contract AllowancePathRunner is SetupTest {
         VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultBeacon.endpointsOf(address(diamond));
         e.orderProtocol = pathTaker;
         LibTestVaultBeacon.setEndpoints(address(diamond), e);
+        // A grant draws on a lien (VLT-061), never on the free balance: the
+        // whole holding is loan 7's pledge, so nothing here is free.
+        TestMutatorFacet(address(diamond)).setLoanCollateralLienRaw(
+            7, pathOwner, address(pathToken), 0, funded, LibVaipakam.AssetType.ERC20
+        );
     }
 
     // ─── The runner ──────────────────────────────────────────────────────
@@ -113,13 +120,13 @@ abstract contract AllowancePathRunner is SetupTest {
     // ─── State reader and balance helper ─────────────────────────────────
 
     function _state() internal view returns (uint8) {
-        (, address spender,,,) = VaipakamVaultImplementation(pathVault).openGrant();
+        (, address spender,,,,) = VaipakamVaultImplementation(pathVault).openGrant();
         if (spender != address(0)) return OPEN;
         return closedOnce ? CLOSED : NONE;
     }
 
     function _snapshot() internal view returns (uint256[5] memory f) {
-        (,,, uint256 amount,) = VaipakamVaultImplementation(pathVault).openGrant();
+        (,,, uint256 amount,,) = VaipakamVaultImplementation(pathVault).openGrant();
         f[0] = pathToken.balanceOf(pathVault);
         f[1] = pathToken.balanceOf(pathTaker);
         f[2] = pathToken.allowance(pathVault, pathTaker);
@@ -138,6 +145,7 @@ abstract contract AllowancePathRunner is SetupTest {
             amount: grant,
             spender: pathTaker,
             class_: VaultOutflowTypes.GrantClass.OrderTaker,
+            lienClass: LibVaultLienTypes.COLLATERAL,
             ref: 7
         });
         LibTestGuard.hold(address(diamond));

@@ -44,7 +44,7 @@ export async function run() {
     expectEq('A4.2', 'under a full-term-interest offer an early exit pays the FULL term\'s interest',
       paid, payoff, 'no early-exit interest saving — a payoff quote must say so');
     const preInterest = payoff - closed.principal;
-    const preCut = (preInterest * BigInt(closed.treasuryFeeBpsAtInit)) / 10_000n;
+    const preCut = (preInterest * BigInt(closed.treasuryFeeBps)) / 10_000n;
     expectLedger('A4.2b', 'the preclose moves exactly: the payoff from the borrower\'s wallet, principal + the interest net of the treasury\'s stamped share to the lender\'s vault, that share to the treasury',
       before, after, {
         'lending.borrowerEOA': -payoff,
@@ -94,7 +94,7 @@ export async function run() {
     // interest only.
     const partAt = BigInt((await pub.getBlock({ blockNumber: receipt.blockNumber })).timestamp);
     const partInterest = perSecondInterest(opened.principal, opened.interestRateBps, partAt - BigInt(opened.startTime));
-    const partCut = (partInterest * BigInt(opened.treasuryFeeBpsAtInit)) / 10_000n;
+    const partCut = (partInterest * BigInt(opened.treasuryFeeBps)) / 10_000n;
     expectLedger('A4.5b', 'the partial repayment moves exactly: accrued interest + the principal reduction from the borrower, to the lender\'s vault, the treasury\'s fee on the interest only',
       before, after, {
         'lending.borrowerEOA': -(part + partInterest),
@@ -120,7 +120,7 @@ export async function run() {
     // quote from the borrower's wallet, the remaining principal + interest
     // less the treasury's fee on that interest into the lender's vault.
     const finalInterest = remaining - mid.principal;
-    const finalCut = (finalInterest * BigInt(mid.treasuryFeeBpsAtInit)) / 10_000n;
+    const finalCut = (finalInterest * BigInt(mid.treasuryFeeBps)) / 10_000n;
     const finalPos = await positionOf(loanId);
     const beforeFinal = await snapshot(tokens, holders);
     const finalReceipt = await tx(borrower, { address: DIAMOND, abi: ABIS.repay, functionName: 'repayLoan', args: [loanId] }, 'repayLoan');

@@ -254,10 +254,71 @@
   },
   {
     "type": "function",
+    "name": "getLending",
+    "inputs": [
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct CollateralConcentrationFacet.Lending",
+        "components": [
+          {
+            "name": "owed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "depthTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "limitX100",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "limitValue",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "limitAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "roomAmount",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "priced",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getOpeningStamp",
     "inputs": [
       {
         "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
         "type": "address",
         "internalType": "address"
       }
@@ -348,41 +409,73 @@
   },
   {
     "type": "function",
-    "name": "newLoanInitLtvCapBps",
+    "name": "newLoanFigures",
     "inputs": [
       {
         "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
         "type": "address",
         "internalType": "address"
       }
     ],
     "outputs": [
       {
-        "name": "capBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "tier",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "level",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "loweredCapBinds",
-        "type": "bool",
-        "internalType": "bool"
+        "name": "f",
+        "type": "tuple",
+        "internalType": "struct LibLoanFigures.Figures",
+        "components": [
+          {
+            "name": "capBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "lineBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "healthFloor",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "tier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "figureTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "lendingTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "level",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "loweredCapBinds",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
       }
     ],
     "stateMutability": "view"
   },
   {
     "type": "function",
-    "name": "openingCap",
+    "name": "openingFigures",
     "inputs": [
       {
         "name": "loanId",
@@ -392,24 +485,51 @@
     ],
     "outputs": [
       {
-        "name": "capBps",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "tier",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "level",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "loweredCapBinds",
-        "type": "bool",
-        "internalType": "bool"
+        "name": "f",
+        "type": "tuple",
+        "internalType": "struct LibLoanFigures.Figures",
+        "components": [
+          {
+            "name": "capBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "lineBps",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "healthFloor",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "tier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "figureTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "lendingTier",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "level",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "loweredCapBinds",
+            "type": "bool",
+            "internalType": "bool"
+          }
+        ]
       }
     ],
     "stateMutability": "view"
@@ -443,6 +563,11 @@
         "internalType": "address"
       },
       {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
         "name": "assetType",
         "type": "uint8",
         "internalType": "enum LibVaipakam.AssetType"
@@ -463,6 +588,40 @@
         "name": "",
         "type": "bool",
         "internalType": "bool"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewLendingRoom",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "principal",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "admitted",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "roomAmount",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -568,19 +727,32 @@
         "internalType": "uint256"
       },
       {
-        "name": "collateralAmount",
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "requireLendingRoom",
+    "inputs": [
+      {
+        "name": "offerId",
         "type": "uint256",
         "internalType": "uint256"
       },
       {
-        "name": "minLine",
-        "type": "uint16",
-        "internalType": "uint16"
+        "name": "lendingAsset",
+        "type": "address",
+        "internalType": "address"
       },
       {
-        "name": "maxDiscount",
-        "type": "uint16",
-        "internalType": "uint16"
+        "name": "principal",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],
@@ -592,6 +764,11 @@
     "inputs": [
       {
         "name": "collateralAsset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lendingAsset",
         "type": "address",
         "internalType": "address"
       },

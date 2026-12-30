@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "./LibFeeLevels.sol";
 import {SignatureChecker} from
     "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
@@ -95,7 +96,7 @@ library LibSignedOffer {
         // so the post-create setter (`ProfileFacet.setOfferCreatorFullTariff`)
         // never has a moment to run. The same three fields the setter writes.
         // `creatorMaxCStar` bounds the WHOLE order; a slice takes its pro-rata
-        // share ({makerFullFor}).
+        // share ({makerSignedFor}).
         bool creatorFull;
         uint256 creatorMaxCStar;
         bool creatorAllowFullDowngrade;
@@ -171,6 +172,26 @@ library LibSignedOffer {
         // taker rule is refused, and with a list time it must be after it. A
         // time at or after `expiresAt` never arrives.
         uint64 openToAllAt;
+        // #3358 — the maker's price-move limit, as a posted offer's guard has
+        // it (`LibOfferPriceGuard`): the most the rate between the collateral
+        // and the lent asset may move, in basis points (0 = no limit), and
+        // the two prices it is measured from, which are the ones the maker saw
+        // when it signed. A signed offer reaches the chain only at its fill,
+        // so prices read then would measure nothing. All three or none; both
+        // assets ERC-20.
+        uint16 maxPriceMoveBps;
+        uint256 refCollateralPrice1e18;
+        uint256 refPrincipalPrice1e18;
+        // VLT-752 — the version of the maker's settings it was shown when it
+        // signed (0 for a vault that was never loosened). A fill is refused
+        // once anything that loosens the maker's vault has applied since.
+        uint64 settingsVersion;
+        // Whether the maker agrees to a lent asset, and to a collateral, that
+        // is not liquid (its price or its market does not carry a loan). A
+        // fill is refused unless each asset's standing then is the one signed
+        // here, both ways ({LibOpeningAssets}).
+        bool lendingAssetIlliquid;
+        bool collateralAssetIlliquid;
     }
 
     /// @dev keccak256 of the canonical type string. The string MUST list the
@@ -233,7 +254,13 @@ library LibSignedOffer {
         "uint64 dueBy,"
         "bytes32 takerRoot,"
         "uint64 listOpenAt,"
-        "uint64 openToAllAt"
+        "uint64 openToAllAt,"
+        "uint16 maxPriceMoveBps,"
+        "uint256 refCollateralPrice1e18,"
+        "uint256 refPrincipalPrice1e18,"
+        "uint64 settingsVersion,"
+        "bool lendingAssetIlliquid,"
+        "bool collateralAssetIlliquid"
         ")"
     );
 
@@ -304,7 +331,13 @@ library LibSignedOffer {
         "uint64 dueBy,"
         "bytes32 takerRoot,"
         "uint64 listOpenAt,"
-        "uint64 openToAllAt"
+        "uint64 openToAllAt,"
+        "uint16 maxPriceMoveBps,"
+        "uint256 refCollateralPrice1e18,"
+        "uint256 refPrincipalPrice1e18,"
+        "uint64 settingsVersion,"
+        "bool lendingAssetIlliquid,"
+        "bool collateralAssetIlliquid"
         ")"
     );
 
@@ -349,7 +382,9 @@ library LibSignedOffer {
         "uint256 nonce,uint256 deadline,uint8 setKind,uint256 setLow,uint256 setHigh,"
         "bytes32 setRoot,uint32 setListCount,bytes32 setListHash,bytes32 exclusionsHash,"
         "uint16 loans,uint64 startTime,uint8 linkKind,int16 linkMarginBps,"
-        "bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt)"
+        "bool rateFarFromAverageAcknowledged,uint16 minLiquidationLtvBps,uint16 maxLiqDiscountBps,uint64 dueBy,bytes32 takerRoot,uint64 listOpenAt,uint64 openToAllAt,"
+        "uint16 maxPriceMoveBps,uint256 refCollateralPrice1e18,uint256 refPrincipalPrice1e18,uint64 settingsVersion,"
+        "bool lendingAssetIlliquid,bool collateralAssetIlliquid)"
         "TokenPermissions(address token,uint256 amount)";
 
     bytes32 private constant EIP712_DOMAIN_TYPEHASH = keccak256(
@@ -361,11 +396,44 @@ library LibSignedOffer {
     ///         `ProfileFacet.setOfferCreatorFullTariff` requires of a standing offer.
     error SignedOfferFullNeedsMaxCStar();
 
-    /// @notice #1949 — the maker's Full opt-in as the materialize entries take it.
-    struct MakerFull {
+    /// @notice What the maker signed beside the offer's own terms, as the
+    ///         materialize entries take it: its Full opt-in (#1949) and its
+    ///         {MakerLimits}.
+    struct MakerSigned {
         bool full;
         uint256 maxCStar;
         bool allowDowngrade;
+        MakerLimits limits;
+    }
+
+    /// @notice What must still hold at the fill for the maker's signature to
+    ///         count: its settings' version (VLT-752), its price-move limit
+    ///         (#3358, `maxPriceMoveBps` 0 = none) and the standing of each
+    ///         asset it agreed to ({LibOpeningAssets}). See {SignedOffer}.
+    struct MakerLimits {
+        uint64 settingsVersion;
+        uint16 maxPriceMoveBps;
+        uint256 refCollateralPrice1e18;
+        uint256 refPrincipalPrice1e18;
+        LibVaipakam.LiquidityStatus lendingAgreed;
+        LibVaipakam.LiquidityStatus collateralAgreed;
+    }
+
+    /// @notice The standing a signed "not liquid" flag states.
+    function standing(bool illiquid) internal pure returns (LibVaipakam.LiquidityStatus) {
+        return illiquid ? LibVaipakam.LiquidityStatus.Illiquid : LibVaipakam.LiquidityStatus.Liquid;
+    }
+
+    /// @notice {MakerLimits} of `o`.
+    function limitsOf(SignedOffer memory o) internal pure returns (MakerLimits memory) {
+        return MakerLimits(
+            o.settingsVersion,
+            o.maxPriceMoveBps,
+            o.refCollateralPrice1e18,
+            o.refPrincipalPrice1e18,
+            standing(o.lendingAssetIlliquid),
+            standing(o.collateralAssetIlliquid)
+        );
     }
 
     /// @notice #1949 — whether `o`'s maker Full opt-in carries a ceiling. A Full
@@ -491,12 +559,12 @@ library LibSignedOffer {
     ///         `orderHash`) taken by `taker` with the co-signer's `auth`, in
     ///         this order: a Full opt-in without a ceiling, the signature's
     ///         deadline (0 = none set), the order's expiry (0 = good till
-    ///         cancelled), the signer's cancelled nonce, the signer's cancel
-    ///         floor, either protocol fee above the maker's cap, a taker the
+    ///         cancelled), the signer's cancelled nonce, an order already taken
+    ///         whole or cancelled, the signer's cancel floor, either protocol fee above the maker's cap, a taker the
     ///         offer does not allow, then a missing, expired or wrong
     ///         co-signature. How much of the order is left is each route's own
-    ///         check: the direct fill takes the whole order ({vetFailure}), a
-    ///         match a slice.
+    ///         check: the direct fill needs an order nothing was matched of
+    ///         ({vetFailure}), a match a slice that fits.
     function fillFailure(
         SignedOffer calldata o,
         bytes32 orderHash,
@@ -516,8 +584,11 @@ library LibSignedOffer {
         if (LibVaipakam.offerExpiryPassed(o.expiresAt)) return VetFailure.Expired;
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (s.signedOfferNonceUsed[o.signer][o.nonce]) return VetFailure.NonceInvalidated;
+        // Asked here, once, for every route: an order taken whole or cancelled
+        // takes no further fill, whatever its fill ledger reads.
+        if (s.signedOfferEnded[orderHash]) return VetFailure.Consumed;
         if (o.nonce < s.signedOfferNonceFloor[o.signer]) return VetFailure.BelowCancelFloor;
-        if (LibVaipakam.cfgTreasuryFeeBps() > o.maxTreasuryFeeBps) return VetFailure.TreasuryFeeAboveCap;
+        if (LibFeeLevels.interestShareBps() > o.maxTreasuryFeeBps) return VetFailure.TreasuryFeeAboveCap;
         // #3649 — the rate for the term the loan opens with: the order's own,
         // or on a due-by request the whole days left at this fill (#4734).
         if (LibInitiationFee.rateBpsUp(termAtFill(o)) > o.maxLoanInitiationFeeBps) {
@@ -638,15 +709,41 @@ library LibSignedOffer {
         return keccak256(bytes.concat(keccak256(abi.encode(taker))));
     }
 
-    /// @notice The direct (whole-order) fill's refusal: {fillFailure} for the
-    ///         order's whole ceiling, then an order hash already filled or
-    ///         cancelled.
+    /// @notice The principal a direct fill of `o` opens: a lender's ERC-20
+    ///         order lends its whole ceiling, every other order its stated
+    ///         amount, which for a borrower's range is the smallest it asked
+    ///         for (the accept's own rule, `OfferAcceptFacet`). The one figure
+    ///         for the fill ledger, the co-signature and `SignedOfferFilled`.
+    function directFillAmount(SignedOffer calldata o) internal pure returns (uint256) {
+        return LibVaipakam.AssetType(o.assetType) == LibVaipakam.AssetType.ERC20
+            && LibVaipakam.OfferType(o.offerType) == LibVaipakam.OfferType.Lender ? ceilingOf(o) : o.amount;
+    }
+
+    /// @notice Book a direct fill of `o` before any value moves: the ledger
+    ///         takes the principal the loan opens with, and the order ends,
+    ///         also where the order asked for more.
+    /// @return amount The principal booked.
+    function bookDirectFill(SignedOffer calldata o, bytes32 orderHash) internal returns (uint256 amount) {
+        amount = directFillAmount(o);
+        LibVaipakam.storageSlot().signedOfferFilled[orderHash] = amount;
+        end(orderHash);
+    }
+
+    /// @notice End the order: no route fills it again ({fillFailure}). A cancel
+    ///         does only this, so the fill ledger keeps what was really lent.
+    function end(bytes32 orderHash) internal {
+        LibVaipakam.storageSlot().signedOfferEnded[orderHash] = true;
+    }
+
+    /// @notice The direct fill's refusal: {fillFailure} for the principal it
+    ///         opens, then an order already matched in part, since a direct
+    ///         fill is of the whole order only.
     function vetFailure(SignedOffer calldata o, bytes32 orderHash, address taker, FillAuth calldata auth)
         internal
         view
         returns (VetFailure f)
     {
-        f = fillFailure(o, orderHash, taker, ceilingOf(o), auth, false);
+        f = fillFailure(o, orderHash, taker, directFillAmount(o), auth, false);
         if (f == VetFailure.None && LibVaipakam.storageSlot().signedOfferFilled[orderHash] != 0) {
             f = VetFailure.Consumed;
         }
@@ -677,7 +774,7 @@ library LibSignedOffer {
             revert SignedOfferBelowCancelFloor(o.nonce, LibVaipakam.storageSlot().signedOfferNonceFloor[o.signer]);
         }
         if (f == VetFailure.TreasuryFeeAboveCap) {
-            revert SignedOfferTreasuryFeeAboveCap(LibVaipakam.cfgTreasuryFeeBps(), o.maxTreasuryFeeBps);
+            revert SignedOfferTreasuryFeeAboveCap(LibFeeLevels.interestShareBps(), o.maxTreasuryFeeBps);
         }
         if (f == VetFailure.LoanInitiationFeeAboveCap) {
             revert SignedOfferLoanInitiationFeeAboveCap(LibInitiationFee.rateBpsUp(termAtFill(o)), o.maxLoanInitiationFeeBps);
@@ -751,7 +848,9 @@ library LibSignedOffer {
         return amountMax == 0 ? amount : amountMax;
     }
 
-    /// @notice #1949 — the maker Full intent for the part of `o` a fill materializes:
+    /// @notice What the maker signed for the part of `o` a fill materializes:
+    ///         its {MakerLimits} whole, and its Full opt-in for the part.
+    ///         #1949 — the maker Full intent for the part of `o` a fill materializes:
     ///         the principal from `filledBefore` to `filledBefore + fillAmount`. The
     ///         slice's ceiling is the DIFFERENCE of the cumulative pro-rata ceiling
     ///         `cum(P) = ceil(creatorMaxCStar * P / ceiling)` at its two ends — the
@@ -769,11 +868,12 @@ library LibSignedOffer {
     ///         non-Full order carries zeros. Each `cum` is a full-width `mulDiv`: the
     ///         ceiling is signer-chosen, and a plain product would overflow on a large
     ///         one and refuse every slice fill.
-    function makerFullFor(SignedOffer memory o, uint256 filledBefore, uint256 fillAmount)
+    function makerSignedFor(SignedOffer memory o, uint256 filledBefore, uint256 fillAmount)
         internal
         pure
-        returns (MakerFull memory f)
+        returns (MakerSigned memory f)
     {
+        f.limits = limitsOf(o);
         if (!o.creatorFull) return f;
         uint256 whole = ceiling(o.amount, o.amountMax, o.setKind, o.loans);
         f.full = true;
@@ -811,8 +911,8 @@ library LibSignedOffer {
 
     /// @notice The EIP-712 struct hash of a `SignedOffer` (the `hashStruct`,
     ///         NOT the full digest — see {digest}).
-    /// @dev    The encode is split into FOUR `abi.encode` chunks of ≤10
-    ///         values joined with `bytes.concat`, rather than one 32-argument
+    /// @dev    The encode is split into `abi.encode` chunks of ≤10
+    ///         values joined with `bytes.concat`, rather than one wide
     ///         `abi.encode`. This library function INLINES into every consumer
     ///         (internal lib funcs always inline), so a wide single `abi.encode`
     ///         pushes the consumer over viaIR's whole-unit stack ceiling
@@ -820,8 +920,8 @@ library LibSignedOffer {
     ///         inlined it — see `reference_viair_stack_too_deep_lever`). EVERY
     ///         `SignedOffer` field is a STATIC EIP-712 type (uint/address/bool/
     ///         bytes32), so `abi.encode` is plain 32-byte-word concatenation and
-    ///         the three chunks concatenated are byte-identical to the single
-    ///         37-arg encode. Keep chunk widths ≤10 if fields are added.
+    ///         the chunks concatenated are byte-identical to the single
+    ///         wide encode. Keep chunk widths ≤10 if fields are added.
     function hashStruct(SignedOffer memory o) internal pure returns (bytes32) {
         return keccak256(
             bytes.concat(
@@ -884,15 +984,19 @@ library LibSignedOffer {
                 ),
                 abi.encode(
                     o.linkKind, o.linkMarginBps, o.rateFarFromAverageAcknowledged, o.minLiquidationLtvBps, o.maxLiqDiscountBps, o.dueBy, o.takerRoot,
-                    o.listOpenAt, o.openToAllAt
+                    o.listOpenAt
+                ),
+                abi.encode(
+                    o.openToAllAt, o.maxPriceMoveBps, o.refCollateralPrice1e18, o.refPrincipalPrice1e18, o.settingsVersion,
+                    o.lendingAssetIlliquid, o.collateralAssetIlliquid
                 )
             )
         );
     }
 
     /// @notice The full EIP-712 digest a signer signs (`\x19\x01` ‖
-    ///         domainSeparator ‖ hashStruct). This is also the **order hash**
-    ///         the v0.5 remaining-amount / replay ledger is keyed by.
+    ///         domainSeparator ‖ hashStruct). NOT the order hash: the
+    ///         fill records are keyed by {hashStruct}.
     function digest(SignedOffer memory o) internal view returns (bytes32) {
         return keccak256(
             abi.encodePacked("\x19\x01", domainSeparator(), hashStruct(o))
@@ -1020,10 +1124,9 @@ library LibSignedOffer {
     ///         match fills. The principal collapses to `fillAmount`
     ///         (single-value, so the materialized slice is fully consumed by
     ///         one match — no dangling on-chain remainder); the collateral
-    ///         scales **pro-rata, rounded UP**; the rate band is kept so the
+    ///         scales **pro-rata, rounded DOWN on the running total**; the rate band is kept so the
     ///         match midpoint with the counterparty still resolves.
-    /// @dev    Rounding-up is the conservative choice, but correctness does NOT
-    ///         depend on the precise slice collateral: `LibOfferMatch.previewMatch`
+    /// @dev    Correctness does NOT depend on the precise slice collateral: `LibOfferMatch.previewMatch`
     ///         independently computes the real required collateral and enforces
     ///         `CollateralBelowRequired` + the synthetic HF / LtvAboveTier gates,
     ///         so a too-low slice collateral reverts the match — it can never

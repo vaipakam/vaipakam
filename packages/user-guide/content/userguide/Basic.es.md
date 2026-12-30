@@ -151,25 +151,6 @@ prestatario en el momento de aceptar: el colateral debe valer al
 menos 1.5× el préstamo. (Ese número se llama **Health Factor 1.5**.)
 Si el colateral del prestatario no alcanza, el préstamo no se inicia.
 
-<a id="offer-book.borrower-offers"></a>
-
-### Ofertas de prestatarios
-
-Publicaciones de prestatarios que ya bloquearon su colateral y están
-esperando a alguien que financie el préstamo.
-
-Un prestamista que acepta una de estas financia el préstamo: el
-activo del prestamista va al prestatario, el prestamista se convierte
-en el prestamista-de-registro, y gana intereses a la tasa de la
-oferta durante toda la duración. Una pequeña porción (`{liveValue:treasuryFeeBps}`%) de los
-intereses va a la tesorería del protocolo en el momento de la
-liquidación.
-Esa tasa queda fijada al crear el préstamo, así que un cambio posterior
-de la comisión del protocolo deja un préstamo ya abierto con la tasa con
-la que empezó.
-
----
-
 <a id="chapter.create-offer"></a>
 
 ## Crear oferta
@@ -345,52 +326,6 @@ al mismo tiempo —ambas aparecen en la misma lista. Las dos pestañas
 específicas por rol describen lo que cada tipo de reclamación
 devuelve.
 
-<a id="claim-center.claims:lender"></a>
-
-#### Si eres el prestamista
-
-Tu reclamación de prestamista devuelve el principal del préstamo más
-los intereses acumulados, menos el recorte de tesorería sobre la
-porción de intereses. Ese recorte es el porcentaje fijado al crear tu
-préstamo — un cambio posterior de la comisión del protocolo no lo
-modifica. Los préstamos creados a la tasa actual llevan un recorte de
-`{liveValue:treasuryFeeBps}`%. Pasa a ser reclamable apenas el préstamo se liquida —
-repagado, en default o liquidado. La reclamación consume tu NFT de
-posición de prestamista de forma atómica —una vez que se ejecuta,
-ese lado del préstamo queda completamente cerrado.
-
-<a id="claim-center.claims:borrower"></a>
-
-#### Si eres el prestatario
-
-Si repagaste el préstamo en su totalidad, tu reclamación de
-prestatario devuelve el colateral que bloqueaste al inicio. En
-default o liquidación, compruébalo igualmente. Sólo se toma el
-valor que exigen la deuda y los costes de cerrarla, y todo lo que
-exceda queda registrado como tuyo. Su forma depende de cómo
-terminó el préstamo: si el colateral se vendió por un exchange,
-lo que sobra te llega en el activo del propio préstamo. Si en
-cambio se entregó, lo que te espera es el colateral mismo. Varias cosas lo entregan, termine como termine el préstamo: un
-liquidador que lo toma directamente con descuento, un cierre casado
-dentro del protocolo contra una posición opuesta en lugar de vendido, o una venta que no pudo hacerse — ahí te llega el colateral salvo que el prestamista aporte una
-cotización que funcione al reclamar — entonces cobras en el activo del
-propio préstamo; la mayoría no aporta ninguna. Una liquidación ordinaria y
-un default buscan ese casamiento interno antes de ir a un exchange,
-así que ninguno de esos dos acaba siempre igual: lee la reclamación en
-vez de deducirlo de cómo cerró. La toma con descuento es la excepción,
-y es previsible al revés: nunca vende, así que siempre te deja el
-colateral. A menudo —en un
-default sobre colateral que no podemos valorar— se va la canasta
-entera y no queda nada, y en esa vía es la regla, no un resultado desafortunado.
-Reclamar consume tu NFT de posición de prestatario.
-Lo contrario no se sigue: un NFT que sigue ahí tras una
-liquidación no es prueba de que algo te espere. Si no quedó nada,
-no hay nada que recoger, el intento se rechaza y el NFT puede
-quedarse igualmente. Lee lo que dice la
-reclamación en vez de tomar el NFT como una promesa.
-
----
-
 <a id="chapter.activity"></a>
 
 ## Actividad
@@ -506,31 +441,6 @@ ahora. Nada de esto cambia una vez que el préstamo está abierto. (Si
 hacen falta términos distintos, refinancia —la app crea un préstamo
 nuevo y paga éste en la misma transacción.)
 
-<a id="loan-details.collateral-risk:lender"></a>
-
-#### Si eres el prestamista
-
-Este es el colateral del prestatario —tu protección. Mientras HF se
-mantenga por encima de 1, estás bien cubierto. Cuando HF baja, tu
-protección se adelgaza; si cruza 1, cualquiera (tú incluido) puede
-disparar la liquidación, y el swap en DEX convierte el colateral a
-tu activo principal para repagarte. Sobre colateral ilíquido, el
-default transfiere el colateral entero a ti —te quedas con lo que
-valga.
-
-<a id="loan-details.collateral-risk:borrower"></a>
-
-#### Si eres el prestatario
-
-Este es tu colateral bloqueado. Mantén HF cómodamente por encima de
-1 —cuando se acerca, estás en riesgo de liquidación. Normalmente
-puedes subir HF de nuevo añadiendo más colateral o repagando parte
-del préstamo. Si HF cruza 1, cualquiera puede disparar la
-liquidación, y el swap en DEX venderá tu colateral a precios
-mermados por slippage para repagar al prestamista. Sobre colateral
-ilíquido, el default transfiere todo tu colateral al prestamista sin
-reclamación residual a tu favor.
-
 <a id="loan-details.parties"></a>
 
 ### Partes
@@ -625,12 +535,6 @@ optar a un aviso **antes** de que cualquiera pueda liquidarte. Un
 pequeño servicio off-chain vigila tus préstamos cada cinco minutos y
 te envía un ping en el momento en que la puntuación cruza una banda
 de peligro. No hay coste de gas; nada ocurre on-chain.
-
-<a id="alerts-inbox"></a>
-
-### La bandeja de Alertas
-
-La página Alertas muestra los avisos que el índice del protocolo guarda para tu wallet en la red en la que estás, los más recientes primero. Es gratis y no hay que darse de alta en nada. Se escribe un aviso cuando un préstamo empieza, se devuelve en parte o del todo, entra en impago o se liquida, se acerca a su vencimiento, entra en su periodo de gracia o sale de él, o su salud baja de 1,5, 1,2 o 1,05, y cuando una entrada de recompensa se acerca a su plazo de reclamación o lo pasa. Cada aviso abre el préstamo, cuya página lo lee de la cadena, o Claims para una recompensa. La campana junto a tu wallet, arriba, cuenta los avisos llegados desde la última vez que abriste la página en este navegador. Si el índice no se puede leer, la página lo dice en lugar de mostrar una bandeja vacía. Telegram, push, los avisos de salud y los recordatorios de pago se configuran justo debajo de la bandeja. Cada alerta describe cómo estaban las cosas cuando se escribió; abra el préstamo para ver cómo está ahora.
 
 <a id="activity-history"></a>
 
@@ -1043,12 +947,6 @@ cada importe antes de cobrar.
 
 En una red de prueba, Home ofrece tokens y NFT de prueba para que puedas probar a pedir prestado, prestar y alquilar sin dinero real. No tienen valor y los acuñan contratos de tokens de prueba, no el protocolo. Algunos tokens de prueba tienen un precio de prueba, así que los préstamos en ellos tienen factor de salud; otros no lo tienen, así que un impago entrega la propia garantía. Los NFT de prueba se pueden alquilar. Cada acuñación muestra primero un recibo y el resultado se comprueba después en la cadena.
 
-<a id="home-fee-discount"></a>
-
-### Home: descuento en comisiones
-
-El descuento en comisiones es un único ajuste por red para toda tu wallet. Mientras está desactivado, tus comisiones no tienen descuento, tengas el VPFI que tengas. Mientras está activado, se reduce la comisión que pagas al pedir prestado y también la comisión sobre los intereses que ganas como prestamista, según tu nivel de descuento VPFI en el momento de cobrarse cada comisión; en el nivel 0 no hay descuento. En algunas redes el descuento del prestamista se paga en VPFI desde tu vault, y el recibo te dice cuál aplica antes de confirmar. Activarlo requiere haber aceptado los Términos vigentes; desactivarlo, nunca. Mientras el protocolo está en pausa no se puede cambiar en ningún sentido. Un préstamo en un activo prestado ilíquido sigue pagando la comisión completa, y ningún descuento supera nunca la mitad de la comisión. En un préstamo que prestas, nunca supera tu descuento del momento en que tomaste esa posición de prestamista, así que el VPFI que añadas después no lo aumenta en ese préstamo.
-
 <a id="home-rewards"></a>
 
 ### Home: Recompensas
@@ -1105,12 +1003,6 @@ Antes de que se abra tu wallet, la revisión muestra cada cifra: lo que recibes,
 
 Abrir un préstamo cuesta una pequeña parte de la cantidad, cobrada una vez, en el token que pides prestado, y descontada de lo que recibes; la revisión muestra la tasa vigente. Debes intereses sobre la cantidad completa. Tu nivel de descuento reduce la comisión cuando el descuento de comisiones está activado y el token prestado es líquido. No se toma ni se retiene VPFI por esta comisión, y no se reembolsa nada después. Nada de la comisión vuelve a ti: una parte de ella va solo a alguien ajeno al préstamo que envía un emparejamiento.
 
-<a id="borrow-risks"></a>
-
-### Borrow: Riesgos
-
-Un préstamo puede costarte tu garantía. Si no has devuelto al final del periodo de gracia, el préstamo entra en impago y el prestamista cobra de tu garantía: vendida para él donde el protocolo puede, entregada tal cual donde no. Con garantía líquida, si su valor cae hasta que el factor de salud baja de 1, cualquiera puede liquidar el préstamo y pierdes garantía. Con intereses de plazo completo debes los intereses de todo el plazo aunque devuelvas antes. Con un calendario de intereses, un periodo impagado se cubre vendiendo parte de tu garantía. Tu garantía queda bloqueada hasta que el préstamo se devuelva o se liquide.
-
 <a id="borrow-request-terms"></a>
 
 ### Borrow: Las condiciones de la solicitud
@@ -1122,12 +1014,6 @@ Un prestamista toma el importe completo, o nadie lo toma. Cada cifra se lee exac
 ### Borrow: Revisar y publicar una solicitud
 
 Si una oferta abierta de un prestamista ya encaja con tu solicitud, la app te la muestra primero: acéptala ahora, en sus propias condiciones y dentro de cada límite que fijaste, o publica tu solicitud de todos modos. Antes de que se abra tu wallet, la app pide al protocolo que pruebe tu solicitud como simulación, así que la revisión muestra la respuesta del propio protocolo. Indica lo que bloqueas ahora, el importe, la tasa y el plazo, lo que recibirías y cómo se fija la comisión (la tasa de comisión vigente cuando un prestamista la acepte, menos tu nivel de descuento de comisiones en ese momento; la cifra mostrada usa la tasa de hoy), lo que deberías, cada condición del préstamo, cuándo vence la solicitud, la relación préstamo-valor y si hace falta una aprobación. Marcas una casilla para aceptar las Divulgaciones de riesgos y los Términos. Tu wallet aprueba exactamente la garantía si hace falta, la app vuelve a probar la solicitud y solo entonces la publica. Si se detiene tras una aprobación, la app pide restablecerla y dice si lo logró. Después, la app comprueba en la cadena la solicitud registrada y la garantía bloqueada.
-
-<a id="borrow-nft-collateral"></a>
-
-### Borrow: un NFT como garantía
-
-Una solicitud puede bloquear un NFT en lugar de un token. Elige la colección como lo que bloqueas (las colecciones de prueba están marcadas como NFT, o pega una dirección); si una dirección es un token o una colección de NFT se lee de su contrato. Luego escribe el número del NFT, su id de token, que muestra tu billetera o la página de la colección; el formulario dice al momento si tu billetera lo tiene. El protocolo valora un NFT en cero, sea cual sea su precio en otro lugar: un préstamo con él no tiene relación préstamo-valor ni liquidación por precio, y si no pagas antes del fin del periodo de gracia, el prestamista recibe el propio NFT. Al publicar, tu billetera aprueba al protocolo solo para ese NFT, nunca para el resto de tu colección, y moverlo a tu bóveda borra esa aprobación por sí solo; si la solicitud se detiene tras la aprobación, la app pide restablecerla y dice si ocurrió. Los NFT que vienen en cantidades (colecciones multitoken) funcionan igual, con una cantidad: escribe el número del token y cuántos bloquear, y el formulario dice cuántos tiene tu billetera. Una colección así no puede aprobar un solo token, solo todos los tuyos en ella, así que publicar concede esa aprobación solo para esta solicitud y la retira con un paso más de la billetera después, se haya completado la solicitud o no; una aprobación que ya habías dado se deja como la dejaste. Aceptar la oferta de un prestamista que pide un NFT todavía se hace en la app actual por ahora.
 
 <a id="borrow-request-fill"></a>
 
@@ -1170,12 +1056,6 @@ Antes de que se abra su billetera, la revisión muestra cada cifra: lo que sale 
 ### Lend: La comisión y la parte del protocolo
 
 La comisión de apertura es del prestatario: una pequeña parte del importe, cobrada una vez en el activo prestado y descontada de lo que recibe el prestatario. Usted presta el importe completo, y el prestatario lo debe íntegro con intereses. Nada de esa comisión vuelve a usted, aunque envíe usted mismo la aceptación: una parte de ella va solo a alguien ajeno al préstamo que envía un emparejamiento. Si el prestatario eligió la tarifa de comisión Full y se aplica al abrirse el préstamo, la comisión es menor. Cuando se pagan intereses, el protocolo se queda con su parte, a la tasa vigente al abrirse el préstamo; su nivel de descuento de comisiones puede reducir esa parte mientras su ajuste de descuento esté activado. La revisión muestra la tasa de hoy y lo máximo que puede tomar esa parte.
-
-<a id="lend-risks"></a>
-
-### Lend: Riesgos
-
-Prestar puede hacerle perder dinero. Si el prestatario no ha pagado al final del período de gracia, el préstamo entra en impago y se le paga con la garantía: vendida para usted donde el protocolo puede, entregada tal cual donde no, y una venta puede obtener menos de lo que se le debe. Con garantía líquida, cualquiera puede liquidar el préstamo cuando su factor de salud baja de 1; la venta le paga a usted primero, pero una caída brusca puede dejar menos de lo que se le debe. Un token ilíquido se valora en cero, así que no hay liquidación por precio, y en caso de impago usted recibe toda la garantía, valga lo que valga. No puede recuperar el importe antes de que termine el préstamo; salir antes significa vender su posición a otro prestamista. Con intereses prorrateados, un pago anticipado le rinde menos. Una pausa aplaza la fecha de vencimiento, y los intereses siguen acumulándose durante ella.
 
 <a id="lend-offer-terms"></a>
 
@@ -1229,16 +1109,6 @@ Todos, Prestados y Tomados filtran las tres listas a la vez. Positions dice que 
 
 Con dos o más préstamos activos, primero aparece un resumen. Para cada lado indica el principal que aún se debe o que sigue prestado, por token (los importes en tokens distintos nunca se suman, y los alquileres de NFT se cuentan), la próxima fecha de vencimiento de un pago con un enlace a su préstamo, y los préstamos vencidos o en fallback, cada uno enlazado. Los intereses no están en estos totales; la página de cada préstamo muestra lo que cuesta pagarlo ahora. En un alquiler, esa fecha es su cierre con la renta pagada por adelantado, así que nunca se llama reembolso.
 
-<a id="position"></a>
-
-### Position: un préstamo
-
-Cada préstamo tiene su propia página. Empieza con el estado del préstamo y luego tu papel: el lado que tu wallet guarda ahora, ya que los tokens de posición pueden venderse o transferirse. Si no guardas ningún lado, solo lo estás viendo. Un plazo que te afecta se redacta para tu lado. Cuando termina el período de gracia, la página dice que cualquiera puede iniciar el impago, y solo cuando el protocolo lo confirma.
-
-Debajo aparecen las fechas del préstamo (la fecha de vencimiento del plazo actual antes de cualquier crédito por pausa, el tiempo añadido mientras el protocolo estuvo en pausa, la fecha de vencimiento y el fin del período de gracia), sus condiciones tal como están ahora (un reembolso parcial reduce el principal aún adeudado), su factor de salud y dónde está su garantía. Una cifra que no se pudo leer aparece como desconocida. Si la garantía no tiene precio, un impago entrega al prestamista la garantía misma, y la página lo dice. Si la red reserva una banda justo por encima del umbral de liquidación para un emparejamiento interno con otro préstamo, la página lo indica: dentro de esa banda ninguna venta externa puede cerrar el préstamo. Un alquiler de NFT no tiene garantía: si entra en impago, termina el uso del arrendatario, el alquiler prepagado va al prestamista menos la parte del protocolo y el colchón va a la tesorería. Pagar el préstamo completo, pagar una parte, añadir garantía y retirarla son sus primeras acciones; las demás llegan en próximas actualizaciones.
-
-Si tienes el lado prestamista de un préstamo en curso, la página también muestra tu descuento en comisiones en él: el descuento sobre la parte del protocolo en tus intereses. Es el menor entre tu descuento cuando tomaste la posición y tu descuento en cada liquidación, y la página indica cuándo el primero lo limita. Solo cuenta mientras tu ajuste de descuento en comisiones está activado, y la página indica cuándo está desactivado. El modo Avanzado muestra además ambas cifras, cómo concede esta red el descuento y si se suma una tarifa de comisión Full. Donde los contratos de esta red aún no lo informan, la página lo dice en lugar de mostrar que no hay descuento.
-
 <a id="interest-schedule"></a>
 
 ### Calendario de intereses
@@ -1263,18 +1133,6 @@ Mientras un préstamo está activo, quien tiene la posición de prestatario pued
 
 La revisión muestra la garantía ahora y después, que va de su bóveda a su billetera, el límite actual y el factor de salud y el préstamo sobre valor actuales. No hace falta aprobación, así que su billetera pide confirmar una vez, después de que la app pruebe el retiro en simulación. El protocolo vuelve a comprobar sus límites cuando el retiro se confirma: si los precios se movieron y el importe ya no cabe, se rechaza y no se mueve nada. Una pausa del protocolo, una orden de swap-to-repay pendiente, una solicitud de refinanciación vigente o una venta listada por el prestamista lo detiene, y el protocolo solo permite retirar garantía de un token al que pone precio. Si tu cuenta tiene activado el modo protegido, la garantía espera en su cola de pagos durante el retraso de la cuenta antes de llegar a tu cartera, y la revisión lo indica.
 
-<a id="claim-everything"></a>
-
-### Cobrarlo todo
-
-Claims empieza con «Cobrarlo todo»: cada pago que puede cobrar ahora, reunido en una sola transacción. Lista los pagos de préstamos terminados cuya posición usted tiene, las recompensas por interacción, el capital no prestado de sus ofertas permanentes, el VPFI libre de su bóveda y, si es beneficiario, la nómina retirable. Cada pago tiene un interruptor, así que puede dejar fuera cualquiera. El VPFI libre de la bóveda está apagado salvo que lo active, porque fija su nivel de descuento en comisiones, y lo mismo el capital de una oferta permanente que sigue prestando. Los intereses que le deben de una posición que vendió, y un préstamo en fallback, se cobran por separado. Cada pago se ejecuta por su cuenta dentro de la transacción: uno que el protocolo rechaza se omite y sigue en la lista, y los demás se pagan igualmente. Una transacción lleva como máximo 30 pagos; el resto espera a una segunda. Nada sale de su billetera, así que su billetera pide una vez, tras una prueba, y la tarjeta final muestra cada pago cobrado u omitido y adónde llegó el dinero. Una pausa detiene todo cobro. Ofrece la misma elección que un pago individual: reclamar los pagos de préstamos y retirarlos a tu billetera, o dejarlos en tu bóveda. Cada uno de los demás pagos va adonde indica su propia fila, y cada token retirado pide a tu billetera una confirmación más. El VPFI libre sale como un retiro: cuando se aplica el límite de retiro de la plataforma, el importe completo espera en tu cola de pagos.
-
-<a id="payout-queue"></a>
-
-### Pagos en espera en tu cola
-
-Con el modo protegido activado, todo lo que sale de tu bóveda hacia tu billetera espera el retraso de tu cuenta en una cola de pagos. Sin él, allí solo espera un retiro que supere el límite de retiro de la plataforma, y entonces espera el importe completo. Reclamaciones muestra lo que espera allí, primero lo más próximo, cada uno con un código de solicitud corto: cada alerta sobre un pago muestra el mismo código, así puedes relacionar un mensaje con una solicitud. Cada fila indica qué paga, adónde va y cuándo puede liberarse. Cuando un pago vence, cualquiera puede liberarlo, y solo paga al destino que registró; si ese destino ya no está permitido, liberarlo lo cancela. Tú, o uno de tus firmantes secundarios, puedes cancelar un pago en cualquier momento, incluso durante una pausa, y el activo se queda en tu bóveda. Si tu cuenta exige aprobación, un firmante secundario aprueba antes cada pago; un firmante encuentra tu cuenta en el modo avanzado pegando su dirección. Una pausa retiene las liberaciones hasta que termina o, tras una pausa larga, se abre su vía de escape. Cada acción pide a tu billetera una sola vez, y la tarjeta final muestra lo que hizo la transacción.
-
 <a id="seller-interest"></a>
 
 ### Intereses de una posición que vendiste
@@ -1287,59 +1145,17 @@ Cuando vendes una posición de prestamista, los intereses que ganaste mientras l
 
 Si el control de sanciones marca su billetera, el protocolo no toma nada de lo que se le debe y nunca impide que un préstamo se cierre: la otra parte igualmente recibe lo que recupera su lado. Su parte queda aparcada en una bóveda, bloqueada, y se libera cuando su billetera sale de la lista. Claims y la página del préstamo indican entonces «Congelado, a la espera de salir de la lista» y no ofrecen botón para cobrar. Si el control no puede leerse y su billetera fue confirmada como marcada antes, un pago congelado sigue bloqueado hasta que el control responda de nuevo, y un pago debido a su billetera en ese tiempo queda aparcado del mismo modo, porque el protocolo la sigue tratando como marcada; una caída por sí sola nunca congela una billetera que nunca fue confirmada como marcada. En un préstamo en curso, su página muestra además lo que el préstamo ya pagó y está reservado para la posición del prestamista hasta que este lo cobre, y un préstamo reembolsado indica cuándo espera un excedente que el prestatario aún no ha cobrado.
 
-<a id="extension-reserves"></a>
-
-### Reservas de extensión
-
-Si tiene la posición del prestatario de un préstamo, puede apartar el token del préstamo en su propia bóveda para sus extensiones. Una extensión, la del keeper o la suya, toma primero de esa reserva. La reserva sigue siendo suya. Claims lista cada préstamo en el que le queda algo, e indica si una extensión aún puede tomar de ella: solo mientras el préstamo está en curso y usted tiene su posición del prestatario. Puede recuperar toda la reserva en cualquier momento mientras el protocolo no esté en pausa, sea cual sea el estado del préstamo; si el préstamo sigue en curso, su siguiente extensión toma entonces de su otro saldo del token. Los préstamos se encuentran en el índice de la app; si no puede listarlos, busque un préstamo por su número. No hace falta ninguna aprobación, así que su billetera pide una vez, tras una prueba, y la tarjeta final muestra adónde llegó el dinero.
-
 <a id="vault-holdings"></a>
 
 ### Tu bóveda
 
 Bóveda muestra tu propia bóveda en la red a la que estás conectado: su dirección completa, con un enlace al explorador. Es un contrato que el protocolo mantiene solo para tu billetera; nada de lo que contiene se mezcla con lo de nadie más, y los activos solo salen de ella según las reglas del protocolo. Si aún no tienes bóveda, la página lo dice y ofrece crearla; tu primer depósito u oferta la crearía de todos modos. Crearla no mueve nada ni pide ninguna aprobación, así que tu billetera pregunta una vez. Cada activo muestra tres cifras del protocolo: En tu bóveda (lo que el protocolo cuenta como tuyo allí), Libre para retirar ahora y Retenido por tus posiciones (lo que guardan tus préstamos, ofertas, reclamos, reservas o pagos en cola). Un token enviado a tu bóveda con una transferencia simple no se cuenta y no puede retirarse hasta que lo adoptes; la fila lo dice y enlaza a donde lo adoptas o lo repudias. La página lista los activos que depositaste y los que nombran tus préstamos, las ofertas que creaste y tus ofertas permanentes, así que un token enviado con una transferencia simple solo aparece si uno de ellos lo nombra. Las filas pequeñas y vacías quedan ocultas tras un interruptor que las cuenta. El VPFI de tu bóveda fija tu nivel de descuento en comisiones; tenerlo para eso no lo pignora, y el VPFI que pignoras en un préstamo u oferta aparece como retenido. Cada activo con algo libre tiene un botón Retirar.
 
-<a id="vault-deposit"></a>
-
-### Depositar en tu bóveda
-
-Depositar, en la página Bóveda, mueve un token o un NFT de tu billetera a tu propia bóveda, fuera de cualquier préstamo. Elige qué depositar: un token sugerido o una colección de prueba, o pega una dirección; si es un token, un NFT o una colección multitoken se lee de su contrato. Luego escribe la cantidad, el id del NFT, o el id del token y cuántos. Si hay Términos de Servicio en vigor que no has aceptado, la app te los pide primero, y otra vez antes de firmar si cambias a una billetera que no los ha aceptado. La revisión dice qué sale de tu billetera y a qué bóveda; si aún no tienes bóveda, el depósito la crea. Un token pide una aprobación por exactamente la cantidad, un NFT solo por ese token, y una colección multitoken una aprobación que se retira justo después del depósito, con un paso más en la billetera. El protocolo comprueba el depósito antes de que tu billetera lo envíe, y rechaza un token que no llega entero, como uno que cobra una comisión al transferirse. Si el depósito no se completa, la app te pide devolver la aprobación. Lo que llega cuenta como tuyo. Sin el modo protegido puedes retirarlo al instante; con él, un retiro espera el plazo de tu cuenta, y nada sale mientras la cuenta está bloqueada. La revisión dice cuál se aplica. El límite de retiro de la plataforma también puede hacer esperar un retiro, con el modo protegido activado o no. Mientras el protocolo está en pausa, los depósitos están cerrados.
-
-<a id="vault-withdraw"></a>
-
-### Retirar de tu bóveda
-
-Retirar, en un activo de la página Bóveda, devuelve lo libre a tu billetera. Libre significa que no lo retiene ningún préstamo, oferta, reclamo, oferta permanente ni pago en cola; decide la cifra del propio protocolo, y el formulario la muestra y rechaza más. Un NFT que tu registro de depósitos solo nombra por su colección se retira escribiendo su id bajo esa colección. La app solo retira a la billetera que firma. La revisión dice qué sale de qué bóveda y adónde va. Sin el modo protegido llega a tu billetera al instante. Con él, el protocolo lo pone en cola durante el plazo de tu cuenta, con la aprobación de un firmante secundario si tu cuenta la exige; puedes cancelar un retiro en cola desde la cola de pagos de la página Reclamos, y entonces se queda en tu bóveda. Cuando se aplica el límite de retiro de la plataforma, el importe completo espera en tu cola de pagos. Mientras la cuenta está bloqueada no se puede retirar nada. Nada sale de tu billetera y no se pide ninguna aprobación. Mientras el protocolo está en pausa, los retiros están cerrados hasta que se abre su vía de escape; consulta Cuando el protocolo está en pausa.
-
-<a id="vault-safety"></a>
-
-### Seguridad de la cuenta
-
-La tarjeta Seguridad de la cuenta en la página Bóveda muestra si tu cuenta usa el modo protegido, su plazo, si un firmante secundario debe aprobar cada liberación, si tus NFT de posición están protegidos, cuántos pagos esperan en su cola y cada cambio aún pendiente. Activar el modo protegido hace que cada pago de tu bóveda a tu billetera espere un plazo, para que un ladrón que se haga con tu billetera no pueda vaciar tu bóveda antes de que lo notes; un pago que te llega desde la bóveda de otra persona va a tu bóveda, y nada de lo que debes a otros se retrasa. En el modo básico el plazo es el más corto que permite el protocolo, dos días, y la protección de los NFT de posición queda desactivada; el modo avanzado te deja elegir hasta cinco días y proteger tus NFT de posición. Bloquear ahora cancela cada pago en cola (los activos se quedan en tu bóveda), detiene las posiciones nuevas y descarta cada cambio pendiente; pagar y añadir garantía siguen funcionando, y un bloqueo funciona incluso durante una pausa. Desbloquear es una solicitud que solo surte efecto tras el plazo de tu cuenta; cuando vence, Aplicar los cambios vencidos la aplica, junto con cualquier otro cambio vencido. Tu cola de pagos aparece bajo la tarjeta. Si el protocolo de esta red no tiene modo protegido, la tarjeta dice que no está disponible; si no se puede leer, la tarjeta no ofrece ningún control y dice que no supongas que está desactivado. Cada acción pide tu billetera una vez, y la tarjeta final muestra lo que registró el protocolo.
-
-<a id="vault-escape"></a>
-
-### Cuando el protocolo está en pausa
-
-Mientras el protocolo está en pausa, la página Bóveda lo dice arriba: los retiros están cerrados, mientras que el pago total y parcial y añadir garantía siguen abiertos. Si es una pausa administrativa, también dice cuándo se abre su vía de escape, según lo informa el protocolo, con una cuenta atrás. Una vez abierta la vía, Retirar en cualquier activo con algo libre devuelve lo tuyo directamente a tu billetera; la revisión dice que pasa por la vía de escape, y la vía nunca devuelve lo que retiene un préstamo, una oferta o un reclamo. Si tu cuenta tiene una dirección de recuperación en vigor, el retiro paga de inmediato a esa dirección y no a tu billetera. Con el modo protegido activado y sin una dirección de recuperación en vigor, no se puede poner en cola nada nuevo, y podrás retirar de nuevo cuando termine la pausa. Una pausa automática, o un protocolo aún no lanzado, no abre ninguna vía de escape, y la página dice que no hay ninguna prevista.
-
 <a id="protection-addresses"></a>
 
 ### Direcciones guardadas
 
 La página Protection, enlazada desde la tarjeta Seguridad de la cuenta, guarda las direcciones a las que confía sus pagos, para cada red y billetera. La lista se guarda solo en este navegador; otro navegador o dispositivo tiene la suya. Para guardar una billetera que usted controla, póngale un nombre y pegue su dirección: la página la muestra completa y le pide marcar que la comprobó. Luego crea un enlace. Ábralo en la aplicación de billetera que tiene esa dirección, conecte esa billetera y firme; firmar no mueve nada ni cuesta nada. Pegue en la página el código que muestra, y la billetera queda guardada como verificada. Una dirección de depósito de un exchange no puede firmar, así que se guarda sin verificar con el nombre del exchange una vez que acepta tres riesgos: con una dirección equivocada se pierde lo enviado, el exchange puede no acreditar un depósito enviado desde su bóveda, y el exchange puede asignar la dirección a otra persona más adelante. Allí donde la aplicación recibe una dirección para fondos o control, rechaza la que coincide en sus tres primeros y tres últimos caracteres con una dirección que ya usa mientras el resto difiere, porque así el envenenamiento de direcciones atrapa a quien copia de su historial.
-
-<a id="protection-destinations"></a>
-
-### Destinos de pago
-
-Con el modo protegido activado, la página Protection también muestra sus destinos de pago: además de su propia billetera, como máximo cinco direcciones a las que puede ir un pago protegido. Un destino se elige solo entre sus direcciones guardadas. Pedir añadir uno no cambia nada al principio: se puede usar tras el retraso de su cuenta, después debe activarse dentro de otro retraso y, si no, caduca y puede pedirse de nuevo. Usted, o un firmante secundario, puede cancelar una solicitud mientras espera, y un bloqueo cancela todas las solicitudes. Quitar un destino surte efecto al instante y cancela cada pago en cola hacia él; los activos se quedan en su bóveda. Cada cambio pide su billetera una vez, su revisión muestra la dirección completa y la tarjeta final muestra lo que registró el protocolo. Con el modo protegido desactivado, los pagos van solo a su billetera y la página indica que los destinos no se aplican.
-
-<a id="protection-signers"></a>
-
-### Firmantes secundarios
-
-Con el modo protegido activado, la página Protection también muestra tus firmantes secundarios: otras carteras que tienes, como una cartera de hardware, que protegen la cuenta. Un firmante puede cancelar cualquier cambio en espera, bloquear la cuenta, cancelar un pago en cola o cofirmarlo cuando se exigen cofirmas, quitar un destino y, junto con los demás firmantes, aprobar la sustitución de tu cartera principal. Nunca puede sacar nada de tu bóveda, abrir una posición ni añadir un destino o un firmante. Un firmante solo se elige entre tus carteras guardadas que probaron su control firmando. Pedirlo no cambia nada al principio: la página da un enlace que la cartera pedida abre para aceptar, con su propia clave. Cuando ha pasado tu plazo y ha aceptado, la solicitud debe activarse dentro de un plazo más; si no, caduca y hay que cancelarla antes de volver a pedirlo. Quitar un firmante también espera tu plazo, y otro firmante puede cancelar la retirada. También puedes exigir la cofirma de un firmante en cada pago: activarla es inmediato, desactivarla espera tu plazo, y quitar tu último firmante también la desactiva. Puedes tener como máximo cinco firmantes.
 
 <a id="my-offers"></a>
 
@@ -1352,12 +1168,6 @@ Ofertas lista cada oferta que creaste en la red a la que estás conectado y cada
 ### La página de una oferta
 
 Cada oferta tiene su propia página, leída de la cadena una vez que hay una billetera conectada. Muestra quién la publicó, el importe, lo ya cubierto, la garantía, el plazo y cuándo caduca. Desde ahí puedes tomar entera una oferta de préstamo abierta, con la misma revisión y el mismo consentimiento que en Pedir prestado y Prestar: pedir prestado de la oferta de un prestamista o financiar la solicitud de un prestatario. Cancelar y Limpiar funcionan ahí igual que en tus ofertas. Los alquileres, las ofertas con garantía NFT, las ventas de un préstamo en curso y las ofertas de cierre anticipado se toman por ahora en la app actual, y la página enlaza a ella. Una oferta no queda reservada mientras la revisas; otra persona puede tomarla o cancelarla antes. En una oferta abierta de token por token que publicó, una sección explica por qué aún no se empareja: las ofertas abiertas más cercanas del otro lado del par y lo primero que el propio protocolo rechaza de la más cercana, como la tasa, el plazo o una opción de reembolso. También puede decir que un par se emparejaría ahora y solo espera a que alguien envíe el emparejamiento, o que no hay nada del otro lado. Nunca promete un emparejamiento. Una diferencia de tasa tiene un botón que abre el cambio de la oferta con la tasa que la cierra ya escrita; una diferencia de plazo o de una opción de reembolso exige cancelar la oferta y publicarla de nuevo, porque esos no pueden cambiar.
-
-<a id="lend-auto"></a>
-
-### Auto-lend: seguir prestando al recibir el reembolso
-
-En Prestar, tras el par, eliges cómo funciona el préstamo: una vez, como una oferta que un prestatario puede tomar, o seguir prestando al recibir el reembolso, lo que configura Auto-lend. Auto-lend es una instrucción permanente, no una oferta. Fijas el importe, el tipo más bajo que aceptas, cuánto prestas sobre el valor de la garantía, el plazo más largo, una fecha de fin opcional y si también prestas a prestatarios que pagan intereses solo por el tiempo que piden prestado. El dinero pasa de tu billetera a tu propia bóveda, reservado para Auto-lend, y un servicio de emparejamiento lo presta a solicitudes de prestatarios que encajan en tus límites. Nada promete que se ejecute. La garantía de cada préstamo se calcula con tu límite a los precios del momento en que se ejecuta. El dinero reembolsado se vuelve a prestar hasta que lo detengas o pase su fecha de fin, y no se acuerda ningún préstamo nuevo que dure más allá de esa fecha. Los términos nuevos esperan un poco antes del primer préstamo. La revisión muestra cada cifra; tu billetera aprueba exactamente el importe y luego una transacción registra los términos y mueve el dinero a la vez. Un par lleva un Auto-lend, y los tuyos aparecen en Posiciones. Mientras el protocolo está en pausa o el emparejamiento o Auto-lend está desactivado en la red, la opción está cerrada y dice por qué. En el modo Avanzado también puedes fijar lo máximo prestado a la vez y el préstamo más pequeño. En Posiciones, cada tarjeta de Auto-lend te permite añadir dinero, retirar el dinero no prestado y detenerlo; al detenerlo puedes retirar el dinero no prestado en el mismo paso. Retirar está cerrado mientras el protocolo está en pausa, y con el modo protegido activado espera tu demora. Desde la misma tarjeta puedes cambiar los límites o volver a iniciar un Auto-lend detenido, añadiendo dinero si quieres. El formulario se abre con los límites registrados ahora; un cambio reinicia la breve espera antes del siguiente préstamo, desactiva el enrutamiento prioritario si estaba activado y deja los préstamos ya hechos con sus propias condiciones. El dinero reembolsado solo se vuelve a prestar mientras permitas que el keeper del protocolo lo haga por ti, un ajuste de la página Keepers; si no, vuelve a ti como un reclamo. La revisión indica cuál se aplica. El dinero prestado en VPFI nunca se vuelve a prestar: cada reembolso vuelve a ti como un reclamo. El préstamo más pequeño no puede superar la cantidad que apartas, y la revisión rechaza un límite de préstamo sobre valor por encima de lo que la red acepta para el par a los precios de hoy. En Posiciones, cada préstamo cuenta entero contra tu máximo a la vez hasta que su reembolso se reclama o se vuelve a prestar, incluso después de reembolsarse una parte. Aunque lo permitas, el keeper del protocolo vuelve a prestar un reembolso solo cuando vale al menos cien veces la comisión de red de hacerlo, y ninguno mientras no pueda valorar esa comisión; un reembolso que omite espera en tus reclamos. Si la red pausa o desactiva Auto-lend más adelante, Posiciones lo indica sobre tus tarjetas: tu instrucción se mantiene, pero no se hace ningún préstamo nuevo con ella hasta que se vuelva a activar. Encima de tus tarjetas de Auto-lend, Posiciones muestra para cada activo prestado cuánto de tu dinero está en préstamos y cuánto espera en tu bóveda. Los importes en activos distintos no se suman, y el dinero detrás de un Auto-lend detenido o terminado se indica aparte, porque no se prestará hasta que lo retires o vuelvas a iniciar ese Auto-lend. Estas cifras cubren solo los ajustes de Auto-lend listados: un Auto-lend detenido sin dinero en espera sale de la lista, pero sus préstamos siguen en curso y cada uno está en su propia página de préstamo. Un préstamo que has vendido sigue contando aquí hasta que se reclama su devolución, aunque ni él ni su devolución sean ya tuyos.
 
 <a id="offers-price-guard"></a>
 
@@ -1389,41 +1199,11 @@ Cuando hay una versión de los Términos del servicio vigente, la app te pide ac
 
 El aviso también muestra una lista breve de riesgos clave encima del paso de aceptar, para que leas qué puede salir mal antes de aceptar. Cada revisión que abre un préstamo o un alquiler añade una línea, «Si algo sale mal», que dice qué le pasa a tu parte de ese préstamo, con un enlace a la página de riesgos clave. Esa página también está en el pie de página y no necesita monedero.
 
-<a id="rent-review"></a>
-
-### Alquilar: alquilar un NFT
-
-Alquilar, en el menú, muestra los NFT que sus propietarios ofrecen en alquiler en tu red; si en una red de prueba no hay nada, te indica el faucet para conseguir un NFT y tokens de prueba. Un alquiler te da el derecho a usar un NFT durante un número fijo de días, nunca el NFT en sí: sigue en la bóveda del propietario, que te registra como su usuario hasta que termina el alquiler. Abre una oferta y elige «Alquilar este NFT». La revisión muestra lo que pasa de tu billetera a tu propia bóveda: la tarifa diaria de todo el plazo más un margen, una pequeña parte del alquiler que la oferta fijó al publicarse. También muestra la regla de cobro (proporcional, es decir, los días que usas, contando un día empezado como entero, o plazo completo), lo que vuelve si cierras a tiempo, el periodo de gracia y el recargo por demora que se toma del margen. Un alquiler no tiene garantía ni factor de salud. Si tu billetera tiene menos que el alquiler más el margen, la revisión lo dice antes de cualquier paso de billetera. Después tu billetera te pide firmar las condiciones, lo que no cuesta nada, aprobar exactamente ese importe si hace falta y empezar el alquiler, que la app prueba antes en simulación. Al terminar, la app comprueba en la cadena el alquiler iniciado, el pago a tu bóveda y que ahora eres el usuario del NFT.
-
 <a id="rent-risks"></a>
 
 ### Alquilar: riesgos
 
 Nunca eres dueño de un NFT alquilado, y tu derecho a usarlo termina con el alquiler. El alquiler y el margen se quedan en tu bóveda para el alquiler y no se pueden retirar mientras esté abierto. Cuando todos los días acordados están liquidados, algo que cualquiera puede hacer, el alquiler se cierra solo y puedes reclamar tu margen. Hasta entonces lo cierras tú, desde su página de posición. Cerrar durante el periodo de gracia cuesta un recargo por demora, tomado del margen; pasado ese periodo el alquiler entra en impago, el alquiler que queda en tu bóveda va al propietario y el margen al protocolo, y no recibes nada de vuelta. Con cobro por plazo completo se debe todo el plazo aunque cierres antes.
-
-<a id="rent-list"></a>
-
-### Alquilar: ofrecer tu NFT en alquiler
-
-En Alquilar, «Ofrecer un NFT en alquiler» abre un formulario breve: la colección (una colección de prueba en una red de prueba, o una dirección pegada), el número del token y, en una colección multitoken, la cantidad; el token en que pagan los arrendatarios; la tarifa diaria, una sola cifra; el plazo en días; la regla de cobro, proporcional o plazo completo; y cuánto tiempo sigue abierta la oferta. No hay campos de garantía ni de tipo: un alquiler no tiene ninguno. La revisión muestra que el NFT pasa de tu billetera a tu propia bóveda, lo que un arrendatario paga por adelantado, la parte de margen que esta oferta fija con el ajuste de hoy, lo que recibes (el alquiler debido, menos la parte del protocolo, que se fija cuando un arrendatario toma la oferta), el periodo de gracia y lo que hace un impago. Si tu billetera no tiene el NFT, la revisión lo dice antes de cualquier paso de billetera. Después tu billetera te pide permitir que el protocolo mueva ese único token (en una colección multitoken, toda la colección solo para esta oferta, retirado después con un paso más) y publicar la oferta, que la app prueba antes en simulación. Al terminar, la app comprueba en la cadena que la oferta quedó registrada y que el NFT llegó a tu bóveda, y enlaza a la página de la oferta.
-
-<a id="rent-list-risks"></a>
-
-### Alquilar: riesgos de ofrecer
-
-El NFT se queda en tu bóveda mientras la oferta está abierta y mientras está alquilado, y no puedes retirarlo hasta que termine la oferta o el alquiler. Mientras nadie lo haya alquilado, puedes cancelar la oferta desde su página pasados sus primeros cinco minutos. Una vez alquilado, el arrendatario tiene el derecho a usar el NFT hasta que termine el alquiler, y no puedes retirárselo antes. El alquiler llega a tu bóveda, menos la parte del protocolo, a medida que se liquida cada día terminado; cualquiera puede liquidarlo. Cuando todos los días acordados están liquidados, el alquiler se cierra solo y el arrendatario puede reclamar el margen. Antes, lo cierra el arrendatario o, pasado el periodo de gracia, cualquiera puede cerrarlo como impago. Si lo cierra el arrendatario, puedes reclamar el alquiler aún no liquidado y cualquier recargo por demora, menos la parte del protocolo, y el resto del margen vuelve al arrendatario. En un impago puedes reclamar el alquiler restante, menos esa parte, y el margen va al protocolo. Una pausa detiene la liquidación diaria y retrasa las fechas del recargo y del impago, pero nunca alarga el uso del arrendatario. Una oferta que caduca deja el NFT en tu bóveda hasta que se cierra.
-
-<a id="rent-request"></a>
-
-### Alquilar: pedir un NFT en alquiler
-
-En Alquilar, Publicar una solicitud de alquiler abre el mismo formulario breve que una oferta, redactado para ti como arrendatario: la colección y el número del token (y, en una colección multitoken, la cantidad), el token en que pagas, la tarifa diaria como una sola cifra, el plazo en días, la regla de alquiler y cuánto tiempo sigue abierta la solicitud. La revisión muestra que el alquiler de todo el plazo y un margen pasan ahora de tu billetera a tu propia bóveda, la parte de margen que esta solicitud fija con el ajuste de hoy, que el plazo empieza cuando un propietario acepta la solicitud y que un propietario que la acepta inicia el alquiler de inmediato, sin ningún paso más por tu parte. Si tu billetera tiene demasiado poco, o ya tiene ese NFT, la revisión lo dice antes de cualquier paso en la billetera; un token que aún no existe se señala. Después tu billetera aprueba exactamente el alquiler y el margen y publica la solicitud, que la app prueba antes como simulación. Luego la app comprueba en la cadena que la solicitud quedó registrada y que el alquiler y el margen llegaron a tu bóveda, y enlaza la página de la solicitud.
-
-<a id="rent-take"></a>
-
-### Alquilar: aceptar la solicitud de un arrendatario
-
-La solicitud de un arrendatario pide alquilar un NFT con condiciones fijas, y el arrendatario ya ha puesto el alquiler y un margen en su propia bóveda. Su página lo indica y ofrece «Da tu NFT en alquiler». La revisión muestra que el NFT pasa de tu billetera a tu propia bóveda, quién es el arrendatario y que obtiene desde ahora, durante el plazo, el derecho a usarlo, nunca el NFT en sí. También muestra la tarifa diaria, el plazo y la regla de alquiler que fija la solicitud, el alquiler y el margen que ya están en la bóveda del arrendatario, lo que recibes (el alquiler, menos la parte del protocolo, que se fija cuando empieza el alquiler, en tu bóveda a medida que se liquida cada día terminado, y el resto al cierre), el periodo de gracia y lo que hace un impago. Si tu billetera no tiene ese NFT, o tiene muy pocas unidades, la revisión lo dice antes de cualquier paso de billetera, y vuelve a leer por sí sola en cuanto lo tenga. Después tu billetera te pide firmar las condiciones, lo que no cuesta nada, permitir que el protocolo mueva ese único token (en una colección multitoken, toda la colección solo para este alquiler, retirada después en un paso más) y empezar el alquiler, que la app prueba antes en simulación. Al terminar, la app comprueba en la cadena el alquiler iniciado, que el NFT llegó a tu bóveda y que tu bóveda registra al arrendatario como su usuario, y enlaza al alquiler.
 
 <a id="rent-take-risks"></a>
 
@@ -1538,12 +1318,6 @@ La Consola del protocolo muestra los ajustes e interruptores del protocolo en la
 ### Consola del protocolo: interruptores y la pausa global
 
 Cada interruptor aparece con su clase y lo que detiene. Los interruptores de nuevas posiciones solo detienen nuevas ofertas y préstamos. Los de ciclo de vida detienen también una función en los préstamos abiertos, mientras el reembolso, añadir garantía y los reclamos siguen abiertos. Los interruptores de keepers solo cambian quién ejecuta un paso; siempre puedes ejecutarlo tú. La pausa global se lee en vivo: mientras está activa se detienen las nuevas posiciones, los reclamos, los retiros, las liquidaciones y los impagos, pero el reembolso total y parcial y añadir garantía siguen abiertos. Un interruptor que la página aún no lee se nombra igualmente, con su estado como no leído. Una pausa administrativa larga abre una vía de escape que devuelve lo que está libre en tu bóveda, y la Consola dice cuándo se abre.
-
-<a id="recover-adopt"></a>
-
-### Recuperar: adoptar un activo enviado directamente a tu bóveda
-
-Tu bóveda solo cuenta lo que llega a través del protocolo: un depósito, un préstamo, un cobro. Un token o NFT enviado directamente a la dirección de tu bóveda, desde una cartera o un exchange, queda allí sin contar, así que no puedes retirarlo. La página Recuperar muestra la cifra del propio protocolo de lo que queda sin contar. Si lo enviaste tú, adóptalo: indicas la dirección de origen, lees la declaración y escribes CONFIRM, luego la firmas y envías la adopción. Nada se mueve; el activo pasa a contar como tuyo y solo sale mediante un retiro ordinario. El protocolo vuelve a revisar el origen al confirmar. Si el filtro de sanciones lo marca, no se acredita nada y tu bóveda queda bloqueada hasta que esa dirección salga de la lista, por eso la app nunca envía una adopción para un origen que el filtro ya marca. Adoptar está cerrado mientras el protocolo está en pausa, para una cartera reemplazada y para una cuenta de contrato. Nunca adoptes lo que otra persona te envió.
 
 <a id="recover-disown"></a>
 

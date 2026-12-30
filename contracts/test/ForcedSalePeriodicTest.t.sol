@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {Vm} from "forge-std/Vm.sol";
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {RefuseTreasury} from "./helpers/RefuseTreasury.sol";
@@ -9,13 +10,19 @@ import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibTestGrace} from "./helpers/LibTestGrace.sol";
+import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../src/facets/RepayFacet.sol";
 import {RepayPeriodicFacet} from "../src/facets/RepayPeriodicFacet.sol";
 import {ForcedSaleFacet} from "../src/facets/ForcedSaleFacet.sol";
-import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -79,6 +86,14 @@ contract ForcedSalePeriodicTest is SetupTest {
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
+
+    /// @dev Give the open loan its collateral's own reward limit, as if the
+    ///      limit had been set before it opened.
+    function _setOwnRewardCap(uint16 capBps) internal {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.rewardAssetCapBps = capBps;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+    }
 
     function _createMonthlyLoan() internal {
         vm.prank(lender);
@@ -204,18 +219,18 @@ contract ForcedSalePeriodicTest is SetupTest {
         assets[1] = mockERC20;
 
         // Well cushioned (500%): the tight tier-3 floor.
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         assertEq(_plan().floorBps, 250, "calm, deep, cushioned");
 
         // 5,000 units at $210 against ~1,000 units at $1,000: about 105%
         // of the whole loan, while still many times the period's shortfall.
         mockOraclePrice(mockCollateralERC20, 210 * 1e8, 8);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(address(diamond)).checkpointHourlyPrices(assets);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(assets);
         vm.warp(vm.getBlockTimestamp() + 1 hours);
         ForcedSaleFacet.ForcedSalePlan memory p = _plan();
         assertGt(p.debt, 0, "a period is owed");
@@ -229,7 +244,7 @@ contract ForcedSalePeriodicTest is SetupTest {
     }
 
     function test_plan_perAssetBonusCeilingLowersTheNeed() public {
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 100);
+        _setOwnRewardCap(100);
         _toPeriodEnd(1);
         ForcedSaleFacet.ForcedSalePlan memory p = _plan();
         uint256 fee = Math.mulDiv(p.debt, 200, 10_000, Math.Rounding.Ceil);
@@ -261,7 +276,7 @@ contract ForcedSalePeriodicTest is SetupTest {
         vm.expectEmit(true, true, true, true, address(diamond));
         emit ForcedSaleFacet.ForcedSaleSettled(
             LOAN, 0, d, p.need, p.sell, p.sell, d - cut, fee, bonus, extra,
-            collateral0 - p.sell, true, settler
+            collateral0 - p.sell, true, settler, cut
         );
         _settle();
 
@@ -377,6 +392,60 @@ contract ForcedSalePeriodicTest is SetupTest {
         assertEq(_bal(lender), lender0);
     }
 
+    // ─── A period whose grace would end when the loan is due (row 69a) ─────
+
+    /// @dev The loan's last period ends on its due date: its interest has no
+    ///      sale of its own and is paid with the loan.
+    function test_lastPeriod_hasNoSaleOfItsOwn_paidWithTheLoan() public {
+        for (uint256 n = 1; n < 3; ++n) {
+            _toPeriodEnd(n);
+            _settle();
+        }
+        _toPeriodEnd(3);
+        _expectPaidWithTheLoan();
+        uint256 held = _lenderHeld();
+        ERC20Mock(mockERC20).mint(borrower, 10_000 ether);
+        vm.startPrank(borrower);
+        ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(LOAN);
+        vm.stopPrank();
+        (, uint256 owed,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN, true);
+        assertGt(owed, 1_000 ether, "the principal and the last period's interest");
+        assertEq(_lenderHeld(), held, "nothing more held beside the claim");
+    }
+
+    /// @dev To the second: a grace that ends on the due date has no sale, one
+    ///      that ends a day before it has.
+    function test_periodGraceEndingOnTheDueDate_hasNoSale() public {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        // Monthly: the first period's grace ends 31 days after the opening.
+        _toPeriodEnd(1);
+        l.durationDays = 31;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        _expectPaidWithTheLoan();
+        l.durationDays = 32;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        assertGt(_plan().debt, 0, "a sale of its own");
+        _settle();
+        assertEq(
+            LoanFacet(address(diamond)).getLoanDetails(LOAN).lastPeriodicInterestSettledAt,
+            startTs + 30 days,
+            "the period closed"
+        );
+    }
+
+    function _expectPaidWithTheLoan() internal {
+        (,,,,, uint256 shortfall, bool canSettle) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
+        assertGt(shortfall, 0, "the interest is owed");
+        assertFalse(canSettle, "but not settled on its own");
+        assertEq(_plan().debt, 0, "no sale is planned");
+        vm.prank(settler);
+        vm.expectRevert(
+            abi.encodeWithSelector(IVaipakamErrors.PeriodicInterestDueWithLoan.selector, LOAN, shortfall)
+        );
+        RepayPeriodicFacet(address(diamond)).settlePeriodicInterest(LOAN, 1 ether, _calls());
+    }
+
     function test_collateralBelowNeed_sellsAll_lenderFirst() public {
         // Collateral now worth $1 a unit: 5,000 units = 5 principal units at
         // the oracle rate, under one period's need.
@@ -401,7 +470,7 @@ contract ForcedSalePeriodicTest is SetupTest {
     }
 
     function test_perAssetBonusCeiling_appliesToTheBonusPaid() public {
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 100);
+        _setOwnRewardCap(100);
         _toPeriodEnd(1);
         ForcedSaleFacet.ForcedSalePlan memory p = _plan();
         uint256 settler0 = _bal(settler);
@@ -596,7 +665,7 @@ contract ForcedSalePeriodicTest is SetupTest {
         // Past maturity and grace, the collateral is worth a little less than
         // the debt (LTV above 100% but below the 110% collapse line), so the
         // liquid default sells it all and leaves the borrower no surplus.
-        vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
+        vm.warp(startTs + 90 days + LibGraceSchedule.period(90, 0) + 1);
         mockOraclePrice(mockCollateralERC20, 199 * 1e8, 8);
         adapter.setOutputMultiplierBps(1990);
         uint256 sellQuote = defaultQuote(address(diamond), LOAN);
@@ -636,7 +705,7 @@ contract ForcedSalePeriodicTest is SetupTest {
     function test_inKindDefault_heldExtraPaid_emptyCollateralRowSkipped() public {
         uint256 held = _heldWhileFlaggedThenDelisted();
 
-        vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
+        vm.warp(startTs + 90 days + LibGraceSchedule.period(90, 0) + 1);
         // A collapsed value takes the in-kind branch. (#4474: a live depth
         // read no longer routes a loan liquid at opening in kind.)
         vm.mockCall(
@@ -710,6 +779,7 @@ contract ForcedSalePeriodicTest is SetupTest {
             ForcedSaleFacet.ForcedSaleOutcome memory out = ForcedSaleFacet(address(diamond)).sellToNeed(
                 LOAN,
                 ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement,
+                0,
                 quote,
                 _calls(),
                 new LibSwap.SplitCall[](0),
@@ -722,5 +792,197 @@ contract ForcedSalePeriodicTest is SetupTest {
             assertEq(_bal(settler) - before, out.keeperBonus, "what reached the keeper");
             vm.revertToState(snap);
         }
+    }
+
+    // ─── The loan's own grace schedule ────────────────────────────────
+
+    /// @dev The loan's grace end and its running period's.
+    function _graceEnds() internal view returns (uint256 loanEnd, uint256 periodEnd) {
+        (,,, loanEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(LOAN);
+        (,, periodEnd,,,,) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
+    }
+
+    function _assertGraceEnds(uint256 loanEnd, uint256 periodEnd, string memory when) internal view {
+        (uint256 l, uint256 p) = _graceEnds();
+        assertEq(l, loanEnd, when);
+        assertEq(p, periodEnd, when);
+    }
+
+    /// @dev An open loan reads the schedule it opened with, for its own end
+    ///      and for a missed interest payment, through every later change of
+    ///      the schedule: the shortest, the longest, back to the code's, and
+    ///      a new one after that.
+    function test_graceSchedule_aChangeNeverReachesAnOpenLoan() public {
+        (uint256 loanEnd, uint256 periodEnd) = _graceEnds();
+        assertEq(loanEnd, startTs + 90 days + 1 weeks, "the loan's grace as it opened");
+        assertEq(periodEnd, startTs + 30 days + 1 days, "the payment's grace as it opened");
+
+        LibTestGrace.set(address(diamond), owner, false);
+        _assertGraceEnds(loanEnd, periodEnd, "after the shortest");
+        LibTestGrace.set(address(diamond), owner, true);
+        _assertGraceEnds(loanEnd, periodEnd, "after the longest");
+        LibTestGrace.clear(address(diamond), owner);
+        _assertGraceEnds(loanEnd, periodEnd, "after the return to the code's");
+        LibTestGrace.set(address(diamond), owner, true);
+        _assertGraceEnds(loanEnd, periodEnd, "after one more");
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN).graceSchedule, 0);
+
+        // A loan opened now takes the schedule in force now, the third set.
+        _createMonthlyLoan();
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN + 1).graceSchedule, 3);
+        (,, uint256 due, uint256 newEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(LOAN + 1);
+        assertEq(newEnd, due + 45 days, "the new loan's own grace");
+    }
+
+    /// @dev A missed payment is settled from the moment the loan's own
+    ///      schedule gives, whatever is in force by then.
+    function test_graceSchedule_missedPayment_settlesOnTheLoansOwn() public {
+        LibTestGrace.set(address(diamond), owner, true);
+        (, uint256 periodEnd) = _graceEnds();
+        vm.warp(periodEnd - 1);
+        (,,,,,, bool canSettle) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
+        assertFalse(canSettle, "a second early");
+        vm.warp(periodEnd);
+        (,,,,,, canSettle) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
+        assertTrue(canSettle, "from the loan's own end");
+        _settle();
+    }
+
+    /// @dev A handover keeps the loan's schedule. It is refused by name while
+    ///      that schedule gives the incoming borrower a shorter grace than a
+    ///      loan opened now, and passes where it gives the same or more.
+    function test_graceSchedule_handover_neverShorterThanALoanOpenedNow() public {
+        (address incoming, uint256 offerId) = _incomingBorrowerOffer();
+        uint256 term = OfferCancelFacet(address(diamond)).getOfferDetails(offerId).durationDays;
+        uint256 loanGrace = LibGraceSchedule.period(term, 0);
+
+        LibTestGrace.set(address(diamond), owner, true);
+        uint256 graceNow = ConfigFacet(address(diamond)).getEffectiveGraceSeconds(term);
+        assertGt(graceNow, loanGrace, "precondition");
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                CollateralConcentrationFacet.HandoverShortensGrace.selector, LOAN, loanGrace, graceNow
+            )
+        );
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(LOAN, offerId, type(uint64).max);
+
+        // The same grace passes.
+        LibTestGrace.clear(address(diamond), owner);
+        uint256 snap = vm.snapshotState();
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(LOAN, offerId, type(uint64).max);
+        vm.revertToState(snap);
+
+        // A longer one passes, and the new term reads the loan's schedule.
+        LibTestGrace.set(address(diamond), owner, false);
+        assertLt(ConfigFacet(address(diamond)).getEffectiveGraceSeconds(term), loanGrace, "precondition");
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(LOAN, offerId, type(uint64).max);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        assertEq(l.borrower, incoming);
+        assertEq(l.graceSchedule, 0, "the loan keeps its schedule");
+        (,, uint256 due, uint256 loanEnd) = LoanClockFacet(address(diamond)).getLoanDeadlines(LOAN);
+        assertEq(loanEnd, due + loanGrace);
+    }
+
+    /// @dev One period's sale at a price so low that it takes all collateral.
+    function _sellEverything() private {
+        mockOraclePrice(mockCollateralERC20, 1e8, 8);
+        adapter.setTokenPrice(mockCollateralERC20, 1e8);
+        adapter.setTokenPrice(mockERC20, 1_000 * 1e8);
+        _toPeriodEnd(1);
+        _settle();
+        assertEq(LoanFacet(address(diamond)).getLoanDetails(LOAN).collateralAmount, 0, "all sold");
+    }
+
+    /// @notice A period's sale took everything: past the loan's grace the
+    ///         default still closes it, with nothing planned or sold, and the
+    ///         lender collects what the sale held for them.
+    function test_default_afterEverythingWasSold_closesInKind() public {
+        _sellEverything();
+        uint256 heldForLender = _lenderHeld();
+        assertGt(heldForLender, 0, "the sale's part is held");
+
+        vm.warp(startTs + 90 days + LibGraceSchedule.period(90, 0) + 1);
+        assertEq(defaultQuote(address(diamond), LOAN), 0, "the preview plans no sale");
+        vm.prank(settler);
+        DefaultedFacet(address(diamond)).triggerDefault(LOAN, 0, _calls());
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(LOAN).status),
+            uint8(LibVaipakam.LoanStatus.Defaulted),
+            "closed"
+        );
+
+        uint256 before_ = _bal(lender);
+        vm.prank(lender);
+        ClaimFacet(address(diamond)).claimAsLender(LOAN);
+        assertEq(_bal(lender) - before_, heldForLender, "the lender collects what was held");
+        assertEq(_lenderHeld(), 0, "nothing left on the row");
+    }
+
+    /// @notice One smallest unit left, worth nothing at the guard's price: no
+    ///         sale can be planned over it, so it goes to the lender in kind.
+    function test_default_worthlessRemainder_goesInKind() public {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.collateralAmount = 1;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        vm.warp(startTs + 90 days + LibGraceSchedule.period(90, 0) + 1);
+        mockOraclePrice(mockCollateralERC20, 5e7, 8);
+        assertEq(defaultQuote(address(diamond), LOAN), 0, "the preview plans no sale");
+        vm.prank(settler);
+        DefaultedFacet(address(diamond)).triggerDefault(LOAN, 0, _calls());
+        (address asset, uint256 amount,) = ClaimViewFacet(address(diamond)).getClaimableAmount(LOAN, true);
+        assertEq(asset, mockCollateralERC20, "in kind");
+        assertEq(amount, 1, "the unit itself");
+    }
+
+    /// @notice Where the sale's money went is stated whole: the five parts
+    ///         add up to the proceeds, for a period's sale and a default's.
+    function test_settledEvent_partsAddUpToTheProceeds() public {
+        _toPeriodEnd(1);
+        vm.recordLogs();
+        _settle();
+        _assertPartsAddUp(uint8(ForcedSaleFacet.ForcedSaleKind.PeriodicSettlement));
+
+        vm.warp(startTs + 90 days + LibGraceSchedule.period(90, 0) + 1);
+        uint256 quote = defaultQuote(address(diamond), LOAN);
+        assertGt(quote, 0, "a sale");
+        vm.recordLogs();
+        vm.prank(settler);
+        DefaultedFacet(address(diamond)).triggerDefault(LOAN, quote, _calls());
+        _assertPartsAddUp(uint8(ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault));
+    }
+
+    function _assertPartsAddUp(uint8 kind) private {
+        Vm.Log[] memory logs = vm.getRecordedLogs();
+        uint256 seen;
+        for (uint256 i; i < logs.length; ++i) {
+            if (logs[i].topics[0] != ForcedSaleFacet.ForcedSaleSettled.selector) continue;
+            assertEq(uint256(logs[i].topics[2]), kind, "kind");
+            uint256[11] memory f = abi.decode(logs[i].data, (uint256[11]));
+            assertGt(f[10], 0, "the treasury's share of the interest is stated");
+            assertEq(f[3], f[4] + f[5] + f[6] + f[7] + f[10], "proceeds are the five parts");
+            ++seen;
+        }
+        assertEq(seen, 1, "one sale stated");
+    }
+
+    /// @notice Loans of 360 and 370 days with monthly payments. The payment
+    ///         whose grace ends on or after the due date is paid with the
+    ///         loan; ten days more give the same payment a sale of its own.
+    function test_ownSale_threeHundredAndSixtyAndSeventyDays() public {
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        l.durationDays = 360;
+        l.lastPeriodicInterestSettledAt = uint64(startTs + 330 days);
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        _toPeriodEnd(12);
+        _expectPaidWithTheLoan();
+
+        l.durationDays = 370;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, l);
+        (,,,,,, bool canSettle) = RepayPeriodicFacet(address(diamond)).previewPeriodicSettle(LOAN);
+        assertTrue(canSettle, "a sale of its own");
+        assertGt(_plan().debt, 0, "and it is planned");
     }
 }

@@ -16,7 +16,7 @@ import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
-import { landedBeforeOutcome, measureSafety, readSafetyReview, safetyBlockers, safetyChanged, safetyLogs, safetySteps, sendSafetySteps, stepCall, type SafetyAction, type SafetyDraft, type SafetyReview, type SafetySend } from './safety';
+import { landedBeforeOutcome, measureSafety, readSafetyReview, safetyBlockers, safetyChanged, safetyLogs, reviewSteps, sendSafetySteps, stepCall, type PendingChange, type SafetyAction, type SafetyDraft, type SafetyReview, type SafetySend } from './safety';
 import type { RecoveryProof } from './recovery';
 import { safetyReceipt } from './safetyReceipt';
 import { passkeyRecoveryRefusalNow, usePasskeyRecoveryRefusal } from '../passkey/usePasskeyRecoveryRefusal';
@@ -33,6 +33,8 @@ export interface SafetyChoice {
   draft: SafetyDraft | null;
   /** `recovery` only: the recovery wallet's signed answer. */
   proof?: RecoveryProof | null;
+  /** `apply` only: the one change to put in force. */
+  change?: PendingChange | null;
 }
 
 export function useSafetyHeld(): { choice: SafetyChoice | null; inFlight: boolean; open: (c: SafetyChoice | null) => void } {
@@ -48,12 +50,12 @@ interface SafetyActionProps {
   onClose: () => void;
 }
 
-const STEP = { enable: 'safety.stepEnable', lock: 'safety.stepLock', unlock: 'safety.stepUnlock', finalize: 'safety.stepFinalize', recovery: 'recovery.step', recoveryCancel: 'recovery.cancelStep', lockNfts: 'safety.stepLockNfts' } as const;
+const STEP = { enable: 'safety.stepEnable', lock: 'safety.stepLock', unlock: 'safety.stepUnlock', apply: 'safety.stepApply', recovery: 'recovery.step', recoveryCancel: 'recovery.cancelStep', lockNfts: 'safety.stepLockNfts', unlockNfts: 'safety.stepUnlockNfts', platform: 'safety.stepPlatform' } as const;
 
 /**
  * ACC-37 / ACC-43 — one safety action on the wallet's own account: turn
- * protected mode on, lock the account, ask to unlock it, or apply the
- * changes that are due. The review states what the mode becomes and every
+ * protected mode on, lock the account, ask to unlock it, or apply one
+ * change that has waited. The review states what the mode becomes and every
  * consequence; the call is sent only after the protocol's dry run passes,
  * asked again just before the wallet opens, and the finish card states what
  * the protocol recorded, from the transaction's own logs. Nothing leaves
@@ -62,7 +64,7 @@ const STEP = { enable: 'safety.stepEnable', lock: 'safety.stepLock', unlock: 'sa
 /** The step that could not be sent, unless the outcome already names it: a
  *  switch-on whose token lock was declined says "not locked" once (#3721). */
 function stoppedLeg(r: SafetyReview, legs: readonly LegOutcome[], stopped: LegOutcome, nftsLabel: string): LegOutcome[] {
-  const lockStopped = r.action === 'enable' && r.draft?.protectNfts === true && legs.some((l) => l.status === 'not-done' && l.label === nftsLabel);
+  const lockStopped = r.action === 'enable' && r.draft?.protectNfts === true && legs.some((l) => l.status !== 'done' && l.label === nftsLabel);
   return lockStopped ? [] : [stopped];
 }
 
@@ -75,12 +77,13 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
   const identity = reviewIdentity(own);
   const { action, draft } = choice;
   const proof = choice.proof ?? null;
+  const change = choice.change ?? null;
   const proofKey = proof === null ? null : `${proof.recovery}:${proof.nonce}:${proof.sig}`;
   const [review, setReview] = useStoredValue<SafetyReview>(`${SAFETY_KEY}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(SAFETY_KEY);
   const sameProof = (p: RecoveryProof | null) => (p === null ? null : `${p.recovery}:${p.nonce}:${p.sig}`) === proofKey;
-  const sameChoice = (r: SafetyReview | null) => r !== null && r.action === action && JSON.stringify(r.draft) === JSON.stringify(draft) && sameProof(r.proof);
+  const sameChoice = (r: SafetyReview | null) => r !== null && r.action === action && r.change === change && JSON.stringify(r.draft) === JSON.stringify(draft) && sameProof(r.proof);
 
   // What the last send landed, for its measurement (Codex #3489 r1).
   const sentRef = useRef<SafetySend | null>(null);
@@ -99,8 +102,8 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
       // is kept with its logs, so the outcome is measured over all of them;
       // a step that cannot be sent after an earlier one landed is reported
       // as a leg of the outcome rather than as a failure of the whole action.
-      const steps = safetySteps(action, account, review.facts.vault, draft, review.due, review.proof);
-      if (steps.length === 0) return stop(text('safety.nothingDue'));
+      const steps = reviewSteps(review);
+      if (steps.length === 0) return stop(text('safety.notWaiting'));
       let vault = review.facts.vault;
       const what = (i: number) => format('flow.stepOf', { n: String(i + 1), total: String(steps.length), what: text(STEP[action]) });
       const sent = await sendSafetySteps(
@@ -145,7 +148,7 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
   });
 
   const mounted = useMounted();
-  const read = (who: string) => readSafetyReview(own, diamond, action, draft, proof, who, copy);
+  const read = (who: string) => readSafetyReview(own, diamond, action, draft, proof, change, who, copy);
   const load = async () => {
     try {
       const next = await read(identity);
@@ -164,7 +167,7 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
     active: onReview,
     review,
     read: (before) => read(before.identity),
-    sameSubject: (a, b) => a.action === b.action && JSON.stringify(a.draft) === JSON.stringify(b.draft) && a.proof?.sig === b.proof?.sig,
+    sameSubject: (a, b) => a.action === b.action && a.change === b.change && JSON.stringify(a.draft) === JSON.stringify(b.draft) && a.proof?.sig === b.proof?.sig,
     changed: (before, next) => safetyChanged(before, next, copy),
     setReview,
     tx,
@@ -197,7 +200,7 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
     }
     // Opened once per choice; the tracker and the stored review carry the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [action, draft?.delaySeconds, draft?.protectNfts, proofKey]);
+  }, [action, change, draft?.delaySeconds, draft?.protectNfts, proofKey]);
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
@@ -256,7 +259,7 @@ export function SafetyActionFlow({ chain, own, choice, onClose }: SafetyActionPr
   };
 
   return (
-    <div className="repay-loan" data-testid="vault-safety-panel" data-action={action}>
+    <div className="repay-loan" data-testid="vault-safety-panel" data-action={action} data-change={change ?? undefined}>
       {loadError !== null && (
         <Notice tone="warn" tier="A">
           {format('flow.unreadable', { reason: loadError })}{' '}

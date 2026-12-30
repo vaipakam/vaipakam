@@ -240,7 +240,7 @@ library LibRefinancePayoff {
     ) internal {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         if (amount == 0) {
-            delete s.refinancePayoffPermit[offerId];
+            discard(offerId);
             return;
         }
         LibVaipakam.RefinancePayoffPermit storage p = s.refinancePayoffPermit[offerId];
@@ -271,15 +271,17 @@ library LibRefinancePayoff {
         emit RefinancePayoffPulled(loanId, offerId, holder, asset, amount, nonce);
     }
 
-    /// @notice Whether Permit2 has already spent `signer`'s `nonce`.
-    /// @dev    Reads Permit2's unordered-nonce bitmap. A Permit2 that cannot be
-    ///         read (no code on a test chain) reads as not spent.
-    function nonceSpent(address signer, uint256 nonce) internal view returns (bool) {
-        if (signer == address(0)) return false;
+    /// @notice Whether Permit2 has already spent `signer`'s `nonce`, and
+    ///         whether that could be read.
+    /// @dev    Reads Permit2's unordered-nonce bitmap. When Permit2 gives no
+    ///         answer, `known` is false and `spent` says nothing. No signer
+    ///         means no permit: nothing is spent, and that is known.
+    function nonceSpent(address signer, uint256 nonce) internal view returns (bool spent, bool known) {
+        if (signer == address(0)) return (false, true);
         (bool ok, bytes memory ret) = LibPermit2.PERMIT2.staticcall(
             abi.encodeCall(ISignatureTransfer.nonceBitmap, (signer, nonce >> 8))
         );
-        if (!ok || ret.length < 32) return false;
-        return (abi.decode(ret, (uint256)) >> (nonce & 0xff)) & 1 == 1;
+        if (!ok || ret.length < 32) return (false, false);
+        return ((abi.decode(ret, (uint256)) >> (nonce & 0xff)) & 1 == 1, true);
     }
 }

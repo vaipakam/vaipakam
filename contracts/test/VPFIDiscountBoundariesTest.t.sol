@@ -88,7 +88,7 @@ contract VPFIDiscountBoundariesTest is SetupTest {
     function _withdraw(address user, uint256 amt) internal {
         if (amt == 0) return;
         vm.prank(user);
-        _facet().withdrawVPFIFromVault(amt);
+        _facet().withdrawVPFIFromVault(amt, user, amt);
     }
 
     function _assertTier(

@@ -15,12 +15,12 @@ import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
-import {MetricsFacet} from "../src/facets/MetricsFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /**
  * @title InternalMatchTopUpUnwind.t.sol
@@ -75,7 +75,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         // InternalMatchConfigTest and exercised by FallbackCustodyTest and
         // FallbackPartialLegCureTest.
         vm.prank(owner);
-        ConfigFacet(address(diamond)).setInternalMatchConfig(0, 100);
+        LibTestFees.setInternalMatchFeeBps(address(diamond), 100);
     }
 
     // ─────────────────────────── fixtures ───────────────────────────
@@ -118,6 +118,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         LibTestPositionNFT.mockHolder(address(diamond), id * 2, borrower_);
         LibTestPositionNFT.mockHolder(address(diamond), id * 2 + 1, lender_);
 
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender_);
         address bVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower_);
         ERC20Mock(collateral).mint(bVault, collateralAmt);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(
@@ -222,6 +223,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         l.durationDays = 30;
         TestMutatorFacet(address(diamond)).scaffoldActiveLoan(id, l);
 
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender_);
         address bVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower_);
         ERC20Mock(collateral).mint(bVault, topUp);
         TestMutatorFacet(address(diamond)).setProtocolTrackedVaultBalanceRaw(borrower_, collateral, topUp);
@@ -458,7 +460,7 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
             uint256 borrowerCollat,
             ,
             ,
-            bool active,
+            bool active
         ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN_A);
         assertTrue(active, "snapshot stays active");
         assertEq(lenderCollat, 4_760, "lenderCollateral follows the due 7140/10200");
@@ -634,20 +636,6 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         );
     }
 
-    /// @notice §5.6 / #591 — a topped-up FallbackPending candidate is now
-    ///         SURFACED by `hasInternalMatchCandidate` (no longer filtered).
-    function test_toppedUp_candidate_surfacedByScan() public {
-        _seedLoan(LOAN_A, lender, borrower, mockERC20, 1_000, mockCollateralERC20, 1_000);
-        _mockLtv(LOAN_A, 9_000);
-        // Topped-up opposing FallbackPending candidate B.
-        _seedToppedUpFallback(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 600, mockERC20, 800, 200, 760, 20);
-
-        (bool found, uint256 cid) =
-            MetricsFacet(address(diamond)).hasInternalMatchCandidate(LOAN_A);
-        assertTrue(found, "topped-up FallbackPending candidate is now surfaced");
-        assertEq(cid, LOAN_B, "candidate is B");
-    }
-
     // ───── #591 Codex #605 P1 — exhausted custody row is non-matchable ─────
 
     /// @notice A topped-up FallbackPending leg whose fallback custody
@@ -679,20 +667,4 @@ contract InternalMatchTopUpUnwindTest is SetupTest {
         assertEq(_getLoan(LOAN_B).collateralAmount, bCollatBefore, "counterparty not drained");
     }
 
-    /// @notice An exhausted-Diamond topped-up FallbackPending loan must NOT be
-    ///         surfaced as a match candidate (so it can't drain a scanning
-    ///         counterparty via auto-dispatch). It is filtered WHILE scanning.
-    function test_toppedUp_exhaustedDiamond_notSurfacedByScan() public {
-        // B (the scanning loan) is a viable Active leg looking for a partner.
-        _seedLoan(LOAN_B, lenderB, borrowerB, mockCollateralERC20, 600, mockERC20, 600);
-        _mockLtv(LOAN_B, 9_000);
-        // A is the exhausted-Diamond topped-up FallbackPending candidate.
-        // Raw: no real flow leaves an empty custody row beside a live top-up
-        // (see _seedExhaustedToppedUpFallbackRaw).
-        _seedExhaustedToppedUpFallbackRaw(LOAN_A, lender, borrower, mockERC20, 600, mockCollateralERC20, 500);
-
-        (bool found, uint256 cid) =
-            MetricsFacet(address(diamond)).hasInternalMatchCandidate(LOAN_B);
-        assertTrue(!found || cid != LOAN_A, "exhausted-Diamond leg must not be a candidate");
-    }
 }

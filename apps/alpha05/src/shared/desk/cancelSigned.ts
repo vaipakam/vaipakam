@@ -26,7 +26,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { answerOrNull } from '../reads/answer';
 import type { Receipt, ReceiptRow } from '../receipt/types';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatBps, formatUtc } from '../ui/format';
 import { fillable, readSignedStandings, SIGNED_OFFER, type MySignedOrder, type SignedStanding } from './mySignedOrders';
@@ -285,7 +285,7 @@ export function measureSignedCancel(r: SignedCancelReview, logs: readonly Log[],
     return [
       done
         ? { status: 'done', label: text('signedCancel.legOrder') }
-        : { status: 'not-done', label: text('signedCancel.legOrder'), reason: text('signedCancel.legMissing') },
+        : missing(text('signedCancel.legOrder'), text('signedCancel.legMissing')),
     ];
   }
   if (r.target.kind === 'all') {
@@ -297,7 +297,7 @@ export function measureSignedCancel(r: SignedCancelReview, logs: readonly Log[],
     return [
       raised
         ? { status: 'done', label: text('signedCancel.legAll') }
-        : { status: 'not-done', label: text('signedCancel.legAll'), reason: text('signedCancel.legMissing') },
+        : missing(text('signedCancel.legAll'), text('signedCancel.legMissing')),
     ];
   }
   const nonce = BigInt(r.target.nonce);
@@ -308,6 +308,6 @@ export function measureSignedCancel(r: SignedCancelReview, logs: readonly Log[],
   return [
     done
       ? { status: 'done', label: text('signedCancel.legNonce') }
-      : { status: 'not-done', label: text('signedCancel.legNonce'), reason: text('signedCancel.legMissing') },
+      : missing(text('signedCancel.legNonce'), text('signedCancel.legMissing')),
   ];
 }

@@ -166,6 +166,11 @@ contract RedeploySelectorParityTest is Test {
         _assertParity("SellerClaimFacet", FacetSelectors.sellerClaim());
     }
 
+    /// @dev The final recovery's division, split off the seller-claim host.
+    function test_LenderRecoverySelectors_MatchCompiledAbi() public view {
+        _assertParity("LenderRecoveryFacet", FacetSelectors.lenderRecovery());
+    }
+
     /// @dev #1558 - the refinance payoff-permit host; the one list
     ///      `DeployDiamond` and `HelperTest` cut.
     function test_RefinancePayoffSelectors_MatchCompiledAbi() public view {
@@ -211,16 +216,21 @@ contract RedeploySelectorParityTest is Test {
         );
     }
 
-    /// @dev #2696 — `updateRiskParams` dropped the retired reserve factor, so the
-    ///      four-argument selector `RedeployFacets` Removes must be GONE from
-    ///      RiskFacet's compiled surface, and the three-argument one present.
+    /// @dev `updateRiskParams` dropped the retired reserve factor (#2696) and
+    ///      the reward limit (#4525), so the four- and three-argument selectors
+    ///      `RedeployFacets` Removes must be GONE from RiskFacet's compiled
+    ///      surface, and the two-argument one present.
     function test_RetiredUpdateRiskParamsSelector_IsGone() public view {
         bytes4[] memory abiSels = _abiSelectorsExcept("RiskFacet", bytes4(0));
         bytes4 retired = FacetSelectors.retiredUpdateRiskParamsSelector();
         assertFalse(_contains(abiSels, retired), "the 4-arg updateRiskParams must not be compiled");
+        assertFalse(
+            _contains(abiSels, FacetSelectors.retiredUpdateRiskParamsWithBonusSelector()),
+            "the 3-arg updateRiskParams must not be compiled"
+        );
         assertTrue(
-            _contains(abiSels, bytes4(keccak256("updateRiskParams(address,uint256,uint256)"))),
-            "the 3-arg updateRiskParams is the live setter"
+            _contains(abiSels, bytes4(keccak256("updateRiskParams(address,uint256)"))),
+            "the 2-arg updateRiskParams is the live setter"
         );
     }
 

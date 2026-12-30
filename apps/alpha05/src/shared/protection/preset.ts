@@ -226,7 +226,6 @@ export function needsUnlock(s: PresetStep): boolean {
     case 'inviteSigner':
     case 'cosignOff':
     case 'readyIdle':
-    case 'enable':
       return true;
     default:
       return false;

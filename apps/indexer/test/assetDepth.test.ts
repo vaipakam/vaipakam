@@ -44,7 +44,7 @@ function setup() {
        lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
        interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
        collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, filled_amount, min_term_days)
-     VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 700, 0, ?, ?, '1', '0', 0, 0, ?, '0', 'active', ?, ?, ?, 1)`,
+     VALUES (?, ?, ?, '{"collateralAssetIlliquid":false}', '0x', 0, ?, ?, 30, 0, 0, 700, 0, ?, ?, '1', '0', 0, 0, ?, '0', 'active', ?, ?, ?, 1)`,
   );
   return { h, env, now, offer, signed };
 }

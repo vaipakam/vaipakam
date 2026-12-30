@@ -2,7 +2,7 @@
 // phases 1+2 on production app: drive the desk's chain-path
 // feature end-to-end as the lender (custom-pair market load → post a
 // GTC/Partial lend order → amend it in place → wait out the real
-// 300 s protocol cooldown → cancel), with every offer-scoped assert
+// 5 s protocol cooldown → cancel), with every offer-scoped assert
 // verified BOTH in the UI and directly on-chain via viem.
 //
 // This driver is the "remaining live half" of the COVERAGE.md Rate
@@ -259,7 +259,7 @@ const POST = { bps: 843, text: '8.43', pct: '8.43%' };
 const AMEND = { bps: 1127, text: '11.27', pct: '11.27%' };
 const AMOUNT_WETH = '0.002';
 const COLLATERAL_TLIQ = '100';
-const CANCEL_COOLDOWN_SECS = 300;
+const CANCEL_COOLDOWN_SECS = 5;
 // Same preference order as the fork spec: 365 stays clear of the
 // duration cap, 30 goes last (the app-wide default other flows post
 // into).
@@ -548,7 +548,7 @@ if (walletWeth < EXPECTED_AMOUNT_MAX) {
 // Native gas for the WHOLE mutation arc, before any escrow moves (Codex
 // #1621 r15). WETH funds the ESCROW; it does not pay for the transactions.
 // This drive posts an offer (escrowing real WETH), amends it, waits out
-// the 300s cooldown and cancels — and the `finally` sweep uses the same
+// the 5 s cooldown and cancels — and the `finally` sweep uses the same
 // EOA. A wallet that can afford the post but not the cancel therefore
 // leaves a LIVE offer with escrow held on a shared testnet, which is the
 // same harm as publishing a gasless order that cannot be retracted; the
@@ -1156,7 +1156,7 @@ try {
   // ---- step 7b (phase 2, #1130): History tab — ASSERTED healthy ------
   // The wallet's PERMANENT desk activity via the historical-participant
   // route (/loans/by-participant — persisted loan_participants rows,
-  // ALL statuses, market-agnostic). Runs here on purpose: the 300 s
+  // ALL statuses, market-agnostic). Runs here on purpose: the 5 s
   // cancel cooldown is already ticking, so this step costs no extra
   // wall-clock. The lender's phase-1 drives (offers #32–36 era) only
   // created offers that were cancelled without ever filling — offers
@@ -1290,7 +1290,7 @@ try {
   );
   await snap('rate-desk-06-cancelled');
   record(
-    '8. cancel after the real 300 s cooldown',
+    '8. cancel after the real 5 s cooldown',
     'PASS',
     `offer #${offerId} creator zeroed on-chain; wallet WETH restored to the exact ` +
       'pre-post balance (escrow refunded); row left Open orders + ladder',
@@ -1353,7 +1353,7 @@ try {
               `${AMOUNT_WETH} WETH escrowed. Check ` +
               `getUserOffersPaginated(${lenderAddr}) on ${DIAMOND}: any id at ` +
               `offset >= ${beforePostTotal} (the pre-post total) is this run's — ` +
-              'cancelOffer it manually after the 300 s cooldown.',
+              'cancelOffer it manually after the 5 s cooldown.',
           );
         }
       }
@@ -1420,7 +1420,7 @@ try {
               `offer with ${AMOUNT_WETH} WETH escrowed will exist unwatched. Check ` +
               `getUserOffersPaginated(${lenderAddr}) on ${DIAMOND}: any id at ` +
               `offset >= ${beforePostTotal} (the pre-post total) is this run's — ` +
-              'cancelOffer it manually after the 300 s cooldown.',
+              'cancelOffer it manually after the 5 s cooldown.',
           );
         }
         // postAttempted && !settled: CLEANUP-UNKNOWN already recorded above.

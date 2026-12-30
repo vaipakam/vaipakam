@@ -121,8 +121,8 @@ close हो जाता है।
 loan का **Health Factor** track करता है — एक single number जो
 collateral value को debt से compare करता है। अगर यह 1.0 से नीचे चला
 जाता है, तो कोई भी — हां, कोई भी, यहां तक कि कोई passing bot भी —
-**Liquidate** call कर सकता है। Protocol collateral को चार DEX
-aggregators तक route करता है (0x, 1inch, Uniswap, Balancer), best
+**Liquidate** call कर सकता है। Protocol collateral को तीन DEX
+aggregators तक route करता है (0x, 1inch, Uniswap), best
 fill लेता है, आपको owed amount pay करता है, liquidator को छोटा bonus
 देता है, और जो भी leftover हो उसे borrower को लौटा देता है।
 
@@ -214,7 +214,8 @@ accept नहीं करने देगा।
 - **Loan Initiation Fee** — lending amount का हिस्सा, जो loan की
   अवधि के हर दिन के हिसाब से गिना जाता है, origination पर borrower द्वारा paid: पहले
   `{liveValue:lifFirstPeriodDays}` दिनों पर `{liveValue:loanInitiationFeeBps}`%, प्रतिदिन के हिसाब से, फिर उसके बाद
-  के हर दिन के लिए `{liveValue:lifYearlyBps}`% सालाना, प्रतिदिन के हिसाब से। ऊपर के 30-दिन
+  के हर दिन के लिए `{liveValue:lifYearlyBps}`% सालाना, प्रतिदिन के हिसाब से,
+  और अवधि के हर साल के लिए कभी भी `{liveValue:lifYearlyLimitBps}`% से ज़्यादा नहीं, प्रतिदिन के हिसाब से। ऊपर के 30-दिन
   1,000 USDC loan पर यह `{liveValue:exampleInitiationFee}` USDC है।
 
 दोनों fees को vault में VPFI hold करके **`{liveValue:tier4DiscountBps}`%

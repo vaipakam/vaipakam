@@ -27,7 +27,7 @@ The old lender exits — `s.lenderClaims[oldLoanId]` is set and the old loan clo
 
 **Full-term interest is the maximum the old lender could ever have earned** on that loan (the run-to-maturity, no-early-payoff case). An exiting lender paid full-term is therefore **strictly whole** — there is no scenario where they are worse off, so there is nothing for a shortfall to compensate. `oldInterest + shortfall = P + 2·oldFullTerm − newFullTerm` pays them **beyond their maximum**, funded by the borrower.
 
-**Contrast the transfer path** (`PrecloseFacet.transferObligationViaOffer:480-486`): there the lender **stays on the loan** and earns the *new* (possibly lower) rate going forward, so `accrued + shortfall` is genuinely required to bridge back up to full term. **The shortfall is necessary in transfer, redundant in refinance** — so any change here is **refinance-path only**; the transfer/offset shortfall must stay.
+**Contrast the transfer path** (`PrecloseFacet.transferObligationViaOffer:480-486`): there the lender **stays on the loan** and earns the *new* (possibly lower) rate going forward, so `accrued + shortfall` is genuinely required to bridge back up to full term. **The shortfall is necessary in transfer, redundant in refinance** — so any change here is **refinance-path only**; the transfer shortfall must stay. In an offset the lender leaves the loan too, so the offset pays what the direct early close pays and has no shortfall.
 
 ## 3. What the spec says (the reason this is NOT a bug)
 
@@ -53,7 +53,7 @@ Remove the now-dead `newExpectedInterest` / `shortfall` locals from the refinanc
 
 - Refinance to a **lower-yield** new offer → old lender receives exactly `principal + fullTermInterest(old) − treasuryFee`, **no** shortfall addend; borrower pays exactly that (+ treasury).
 - Refinance to an **equal/higher-yield** offer → unchanged (shortfall was already 0).
-- Confirm the **transfer/offset** path shortfall is untouched (regression).
+- Confirm the **transfer** path shortfall is untouched (regression).
 
 ## 7. Acceptance criteria
 

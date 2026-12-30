@@ -12,7 +12,8 @@ function settings(over: Partial<RiskSettings> = {}): RiskSettings {
     effective: 0,
     stale: false,
     unlockAt: 0n,
-    cooldown: 0n,
+    cooldown: over.cooldown ?? 0n,
+    raiseWait: over.cooldown ?? 0n,
     nonce: 3n,
     termsVersion: 2n,
     strict: false,
@@ -46,6 +47,8 @@ describe('what each level choice would do', () => {
     expect(changeEffectiveAt({ kind: 'level', level: 0 }, s)).toBeNull();
     expect(changeEffectiveAt({ kind: 'level', level: 2 }, s)).toBe(4_600n);
     expect(changeEffectiveAt({ kind: 'level', level: 2 }, settings({ held: 1, effective: 1 }))).toBeNull();
+    // A new vault's first choice.
+    expect(changeEffectiveAt({ kind: 'level', level: 2 }, settings({ cooldown: 3_600n, raiseWait: 0n }))).toBeNull();
   });
 });
 

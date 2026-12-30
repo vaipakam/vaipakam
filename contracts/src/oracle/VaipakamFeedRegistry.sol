@@ -6,6 +6,7 @@ import {Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {IFeedRegistryPairBase} from "../interfaces/IFeedRegistryPairBase.sol";
+import {LibChangeLapse} from "../libraries/LibChangeLapse.sol";
 import {LibSafeRead} from "./LibSafeRead.sol";
 
 /**
@@ -29,17 +30,30 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  *            denomination (so an ETH-quoted feed cannot be filed as a USD
  *            price); and the feed's latest answer is positive and no older
  *            than its declared heartbeat plus {LIVENESS_GRACE}. What it
- *            cannot prove is which token a pair name means (native USDC or bridged USDbC both trade near
- *            one dollar). That binding is decided off-chain, from the
- *            reviewed bindings file, and every change carries the SHA-256 and
- *            date of the Chainlink directory file it was checked against.
+ *            cannot prove is which token a pair name means (native USDC or
+ *            bridged USDbC both trade near one dollar), that a feed is
+ *            Chainlink's own, or Chainlink's risk class for it: a contract
+ *            can answer every probe, and the class is the proposer's word.
+ *            A feed's origin is not checked on chain.
+ *            Those are decided off-chain, from the reviewed bindings file
+ *            and Chainlink's directory, and every change carries the SHA-256
+ *            and date of the directory file it was checked against. On chain
+ *            the wait, the veto and the stop of a proposer stand behind them.
  *
  *         2. **Every change waits a delay the guardian can veto.** A proposer
  *            (the feed service's key) or the owner proposes a batch of
  *            changes; nothing takes effect until `delay` has passed (fixed
- *            per proposal when it is made). Meanwhile the guardian (the
+ *            per proposal when it is made), and it can be applied for 14 days
+ *            from then ({LibChangeLapse}). Meanwhile the guardian (the
  *            Pauser Safe, whose powers are all stop-only) or the owner may
- *            veto it. Removals wait too:
+ *            veto it. The guardian's address is never a proposer, so no
+ *            appointed key both proposes a change and holds its veto. The
+ *            guardian or the owner may also switch a proposer off at once
+ *            ({stopProposer}), which voids every proposal it has waiting;
+ *            only the owner appoints one. A proposer has at most
+ *            {MAX_WAITING} proposals waiting, so what must be read within one
+ *            wait stays small.
+ *            Removals wait too:
  *            unpricing a collateral asset stops the health-factor reads of
  *            its open loans, which is worse than a stale price, so there is
  *            no instant removal. A Chainlink deprecation is handled as a
@@ -52,17 +66,23 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  *         3. **The proposer's scope is the routine feeds only.** Chainlink
  *            sorts feeds by risk: low, medium, high, new and custom. A
  *            proposer may propose low and medium feeds only. A high, new or
- *            custom feed enters only on the owner's own proposal, under the
- *            same delay and veto, and only the owner may then replace or
- *            remove it.
+ *            custom feed, or a rate feed, enters only on the owner's own
+ *            proposal, under the same delay and veto. A token with one such
+ *            entry, in any quote, is the owner's alone from then on: a
+ *            proposer may neither touch that entry nor add another for the
+ *            token, since the price guard may read the other one first. A
+ *            proposer's replacement also keeps the pair name, which keys the
+ *            guard's second sources; a new name is the owner's.
  *
  *         4. **A proposal applies to the state it was made against, or not at
  *            all.** Each change names the feed it expects to replace (zero
- *            for a new pair), so a stale or conflicting proposal fails at
- *            execution instead of overwriting a newer entry. A proposal
+ *            for a new pair), and a proposal is refused once any of its
+ *            pairs was changed after it was made ({changedAtEpoch}), whatever
+ *            that change was, so an older proposal never undoes a newer one.
+ *            A proposal
  *            executes only under the authority it was made under: its
  *            proposer must still hold the same role (owner or proposer),
- *            and must never have lost it since. Removing a proposer, or
+ *            and must never have lost it since. Stopping a proposer, or
  *            ownership leaving an account, voids that account's pending
  *            proposals for good; reappointing it does not revive them.
  *
@@ -135,13 +155,20 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         string pair;
     }
 
-    /// @notice A proposal's lifecycle. Only {Pending} may execute.
+    /// @notice A proposal's lifecycle. Only {Pending} may execute. {Lapsed} and
+    ///         {Void} are never stored: {proposals} answers {Lapsed} for a
+    ///         pending proposal nobody applied within
+    ///         {LibChangeLapse.LIFETIME} of its wait, and {Void} for one whose
+    ///         proposer lost, at any time since, the authority it was made
+    ///         under.
     enum State {
         None,
         Pending,
         Executed,
         Vetoed,
-        Withdrawn
+        Withdrawn,
+        Lapsed,
+        Void
     }
 
     /// @notice A proposed batch of changes.
@@ -159,6 +186,9 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         bool byOwner;
         /// @dev The proposer's {authGeneration} when it proposed.
         uint64 generation;
+        /// @dev The registry's {epoch} when it was made: a pair changed in a
+        ///      later epoch refuses it.
+        uint64 madeAtEpoch;
     }
 
     /// @notice Chainlink's `Denominations` sentinels, the quote keys the
@@ -175,8 +205,17 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     /// @notice The most changes one proposal may carry, so a batch's
     ///         execution stays inside one block's gas.
     uint256 public constant MAX_CHANGES = 64;
+    /// @notice The longest base symbol a price pair's name may carry, in
+    ///         bytes: the second sources are asked by it, and it is kept in
+    ///         one word.
+    uint256 public constant MAX_BASE_SYMBOL = 31;
+    /// @notice The most proposals one proposer may have waiting. The owner is
+    ///         not counted.
+    uint256 public constant MAX_WAITING = 4;
     /// @notice The most decimals a feed or token may report.
     uint8 public constant MAX_DECIMALS = 36;
+    /// @notice The longest heartbeat an entry may state.
+    uint32 public constant MAX_HEARTBEAT = 24 hours;
     /// @dev Gas each probe of a token or feed may spend.
     uint256 internal constant PROBE_GAS = 100_000;
     /// @notice How late a feed's round may be, past its heartbeat, and the
@@ -214,8 +253,14 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     ///         A quote with no symbol registered cannot be used.
     mapping(address quote => string symbol) public quoteSymbol;
 
-    /// @notice Proposals by id, from 1.
-    mapping(uint256 id => Proposal) public proposals;
+    /// @dev Proposals by id, from 1; read through {proposals}.
+    mapping(uint256 id => Proposal) private _proposals;
+
+    /// @dev What each proposer proposed and may still have waiting, at most
+    ///      {MAX_WAITING}. {propose} drops the ones that no longer wait, so no
+    ///      count is kept that a void or lapsed proposal could hold up; read
+    ///      through {waitingProposals}.
+    mapping(address proposer => uint256[] ids) private _waitingOf;
 
     /// @notice The number of proposals made.
     uint256 public proposalCount;
@@ -237,6 +282,11 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     ///         bindings that epoch had.
     uint64 public epoch;
 
+    /// @notice How many entries of the token, prices and rates in any quote,
+    ///         only the owner may set. While there is one, a proposer may
+    ///         change nothing about the token.
+    mapping(address base => uint256 count) public ownerOnlyEntries;
+
     mapping(bytes32 key => Entry) private _entries;
     mapping(bytes32 key => address[2]) private _pairOf;
     mapping(bytes32 key => EntryKind) private _kindOf;
@@ -247,12 +297,17 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     ///      order (PRC-542: when a source left).
     mapping(bytes32 key => uint64[]) private _removedAt;
 
-    /// @notice The most removals {departedSince} examines in one call; past
-    ///         it the answer is "departed", the careful one.
+    /// @notice The most removals {departedSince} examines in one call. Past
+    ///         it, with no departure found, the answer is `(true, 0)`: not
+    ///         known.
     uint256 public constant MAX_DEPARTURE_CHECKS = 8;
 
     /// @custom:event-category informational/admin
     event ProposerSet(address indexed account, bool enabled);
+    /// @notice `account` was switched off as a proposer by `by`, the guardian
+    ///         or the owner ({stopProposer}).
+    /// @custom:event-category informational/admin
+    event ProposerStopped(address indexed account, address indexed by);
     /// @notice `account` lost proposing authority; its proposals made before
     ///         now can no longer execute.
     /// @custom:event-category informational/admin
@@ -309,6 +364,9 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     error FeedDescriptionMismatch(uint256 index, address feed);
     error PairQuoteMismatch(uint256 index, string pair, string quoteSymbol);
     error FeedNotLive(uint256 index, address feed);
+    /// @notice The pair's base symbol is longer than {MAX_BASE_SYMBOL} bytes.
+    error BaseSymbolTooLong(uint256 index, string pair);
+    /// @notice An entry's heartbeat is nil or longer than {MAX_HEARTBEAT}.
     error HeartbeatInvalid(uint256 index, uint32 heartbeat);
     error DuplicatePair(uint256 index);
     error ExpectedFeedMismatch(uint256 index, address expected, address actual);
@@ -316,11 +374,28 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     error ProposalNotPending(uint256 id, State state);
     error ProposalNotReady(uint256 id, uint64 executableAt);
     error ChangesMismatch(uint256 id);
+    error ChangedSinceProposed(uint256 index, uint64 madeAtEpoch, uint64 changedAtEpoch);
     error ProposerRemoved(uint256 id, address proposer);
     error NotProposalsProposer(uint256 id, address caller);
     error RenounceDisabled();
     error RateNeedsOwner(uint256 index);
+    /// @notice The token has an entry only the owner may set, so every change
+    ///         of the token is the owner's.
+    error TokenNeedsOwner(uint256 index, address base);
+    /// @notice A proposer's replacement names another pair than the entry's.
+    error PairNameNeedsOwner(uint256 index);
+    /// @notice A production chain's proposal names the directory file it was
+    ///         checked against, by its hash and its date.
+    error DirectoryNotNamed();
+    /// @notice The symbol of a quote every price is read in can't change.
+    error QuoteSymbolFixed(address quote);
     error UnknownEpoch(uint64 requested, uint64 current);
+    /// @notice The owner's right to propose can't be switched off.
+    error OwnerNotStoppable(address account);
+    /// @notice `proposer` already has the most proposals waiting.
+    error TooManyWaiting(address proposer, uint256 max);
+    /// @notice `account` would be both the guardian and a proposer.
+    error GuardianCannotPropose(address account);
 
     /// @param owner_    The chain's admin (later the Timelock).
     /// @param guardian_ The Pauser Safe: its veto is a stop-only power, the
@@ -416,7 +491,8 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     /// @dev    Each removal of one of the pairs after `fromEpoch` is a
     ///         candidate; it is a departure when every pair is unbound as of
     ///         its epoch. At most {MAX_DEPARTURE_CHECKS} removals are
-    ///         examined; past that the answer is `true` with `at` zero.
+    ///         examined; past that the answer is the departure found so
+    ///         far, else `true` with `at` zero: not known.
     /// @return departed Whether such an epoch exists.
     /// @return at       The latest such epoch found, or zero.
     function departedSince(address base, address[] calldata quotes, uint64 fromEpoch)
@@ -430,7 +506,9 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
             for (uint256 j = r.length; j > 0; --j) {
                 uint64 e = r[j - 1];
                 if (e <= fromEpoch) break;
-                if (++checks > MAX_DEPARTURE_CHECKS) return (true, 0);
+                // A departure already found stands. Without one the question
+                // is unanswered, never a departure: no epoch is named.
+                if (++checks > MAX_DEPARTURE_CHECKS) return (true, at);
                 if (e > at && _noneBound(base, quotes, e)) {
                     departed = true;
                     at = e;
@@ -474,15 +552,37 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
 
     // ─── Owner ─────────────────────────────────────────────────────────
 
+    /// @notice Appoint or remove a proposer. The guardian's address is refused:
+    ///         the key that may veto a change is never one appointed to
+    ///         propose it.
     function setProposer(address account, bool enabled) external onlyOwner {
         if (account == address(0)) revert ZeroAddress();
+        if (enabled && account == guardian) revert GuardianCannotPropose(account);
         if (isProposer[account] && !enabled) _lapse(account);
         isProposer[account] = enabled;
         emit ProposerSet(account, enabled);
     }
 
+    /// @notice Switch a proposer off at once: it may propose nothing more, and
+    ///         every proposal it has waiting is void for good. Guardian or
+    ///         owner: whoever may veto what a key proposes may stop the key.
+    ///         Only the owner appoints it again ({setProposer}), and that
+    ///         revives nothing. It never reaches the owner, whose own
+    ///         proposals are vetoed one by one.
+    function stopProposer(address account) external onlyGuardianOrOwner {
+        if (account == owner()) revert OwnerNotStoppable(account);
+        if (!isProposer[account]) revert NotProposer(account);
+        _lapse(account);
+        isProposer[account] = false;
+        emit ProposerSet(account, false);
+        emit ProposerStopped(account, msg.sender);
+    }
+
+    /// @notice Name the guardian. An enabled proposer is refused; remove it as
+    ///         a proposer first, which voids its waiting proposals.
     function setGuardian(address guardian_) external onlyOwner {
         if (guardian_ == address(0)) revert ZeroAddress();
+        if (isProposer[guardian_]) revert GuardianCannotPropose(guardian_);
         guardian = guardian_;
         emit GuardianSet(guardian_);
     }
@@ -499,9 +599,11 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     /// @notice Register the symbol a quote denomination's pair names end
     ///         with (e.g. a numeraire other than USD on an industrial fork).
     ///         An empty symbol unregisters the quote for new changes;
-    ///         existing entries stay until removed by proposal.
+    ///         existing entries stay until removed by proposal. {USD} and
+    ///         {ETH} keep the symbols they were deployed with.
     function setQuoteSymbol(address quote, string calldata symbol) external onlyOwner {
         if (quote == address(0)) revert ZeroAddress();
+        if (quote == USD || quote == ETH) revert QuoteSymbolFixed(quote);
         quoteSymbol[quote] = symbol;
         emit QuoteSymbolSet(quote, symbol);
     }
@@ -527,7 +629,9 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     /// @param changes         The changes, each naming the feed it replaces.
     /// @param directorySha256 SHA-256 of the Chainlink directory file the
     ///                        batch was checked against.
-    /// @param directoryDate   That file's date, `YYYYMMDD`.
+    /// @param directoryDate   That file's date, `YYYYMMDD`. Both are required
+    ///                        on a production chain; a testnet's mock feeds
+    ///                        are in no directory.
     /// @return id The proposal id.
     function propose(Change[] calldata changes, bytes32 directorySha256, uint32 directoryDate)
         external
@@ -535,10 +639,12 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     {
         bool byOwner = msg.sender == owner();
         if (!byOwner && !isProposer[msg.sender]) revert NotProposer(msg.sender);
+        if (!testnet && (directorySha256 == bytes32(0) || directoryDate == 0)) revert DirectoryNotNamed();
         _checkChanges(changes, byOwner);
         id = ++proposalCount;
+        if (!byOwner) _takeWaitingPlace(id);
         uint64 executableAt = uint64(block.timestamp) + delay;
-        proposals[id] = Proposal({
+        _proposals[id] = Proposal({
             changesHash: keccak256(abi.encode(changes)),
             directorySha256: directorySha256,
             directoryDate: directoryDate,
@@ -546,17 +652,29 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
             proposer: msg.sender,
             state: State.Pending,
             byOwner: byOwner,
-            generation: authGeneration[msg.sender]
+            generation: authGeneration[msg.sender],
+            madeAtEpoch: epoch
         });
         emit ChangesProposed(id, msg.sender, executableAt, directorySha256, directoryDate, changes);
     }
 
     /// @notice Veto a pending proposal. Guardian or owner.
-    function veto(uint256 id) external {
-        if (msg.sender != guardian && msg.sender != owner()) revert NotGuardianOrOwner(msg.sender);
+    function veto(uint256 id) external onlyGuardianOrOwner {
         Proposal storage p = _pending(id);
         p.state = State.Vetoed;
         emit ProposalVetoed(id, msg.sender);
+    }
+
+    /// @notice Veto every proposal of a list that is pending. One that is not
+    ///         (withdrawn or applied meanwhile, or unknown) is passed over, so
+    ///         nobody can hold up the veto of the others.
+    function vetoMany(uint256[] calldata ids) external onlyGuardianOrOwner {
+        for (uint256 i; i < ids.length; ++i) {
+            Proposal storage p = _proposals[ids[i]];
+            if (p.state != State.Pending) continue;
+            p.state = State.Vetoed;
+            emit ProposalVetoed(ids[i], msg.sender);
+        }
     }
 
     /// @notice Withdraw one of the caller's own pending proposals.
@@ -567,21 +685,91 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         emit ProposalWithdrawn(id);
     }
 
-    /// @notice Apply a pending proposal whose delay has passed. Anyone may
+    /// @notice A proposal by id, from 1; all zero for one that does not exist.
+    ///         A pending one that can no longer be applied reads as
+    ///         {State.Void} when its proposer lost its authority, and as
+    ///         {State.Lapsed} when its time passed.
+    function proposals(uint256 id)
+        external
+        view
+        returns (
+            bytes32 changesHash,
+            bytes32 directorySha256,
+            uint32 directoryDate,
+            uint64 executableAt,
+            address proposer,
+            State state,
+            bool byOwner,
+            uint64 generation,
+            uint64 madeAtEpoch
+        )
+    {
+        Proposal storage p = _proposals[id];
+        state = _stateOf(p);
+        return (
+            p.changesHash,
+            p.directorySha256,
+            p.directoryDate,
+            p.executableAt,
+            p.proposer,
+            state,
+            p.byOwner,
+            p.generation,
+            p.madeAtEpoch
+        );
+    }
+
+    /// @notice The last moment proposal `id` can be applied: fixed when it is
+    ///         made, whatever becomes of the delay, and still answered once it
+    ///         has passed. 0 for one that never was, or is no longer open to
+    ///         anyone: applied, vetoed, withdrawn or void.
+    function lapsesAt(uint256 id) external view returns (uint256) {
+        Proposal storage p = _proposals[id];
+        State state = _stateOf(p);
+        return state == State.Pending || state == State.Lapsed ? LibChangeLapse.lapsesAt(p.executableAt) : 0;
+    }
+
+    /// @notice The proposals `proposer` has waiting, made as a proposer; the
+    ///         owner's are not listed. At most {MAX_WAITING}.
+    function waitingProposals(address proposer) external view returns (uint256[] memory ids) {
+        uint256[] storage all = _waitingOf[proposer];
+        ids = new uint256[](all.length);
+        uint256 n;
+        for (uint256 i; i < all.length; ++i) {
+            if (_stateOf(_proposals[all[i]]) == State.Pending) ids[n++] = all[i];
+        }
+        assembly ("memory-safe") {
+            mstore(ids, n)
+        }
+    }
+
+    /// @notice The {epoch} in which the pair's entry was last written or
+    ///         removed; 0 when it never was. A proposal made before that epoch
+    ///         no longer applies to the pair.
+    function changedAtEpoch(address base, address quote, EntryKind kind) external view returns (uint64) {
+        return _changedAt(_key(base, quote, kind));
+    }
+
+    /// @notice Apply a pending proposal whose delay has passed, within
+    ///         {LibChangeLapse.LIFETIME} of that moment. Anyone may
     ///         call: the content is fixed by the proposal and re-checked here.
     /// @param changes The proposal's change list, exactly as proposed.
     function execute(uint256 id, Change[] calldata changes) external {
         Proposal storage p = _pending(id);
         if (block.timestamp < p.executableAt) revert ProposalNotReady(id, p.executableAt);
+        LibChangeLapse.requireOpen(p.executableAt);
         if (keccak256(abi.encode(changes)) != p.changesHash) revert ChangesMismatch(id);
-        address proposer = p.proposer;
-        bool stillHeld = p.byOwner ? proposer == owner() : isProposer[proposer];
-        if (!stillHeld || p.generation != authGeneration[proposer]) revert ProposerRemoved(id, proposer);
+        if (!_authorityHeld(p)) revert ProposerRemoved(id, p.proposer);
         _checkChanges(changes, p.byOwner);
         p.state = State.Executed;
+        uint64 madeAt = p.madeAtEpoch;
+        for (uint256 i; i < changes.length; ++i) {
+            uint64 changedAt = _changedAt(_key(changes[i].base, changes[i].quote, changes[i].kind));
+            if (changedAt > madeAt) revert ChangedSinceProposed(i, madeAt, changedAt);
+        }
         uint64 e = ++epoch;
         for (uint256 i; i < changes.length; ++i) {
-            _apply(changes[i], p.directorySha256, p.directoryDate, i, id, p.byOwner, e);
+            _apply(changes[i], p.directorySha256, p.directoryDate, i, id, e);
         }
         emit ProposalExecuted(id, msg.sender);
         emit EpochAdvanced(e, id);
@@ -589,14 +777,62 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
 
     // ─── Internals ─────────────────────────────────────────────────────
 
+    modifier onlyGuardianOrOwner() {
+        if (msg.sender != guardian && msg.sender != owner()) revert NotGuardianOrOwner(msg.sender);
+        _;
+    }
+
+    /// @dev Whether the proposer holds the role it proposed under, and has
+    ///      held it ever since.
+    function _authorityHeld(Proposal storage p) private view returns (bool) {
+        address proposer = p.proposer;
+        bool holds = p.byOwner ? proposer == owner() : isProposer[proposer];
+        return holds && p.generation == authGeneration[proposer];
+    }
+
+    /// @dev A proposal's state as it stands: the stored one, or why a pending
+    ///      one can no longer be applied.
+    function _stateOf(Proposal storage p) private view returns (State state) {
+        state = p.state;
+        if (state != State.Pending) return state;
+        if (!_authorityHeld(p)) return State.Void;
+        if (LibChangeLapse.lapsed(p.executableAt)) return State.Lapsed;
+    }
+
+    /// @dev Record the caller's new proposal among those it has waiting, after
+    ///      dropping the ones that no longer wait.
+    function _takeWaitingPlace(uint256 id) private {
+        uint256[] storage ids = _waitingOf[msg.sender];
+        uint256 i;
+        while (i < ids.length) {
+            if (_stateOf(_proposals[ids[i]]) == State.Pending) {
+                ++i;
+            } else {
+                ids[i] = ids[ids.length - 1];
+                ids.pop();
+            }
+        }
+        if (ids.length >= MAX_WAITING) revert TooManyWaiting(msg.sender, MAX_WAITING);
+        ids.push(id);
+    }
+
     function _lapse(address account) private {
         uint64 g = ++authGeneration[account];
         emit AuthorityLapsed(account, g);
     }
 
     function _pending(uint256 id) private view returns (Proposal storage p) {
-        p = proposals[id];
+        p = _proposals[id];
         if (p.state != State.Pending) revert ProposalNotPending(id, p.state);
+    }
+
+    /// @dev See {changedAtEpoch}. A live entry carries its own mark; without
+    ///      one the last removal is the latest change.
+    function _changedAt(bytes32 k) private view returns (uint64) {
+        uint64 since = _entries[k].sinceEpoch;
+        if (since != 0) return since;
+        uint64[] storage r = _removedAt[k];
+        return r.length == 0 ? 0 : r[r.length - 1];
     }
 
     function _key(address base, address quote, EntryKind kind) private pure returns (bytes32) {
@@ -644,17 +880,37 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     }
 
     /// @dev The text before a pair name's last " / ", left-aligned in one
-    ///      word; zero when there is none or it is longer than 32 bytes.
+    ///      word; zero when there is none or it is longer than {MAX_BASE_SYMBOL}.
     function _baseSymbol(string memory pair) private pure returns (bytes32 symbol) {
         bytes memory p = bytes(pair);
         uint256 end = p.length;
         while (end >= 3 && !(p[end - 3] == " " && p[end - 2] == "/" && p[end - 1] == " ")) --end;
-        if (end < 4 || end - 3 > 32) return bytes32(0);
+        if (end < 4 || end - 3 > MAX_BASE_SYMBOL) return bytes32(0);
         for (uint256 i; i < end - 3; ++i) symbol |= bytes32(p[i]) >> (i * 8);
     }
 
-    /// @dev Every check that does not depend on the current entry runs at
-    ///      proposal and again at execution; the expected-feed check runs at
+    /// @dev Whether only the owner may set an entry of this kind and category.
+    ///      The one rule for a change's own values and for the entries a token
+    ///      already has ({ownerOnlyEntries}).
+    function _ownerOnly(EntryKind kind, Category category) private pure returns (bool) {
+        return kind == EntryKind.Rate || (category != Category.Low && category != Category.Medium);
+    }
+
+    /// @dev What a proposer may not do: write an entry above its scope, touch a
+    ///      token that has one, or replace an entry under another pair name.
+    function _checkProposerScope(Change calldata c, uint256 i) private view {
+        if (c.kind == EntryKind.Rate) revert RateNeedsOwner(i);
+        if (ownerOnlyEntries[c.base] != 0) revert TokenNeedsOwner(i, c.base);
+        if (c.feed == address(0)) return;
+        if (_ownerOnly(c.kind, c.category)) revert CategoryNeedsOwner(i, c.category);
+        Entry storage e = _entries[_key(c.base, c.quote, c.kind)];
+        if (e.feed != address(0) && keccak256(bytes(e.pair)) != keccak256(bytes(c.pair))) {
+            revert PairNameNeedsOwner(i);
+        }
+    }
+
+    /// @dev These checks run at proposal and again at execution, against the
+    ///      entries as they are at each; the expected-feed check runs at
     ///      execution only ({_apply}), since a pending proposal may be
     ///      followed by another that changes the pair first.
     function _checkChanges(Change[] calldata changes, bool byOwner) private view {
@@ -672,11 +928,8 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
             // A rate entry prices collateral by itself (#3683): the owner's
             // alone to add, replace or remove, whatever its category.
             bool rate = c.kind == EntryKind.Rate;
-            if (rate && !byOwner) revert RateNeedsOwner(i);
+            if (!byOwner) _checkProposerScope(c, i);
             if (c.feed == address(0)) continue; // removal: nothing to probe
-            if (!byOwner && c.category != Category.Low && c.category != Category.Medium) {
-                revert CategoryNeedsOwner(i, c.category);
-            }
             if (rate) {
                 // The quote is the underlying token, which must be readable;
                 // a rate feed's name has no quote-denomination suffix.
@@ -686,8 +939,12 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
                 string memory sym = quoteSymbol[c.quote];
                 if (bytes(sym).length == 0) revert QuoteNotRegistered(i, c.quote);
                 if (!_endsWithQuote(c.pair, sym)) revert PairQuoteMismatch(i, c.pair, sym);
+                // The quote's symbol closes the name, so what precedes the
+                // " / " is the base symbol the second sources are asked by.
+                uint256 baseLen = bytes(c.pair).length - bytes(sym).length;
+                if (baseLen > MAX_BASE_SYMBOL + 3) revert BaseSymbolTooLong(i, c.pair);
             }
-            if (c.heartbeat == 0) revert HeartbeatInvalid(i, c.heartbeat);
+            if (c.heartbeat == 0 || c.heartbeat > MAX_HEARTBEAT) revert HeartbeatInvalid(i, c.heartbeat);
             (bool tokOk, uint8 tokDec) = _readDecimals(c.base);
             if (!tokOk || tokDec > MAX_DECIMALS) revert TokenNotReadable(i, c.base);
             (bool decOk, uint8 feedDec) = _readDecimals(c.feed);
@@ -699,27 +956,22 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
         }
     }
 
-    /// @dev The proposer's scope binds the entry a change TOUCHES as well as
-    ///      the one it writes: a proposer may not replace or remove an entry
-    ///      the owner placed above its scope. Checked here, at execution,
-    ///      because the current entry is only known then.
+    /// @dev Write one change, keeping the binding it ends and the count of the
+    ///      token's owner-only entries.
     function _apply(
         Change calldata c,
         bytes32 dirHash,
         uint32 dirDate,
         uint256 i,
         uint256 id,
-        bool byOwner,
         uint64 newEpoch
     ) private {
         bytes32 k = _key(c.base, c.quote, c.kind);
         Entry storage e = _entries[k];
         address previous = e.feed;
         if (previous != c.expectedFeed) revert ExpectedFeedMismatch(i, c.expectedFeed, previous);
-        if (!byOwner && previous != address(0) && e.category != Category.Low && e.category != Category.Medium) {
-            revert CategoryNeedsOwner(i, e.category);
-        }
         if (previous != address(0)) {
+            if (_ownerOnly(c.kind, e.category)) --ownerOnlyEntries[c.base];
             // Keep the binding this change ends, so a read as of an earlier
             // epoch still finds it (#3437).
             _history[k].push(
@@ -741,6 +993,7 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
             emit FeedSet(c.base, c.quote, c.kind, previous, address(0), "", Category.Low, id);
             return;
         }
+        if (_ownerOnly(c.kind, c.category)) ++ownerOnlyEntries[c.base];
         e.feed = c.feed;
         e.feedDecimals = c.feedDecimals;
         e.category = c.category;
@@ -814,13 +1067,9 @@ contract VaipakamFeedRegistry is Ownable2Step, IFeedRegistryPairBase {
     ///      later than now and no more than `heartbeat` + {LIVENESS_GRACE}
     ///      seconds ago.
     function _liveWithin(address feed, uint32 heartbeat) private view returns (bool) {
-        (bool success, bytes memory ret) =
-            LibSafeRead.read(feed, abi.encodeWithSignature("latestRoundData()"), PROBE_GAS, 160);
-        if (!success) return false;
-        // Decoded as five full words: a uint80 decode would REVERT on a
-        // malformed round id instead of reading the feed as not live.
-        (, int256 answer,, uint256 updatedAt,) = abi.decode(ret, (uint256, int256, uint256, uint256, uint256));
-        if (answer <= 0 || updatedAt == 0 || updatedAt > block.timestamp) return false;
-        return block.timestamp - updatedAt <= uint256(heartbeat) + LIVENESS_GRACE;
+        (bool read, LibSafeRead.Round memory r) =
+            LibSafeRead.round(feed, abi.encodeWithSignature("latestRoundData()"), PROBE_GAS);
+        if (!read || !LibSafeRead.usable(r)) return false;
+        return block.timestamp - r.updatedAt <= uint256(heartbeat) + LIVENESS_GRACE;
     }
 }

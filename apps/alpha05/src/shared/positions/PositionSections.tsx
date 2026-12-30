@@ -248,7 +248,7 @@ function LoanCard({ row, meta, obligations, deadlines }: { row: LiveLoanRow; met
       {obligations.interest && <InterestLine stage={obligations.interest} borrowerSide={row.borrowerSide} amountOf={(v) => tokenAmount(v, l.principalAsset, meta, format)} />}
       {deadlines?.periodic && !deadlines.periodic.enforced && <p className="tier-b">{text('positions.interestCheckpointsOff')}</p>}
       {deadlines && deadlines.pauseCredit > 0n && <p className="tier-b">{format('positions.loanPauseCredit', { credit: formatSpan(Number(deadlines.pauseCredit)) })}</p>}
-      <p className="tier-b">{row.healthFactor > 0n ? format('positions.loanHealth', { hf: formatScaled(row.healthFactor) }) : text('positions.loanHealthNone')}</p>
+      <p className="tier-b">{row.healthFactor !== null ? format('positions.loanHealth', { hf: formatScaled(row.healthFactor) }) : text('positions.loanHealthNone')}</p>
       <Link className="btn btn-primary" to={`/positions/${id}`}>
         {format('positions.loanOpen', { id })}
       </Link>

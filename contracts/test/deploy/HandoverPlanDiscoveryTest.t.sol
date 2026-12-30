@@ -4,7 +4,6 @@ pragma solidity ^0.8.29;
 import {Test} from "forge-std/Test.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
-import {ZeroExAggregatorAdapter} from "../../src/adapters/ZeroExAggregatorAdapter.sol";
 import {HandoverPlan} from "../../script/lib/HandoverPlan.sol";
 import {ChainContracts} from "../../script/lib/ChainContracts.sol";
 import {MockRateSource} from "../../src/oracle/reference/MockRateSource.sol";
@@ -56,8 +55,9 @@ contract HandoverPlanDiscoveryTest is Test {
     address internal timelock = makeAddr("timelock");
 
     RegistryDiamondStub internal diamond;
-    ZeroExAggregatorAdapter internal adapterOnAdmin;
-    ZeroExAggregatorAdapter internal adapterOnDiamond;
+    /// @dev Registered adapters with an owner. The platform's own have none.
+    PlainOwnable2StepHarness internal adapterOnAdmin;
+    PlainOwnable2StepHarness internal adapterOnDiamond;
     OneStepOwned internal rateModel;
     PlainOwnable2StepHarness internal sanctionsList;
     ChainlinkStyleOwnable2StepHarness internal chainlinkShaped;
@@ -69,10 +69,8 @@ contract HandoverPlanDiscoveryTest is Test {
     function setUp() public {
         vm.etch(timelock, hex"00");
         diamond = new RegistryDiamondStub();
-        address[] memory seed = new address[](1);
-        seed[0] = makeAddr("settler");
-        adapterOnAdmin = new ZeroExAggregatorAdapter(admin, makeAddr("ah"), seed);
-        adapterOnDiamond = new ZeroExAggregatorAdapter(address(diamond), makeAddr("ah"), seed);
+        adapterOnAdmin = new PlainOwnable2StepHarness(admin);
+        adapterOnDiamond = new PlainOwnable2StepHarness(address(diamond));
         rateModel = new OneStepOwned(admin);
         sanctionsList = new PlainOwnable2StepHarness(admin);
         chainlinkShaped = new ChainlinkStyleOwnable2StepHarness(admin);

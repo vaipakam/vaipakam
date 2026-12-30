@@ -53,7 +53,7 @@ import { parseUpdateRecord, setUpdateRecordReader } from '../src/machineStatus';
 import { runReadiness, runStatus } from './readinessHost';
 import { runGasReadiness } from './gasReadinessHost';
 import { redactedError } from '@vaipakam/lib/errorDescription';
-import { AUTO_PAUSE_KEY, autoPauseEnvRefusal, autoPauseStartLines, createAutoPauseLeaseRenewal, createAutoPauseTick } from './autoPauseHost';
+import { AUTO_PAUSE_KEY, autoPauseEnvRefusal, autoPauseStartLines, createAutoPauseLeaseRenewal, createAutoPausePasses } from './autoPauseHost';
 
 function log(line: string): void {
   // eslint-disable-next-line no-console
@@ -178,7 +178,7 @@ function main(): void {
   schedule();
 }
 
-/** The fee relayer's clock: one run per minute, the same stop handling. */
+/** The fee relayer's clock: its passes each minute, the same stop handling. */
 function relayerMain(): void {
   log(`[safety-relayer] build: ${readBuild()}`);
   const refused = relayerEnvRefusal(process.env);
@@ -193,7 +193,7 @@ function relayerMain(): void {
   log(`[safety-relayer] ${relayerArmed(process.env) ? 'armed' : 'not armed (SAFETY_RELAYER_ENABLED unset): reports only, sends nothing'}`);
   // A run longer than the lease's TTL renews it instead of letting a
   // failover host take it and send beside this one (Codex #4260 r4).
-  runEveryMinute('safety-relayer', 'safetyRelayer', createRelayerTick({ vars: () => process.env, log }), createRelayerLeaseRenewal({ vars: () => process.env, log }));
+  runEveryMinute('safety-relayer', { safetyRelayer: createRelayerTick({ vars: () => process.env, log }) }, createRelayerLeaseRenewal({ vars: () => process.env, log }));
 }
 
 /** The auto-pause watcher's clock (#4190): one run per minute, the same stop handling. */
@@ -209,19 +209,19 @@ function autoPauseMain(): void {
     process.exit(1);
   }
   for (const line of autoPauseStartLines(process.env)) log(`[auto-pause] ${line}`);
-  runEveryMinute('auto-pause', 'autoPause', createAutoPauseTick({ vars: () => process.env, log }), createAutoPauseLeaseRenewal({ vars: () => process.env, log }));
+  runEveryMinute('auto-pause', createAutoPausePasses({ vars: () => process.env, log }), createAutoPauseLeaseRenewal({ vars: () => process.env, log }));
 }
 
 /**
- * A service beside the keeper: one run each minute, a run still going when
- * the next minute comes renews its lease (`onSkip`), and SIGTERM / SIGINT
+ * A service beside the keeper: each of its passes runs each minute unless its
+ * own last run is still going, a run still going when the next minute comes renews its lease (`onSkip`), and SIGTERM / SIGINT
  * stop the clock and wait for the run in flight.
  */
-function runEveryMinute(tag: string, pass: string, run: () => Promise<void>, onSkip: () => Promise<void>): void {
+function runEveryMinute(tag: string, passes: Record<string, () => Promise<void>>, onSkip: () => Promise<void>): void {
   const runner = createTickRunner({
     runTick: async (_at, launch) => {
       reportRequestCounts((l) => log(`[${tag}] ${l}`));
-      launch(pass, () => underJob(pass, run));
+      for (const [pass, run] of Object.entries(passes)) launch(pass, () => underJob(pass, run));
     },
     onSkip,
     log,

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { LABELLED_KNOB_KEYS, PRICE_GUARD_KNOB_GETTERS, PROTOCOL_KNOB_GETTERS } from '@vaipakam/lib/protocolKnobs';
 import { copyEntry } from '../copy/useCopy';
+import { formatUtc } from '../ui/format';
 import { BUNDLE_KEYS } from './direct';
 import { BUNDLE_SETTING_KEYS, SETTINGS, settingLabel, writeValue } from './catalogue';
 import { SWITCHES, switchEffect, switchName, switchState } from './switches';
@@ -36,10 +37,8 @@ describe('catalogue', () => {
       expect(copyEntry(switchName(sw)).text.length).toBeGreaterThan(0);
       expect(copyEntry(switchEffect(sw)).text.length).toBeGreaterThan(0);
       // #3606 — a flag switch reads a 'switch' setting; the claim horizon
-      // reads its day count (zero is off); a value switch points at
-      // settings the list writes out.
+      // reads its day count (zero is off).
       if (sw.setting) expect(SETTINGS[sw.setting].format).toBe(sw.nonZeroOn ? 'days' : 'switch');
-      for (const k of sw.shownAs ?? []) expect(SETTINGS[k].format).not.toBe('switch');
     }
   });
   it('lists every switch setting as a switch, so none is hidden from both lists (#3606)', () => {
@@ -58,7 +57,8 @@ describe('writeValue', () => {
     expect(writeValue('autoPauseDurationSeconds', '1800', w)).toBe('30 min (1,800 seconds)');
     expect(writeValue('maxOfferDurationDays', '365', w)).toBe('365 days');
     expect(writeValue('minHealthFactor', '1500000000000000000', w)).toBe('1.5');
-    expect(writeValue('partialLiqTargetHfCeilingBps', '12000', w)).toBe('1.2');
+    expect(writeValue('closingTargetBps', '12000', w)).toBe('1.2');
+    expect(writeValue('lendingLimitX100', '550', w)).toBe('5.5 times');
     expect(writeValue('minIntentFillNumeraire', '100000000000000000000', w)).toBe('100 numeraire units');
     expect(writeValue('notificationFeeVpfi', '500000000000000000', w)).toBe('0.5 VPFI');
     expect(writeValue('tierThresholds', ['100000000000000000000', '1000000000000000000000'], w)).toBe('100 VPFI, 1,000 VPFI');
@@ -67,8 +67,6 @@ describe('writeValue', () => {
   it('writes the #3606 settings by their own units', () => {
     expect(writeValue('tariffKPerLifYear', '5000000000000000000', w)).toBe('5');
     expect(writeValue('liquidityTier1SizePad', '50000000000', w)).toBe('50,000 in the pricing denominator');
-    expect(writeValue('vpfiDiscountWeiPerVpfi', '1000000000000000', w)).toBe('0.001 ETH per VPFI');
-    expect(writeValue('vpfiDiscountWeiPerVpfi', '0', w)).toBe('Unset');
     expect(writeValue('isCanonicalRewardChain', true, w)).toBe('Yes');
     expect(writeValue('internalMatchIncentiveSet', false, w)).toBe('No');
     expect(writeValue('depthTieredLtvEnabled', false, w)).toBe('Off');
@@ -76,12 +74,20 @@ describe('writeValue', () => {
     expect(writeValue('rewardBaseChainId', '84532', w)).toBe('84532');
   });
   it('never writes 0 for a value whose zero means none set', () => {
-    expect(writeValue('partialLiqDustFloorNumeraire', '0', w)).toBe('Off');
     expect(writeValue('rateModel', '0x0000000000000000000000000000000000000000', w)).toBe('Unset');
     expect(writeValue('numeraireSymbol', `0x${'0'.repeat(64)}`, w)).toBe('Unset');
     expect(writeValue('pythCrossCheckFeedId', `0x${'0'.repeat(64)}`, w)).toBe('Unset');
     expect(writeValue('autoPauseAvailableAt', '0', w)).toBe('Never: no automatic pause has frozen the protocol');
     expect(writeValue('graceBuckets', [], w)).toBe('None set: the built-in schedule applies (default)');
+  });
+  it('writes each announced fee rise by name, with the figure now, the new one and its date', () => {
+    const rise = (fee: string, part: string, inForce: string, announced: string) => ({ fee, part, inForce, announced, effectiveAt: '1800000000' });
+    expect(writeValue('waitingFeeRises', [], w)).toBe('None announced');
+    // The part that stays as it is isn't written.
+    expect(writeValue('waitingFeeRises', [rise('OpeningFee', 'firstPeriodBps', '20', '20'), rise('OpeningFee', 'firstPeriodDays', '30', '14'), rise('NotificationFee', 'vpfi', '1000000000000000000', '2000000000000000000')], w)).toBe(
+      `Loan opening fee, first period: 30 days now, 14 days from ${formatUtc(1_800_000_000n)}; Notification fee per loan side: 1 VPFI now, 2 VPFI from ${formatUtc(1_800_000_000n)}`,
+    );
+    expect(writeValue('waitingFeeRises', [rise('SomeFee', 'x', '1', '2')], w)).toMatch(/^Unreadable value/);
   });
   it('writes the grace schedule and a stored symbol', () => {
     // Bounds are exclusive, and the final 0 is the catch-all for longer loans.
@@ -113,11 +119,10 @@ describe('switchState', () => {
     expect(switchState(sw('keepersPaused'), { keepersPaused: true })).toBe('paused');
     expect(switchState(sw('keepersPaused'), { keepersPaused: false })).toBe('running');
   });
-  it('reads the claim horizon as off at zero and points a value switch at the settings (#3606)', () => {
+  it('reads the claim horizon as off at zero (#3606)', () => {
     expect(switchState(sw('horizon'), { rewardClaimHorizonDays: '0' })).toBe('off');
     expect(switchState(sw('horizon'), { rewardClaimHorizonDays: '365' })).toBe('on');
     expect(switchState(sw('horizon'), { rewardClaimHorizonDays: true })).toBe('unanswered');
-    expect(switchState(sw('discountPriceSource'), null)).toBe('inSettings');
     expect(switchState(sw('fullTariff'), { feeEntitlementActive: false })).toBe('off');
   });
   it('states an unanswered, unread or unknown switch as such', () => {

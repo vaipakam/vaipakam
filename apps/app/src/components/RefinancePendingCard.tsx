@@ -38,9 +38,11 @@ import {
 } from '../contracts/loanLive';
 import {
   attachRefinancePayoffPermit,
+  postedShare,
   readPayoffQuote,
 } from '../contracts/refinancePayoffPermit';
-import { readGraceSecondsLive } from '../contracts/preflights';
+import { readLoanGraceSecondsLive } from '../contracts/preflights';
+import { readLiveProtocolFees } from '../data/fees';
 import type { PermitAttachProgress, RefinancePendingState } from '../data/refinancePending';
 import { useAutoRefinancePosture } from '../data/protocol';
 import { AutoMatchPostureBanner } from './AutoMatchPostureBanner';
@@ -136,6 +138,10 @@ export function RefinancePendingCard({
             ? state?.permitIssue === null
               ? null // the chain now shows it attached
               : { tone: 'info', text: copy.refinance.permit.attachUnconfirmed }
+            : attachProgress.phase === 'raised'
+              ? state?.permitIssue === null
+                ? null
+                : { tone: 'danger', text: copy.refinance.permit.shareRaised }
             : {
                 tone: 'danger',
                 text: copy.refinance.permit.attachFailed(attachProgress.reason),
@@ -144,11 +150,20 @@ export function RefinancePendingCard({
     !signing &&
     !(
       state?.permitIssue === 'missing' &&
-      (attachProgress?.phase === 'unknown' || attachProgress?.phase === 'failed')
+      (attachProgress?.phase === 'unknown' ||
+        attachProgress?.phase === 'failed' ||
+        attachProgress?.phase === 'raised')
     );
   const topUpStr =
     state && principalMeta
       ? `${formatTokenAmountExact(state.topUp, principalMeta.decimals)} ${principalMeta.symbol}`
+      : null;
+
+  // The most a permit signed from this card is for. Stated beside the
+  // button: a signature is asked only for a figure the borrower has seen.
+  const boundStr =
+    state && principalMeta
+      ? `${formatTokenAmountExact(state.bound, principalMeta.decimals)} ${principalMeta.symbol}`
       : null;
 
   async function cancelPending() {
@@ -208,6 +223,8 @@ export function RefinancePendingCard({
   }
 
   async function reapproveSteps(flow: ApprovalFlow) {
+    // The figure on the card when the button was pressed.
+    const shown = state?.bound ?? 0n;
     // #1961 review round 8 P1 — RESTORE is not cancellation.
     //
     // I left these cards alone last round on the reasoning that their
@@ -240,23 +257,30 @@ export function RefinancePendingCard({
       // is STILL completable before re-granting a payoff-sized
       // approval (an accepted/cancelled request or a settled loan
       // must not get a fresh dangling authorization).
-      const [offer, liveLoan, latestBlock] = await Promise.all([
+      const [offer, liveLoan, latestBlock, fees] = await Promise.all([
         publicClient.readContract({
           address: walletChain.diamondAddress,
           abi: DIAMOND_ABI_VIEM,
           functionName: 'getOfferDetails',
           args: [BigInt(offerId)],
-        }) as Promise<{ creator: string; accepted: boolean; expiresAt: bigint }>,
+        }) as Promise<{
+          creator: string;
+          accepted: boolean;
+          expiresAt: bigint;
+          amount: bigint;
+          durationDays: bigint;
+        }>,
         readLoanLive(publicClient, walletChain.diamondAddress, loanId),
         publicClient.getBlock({ blockTag: 'latest' }),
+        readLiveProtocolFees(publicClient, walletChain.diamondAddress),
       ]);
       // Grace bucket read live too: a request whose loan is strictly
       // past its grace window is as unacceptable on-chain as an
       // expired one (#1189 admission gate) — same abort.
-      const graceSec = await readGraceSecondsLive({
+      const graceSec = await readLoanGraceSecondsLive({
         publicClient,
         diamondAddress: walletChain.diamondAddress,
-        durationDays: Number(liveLoan.durationDays),
+        loan: liveLoan,
       });
       const permitRoute = state?.route === 'permit';
       if (
@@ -289,7 +313,16 @@ export function RefinancePendingCard({
           expiresAt: offer.expiresAt,
           graceSeconds: graceSec,
           route: 'permit',
+          requestAmount: offer.amount,
+          lifTerms: fees.lifTerms,
+          termDays: Number(offer.durationDays),
         });
+        const share = postedShare(quote.bound, shown);
+        if (share.kind === 'raised') {
+          onPermitAttach({ offerId, phase: 'raised' });
+          void queryClient.invalidateQueries({ queryKey: ['refinancePending'] });
+          return;
+        }
         // Progress and outcome go through the page's record, the one the
         // posting form also reports to, so this card states them by one
         // rule whichever surface signed.
@@ -303,7 +336,7 @@ export function RefinancePendingCard({
             diamond: walletChain.diamondAddress,
             owner: address,
             token: liveLoan.principalAsset,
-            maxAmount: quote.bound,
+            maxAmount: share.maxAmount,
             deadline: quote.lastFillable,
             loanId: BigInt(loanId),
             offerId: BigInt(offerId),
@@ -443,6 +476,17 @@ export function RefinancePendingCard({
           </span>
         </div>
       ) : null}
+      {state &&
+      !state.accepted &&
+      state.allowanceShort &&
+      state.loanActive &&
+      !signing &&
+      state.route === 'permit' &&
+      boundStr ? (
+        <p className="field-hint" style={{ marginTop: 12 }}>
+          {copy.refinance.permit.signDisclosure(boundStr)}
+        </p>
+      ) : null}
       {state && !state.accepted ? (
         <div className="cluster" style={{ marginTop: 12 }}>
           <button
@@ -460,7 +504,8 @@ export function RefinancePendingCard({
             <button
               type="button"
               className="btn btn-secondary"
-              disabled={busy || !walletReady}
+              // Not before the figure it signs for is on screen.
+              disabled={busy || !walletReady || (state.route === 'permit' && !boundStr)}
               onClick={() => void reapprove()}
             >
               {state.route === 'permit' ? copy.refinance.permit.sign : copy.refinance.reapprove}

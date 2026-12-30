@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../../shared/tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import type { OwnStateClient } from '../../chain/ownRail';
@@ -36,13 +37,14 @@ import { formatSpan, shortAddress } from '../../shared/ui/format';
 type Hex = `0x${string}`;
 
 /** The store key a plain step on one loan keeps its state under. */
-export function standingKey(loanId: bigint): string {
-  return `position.standingRun.${loanId.toString()}`;
+export function standingKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.standingRun', scope, loanId);
 }
 
 /** The step a run under way was opened for, while it is open or in flight. */
 export function useStandingHeld(loanId: bigint): StandingStep | null {
-  const [open] = useStoredValue<StandingStep>(`${standingKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [open] = useStoredValue<StandingStep>(`${standingKey(flowScope, loanId)}:open`);
   return open;
 }
 
@@ -57,7 +59,7 @@ interface StandingStepsCardProps {
   borrowerHolder: Hex | null;
 }
 
-const OFFER_KEY: Readonly<Record<Exclude<StandingOffer['step'], 'topUpSkipped'>, CopyKey>> = {
+const OFFER_KEY: Readonly<Record<Exclude<StandingOffer['step'], 'topUpSkipped' | 'topUpUnread'>, CopyKey>> = {
   payments: 'runYourself.overduePayments',
   deduct: 'runYourself.overdueDeduct',
   topUp: 'runYourself.topUpNow',
@@ -74,7 +76,8 @@ const OFFER_KEY: Readonly<Record<Exclude<StandingOffer['step'], 'topUpSkipped'>,
 export function StandingStepsCard({ loanId, chain, own, meta, party, borrowerHolder }: StandingStepsCardProps) {
   const diamond = chain.diamondAddress as Hex;
   const read = useOwnRead(['position', 'standing', diamond, loanId.toString()], (c) => readStanding(c, diamond, loanId), { perBlock: true });
-  const [open, setOpen] = useStoredValue<StandingStep>(`${standingKey(loanId)}:open`);
+  const flowScope = useFlowScope();
+  const [open, setOpen] = useStoredValue<StandingStep>(`${standingKey(flowScope, loanId)}:open`);
   const who: Reader = { account: own.account, party, borrowerHolder };
   const offers = read.data ? standingOffers(read.data, who) : [];
   // Nothing to say and nothing under way: no card. A failed read is said,
@@ -106,7 +109,11 @@ function Offers({ offers, canOpen, onOpen }: { offers: readonly StandingOffer[];
   return (
     <>
       {offers.map((o) =>
-        o.step === 'topUpSkipped' ? (
+        o.step === 'topUpUnread' ? (
+          <p key={o.step} className="tier-a" data-testid="standing-topup-unread">
+            {text('runYourself.topUpUnread')}
+          </p>
+        ) : o.step === 'topUpSkipped' ? (
           // A skip is the reason, with no button: a send would only record it.
           <p key={o.step} className="tier-a" data-testid="standing-topup-skipped" data-reason={o.reason}>
             {format('runYourself.topUpSkipped', { reason: skipText(o.reason, copy) })}
@@ -142,7 +149,8 @@ function StandingFlow({ loanId, step, chain, own, meta, onClose }: { loanId: big
   const diamond = chain.diamondAddress as Hex;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = standingKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = standingKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<StandingReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setNote = useTxNote(flowKey);

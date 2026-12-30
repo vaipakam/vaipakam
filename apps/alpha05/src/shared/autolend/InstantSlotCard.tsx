@@ -18,6 +18,7 @@ import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { HeldFieldset } from '../ui/ReviewHeld';
 import { INSTANT_CHOICE_PRESELECTED, instantSlotCall, offersInstant, readInstantCardFacts, type InstantChoice } from './instantCard';
 import { presetLogs } from './preset';
+import { recordedOther } from '../tx/outcome';
 
 interface InstantSlotCardProps {
   intent: IntentSummary;
@@ -82,7 +83,7 @@ export function InstantSlotCard({ intent, active, chain, own, meta }: InstantSlo
       return [
         got !== null && got.fills === picked.fills && got.takeover === picked.takeover && !got.renewal
           ? { status: 'done', label }
-          : { status: 'not-done', label, reason: text('autoLend.legInstantMissing') },
+          : recordedOther(got, label, text('autoLend.legInstantMissing')),
       ];
     },
   });

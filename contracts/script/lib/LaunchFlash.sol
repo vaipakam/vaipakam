@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {Vm} from "forge-std/Vm.sol";
 import {FlashLoanFacet} from "../../src/facets/FlashLoanFacet.sol";
 import {LibTerms} from "../../src/libraries/LibTerms.sol";
+import {LibTiming} from "../../src/libraries/LibTiming.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 
@@ -28,7 +29,7 @@ interface ILaunchFlashDiamond {
     function getFlashConsent(address lender, address lendingAsset)
         external
         view
-        returns (bool on, uint16 feeBps, uint64 setAt, uint256 balance);
+        returns (bool on, uint16 feeBps, uint64 setAt, uint256 balance, uint16 platformShareBps);
     function getUserVaultAddress(address user) external view returns (address);
     function getTreasury() external view returns (address);
     function paused() external view returns (bool);
@@ -287,10 +288,14 @@ library LaunchFlash {
         ILaunchFlashToken token = ILaunchFlashToken(asset);
 
         uint256 snap = CHEATS.snapshotState();
+        bool wasPaused = _isPaused(diamond);
         if (!_open(diamond, candidates)) {
             CHEATS.revertToState(snap);
             return _unknown(r, "paused, and no known UNPAUSER_ROLE holder");
         }
+        // Where the check lifted a pause, a slot set before it lends again only
+        // after the wait that follows a pause: the copy is moved past it.
+        if (wasPaused) CHEATS.warp(block.timestamp + LibTiming.PAUSE_WAIT);
         // The fee for one unit is at most one unit (a rate above zero rounds
         // up to one); the borrower takes it from the lender's own vault
         // first, so the treasury and the Diamond give nothing.

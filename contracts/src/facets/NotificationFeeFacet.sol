@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibNotificationFee} from "../libraries/LibNotificationFee.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
@@ -26,7 +27,7 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *      reader. Selectors are unchanged by the move.
  *
  *      The pricing and the debit are {LibNotificationFee}; the tariff itself
- *      is governance config on `ConfigFacet` (`setNotificationFee`).
+ *      is a fee setting (`FeeLevelsFacet.setNotificationFee`).
  */
 contract NotificationFeeFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessControl, IVaipakamErrors {
 
@@ -104,8 +105,11 @@ contract NotificationFeeFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
      *         charged: the payer's on-chain consent does (#2721).
      *
      * @param  loanId        Loan being billed.
-     * @param  isLenderSide  true ⇒ bill `loan.lender`; false ⇒ bill
-     *                       `loan.borrower`.
+     * @param  isLenderSide  true ⇒ bill the wallet that holds the lender
+     *                       position now; false ⇒ the borrower position's.
+     *                       After a transfer the notices go to the new
+     *                       holder, so the new holder's own consent is
+     *                       asked and the new holder pays.
      */
     function markNotifBilled(uint256 loanId, bool isLenderSide)
         external
@@ -125,7 +129,7 @@ contract NotificationFeeFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
             revert InvalidLoanStatus();
         }
         LibVaipakam.Loan storage loan = s.loans[loanId];
-        address payer = isLenderSide ? loan.lender : loan.borrower;
+        address payer = LibPositionNFT.holderOrZero(isLenderSide ? loan.lenderTokenId : loan.borrowerTokenId);
         LibNotificationFee.bill(loanId, isLenderSide, payer);
     }
 

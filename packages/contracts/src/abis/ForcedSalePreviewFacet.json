@@ -1,6 +1,30 @@
 [
   {
     "type": "function",
+    "name": "closeOutPriceBasis",
+    "inputs": [
+      {
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "primaryAlone",
+        "type": "bool",
+        "internalType": "bool"
+      },
+      {
+        "name": "closesAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "getFallbackGate",
     "inputs": [
       {
@@ -27,6 +51,54 @@
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "previewAsCloseOut",
+    "inputs": [
+      {
+        "name": "asks",
+        "type": "tuple[]",
+        "internalType": "struct ICloseOutPreview.CloseOutAsk[]",
+        "components": [
+          {
+            "name": "id",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "kind",
+            "type": "uint8",
+            "internalType": "enum ICloseOutPreview.CloseOutAskKind"
+          }
+        ]
+      }
+    ],
+    "outputs": [
+      {
+        "name": "answers",
+        "type": "tuple[]",
+        "internalType": "struct ICloseOutPreview.CloseOutAnswer[]",
+        "components": [
+          {
+            "name": "ok",
+            "type": "bool",
+            "internalType": "bool"
+          },
+          {
+            "name": "view_",
+            "type": "bytes4",
+            "internalType": "bytes4"
+          },
+          {
+            "name": "data",
+            "type": "bytes",
+            "internalType": "bytes"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",

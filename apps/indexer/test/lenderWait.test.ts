@@ -246,7 +246,7 @@ describe('lender wait against the migrated schema', () => {
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
            collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days, ended_at)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '1000', '0', '2000', '0', 0, 0, 0, '0', 'filled', ?, ?, 1, ?)`,
+         VALUES (?, ?, ?, '{"collateralAssetIlliquid":false}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '1000', '0', '2000', '0', 0, 0, 0, '0', 'filled', ?, ?, 1, ?)`,
       )
       .run(BASE, hash, addr(40), USDC, WETH, now - 2 * DAY, now, now - 2 * DAY + 1800);
     insertLoan.run(BASE, 15, 15, addr(40), addr(800), USDC, WETH, 400, now - 2 * DAY + 1800, now, addr(40), addr(800));
@@ -394,7 +394,7 @@ describe('lender wait against the migrated schema', () => {
            lending_asset, collateral_asset, duration_days, asset_type, collateral_asset_type,
            interest_rate_bps, interest_rate_bps_max, amount, amount_max, collateral_amount,
            collateral_amount_max, fill_mode, expires_at, deadline, nonce, status, created_at, updated_at, min_term_days, public_from, ended_at)
-         VALUES (?, ?, ?, '{}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '20', '100', '40', '200', 0, 0, 0, '0', ?, ?, ?, 1, ?, ?)`,
+         VALUES (?, ?, ?, '{"collateralAssetIlliquid":false}', '0x', 0, ?, ?, 30, 0, 0, 500, 0, '20', '100', '40', '200', 0, 0, 0, '0', ?, ?, ?, 1, ?, ?)`,
       )
       .run(BASE, o.hash, o.signer, USDC, WETH, o.status, o.postedAt, o.seenAt ?? o.postedAt, o.publicFrom, o.endedAt ?? null);
     o.fills.forEach((at, i) =>

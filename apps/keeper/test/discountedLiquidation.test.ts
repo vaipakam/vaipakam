@@ -91,8 +91,8 @@ describe('the preview status', () => {
     expect(discountedStatusReason(1)).toMatch(/switch is off/);
     expect(discountedStatusReason(4)).toMatch(/healthy/);
     // #2734 — appended after Ready.
-    expect(DISCOUNTED_LIQUIDATION_STATUS[8]).toBe('InternalMatchWindow');
-    expect(discountedStatusReason(8)).toMatch(/internal-match priority window/);
+    expect(DISCOUNTED_LIQUIDATION_STATUS[8]).toBe('PartSaleDue');
+    expect(discountedStatusReason(8)).toMatch(/part sale can bring the loan back/);
     expect(discountedStatusReason(9)).toMatch(/unknown status 9/);
   });
   it('maps each provider to its entry', () => {
@@ -181,10 +181,10 @@ describe('planFlashLoanLiquidation', () => {
     expect(quoted).toEqual([]);
   });
 
-  it('waits out the internal-match window rather than quoting', async () => {
+  it('leaves the loan to the part sale rather than quoting', async () => {
     const { d, quoted } = deps({ readPreview: async () => ready({ status: 8 }) });
     const plan = await planFlashLoanLiquidation(d);
-    expect(plan.kind === 'skip' && plan.reason).toMatch(/internal-match priority window/);
+    expect(plan.kind === 'skip' && plan.reason).toMatch(/part sale can bring the loan back/);
     expect(quoted).toEqual([]);
   });
 

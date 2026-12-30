@@ -3,11 +3,13 @@
 pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "../helpers/LibTestCollateralCut.sol";
+import {LibTestLiquidationFormCut} from "../helpers/LibTestLiquidationFormCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "../helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
+import {ConsolidationFacet} from "../../src/facets/ConsolidationFacet.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -126,6 +128,11 @@ contract Scenario2b_ERC1155RentalLending is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
 
     function mockOraclePrice(address asset, uint256 price, uint8 decimals) internal {
@@ -169,9 +176,9 @@ contract Scenario2b_ERC1155RentalLending is Test {
         addCollateralFacet = AddCollateralFacet(ArtifactDeploy.deploy(type(AddCollateralFacet).name));
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         helperTest = new HelperTest();
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](28);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](29);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[15] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -295,7 +302,15 @@ contract Scenario2b_ERC1155RentalLending is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
+        // A default asks ConsolidationFacet which side can move to its holder,
+        // through a self-call, so this Diamond routes it.
+        cuts[28] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConsolidationFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConsolidationFacetSelectors()
+        });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
@@ -360,7 +375,7 @@ contract Scenario2b_ERC1155RentalLending is Test {
         );
 
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
 
         lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
         borrowerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);

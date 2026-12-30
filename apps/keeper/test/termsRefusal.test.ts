@@ -95,7 +95,7 @@ describe('TermsNotCurrent', () => {
 describe('intentOpeningVerdict', () => {
   it('reads the opening rule only from matchError with intentError Ok', () => {
     expect(intentOpeningVerdict({ intentError: 0, matchError: MATCH_ERR_TERMS_NOT_ACCEPTED })).toBe('terms');
-    expect(intentOpeningVerdict({ intentError: 0, matchError: 30 }), 'not the Terms rule').toBeNull();
+    expect(intentOpeningVerdict({ intentError: 0, matchError: 30 }), 'the network is closing').toBe('closing');
     expect(intentOpeningVerdict({ intentError: 2, matchError: MATCH_ERR_TERMS_NOT_ACCEPTED })).toBeNull();
     expect(intentOpeningVerdict({ intentError: 0, matchError: 6 })).toBeNull();
   });

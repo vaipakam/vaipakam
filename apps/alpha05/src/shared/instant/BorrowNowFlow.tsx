@@ -193,9 +193,9 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
         return legs;
       }
       const label = format('borrowNow.legBorrowed', { amount: tokenAmount(logs.total, t.lending, meta, format), count: String(logs.loans.length) });
-      if (logs.total === 0n) legs.push({ status: 'not-done', label: text('borrowNow.legNotBorrowed'), reason: text('borrowNow.legNotBorrowed') });
+      if (logs.total === 0n) legs.push({ status: 'not-done', label: text('borrowNow.legNotBorrowed'), reason: text('borrowNow.legNotBorrowed'), proof: 'stated' });
       else if (plan !== null && logs.total < plan.total)
-        legs.push({ status: 'not-done', label, reason: format('borrowNow.legOther', { amount: exact(t.lending, logs.total), expected: exact(t.lending, plan.total) }) });
+        legs.push({ status: 'done', label, note: format('borrowNow.legOther', { amount: exact(t.lending, logs.total), expected: exact(t.lending, plan.total) }) });
       else legs.push({ status: 'done', label });
       // What was not borrowed, from the transaction's own record, for a
       // request for exactly that.
@@ -236,7 +236,7 @@ export function BorrowNowFlow({ terms, chain, own, meta, termsState, onEdit, onR
     sameSubject: (a, b) => a.terms === b.terms,
     changed: (before, next) => borrowNowKey(before) !== borrowNowKey(next),
     setReview,
-    onChanged: () => setConsentFor(null),
+    clearConsent: setConsentFor,
   });
 
   // Open the review for these terms when the panel opens on them.

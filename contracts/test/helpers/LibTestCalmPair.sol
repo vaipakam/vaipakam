@@ -2,7 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Vm} from "forge-std/Vm.sol";
-import {SaleFloorFacet} from "../../src/facets/SaleFloorFacet.sol";
+import {PriceRecordFacet} from "../../src/facets/PriceRecordFacet.sol";
 
 /// @title  LibTestCalmPair
 /// @notice A lender intent slot's fill is refused unless its pair is calm
@@ -22,9 +22,9 @@ library LibTestCalmPair {
         assets[0] = a;
         assets[1] = b;
         VM.warp(((VM.getBlockTimestamp() / 1 hours) + 1) * 1 hours);
-        SaleFloorFacet(diamond).checkpointHourlyPrices(assets);
+        PriceRecordFacet(diamond).checkpointHourlyPrices(assets);
         VM.warp(VM.getBlockTimestamp() + 1 hours);
-        SaleFloorFacet(diamond).checkpointHourlyPrices(assets);
+        PriceRecordFacet(diamond).checkpointHourlyPrices(assets);
         VM.warp(VM.getBlockTimestamp() + 1 hours);
     }
 }

@@ -38,7 +38,7 @@ describe('loan-to-value and health factor before and after a step (#4531)', () =
     const now = { healthFactor: 2n * E18, ltvBps: 4_000n };
     expect(await readRepaidChange(by(refused), ASSET, loan, now, 7n)).toBeNull();
     await expect(readRepaidChange(by(new Error('offline')), ASSET, loan, now, 7n)).rejects.toThrow('offline');
-    expect(await readOpenLimit(by(new Error('offline')), ASSET, ASSET)).toBeNull();
+    expect(await readOpenLimit(by(new Error('offline')), ASSET, ASSET, ASSET)).toBeNull();
   });
   it('the opening limit is the lower of the cap and what the health-factor floor allows', async () => {
     const at = (l: object) => collateralChange({ ...loan, ...l }, 2n * E18, 4_000n, 200n)!.openLimitBps;
@@ -47,9 +47,10 @@ describe('loan-to-value and health factor before and after a step (#4531)', () =
     expect(at({ minHealthFactorAtInit: E18 })).toBe(6_000n);
     expect(at({ minHealthFactorAtInit: undefined })).toBeNull();
     const by = (r: object) => ({ readContract: async () => r }) as unknown as PublicClient;
-    expect(await readOpenLimit(by({ priced: true, capBps: 8_000n, regimeCapBps: 5_333n }), ASSET, ASSET)).toBe(5_333n);
-    expect(await readOpenLimit(by({ priced: true, capBps: 5_000n, regimeCapBps: 5_333n }), ASSET, ASSET)).toBe(5_000n);
-    expect(await readOpenLimit(by({ priced: false, capBps: 8_000n, regimeCapBps: 5_333n }), ASSET, ASSET)).toBeNull();
+    const floor = (15n * E18) / 10n;
+    expect(await readOpenLimit(by({ capBps: 8_000, lineBps: 8_000, healthFloor: floor }), ASSET, ASSET, ASSET)).toBe(5_333n);
+    expect(await readOpenLimit(by({ capBps: 5_000, lineBps: 8_000, healthFloor: floor }), ASSET, ASSET, ASSET)).toBe(5_000n);
+    expect(await readOpenLimit(by({ capBps: 0, lineBps: 8_000, healthFloor: floor }), ASSET, ASSET, ASSET)).toBe(0n);
   });
   it('an opening has no figure for now, and an unread limit is said to be unknown', () => {
     const open = openingRisk(5_000n, 8_000n, null);

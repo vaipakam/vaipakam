@@ -1,5 +1,9 @@
+import { readFileSync } from 'node:fs';
+import type { Abi, AbiFunction } from 'viem';
+import { LoanFacetABI } from '@vaipakam/contracts/abis';
 import { describe, expect, it } from 'vitest';
-import { defaultVerdict, holdsASide, recordedInitFeeBps, roleOf, treasuryShareBps } from './loanView';
+import { copy } from '../../content/copy';
+import { collateralListed, defaultVerdict, holdsASide, initFeeKey, roleOf } from './loanView';
 
 const me = '0x00000000000000000000000000000000000000aa' as const;
 const other = '0x00000000000000000000000000000000000000bb' as const;
@@ -33,22 +37,23 @@ describe('holdsASide', () => {
   });
 });
 
-describe('treasuryShareBps', () => {
-  it('reads a recorded share as it is, and a recorded 0 as the legacy rate settlement charges', () => {
-    expect(treasuryShareBps({ treasuryFeeBpsAtInit: 200 })).toEqual({ bps: 200, legacy: false });
-    expect(treasuryShareBps({ treasuryFeeBpsAtInit: 0 })).toEqual({ bps: 100, legacy: true });
+describe('collateralListed', () => {
+  it('counts a listing posted on the loan and one that came with its offer', () => {
+    expect([0, 1, 2, 3, 4, 6, null].map(collateralListed)).toEqual([false, false, false, true, false, true, false]);
   });
 });
 
-describe('recordedInitFeeBps', () => {
-  it('reads a recorded initiation fee rate, and a recorded 0 as not recorded', () => {
-    expect(recordedInitFeeBps({ loanInitiationFeeBpsAtInit: 20 })).toBe(20);
-    expect(recordedInitFeeBps({ loanInitiationFeeBpsAtInit: 0 })).toBeNull();
+describe('initFeeKey', () => {
+  it('states a recorded rate, and a recorded 0 as a fee too small to show', () => {
+    expect(initFeeKey({ loanInitiationFeeBpsAtInit: 20 })).toBe('position.initFee');
+    expect(initFeeKey({ loanInitiationFeeBpsAtInit: 0 })).toBe('position.initFeeTiny');
+    expect(copy.position.initFeeTiny.text).toMatch(/Below 0\.01%/);
+    expect(copy.rewardsTier.tableWhy.text).toMatch(/Extending a loan adds the fee/);
   });
 });
 
 describe('defaultVerdict', () => {
-  const open = { timing: true, paused: false, sequencerHealthy: true, admitted: true };
+  const open = { timing: true, paused: false, sequencerHealthy: true, admitted: true, price: null };
   it('allows a default only when every readable gate passes', () => {
     expect(defaultVerdict(open)).toEqual({ defaultable: true, refusal: null });
     expect(defaultVerdict({ ...open, timing: false })).toEqual({ defaultable: false, refusal: null });
@@ -57,11 +62,27 @@ describe('defaultVerdict', () => {
     expect(defaultVerdict({ ...open, paused: true })).toEqual({ defaultable: false, refusal: 'paused' });
     expect(defaultVerdict({ ...open, sequencerHealthy: false })).toEqual({ defaultable: false, refusal: 'sequencer' });
     expect(defaultVerdict({ ...open, admitted: false })).toEqual({ defaultable: false, refusal: 'admission' });
+    expect(defaultVerdict({ ...open, price: 'price' })).toEqual({ defaultable: false, refusal: 'price' });
+    expect(defaultVerdict({ ...open, price: 'lastSale' })).toEqual({ defaultable: false, refusal: 'lastSale' });
   });
   it('is unknown, never allowed, while a needed gate is unread', () => {
     expect(defaultVerdict({ ...open, timing: null }).defaultable).toBeNull();
     expect(defaultVerdict({ ...open, paused: null }).defaultable).toBeNull();
     expect(defaultVerdict({ ...open, sequencerHealthy: null }).defaultable).toBeNull();
     expect(defaultVerdict({ ...open, admitted: null }).defaultable).toBeNull();
+    expect(defaultVerdict({ ...open, price: 'unread' }).defaultable).toBeNull();
+  });
+});
+
+describe('LoanDetails', () => {
+  // A field the contract renamed would read as undefined with no type error.
+  it('names only fields the compiled getLoanDetails answers', () => {
+    const fn = (LoanFacetABI as Abi).find((e) => e.type === 'function' && e.name === 'getLoanDetails') as AbiFunction;
+    const compiled = new Set((fn.outputs[0] as unknown as { components: { name: string }[] }).components.map((c) => c.name));
+    const source = readFileSync(new URL('./loanView.ts', import.meta.url), 'utf8');
+    const body = source.slice(source.indexOf('export interface LoanDetails'), source.indexOf('\n}\n', source.indexOf('export interface LoanDetails')));
+    const named = [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]!);
+    expect(named.length).toBeGreaterThan(15);
+    expect(named.filter((n) => !compiled.has(n))).toEqual([]);
   });
 });

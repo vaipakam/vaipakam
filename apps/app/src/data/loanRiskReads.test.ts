@@ -3,6 +3,7 @@
  * derived from it (#2531), tested without a chain.
  */
 import { describe, expect, it } from 'vitest';
+import { rawCloseOutAnswer, rawCloseOutRefusal } from '../test/closeOutAnswers';
 import {
   liquidationPriceOf,
   loanRiskFromSlots,
@@ -24,10 +25,14 @@ const fail: MulticallSlot = { status: 'failure', error: new Error('reverted') };
 const withCollateral = () =>
   loanRiskReadPlan({ diamond: DIAMOND, loanId: 9n, collateral: { asset: ASSET, decimals: 8 } });
 
+const HEALTH = rawCloseOutAnswer('calculateHealthFactor', 2n * WAD);
+const LTV = rawCloseOutAnswer('calculateLTV', 4_000n);
+const NOT_PRICED = '0x1fb202b3';
+const closeOut = (health = HEALTH, ltv = LTV, ...more: unknown[]) => ok([health, ltv, ...more]);
+
 function answers(plan: readonly LoanRiskReadEntry[], over: Partial<Record<string, MulticallSlot>> = {}) {
   const base: Record<string, MulticallSlot> = {
-    hf: ok(2n * WAD),
-    ltv: ok(4_000n),
+    closeOut: closeOut(),
     unitValue: ok(60_000n * WAD),
     numeraire: ok(USD),
   };
@@ -35,17 +40,21 @@ function answers(plan: readonly LoanRiskReadEntry[], over: Partial<Record<string
 }
 
 describe('loanRiskReadPlan', () => {
-  it('reads the health factor and LTV alone unless a collateral is named', () => {
+  it('asks the health factor and LTV as a close-out would read them, in one call', () => {
     const plan = loanRiskReadPlan({ diamond: DIAMOND, loanId: 9n });
-    expect(plan.map((e) => e.key)).toEqual(['hf', 'ltv']);
-    expect(plan[0].contract.functionName).toBe('calculateHealthFactor');
-    expect(plan[1].contract.functionName).toBe('calculateLTV');
-    expect(plan[0].contract.args).toEqual([9n]);
+    expect(plan.map((e) => e.key)).toEqual(['closeOut']);
+    expect(plan[0].contract.functionName).toBe('previewAsCloseOut');
+    expect(plan[0].contract.args).toEqual([[{ id: 9n, kind: 0 }, { id: 9n, kind: 1 }]]);
+  });
+
+  it('adds the price basis only when it is asked for', () => {
+    const plan = loanRiskReadPlan({ diamond: DIAMOND, loanId: 9n, priceBasis: true });
+    expect(plan[0].contract.args).toEqual([[{ id: 9n, kind: 0 }, { id: 9n, kind: 1 }, { id: 9n, kind: 6 }]]);
   });
 
   it('values ONE WHOLE collateral unit on the collateral leg’s rule, beside the numeraire symbol', () => {
     const plan = withCollateral();
-    expect(plan.map((e) => e.key)).toEqual(['hf', 'ltv', 'unitValue', 'numeraire']);
+    expect(plan.map((e) => e.key)).toEqual(['closeOut', 'unitValue', 'numeraire']);
     const byKey = Object.fromEntries(plan.map((e) => [e.key, e.contract]));
     expect(byKey.unitValue.functionName).toBe('getNumeraireValue');
     // 10^decimals, and `false`: the collateral leg rounds down.
@@ -60,7 +69,7 @@ describe('loanRiskFromSlots', () => {
     expect(loanRiskFromSlots(plan, answers(plan))).toEqual({
       priced: true,
       healthFactor: 2n * WAD,
-      ltvBps: 4_000n,
+      ltv: 4_000n,
       // HF 2.00 at 60,000 → the line is at 30,000.
       liquidationPrice: {
         kind: 'priced',
@@ -70,15 +79,31 @@ describe('loanRiskFromSlots', () => {
     });
   });
 
-  it('reads either risk revert as unpriced, whatever the collateral pair says', () => {
+  it('reads the protocol’s own "no ratio" as unpriced, whatever the collateral pair says', () => {
     const plan = withCollateral();
-    for (const key of ['hf', 'ltv']) {
-      expect(loanRiskFromSlots(plan, answers(plan, { [key]: fail }))).toEqual({
-        priced: false,
-        healthFactor: 0n,
-        ltvBps: 0n,
-      });
-    }
+    const slot = closeOut(rawCloseOutRefusal('calculateHealthFactor', NOT_PRICED), rawCloseOutRefusal('calculateLTV', NOT_PRICED));
+    expect(loanRiskFromSlots(plan, answers(plan, { closeOut: slot }))).toEqual({ priced: false, healthFactor: 0n, ltv: null });
+  });
+
+  it('never reads a price that can’t be used now, or a failed read, as "not priced"', () => {
+    const plan = withCollateral();
+    const refused = closeOut(rawCloseOutRefusal('calculateHealthFactor', '0xdeadbeef'));
+    expect(() => loanRiskFromSlots(plan, answers(plan, { closeOut: refused }))).toThrow(/refused \(0xdeadbeef\)/);
+    expect(() => loanRiskFromSlots(plan, answers(plan, { closeOut: fail }))).toThrow(/read failed/);
+  });
+
+  it('keeps a basket’s health factor when it has no loan-to-value', () => {
+    const plan = loanRiskReadPlan({ diamond: DIAMOND, loanId: 9n });
+    const slot = closeOut(rawCloseOutAnswer('basketHealthFactor', [2n * WAD, 1n, 1n]), rawCloseOutRefusal('calculateLTV', '0x12345678'));
+    expect(loanRiskFromSlots(plan, [slot])).toEqual({ priced: true, healthFactor: 2n * WAD, ltv: null });
+  });
+
+  it('says until when the figures may rest on one price source, and nothing otherwise', () => {
+    const plan = loanRiskReadPlan({ diamond: DIAMOND, loanId: 9n, priceBasis: true });
+    const at = (one: boolean, until: bigint) =>
+      loanRiskFromSlots(plan, [closeOut(HEALTH, LTV, rawCloseOutAnswer('closeOutPriceBasis', [one, until]))]).onePriceSourceUntil;
+    expect(at(true, 1_900_000_000n)).toBe(1_900_000_000n);
+    expect(at(false, 0n)).toBeUndefined();
   });
 
   it('keeps the loan priced when only the collateral price failed — the price is unknown, not zero', () => {

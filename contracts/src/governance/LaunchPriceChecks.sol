@@ -6,8 +6,9 @@ import {LibLaunchReadiness} from "./LibLaunchReadiness.sol";
 /**
  * @title LaunchPriceChecks
  * @notice Reads the price and route launch requirements (the price feed, the
- *         swap route, the WETH quote route, the feed registry and the
- *         confidence read reach) for {LaunchGate} (#4451).
+ *         swap route, the WETH quote route, the feed registry, the
+ *         confidence read reach, the sequencer uptime feed and the access
+ *         levels) for {LaunchGate} (#4451).
  *
  * @dev The second companion, on the seam {LaunchCrossChainChecks} set
  *      (#2975): the whole list in one contract exceeds EIP-170. The gate
@@ -17,7 +18,7 @@ import {LibLaunchReadiness} from "./LibLaunchReadiness.sol";
  *      {LaunchGate.priceChecks}.
  *
  *      Stateless, ownerless and view-only: it reads the chain and returns the
- *      five {LibLaunchReadiness.Check} entries {LibLaunchReadiness.priceChecks}
+ *      seven {LibLaunchReadiness.Check} entries {LibLaunchReadiness.priceChecks}
  *      builds, nothing else.
  */
 contract LaunchPriceChecks {
@@ -27,7 +28,7 @@ contract LaunchPriceChecks {
     function checks(address diamond, LibLaunchReadiness.Declared calldata declared)
         external
         view
-        returns (LibLaunchReadiness.Check[5] memory)
+        returns (LibLaunchReadiness.Check[7] memory)
     {
         return LibLaunchReadiness.priceChecks(diamond, declared);
     }

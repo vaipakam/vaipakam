@@ -5,6 +5,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {CollectionOfferFacet} from "../src/facets/CollectionOfferFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
@@ -20,8 +21,10 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibCollateralSet} from "../src/libraries/LibCollateralSet.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
+import {LibOpeningAssets} from "../src/libraries/LibOpeningAssets.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
+import {LibTestNftSend} from "./helpers/LibTestNftSend.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {MockRentableNFT721} from "./mocks/MockRentableNFT721.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
@@ -44,11 +47,12 @@ contract CollectionOfferTest is SetupTest {
         nft = new MockRentableNFT721();
         for (uint256 id = 1; id <= 20; ++id) nft.mint(borrower, id);
         mockOracleLiquidity(address(nft), LibVaipakam.LiquidityStatus.Illiquid);
-        address bVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower);
-        vm.startPrank(borrower);
-        nft.setApprovalForAll(address(diamond), true);
-        nft.setApprovalForAll(bVault, true);
-        vm.stopPrank();
+        // The borrower sends each token to their own vault first (VLT-081).
+        for (uint256 id = 1; id <= 20; ++id) {
+            LibTestNftSend.send(
+                address(diamond), borrower, LibVaipakam.AssetType.ERC721, address(nft), id, 1
+            );
+        }
         ERC20Mock(mockERC20).mint(lender, PER * 20);
         vm.prank(lender);
         IERC20(mockERC20).approve(address(diamond), type(uint256).max);
@@ -75,11 +79,26 @@ contract CollectionOfferTest is SetupTest {
     }
 
     function _create(LibCollateralSet.SetInput memory set, uint16 loans) internal returns (uint256) {
-        uint256[] memory none;
+        uint256[] memory ids;
+        // A short listed set is published in full.
+        if (set.kind == LibVaipakam.CollateralSetKind.Listed) ids = _listedIds();
+        return _createPublishing(set, loans, ids);
+    }
+
+    function _createPublishing(LibCollateralSet.SetInput memory set, uint16 loans, uint256[] memory ids)
+        internal
+        returns (uint256)
+    {
         vm.prank(lender);
         return CollectionOfferFacet(address(diamond)).createCollectionOffer(
-            _params(), set, loans, none, uint64(block.timestamp + 1 hours)
+            _params(), set, loans, ids, uint64(block.timestamp + 1 hours)
         );
+    }
+
+    /// @dev The ids of {_listed}, in full.
+    function _listedIds() internal pure returns (uint256[] memory ids) {
+        ids = new uint256[](4);
+        (ids[0], ids[1], ids[2], ids[3]) = (7, 9, 11, 13);
     }
 
     function _aged(uint256 offerId) internal {
@@ -241,6 +260,37 @@ contract CollectionOfferTest is SetupTest {
         );
     }
 
+    /// A listed set of up to 256 ids is published in full; a longer one and
+    /// every other kind publish nothing.
+    function test_aShortListedSetPublishesItsIds() public {
+        LibCollateralSet.SetInput memory listed = _listed();
+        bytes4 refused = CollectionOfferFacet.CollectionPublishedIdsInvalid.selector;
+
+        vm.expectRevert(refused);
+        this.createPublishing(listed, new uint256[](0));
+        vm.expectRevert(refused);
+        this.createPublishing(listed, new uint256[](3));
+        assertGt(this.createPublishing(listed, _listedIds()), 0, "published in full");
+
+        listed.listCount = 256;
+        vm.expectRevert(refused);
+        this.createPublishing(listed, new uint256[](0));
+        listed.listCount = 257;
+        vm.expectRevert(refused);
+        this.createPublishing(listed, new uint256[](257));
+        assertGt(this.createPublishing(listed, new uint256[](0)), 0, "too long to publish");
+
+        LibCollateralSet.SetInput memory whole = _set(LibVaipakam.CollateralSetKind.Collection);
+        vm.expectRevert(refused);
+        this.createPublishing(whole, new uint256[](1));
+    }
+
+    /// @dev External, so `vm.expectRevert` meets the creation and not a step
+    ///      of its set-up.
+    function createPublishing(LibCollateralSet.SetInput memory set, uint256[] memory ids) external returns (uint256) {
+        return _createPublishing(set, 1, ids);
+    }
+
     // ─── Fills ────────────────────────────────────────────────────────────
 
     function test_fillsUpToTheStatedCountEachWithItsOwnToken() public {
@@ -385,6 +435,21 @@ contract CollectionOfferTest is SetupTest {
         assertEq(uint8(_take(id, 6, _noProof())), uint8(CollectionOfferFacet.TakeFailure.Closed));
     }
 
+    /// A used-up offer's own token closes with it at the last fill: it stands
+    /// for nothing any more. (A reduction always leaves a loan open.)
+    function test_spentParentTokenIsRetired() public {
+        uint256 id = _create(_set(LibVaipakam.CollateralSetKind.Collection), 2);
+        uint256 token = OfferCancelFacet(address(diamond)).getOffer(id).positionTokenId;
+        _fill(id, 4, _noProof());
+        assertEq(LibTestPositionNFT.core(address(diamond)).ownerOf(token), lender, "one loan left: still open");
+        _fill(id, 9, _noProof());
+        _assertRetired(token);
+    }
+
+    function _assertRetired(uint256 token) internal view {
+        assertTrue(VaipakamNFTFacet(address(diamond)).isPositionRetired(token), "retired");
+    }
+
     function test_drawingOnTheReserveMarksTheParentToken() public {
         uint256 id = _create(_set(LibVaipakam.CollateralSetKind.Collection), 4);
         uint256 token = OfferCancelFacet(address(diamond)).getOffer(id).positionTokenId;
@@ -413,6 +478,22 @@ contract CollectionOfferTest is SetupTest {
         _fill(id, 4, _noProof());
         uint256 before = _vaultFree(lender, mockERC20);
         vm.prank(lender);
+        OfferCancelFacet(address(diamond)).cancelOffer(id);
+        assertEq(_vaultFree(lender, mockERC20) - before, 2 * PER, "two unused loans back");
+    }
+
+    /// @notice PLT-129 — a partly filled collection offer can be closed in a
+    ///         pause too: no further token fills it, and anyone's clearing
+    ///         returns what the unused loans held.
+    function test_closeInPause_collectionOffer_isClearedByAnyone() public {
+        uint256 id = _create(_set(LibVaipakam.CollateralSetKind.Collection), 3);
+        _fill(id, 4, _noProof());
+        AdminFacet(address(diamond)).pause();
+        vm.prank(lender);
+        OfferCancelFacet(address(diamond)).closeOfferInPause(id);
+        AdminFacet(address(diamond)).unpause();
+        uint256 before = _vaultFree(lender, mockERC20);
+        vm.prank(makeAddr("collectionCleaner"));
         OfferCancelFacet(address(diamond)).cancelOffer(id);
         assertEq(_vaultFree(lender, mockERC20) - before, 2 * PER, "two unused loans back");
     }
@@ -464,5 +545,22 @@ contract CollectionOfferTest is SetupTest {
         vm.prank(lender);
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.CollectionParentNotFillable.selector, id));
         OfferMutateFacet(address(diamond)).setOfferRate(id, 600, 600, 0, 0, false, uint64(block.timestamp + 1 hours));
+    }
+
+    /// @dev Every loan drawn from a collection offer stands on what its
+    ///      lender recorded when posting: the lent asset no longer liquid
+    ///      opens none.
+    function test_lentAssetNoLongerLiquid_refusesTheFill() public {
+        uint256 id = _create(_set(LibVaipakam.CollateralSetKind.Collection), 2);
+        _fill(id, 4, _noProof());
+        (LibAcceptTerms.AcceptTerms memory t, bytes memory sig) = _terms(id, 9);
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                LibOpeningAssets.AssetLiquidityNotAsAgreed.selector, mockERC20, LibVaipakam.LiquidityStatus.Illiquid
+            )
+        );
+        CollectionOfferFacet(address(diamond)).fillCollectionOffer(id, 9, _noProof(), t, sig);
     }
 }

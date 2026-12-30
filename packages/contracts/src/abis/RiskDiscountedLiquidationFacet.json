@@ -9,9 +9,14 @@
         "internalType": "uint256"
       },
       {
-        "name": "",
-        "type": "bytes",
-        "internalType": "bytes"
+        "name": "maxDebt",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "minCollateral",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "outputs": [],

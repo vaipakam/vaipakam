@@ -21,7 +21,7 @@
 import type { Hex } from 'viem';
 import { postLenderOffer, WETH } from '@vaipakam/anvil-harness/lending';
 import type { Page } from '@playwright/test';
-import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
+import { NO_COLLECTION, NO_RATE_LINK, NO_STAMP_BOUND, NO_DUE_BY, NO_PRICE_LIMIT, NO_TAKER_LIST } from '@vaipakam/lib/signedOfferWire';
 import { orderHashOf, SIGNED_OFFER_TYPES, typedMessage, type SignedOrderWire } from '../../src/shared/desk/signedOrder';
 import { scenario } from '../lib/chain';
 import { postSignedOrder, setIndexPosture, setSignedBookLag } from '../lib/stub';
@@ -90,6 +90,11 @@ test('your signed orders are listed with the chain’s standing, and each is can
     ...NO_STAMP_BOUND,
     ...NO_DUE_BY,
     ...NO_TAKER_LIST,
+    ...NO_PRICE_LIMIT,
+    // A vault never loosened is at version 0, and both assets are liquid.
+    settingsVersion: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     ...patch,
   });
   const post = async (role: Role, o: SignedOrderWire) => {
@@ -149,7 +154,7 @@ test('your signed orders are listed with the chain’s standing, and each is can
   await expect(finishOne).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finishOne).toContainText('Signed order cancelled on the chain');
   expect(flags.sentTransactions).toBe(sent + 1);
-  expect(await sc.read<bigint>('signedOfferFilledAmount', [hashes[0]])).toBeGreaterThan(0n);
+  expect(await sc.read<boolean>('isSignedOfferEnded', [hashes[0]])).toBe(true);
   await finishOne.getByRole('button', { name: 'Close' }).click();
   // The book still lists it; the chain says it is done, and no cancel is offered.
   await expect(first).toHaveAttribute('data-standing', 'used', { timeout: 60_000 });

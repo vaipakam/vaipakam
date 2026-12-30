@@ -6,6 +6,8 @@ import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
+import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
@@ -59,6 +61,8 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
     ///      (the intended inline payee) is `holder`, and whose STORED lender (the
     ///      park destination) is a distinct `storedLender`.
     function _scaffoldActiveLoan() internal {
+        // Every loan's lender has a vault: it was opened from there.
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(storedLender);
         LibVaipakam.Loan memory l;
         l.id = LOAN_ID;
         l.lender = storedLender;
@@ -293,6 +297,137 @@ contract SanctionsActiveLenderFreezeTest is SetupTest {
             address(0),
             "marker cleared"
         );
+    }
+
+    // ─── The freeze ends with the wallet it names ─────────────────────
+
+    /// @dev Money frozen for `holder` on an open loan whose lender token names
+    ///      the loan, and enough time for the token to move again.
+    function _frozenForHolder() internal returns (MockSanctionsList m) {
+        m = _installOracle();
+        _scaffoldActiveLoan();
+        vm.prank(address(diamond));
+        VaipakamNFTFacet(address(diamond)).updateNFTStatus(
+            LENDER_TOK, LOAN_ID, LibVaipakam.LoanPositionStatus.LoanInitiated
+        );
+        m.setFlagged(holder, true);
+        ERC20Mock(mockERC20).mint(address(diamond), AMOUNT);
+        TestMutatorFacet(address(diamond)).callHoldActiveLenderResident(LOAN_ID, mockERC20, AMOUNT, 0, 0);
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, true), holder);
+        vm.roll(vm.getBlockNumber() + 10);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+    }
+
+    function _giveAway() internal {
+        vm.prank(holder);
+        LibTestPositionNFT.core(address(diamond)).transferFrom(holder, cleanTransferee, LENDER_TOK);
+    }
+
+    function _newHolderCollects() internal {
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, true), address(0), "ended");
+        vm.prank(cleanTransferee);
+        ClaimFacet(address(diamond)).claimHeldForLender(LOAN_ID);
+        assertEq(TestMutatorFacet(address(diamond)).getHeldForLenderRaw(LOAN_ID), 0, "collected");
+    }
+
+    /// The first holder reads clean and gives the position away. Listed again,
+    /// it is no longer the position's holder, so nothing waits for it.
+    /// @custom:spec PLT-064 functional
+    function test_move_newHolderCollects_whenTheOldOneIsListedAgain() public {
+        MockSanctionsList m = _frozenForHolder();
+        m.setFlagged(holder, false);
+        _giveAway();
+        m.setFlagged(holder, true);
+        _newHolderCollects();
+    }
+
+    /// The same when the list can't be read afterwards.
+    /// @custom:spec PLT-064 functional
+    function test_move_newHolderCollects_whenTheListIsSilent() public {
+        MockSanctionsList m = _frozenForHolder();
+        m.setFlagged(holder, false);
+        _giveAway();
+        m.setRevertOnRead(true);
+        _newHolderCollects();
+    }
+
+    /// The new holder is asked about itself.
+    function test_move_aListedNewHolderIsRefused() public {
+        MockSanctionsList m = _frozenForHolder();
+        m.setFlagged(holder, false);
+        _giveAway();
+        m.setFlagged(cleanTransferee, true);
+        vm.prank(cleanTransferee);
+        vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, cleanTransferee));
+        ClaimFacet(address(diamond)).claimHeldForLender(LOAN_ID);
+    }
+
+    /// A wallet still listed, or last read as listed, moves nothing, and its
+    /// freeze stays.
+    function test_move_refusedWhileListed_theFreezeStays() public {
+        MockSanctionsList m = _frozenForHolder();
+        for (uint256 i; i < 2; ++i) {
+            if (i == 1) m.setRevertOnRead(true);
+            vm.prank(holder);
+            vm.expectRevert(abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, holder));
+            LibTestPositionNFT.core(address(diamond)).transferFrom(holder, cleanTransferee, LENDER_TOK);
+            assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, true), holder, "stays");
+        }
+    }
+
+    /// Only the outgoing holder's own freeze ends: one that names another
+    /// wallet stays, and so does any while no list is set.
+    function test_move_anotherWalletsFreezeStays() public {
+        MockSanctionsList m = _frozenForHolder();
+        m.setFlagged(holder, false);
+        TestMutatorFacet(address(diamond)).setSanctionsFrozenClaimant(LOAN_ID, true, payer);
+        uint256 state = vm.snapshotState();
+        _giveAway();
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, true), payer);
+
+        vm.revertToState(state);
+        TestMutatorFacet(address(diamond)).setSanctionsFrozenClaimant(LOAN_ID, true, holder);
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(0));
+        _giveAway();
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, true), holder);
+    }
+
+    /// The borrower's side, by a transfer and by the retired token a handover
+    /// leaves behind; the lender's side is not touched.
+    function test_move_theBorrowersFreezeEndsToo() public {
+        MockSanctionsList m = _frozenForHolder();
+        uint256 tok = 0xB0C;
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN_ID);
+        l.borrowerTokenId = tok;
+        TestMutatorFacet(address(diamond)).setLoan(LOAN_ID, l);
+        TestMutatorFacet(address(diamond)).mintNFTRaw(borrower, tok);
+        vm.prank(address(diamond));
+        VaipakamNFTFacet(address(diamond)).updateNFTStatus(tok, LOAN_ID, LibVaipakam.LoanPositionStatus.LoanInitiated);
+        TestMutatorFacet(address(diamond)).setSanctionsFrozenClaimant(LOAN_ID, false, borrower);
+        m.setFlagged(borrower, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(borrower);
+        vm.roll(vm.getBlockNumber() + 10);
+        vm.warp(vm.getBlockTimestamp() + 2 days);
+
+        // Retired while the wallet is still on record as listed: it stays.
+        uint256 state = vm.snapshotState();
+        vm.prank(address(diamond));
+        VaipakamNFTFacet(address(diamond)).retirePosition(tok);
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, false), borrower, "stays");
+        vm.revertToState(state);
+
+        m.setFlagged(borrower, false);
+        state = vm.snapshotState();
+        vm.prank(borrower);
+        LibTestPositionNFT.core(address(diamond)).transferFrom(borrower, cleanTransferee, tok);
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, false), address(0), "moved");
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, true), holder, "other side");
+        vm.revertToState(state);
+
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(borrower);
+        vm.prank(address(diamond));
+        VaipakamNFTFacet(address(diamond)).retirePosition(tok);
+        assertEq(TestMutatorFacet(address(diamond)).getSanctionsFrozenClaimant(LOAN_ID, false), address(0), "retired");
     }
 
     // ─── Dedicated-ledger regressions (fresh-round P1/P2 fixes) ───────────────

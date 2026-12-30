@@ -1,28 +1,25 @@
 /**
- * LN-48 / LN-49 — a loan's claim, side by side: what the protocol records as
- * owed to the holder of each position once the loan has ended, read as the
- * claim call itself reads it, and split into the payouts the call makes.
+ * LN-48 / LN-49 — a loan's claim, side by side: what the protocol still holds
+ * for the holder of each position once the loan has ended, as the protocol
+ * itself lists it (`ClaimPartsFacet.getClaimParts`): one entry per payout,
+ * each with its token and amount.
  *
- * The lender's claim (`claimAsLender`) pays, from the recorded lender's
- * vault: its claim row (an amount of a token, already net of what past
- * sellers of the position are owed, or an NFT), any funds held for the lender
- * from earlier top-ups, and on a rental the rented NFT itself. The
- * borrower's claim (`claimAsBorrower`), from the recorded borrower's vault:
- * its collateral row, a principal surplus held for the holder, and collateral
- * still under the loan's lien in a token the row cannot carry. Each payout is
- * paid on its own; the claim refuses only when every one is empty.
+ * The lender's claim (`claimAsLender`) pays its claim row (an amount of a
+ * token, already net of what past sellers of the position are owed, or an
+ * NFT), funds held for the lender from before the end, a rental's NFT back,
+ * and each lender share of a basket closed in kind. The borrower's claim
+ * (`claimAsBorrower`) pays its collateral row, lending asset held for the
+ * holder, and the rest of a basket leg held for that side.
  *
- * A basket loan closed in kind (#4537 C4) adds two kinds of payout. The
- * lender's claim also moves each leg's lender share (its slice) to the
- * holder's vault; a slice whose token refuses stays recorded, the claim row
- * is marked claimed all the same, and the holder collects it later with
- * `BasketInKindFacet.claimBasketSlices`, the retry. The borrower's claim
- * also releases the rest of a leg the close-out held for the borrower's side
- * (`getBasketRestHeld`), which keeps that side open on its own.
+ * Each payout moves on its own. One whose token refuses the move stays
+ * recorded, its side stays open, and the same claim run again collects only
+ * what is still recorded. So a claimed row alone never says a side is
+ * finished: nothing left in the list does.
  *
- * The rules here mirror the protocol's own (`LibCloseoutFreeze`): which loan
- * states each side may claim in, and when a side still has something to pay.
- * The dry run stays the protocol's last word.
+ * A payment the token refused may also still wait in the vault of the wallet
+ * that made it (`ClaimWait`). The lender's claim tries the final payment
+ * again by itself. A payment made while the loan was open has to be released
+ * first, by anyone, and is then collected with the rest.
  */
 type Hex = `0x${string}`;
 
@@ -36,68 +33,64 @@ export const ASSET_ERC1155 = 2;
 /** `LibVaipakam.LoanStatus`. */
 const REPAID = 1;
 const DEFAULTED = 2;
-const SETTLED = 3;
 const FALLBACK_PENDING = 4;
 const INTERNAL_MATCHED = 5;
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
-/** One side's claim, as `getClaimable` returns it, with the borrower's two
- *  further rows. */
-export interface SideClaim {
-  asset: Hex;
-  /** The lender row is net of past sellers' share, as the protocol states it. */
-  amount: bigint;
-  claimed: boolean;
-  assetType: number;
-  tokenId: bigint;
-  quantity: bigint;
-  /** Lender side: funds held for the lender (top-ups before the end). */
-  heldForLender: bigint;
-  /** Lender side: the loan lent an NFT, which comes back with the claim. */
-  hasRentalNftReturn: boolean;
-  /** Borrower side: the principal surplus held for the holder, unclaimed. */
-  surplus: { asset: Hex; amount: bigint } | null;
-  /** Borrower side: collateral still under the loan's lien in a token the
-   *  collateral row does not carry, paid with it. */
-  liened: { asset: Hex; amount: bigint } | null;
-  /** #4537 C4 — a basket loan's in-kind close-out record for this side; null
-   *  on any other loan. */
-  basket: BasketClaim | null;
-}
+/** What a payout is, in the reader's terms. */
+export type LaneKind = 'row' | 'held' | 'rentalReturn' | 'basketSlice' | 'surplus' | 'basketRest';
 
-/** One leg's amount of a basket's collateral. */
-export interface BasketAmount {
-  asset: Hex;
-  amount: bigint;
-}
-
-/**
- * What a basket close-out in kind left for one side, as the chain records it.
- * Lender side: whether lender shares are still recorded
- * (`basketSlicesRecorded`) and each one (the leg's record less the rest held
- * for the borrower's side, the contract's own rule), or `'unread'` when the
- * record says shares remain but their amounts could not be read. Borrower
- * side: each leg's rest held for that side (`getBasketRestHeld`).
- */
-export interface BasketClaim {
-  slicesRecorded: boolean;
-  slices: BasketAmount[] | 'unread';
-  heldRest: BasketAmount[];
-}
-
-/** What a payout is, so it is named the same way everywhere. */
-export type LaneKind = 'row' | 'held' | 'rentalReturn' | 'surplus' | 'liened' | 'basketSlice' | 'basketRest';
-
-/** One payout the claim makes. `amount` is a token amount, an ERC-1155
- *  quantity, or 1 for an ERC-721. */
+/** One payout still recorded for a side. */
 export interface ClaimLane {
   kind: LaneKind;
   asset: Hex;
   assetType: number;
   tokenId: bigint;
+  /** The amount, or how many of the NFT. */
   amount: bigint;
 }
+
+/** What a side's money still waits for in a payer's vault. */
+export interface ClaimWait {
+  /** The loan's final payment waits there; the claim tries it again. */
+  finalPayment: boolean;
+  /** Past sellers or an advance take their part of that payment when it
+   *  arrives, so what the holder gets from it is not known yet. */
+  toBeShared: boolean;
+  /** How many payments made while the loan was open wait there. */
+  openPayments: bigint;
+}
+
+/** One side's claim, as the protocol records it. */
+export interface SideClaim {
+  asset: Hex;
+  /** The lender row is net of past sellers' share, as the protocol states it. */
+  amount: bigint;
+  /** The claim row was paid. The side may still hold other payouts. */
+  claimed: boolean;
+  assetType: number;
+  tokenId: bigint;
+  quantity: bigint;
+  /** Lender side: funds held for the lender (payments before the end). */
+  heldForLender: bigint;
+  /** Lender side: the loan lent an NFT, which comes back with the claim. */
+  hasRentalNftReturn: boolean;
+  /** Every payout still recorded for the side, in the order the claim makes
+   *  them. */
+  parts: ClaimLane[];
+  /** Null when nothing waits in a payer's vault (always on the borrower side). */
+  waits: ClaimWait | null;
+}
+
+/** `IClaimPartsHost.ClaimPart`, in its order. The borrower side's lending
+ *  asset can wait in either party's vault; both are the same payout to the
+ *  reader. */
+const PART_KIND: readonly LaneKind[] = ['row', 'held', 'rentalReturn', 'basketSlice', 'row', 'surplus', 'surplus', 'basketRest'];
+
+/** `part` as the reader's payout kind, or null for one this app does not
+ *  know (the claim is then unread, never shown short). */
+export const partKind = (part: number): LaneKind | null => PART_KIND[part] ?? null;
 
 /** Whether `side` may claim on a loan in `status` at all. A borrower waits
  *  while the loan is in fallback: the lender's claim, or a cure, resolves it
@@ -107,27 +100,10 @@ export function sideClaimableStatus(side: ClaimSide, status: number): boolean {
   return side === 'lender' && status === FALLBACK_PENDING;
 }
 
-/** Whether `side`'s claim record is worth reading on a loan in `status`: when
- *  the side may claim, and for the lender also once the loan has settled,
- *  since lender shares of a basket a token refused can still be recorded
- *  then (the retry has no status rule of its own). */
-export function sideReadStatus(side: ClaimSide, status: number): boolean {
-  return sideClaimableStatus(side, status) || (side === 'lender' && status === SETTLED);
-}
-
-/** #4537 C4 — the lender's claim has run and only lender shares of a basket
- *  a token refused are left: collected by `claimBasketSlices`, never by
- *  `claimAsLender` (which refuses a claimed row). */
-export function slicesOnly(side: ClaimSide, c: SideClaim): boolean {
-  return side === 'lender' && c.claimed && c.basket !== null && c.basket.slicesRecorded;
-}
-
-/** The call that collects `side`'s payout now. */
-export type ClaimCall = 'claimAsLender' | 'claimAsBorrower' | 'claimBasketSlices';
-export function claimCall(side: ClaimSide, c: SideClaim | null): ClaimCall {
-  if (side === 'borrower') return 'claimAsBorrower';
-  return c !== null && slicesOnly(side, c) ? 'claimBasketSlices' : 'claimAsLender';
-}
+/** The call that collects `side`'s payouts, the first time and every later
+ *  time. */
+export type ClaimCall = 'claimAsLender' | 'claimAsBorrower';
+export const claimCall = (side: ClaimSide): ClaimCall => (side === 'borrower' ? 'claimAsBorrower' : 'claimAsLender');
 
 /** Whether the loan is in fallback (the lender's claim then settles it). */
 export const isFallback = (status: number): boolean => status === FALLBACK_PENDING;
@@ -140,106 +116,25 @@ export function sideShown(side: ClaimSide, status: number): boolean {
   return sideClaimableStatus(side, status) || isFallback(status);
 }
 
+/** Whether an earlier claim already ran on this side and left something: the
+ *  claim then collects only what is still recorded. */
+export function collectsRest(c: SideClaim): boolean {
+  return c.claimed && (c.parts.length > 0 || c.waits !== null);
+}
+
+/** Whether the only thing left for the side is a payment that has to be
+ *  released from its payer's vault first: the claim would pay nothing now. */
+export function waitsForRelease(c: SideClaim): boolean {
+  return c.waits !== null && c.waits.openPayments > 0n && c.parts.length === 0;
+}
+
 /**
- * Whether the side still has a claim to run (unclaimed and something open).
- * On the lender side a claim a close-out recorded counts at a zero amount: a
- * forced close-out that received nothing still leaves one, and running it
- * closes the position. On the borrower side each row counts on its own flag.
+ * Whether the side is still open. A payout still recorded or waiting keeps it
+ * open. On the lender side a claim a close-out recorded at a zero amount
+ * counts too: a forced close-out that received nothing still leaves one, and
+ * running it closes the position.
  */
-export function sideOpen(side: ClaimSide, c: SideClaim, loanAssetType: number): boolean {
-  if (side === 'lender') {
-    if (c.claimed) return slicesOnly(side, c);
-    return (
-      c.asset.toLowerCase() !== ZERO ||
-      c.amount > 0n ||
-      c.heldForLender > 0n ||
-      loanAssetType !== ASSET_ERC20 ||
-      c.assetType !== ASSET_ERC20 ||
-      (c.basket !== null && c.basket.slicesRecorded)
-    );
-  }
-  return collateralRowOpen(c) || (c.surplus !== null && c.surplus.amount > 0n) || (c.basket !== null && c.basket.heldRest.length > 0);
-}
-
-function collateralRowOpen(c: SideClaim): boolean {
-  return !c.claimed && (c.amount > 0n || c.assetType !== ASSET_ERC20);
-}
-
-/** The loan fields a lane needs: what a rental lent and in what it paid. */
-export interface LaneLoan {
-  assetType: number;
-  principalAsset: Hex;
-  prepayAsset: Hex;
-  tokenId: bigint;
-  quantity: bigint;
-}
-
-const basketLanes = (kind: 'basketSlice' | 'basketRest', amounts: BasketAmount[] | 'unread' | undefined): ClaimLane[] =>
-  Array.isArray(amounts) ? amounts.map((a) => ({ kind, asset: a.asset, assetType: ASSET_ERC20, tokenId: 0n, amount: a.amount })) : [];
-
-/** Whether the lender shares of a basket are recorded but their amounts could
- *  not be read: the payout then says so instead of a figure. */
-export function slicesUnread(side: ClaimSide, c: SideClaim): boolean {
-  return side === 'lender' && c.basket !== null && c.basket.slicesRecorded && c.basket.slices === 'unread';
-}
-
-/** Whether `side` may have a basket record on this loan, so only these spend
- *  the basket reads. Borrower: a rest held for a flagged holder, on every
- *  status the borrower claim runs on (the contract's
- *  `LibCloseoutFreeze.borrowerClaimableStatus`: Repaid, Defaulted,
- *  InternalMatched), since a holder's exit or a full swap-to-repay ends the
- *  loan Repaid and can hold one too (Codex #4824 r9). Lender: shares of an
- *  in-kind close-out, which ends Defaulted, read also once it has settled. */
-export function mayCarryBasketRecord(side: ClaimSide, loan: { status: number; assetType: number }): boolean {
-  if (loan.assetType !== ASSET_ERC20) return false;
-  if (side === 'borrower') return sideClaimableStatus('borrower', loan.status);
-  return loan.status === DEFAULTED || loan.status === SETTLED;
-}
-
-/** The payouts the claim makes, in the order it makes them. Empty rows are
- *  left out: the protocol never withdraws them. A basket's lender shares
- *  follow the lender's lanes (and are the whole payout of the retry); the
- *  rest held for the borrower's side follows the borrower's. */
-export function claimLanes(side: ClaimSide, c: SideClaim, loan: LaneLoan): ClaimLane[] {
-  const lanes: ClaimLane[] = [];
-  const row = (): ClaimLane => ({
-    kind: 'row',
-    asset: c.asset,
-    assetType: c.assetType,
-    tokenId: c.tokenId,
-    amount: c.assetType === ASSET_ERC721 ? 1n : c.assetType === ASSET_ERC1155 ? c.quantity : c.amount,
-  });
-  if (side === 'lender') {
-    if (c.claimed) return slicesOnly(side, c) ? basketLanes('basketSlice', c.basket?.slices) : lanes;
-    if (c.assetType !== ASSET_ERC20 || c.amount > 0n) lanes.push(row());
-    if (c.heldForLender > 0n)
-      lanes.push({ kind: 'held', asset: loan.assetType === ASSET_ERC20 ? loan.principalAsset : loan.prepayAsset, assetType: ASSET_ERC20, tokenId: 0n, amount: c.heldForLender });
-    if (loan.assetType !== ASSET_ERC20)
-      lanes.push({
-        kind: 'rentalReturn',
-        asset: loan.principalAsset,
-        assetType: loan.assetType,
-        tokenId: loan.tokenId,
-        amount: loan.assetType === ASSET_ERC721 ? 1n : loan.quantity,
-      });
-    if (c.basket?.slicesRecorded) lanes.push(...basketLanes('basketSlice', c.basket.slices));
-    return lanes;
-  }
-  // The liened collateral is paid whenever the claim runs, which takes an
-  // open collateral row or an open surplus.
-  if (!sideOpen('borrower', c, loan.assetType)) return lanes;
-  if (collateralRowOpen(c)) lanes.push(row());
-  if (c.liened && c.liened.amount > 0n) lanes.push({ kind: 'liened', asset: c.liened.asset, assetType: ASSET_ERC20, tokenId: 0n, amount: c.liened.amount });
-  if (c.surplus && c.surplus.amount > 0n) lanes.push({ kind: 'surplus', asset: c.surplus.asset, assetType: ASSET_ERC20, tokenId: 0n, amount: c.surplus.amount });
-  lanes.push(...basketLanes('basketRest', c.basket?.heldRest));
-  return lanes;
-}
-
-/** Collateral under the loan's lien that the borrower's claim pays beside its
- *  row: live, non-zero, and in another token than the row (the protocol's
- *  own capture rule). */
-export function extraLiened(lien: { asset: Hex; amount: bigint; released: boolean } | null, rowAsset: Hex): { asset: Hex; amount: bigint } | null {
-  if (!lien || lien.released || lien.amount === 0n) return null;
-  if (lien.asset.toLowerCase() === rowAsset.toLowerCase()) return null;
-  return { asset: lien.asset, amount: lien.amount };
+export function sideOpen(side: ClaimSide, c: SideClaim): boolean {
+  if (c.parts.length > 0 || c.waits !== null) return true;
+  return side === 'lender' && !c.claimed && c.asset.toLowerCase() !== ZERO;
 }

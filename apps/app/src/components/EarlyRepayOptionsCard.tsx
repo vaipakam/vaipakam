@@ -51,7 +51,7 @@ export function EarlyRepayOptionsCard({
   refinancePending,
   refinanceCheck = 'settled',
   refinanceEligible,
-  saleListingHeld,
+  handoverPossible,
   saleCompletionPending,
   saleHoldChecking,
 }: {
@@ -66,12 +66,6 @@ export function EarlyRepayOptionsCard({
    *  handover, offset and refinance cards back, so their rows say why
    *  instead of jumping to a card that is not there. */
   refinanceCheck?: RefinanceCheck;
-  /** A lender-sale listing (live or ended-but-not-cleaned) holds the
-   *  OFFSET path on-chain (#1503 PR-A: offsetWithNewOffer reverts
-   *  SaleListingActiveOnLoan) — the offset row must say so instead of
-   *  jumping to a hidden card. Repay and direct close-early are never
-   *  held by a listing. */
-  saleListingHeld?: boolean;
   /** An ACCEPTED sale awaiting completion pauses the settlement rows
    *  (repay / partial / close-early / transfer / refinance) — the
    *  buyer's funds are committed and settling now would strand the
@@ -87,6 +81,9 @@ export function EarlyRepayOptionsCard({
    *  the refinance card, so the chooser must say why instead of
    *  offering a jump to nothing (Codex #1500 r1). */
   refinanceEligible: boolean;
+  /** False for a loan against a single NFT: a new borrower would have to
+   *  pledge that same token, so the page shows no handover card. */
+  handoverPossible: boolean;
 }) {
   const o = copy.earlyRepay.options;
   // Tri-state on purpose (Codex #1500 r2): the mode is read live in
@@ -157,9 +154,10 @@ export function EarlyRepayOptionsCard({
       cost: o.transferCost,
       // The handover rewrites the loan under a funded acceptance —
       // paused during the completion window (Codex #1511 r5 P1).
-      unavailable:
-        completionPause ??
-        (pastDueHint ? copy.offset.onlyBeforeDue : refinanceHold),
+      unavailable: !handoverPossible
+        ? o.transferSingleNftUnavailable
+        : (completionPause ??
+          (pastDueHint ? copy.offset.onlyBeforeDue : refinanceHold)),
       target: 'transfer-card',
     },
     {
@@ -167,20 +165,9 @@ export function EarlyRepayOptionsCard({
       title: o.offset,
       desc: o.offsetDesc,
       cost: o.offsetCost,
-      // The listing hold lands HERE (Codex #1511 r2):
-      // offsetWithNewOffer reverts SaleListingActiveOnLoan while a
-      // listing is linked — the offset card is hidden then, so the
-      // row must say why instead of jumping to nothing.
-      // The completion pause outranks the live-listing explanation
-      // (Codex #1511 r6): offsetHeldBySale says repay/close stay
-      // open, which is false during the accepted window.
       unavailable:
         completionPause ??
-        (saleListingHeld
-          ? o.offsetHeldBySale
-          : pastDueHint
-            ? copy.offset.onlyBeforeDue
-            : refinanceHold),
+        (pastDueHint ? copy.offset.onlyBeforeDue : refinanceHold),
       target: 'offset-card',
     },
     {

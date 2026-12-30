@@ -108,7 +108,7 @@ export type LiveProtocolFees = Pick<ProtocolFees, 'treasuryFeeBps' | 'maxOfferDu
   lifTerms: LifTerms;
 };
 
-/** The opening fee's three settings in force (defaults resolved by the
+/** The opening fee's four settings in force (defaults resolved by the
  *  contract). Throws on read failure (fail closed). */
 export async function readLifTerms(
   publicClient: PublicClient,
@@ -118,11 +118,12 @@ export async function readLifTerms(
     address: diamondAddress,
     abi: DIAMOND_ABI_VIEM,
     functionName: 'getLoanInitiationFee',
-  })) as readonly [bigint, bigint, bigint, bigint, bigint, bigint, bigint];
+  })) as readonly bigint[];
   return {
     firstPeriodBps: Number(out[0]),
     firstPeriodDays: Number(out[1]),
     yearlyBps: Number(out[2]),
+    yearlyLimitBps: Number(out[3]),
   };
 }
 

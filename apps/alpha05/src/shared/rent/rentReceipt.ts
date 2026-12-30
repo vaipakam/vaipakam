@@ -8,6 +8,7 @@
  * rent and buffer are the protocol's published rule on the listing's own
  * figures, and the buffer share says where it comes from.
  */
+import { counterpartyText } from '../offers/parties';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { offerAmount } from '../offers/offerLine';
 import { textValue, type Receipt, type ReceiptText } from '../receipt/types';
@@ -16,6 +17,7 @@ import { formatBps, formatSpan } from '../ui/format';
 import { needsApproval, promptCount, reviewCost, type RentReview } from './rentReview';
 import { rentalRiskKey } from '../risk/keyRisks';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
+import { renterRecordRow } from './renterRecord';
 
 type Hex = `0x${string}`;
 
@@ -48,9 +50,10 @@ export function rentReceipt(r: RentReview, meta: TokenMetaMap | null, copy: Pick
     textRow('rent.rowGrace', format('rent.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),
     textRow('rent.rowLateFee', text('rent.lateFee'), true),
     textRow('rent.rowCollateral', text('rent.noCollateral'), true),
+    renterRecordRow(r.renterRecord, 'renter', copy),
     textRow('rent.rowPositions', text('rent.positions'), false),
     textRow('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
-    textRow('rent.rowOwner', o.creator, false),
+    textRow('rent.rowOwner', counterpartyText(r.counterparty, copy), false),
     {
       label: text('accept.rowApproval'),
       value: {

@@ -4,6 +4,9 @@ pragma solidity ^0.8.29;
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {SetupTest} from "./SetupTest.t.sol";
+import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
 import {AutoLifecycleSettingsFacet} from "../src/facets/AutoLifecycleSettingsFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibOfferMatchExecute} from "../src/libraries/LibOfferMatchExecute.sol";
@@ -21,12 +24,14 @@ import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentratio
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
 import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibOpeningAssets} from "../src/libraries/LibOpeningAssets.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /**
  * @title  SignedOfferMatcherTest
@@ -372,6 +377,43 @@ contract SignedOfferMatcherTest is SetupTest {
         );
     }
 
+    /// @notice PRC-531: a signed offer opens a loan only on the standings its
+    ///         signer signed, whichever side signed and whichever way an asset
+    ///         changed, though the posted offer agrees to them as they are now.
+    function test_match_signersStandingOutOfDateIsRefused() public {
+        uint256 start = vm.snapshotState();
+        for (uint256 i; i < 4; ++i) {
+            bool signedByLender = i % 2 == 0;
+            bool nowLiquid = i / 2 == 1;
+            LibVaipakam.LiquidityStatus standing =
+                nowLiquid ? LibVaipakam.LiquidityStatus.Liquid : LibVaipakam.LiquidityStatus.Illiquid;
+            LibSignedOffer.SignedOffer memory o = signedByLender
+                ? _lenderSignedOffer(1, PRINCIPAL, PRINCIPAL, LibVaipakam.FillMode.Partial)
+                : _borrowerSignedOffer(1, PRINCIPAL, PRINCIPAL, LibVaipakam.FillMode.Partial);
+            o.collateralAssetIlliquid = nowLiquid;
+            bytes memory sig = _sign(o);
+            mockOracleLiquidity(mockCollateralERC20, standing);
+            uint256 posted;
+            if (signedByLender) {
+                _fundActorVault(signer, mockERC20, PRINCIPAL);
+                posted = _postBorrowerCounterparty(borrower, PRINCIPAL);
+            } else {
+                _fundActorVault(signer, mockCollateralERC20, PRINCIPAL * 2);
+                posted = _postLenderCounterparty(lender, PRINCIPAL);
+            }
+            LibSignedOffer.FillAuth memory auth = _noAuth();
+            LibSignedOffer.OfferSet memory set = _alone();
+            vm.expectRevert(
+                abi.encodeWithSelector(
+                    LibOpeningAssets.AssetLiquidityNotAsAgreed.selector, mockCollateralERC20, standing
+                )
+            );
+            vm.prank(keeper);
+            SignedOfferMatchFacet(address(diamond)).matchSignedOffer(o, sig, set, posted, PRINCIPAL, auth);
+            vm.revertToState(start);
+        }
+    }
+
     /// @notice The SignedOfferMatched event fires with the right indexed
     ///         topics + fill amount. Checked separately so the topic
     ///         assertions don't clutter the state-assertion case above.
@@ -633,7 +675,7 @@ contract SignedOfferMatcherTest is SetupTest {
 
     function test_4475_signedBorrower_atTheBoundOpens() public {
         (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
         (LibSignedOffer.SignedOffer memory o, bytes memory sig, uint256 lenderOfferId) =
             _signedBorrowerWithBound(4475, line, discount);
         vm.prank(keeper);
@@ -647,7 +689,7 @@ contract SignedOfferMatcherTest is SetupTest {
 
     function test_4475_signedBorrower_lineOneStepBelowIsRefused() public {
         (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
         (LibSignedOffer.SignedOffer memory o, bytes memory sig, uint256 lenderOfferId) =
             _signedBorrowerWithBound(4476, line + 1, discount);
         vm.expectRevert(
@@ -660,7 +702,7 @@ contract SignedOfferMatcherTest is SetupTest {
     /// @notice The bound is part of the signed order: a keeper cannot loosen it.
     function test_4475_signedBorrower_boundIsSigned() public {
         (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
         (LibSignedOffer.SignedOffer memory o, bytes memory sig, uint256 lenderOfferId) =
             _signedBorrowerWithBound(4477, line + 1, discount);
         o.minLiquidationLtvBps = 0; // loosened after signing
@@ -674,7 +716,7 @@ contract SignedOfferMatcherTest is SetupTest {
     ///         would refuse is reported, and one at the bound is not.
     function test_4475_signedBorrower_acceptPreviewReportsTheBound() public {
         (uint16 line, uint16 discount) =
-            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20);
+            CollateralConcentrationFacet(address(diamond)).getOpeningStamp(mockCollateralERC20, mockERC20);
         (LibSignedOffer.SignedOffer memory o, bytes memory sig,) = _signedBorrowerWithBound(4478, line + 1, discount);
         assertEq(
             uint8(OfferPreviewFacet(address(diamond)).previewSignedOfferAccept(o, sig, _alone(), lender, _noAuth()).accept.errorCode),
@@ -770,7 +812,7 @@ contract SignedOfferMatcherTest is SetupTest {
         _fundActorVault(signer, mockERC20, PRINCIPAL);
         uint256 borrowerOfferId = _postBorrowerCounterparty(borrower, PRINCIPAL);
 
-        // Signer cancels on-chain — marks the order hash filled to its ceiling.
+        // Signer cancels on-chain — ends the order.
         vm.prank(signer);
         SignedOfferFacet(address(diamond)).cancelSignedOffer(o);
 
@@ -1536,6 +1578,7 @@ contract SignedOfferMatcherTest is SetupTest {
         bytes memory sig = _sign(o);
 
         address holder = _newCounterparty("holder");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(holder); // its principal is paid there
         uint256 offerId = _postBorrowerCounterparty(borrower, PRINCIPAL);
         _moveOffer(offerId, holder);
         LibSignedOffer.FillAuth memory auth = _coSignedFor(o, coSignerPk, borrower);
@@ -1638,7 +1681,7 @@ contract SignedOfferMatcherTest is SetupTest {
         _fundActorVault(signer, mockERC20, PRINCIPAL);
         uint256 borrowerOfferId = _postBorrowerCounterparty(borrower, PRINCIPAL);
         bytes memory sig = _sign(o);
-        ConfigFacet(address(diamond)).setTreasuryFeeBps(300);
+        LibTestFees.setTreasuryFeeBps(address(diamond), 300);
         vm.prank(keeper);
         vm.expectRevert(
             abi.encodeWithSelector(LibSignedOffer.SignedOfferTreasuryFeeAboveCap.selector, uint256(300), uint256(200))
@@ -1646,4 +1689,78 @@ contract SignedOfferMatcherTest is SetupTest {
         SignedOfferMatchFacet(address(diamond)).matchSignedOffer(o, sig, _alone(), borrowerOfferId, PRINCIPAL, _noAuth());
     }
 
+    // ─── A partly matched order: cancelled, or taken directly ─────────────
+
+    /// @dev `o` matched for its first slice against a new request.
+    function _firstSlice(LibSignedOffer.SignedOffer memory o, bytes memory sig) private {
+        _fundActorVault(signer, mockERC20, 2 * PRINCIPAL);
+        _match(o, sig, _postBorrowerCounterparty(borrower, PRINCIPAL), _noAuth());
+        assertEq(_filled(o), PRINCIPAL, "one slice lent");
+    }
+
+    /// @dev A direct take of `o` is refused as used up, before its terms are read.
+    function _expectDirectRefused(LibSignedOffer.SignedOffer memory o, bytes memory sig) private {
+        LibAcceptTerms.AcceptTerms memory none;
+        bytes32 orderHash = _orderHash(o);
+        vm.prank(borrower);
+        vm.expectRevert(abi.encodeWithSelector(LibSignedOffer.SignedOfferConsumed.selector, orderHash));
+        SignedOfferFacet(address(diamond)).acceptSignedOffer(o, sig, _alone(), none, "", _noAuth());
+    }
+
+    /// @notice Cancelling a partly matched order keeps the amount it lent in
+    ///         the ledger, and every route refuses the rest.
+    function test_cancelAfterASlice_keepsWhatWasLent() public {
+        LibSignedOffer.SignedOffer memory o =
+            _lenderSignedOffer(9601, PRINCIPAL, 2 * PRINCIPAL, LibVaipakam.FillMode.Partial);
+        bytes memory sig = _sign(o);
+        _firstSlice(o, sig);
+        vm.prank(signer);
+        SignedOfferFacet(address(diamond)).cancelSignedOffer(o);
+        assertEq(_filled(o), PRINCIPAL, "the ledger keeps what was lent");
+        assertTrue(SignedOfferFacet(address(diamond)).isSignedOfferEnded(_orderHash(o)), "the order is over");
+
+        uint256 offerId = _postBorrowerCounterparty(_newCounterparty("second"), PRINCIPAL);
+        bytes32 orderHash = _orderHash(o);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(LibSignedOffer.SignedOfferConsumed.selector, orderHash));
+        SignedOfferMatchFacet(address(diamond)).matchSignedOffer(o, sig, _alone(), offerId, PRINCIPAL, _noAuth());
+        _expectDirectRefused(o, sig);
+    }
+
+    /// @notice A direct take is of a whole order, so a partly matched one
+    ///         refuses it, and its rest can still be matched.
+    function test_directTakeAfterASlice_refusedAndTheRestMatches() public {
+        LibSignedOffer.SignedOffer memory o =
+            _lenderSignedOffer(9602, PRINCIPAL, 2 * PRINCIPAL, LibVaipakam.FillMode.Partial);
+        bytes memory sig = _sign(o);
+        _firstSlice(o, sig);
+        _expectDirectRefused(o, sig);
+        assertFalse(SignedOfferFacet(address(diamond)).isSignedOfferEnded(_orderHash(o)), "the order stands");
+        _match(o, sig, _postBorrowerCounterparty(_newCounterparty("second"), PRINCIPAL), _noAuth());
+        assertEq(_filled(o), 2 * PRINCIPAL, "the rest is lent");
+    }
+
+    /// @notice No slice is lent from the vault of a signer who locked it or
+    ///         whose wallet was replaced.
+    function test_match_lockedOrReplacedSignerRefused() public {
+        address d = address(diamond);
+        LibSignedOffer.SignedOffer memory o =
+            _lenderSignedOffer(9603, PRINCIPAL, PRINCIPAL, LibVaipakam.FillMode.Partial);
+        bytes memory sig = _sign(o);
+        _fundActorVault(signer, mockERC20, PRINCIPAL);
+        LibTestProtection.enable(d, signer, 2 days);
+        uint256 offerId = _postBorrowerCounterparty(borrower, PRINCIPAL);
+        uint256 snap = vm.snapshotState();
+        LibTestProtection.lock(d, signer, signer);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, signer));
+        SignedOfferMatchFacet(d).matchSignedOffer(o, sig, _alone(), offerId, PRINCIPAL, _noAuth());
+        vm.revertToState(snap);
+        LibTestProtection.propose(d, signer, signer, makeAddr("replacement"));
+        vm.warp(block.timestamp + 2 days);
+        LibTestProtection.completeReplacement(d, signer);
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.AccountRetired.selector, signer));
+        SignedOfferMatchFacet(d).matchSignedOffer(o, sig, _alone(), offerId, PRINCIPAL, _noAuth());
+    }
 }

@@ -24,7 +24,7 @@ interface IRateReference {
     // ─── Types ───────────────────────────────────────────────────────────
 
     /// @notice One outside market bound to an asset: the reader that reads
-    ///         that kind of market, the market, and the market's own
+    ///         that kind of market's borrowing index, the market, and the market's own
     ///         identifier for the asset (zero where it needs none).
     struct Source {
         address reader;
@@ -60,7 +60,10 @@ interface IRateReference {
         None,
         Pending,
         Live,
-        Cancelled
+        Cancelled,
+        // Another series of the asset opened after it: kept as it stood, for
+        // the windows that reach back into it, and no longer written.
+        Replaced
     }
 
     /// @notice What an update decided for one series.
@@ -71,11 +74,16 @@ interface IRateReference {
         HeldNoAgreement
     }
 
-    /// @notice One source's state at an update.
+    /// @notice What one source gave at an update.
+    ///         `Live` a reading; `Muted` nothing, it was not asked; `Failed`
+    ///         no usable answer, or an index that did not grow; `Noted` an
+    ///         index to measure from, since there was none from the update
+    ///         before, and so no reading this once.
     enum ReadState {
         Live,
         Muted,
-        Failed
+        Failed,
+        Noted
     }
 
     /// @notice Why an averaged read is unavailable (`Ok` when it is).
@@ -110,7 +118,8 @@ interface IRateReference {
         ReferenceUnusual
     }
 
-    /// @notice A series' measured state.
+    /// @notice A series' measured state, as its last update left it.
+    ///         `holding`, `held` and `index` as of now are {accrued}'s.
     struct Series {
         address asset;
         SeriesState state;
@@ -128,6 +137,9 @@ interface IRateReference {
         uint64 prevHeldAtOpen;
         uint64 lastHour;
         uint64 lastDay;
+        // When the sources' borrowing indexes were last noted: the start of
+        // the time the next readings cover.
+        uint64 notedAt;
     }
 
     /// @notice A checkpoint: the index and held time at `at`, and the key
@@ -205,7 +217,7 @@ interface IRateReference {
     // ─── Events ──────────────────────────────────────────────────────────
 
     /// @notice One series was updated: every source's reading and state
-    ///         (a failed or muted source reads 0), what the quorum decided,
+    ///         (a source with no reading reads 0), what the quorum decided,
     ///         the median it formed (0 when it formed none), the reference now
     ///         in force, whether the step limit or the ceiling cut it, and the
     ///         index and held time after the update.
@@ -226,9 +238,10 @@ interface IRateReference {
     event HourCheckpointed(uint32 indexed seriesId, uint256 indexed hour, uint256 index, uint256 held);
     /// @notice A series' daily checkpoint was written.
     event DayCheckpointed(uint32 indexed seriesId, uint256 indexed day, uint256 index, uint256 held);
-    /// @notice A series was proposed, with its whole configuration and the
-    ///         first reference measured now.
-    event SeriesProposed(address indexed asset, uint32 indexed seriesId, SeriesConfig config, uint256 referenceRate, uint64 executableAt);
+    /// @notice A series was proposed, with its whole configuration. Its
+    ///         sources' indexes are noted; the updates that follow measure the
+    ///         figure it opens with.
+    event SeriesProposed(address indexed asset, uint32 indexed seriesId, SeriesConfig config, uint64 executableAt);
     /// @notice A proposed series became the asset's newest; `prev` is the
     ///         series it replaces as newest (0 for an asset's first).
     event SeriesOpened(address indexed asset, uint32 indexed seriesId, uint32 prev);
@@ -268,6 +281,15 @@ interface IRateReference {
 
     /// @notice A series' fixed configuration.
     function configOf(uint32 id) external view returns (SeriesConfig memory);
+
+    /// @notice Series `id` carried to now, as its next update would carry it:
+    ///         the index and held time, whether the reference holds, and
+    ///         since when. A mute of one of its sources holds it from the
+    ///         moment of the mute.
+    function accrued(uint32 id)
+        external
+        view
+        returns (uint256 index, uint256 held, bool holding, uint64 holdingSince);
 
     /// @notice `asset`'s newest series id; 0 when it has no reference.
     function newestSeries(address asset) external view returns (uint32);

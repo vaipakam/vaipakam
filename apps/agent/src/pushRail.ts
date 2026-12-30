@@ -66,8 +66,9 @@ export function servicePushStatus(env: PushEnv): ServicePushStatus {
  * charged, and offers that consent only on a chain listed here; elsewhere it
  * says Push is not billed and offers only the withdrawal. A biller that ships
  * replaces this constant with the chains it actually bills on, from its own
- * state, and must skip a payer whose consent does not cover the fee or whose
- * loan is not active (functional spec, "Notification Billing Consent").
+ * state. The contract charges the wallet that holds the position NOW, so the
+ * biller asks that holder's consent, never the loan's first party's, and skips
+ * a holder whose consent does not cover the fee or whose loan is not active (functional spec, "Notification Billing Consent").
  */
 export const PUSH_BILLED_CHAIN_IDS: readonly number[] = [];
 

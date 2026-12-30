@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
 import {LibMetricsHooks} from "./LibMetricsHooks.sol";
+import {LibFallbackGate} from "./LibFallbackGate.sol";
 
 /**
  * @title  LibLoanCollateral
@@ -46,12 +47,24 @@ library LibLoanCollateral {
     ///         it (`msg.sig`), so the refusal names the route.
     error BasketNotSupported(bytes4 route);
 
+    /// @notice A step on a named leg was asked of loan `loanId`, which holds
+    ///         no basket.
+    error NotABasketLoan(uint256 loanId);
+
+    /// @notice `asset` is not one of basket loan `loanId`'s legs.
+    error BasketLegNotFound(uint256 loanId, address asset);
+
     /// @notice #4537 — a basket's legs are malformed: fewer than two or more
     ///         than three, a zero asset, an asset twice, or the lending asset.
     error BasketLegsInvalid();
 
     /// @notice #4537 — the leg index is past the basket's last leg.
     error BasketLegOutOfRange(uint256 index);
+
+    /// @notice Offer `offerId`'s collateral does not cover the pledge that
+    ///         secures loan `loanId`, so it cannot take that loan over
+    ///         ({requireTakeoverCovers}).
+    error TakeoverPledgeNotCovered(uint256 loanId, uint256 offerId);
 
     /// @notice #4537 — the one collateral of a single loan or offer.
     struct Single {
@@ -60,6 +73,33 @@ library LibLoanCollateral {
         LibVaipakam.AssetType assetType;
         uint256 tokenId;
         uint256 quantity;
+    }
+
+    // ─── One pledge against another ──────────────────────────────────────
+
+    /// @notice A handover keeps the loan's pledge: refuses an `offer` whose
+    ///         collateral does not cover what secures `loan`. The one rule,
+    ///         asked when a takeover offer is posted and again when the
+    ///         handover consumes it, against both as they stand then.
+    /// @dev    Each kind is measured by its own figure. ERC-20: the same
+    ///         asset, and an amount not lower. ERC-1155: the same token id, and
+    ///         units not fewer. ERC-721: the same token, which nobody else can
+    ///         bring, so a loan secured by one can't be handed over. The amount
+    ///         is never read for an NFT, which it does not measure. A rental's
+    ///         two sides hold no collateral, so they compare as an amount of
+    ///         nothing and pass. Refuses a basket on either side.
+    function requireTakeoverCovers(LibVaipakam.Loan storage loan, LibVaipakam.Offer storage offer) internal view {
+        _requireSingleLoan(loan.id);
+        _requireSingleOffer(offer.id);
+        LibVaipakam.AssetType kind = loan.collateralAssetType;
+        bool covered = offer.collateralAsset == loan.collateralAsset && offer.collateralAssetType == kind;
+        if (kind == LibVaipakam.AssetType.ERC20) {
+            covered = covered && offer.collateralAmount >= loan.collateralAmount;
+        } else {
+            covered = covered && offer.collateralTokenId == loan.collateralTokenId
+                && offer.collateralQuantity >= loan.collateralQuantity;
+        }
+        if (!covered) revert TakeoverPledgeNotCovered(loan.id, offer.id);
     }
 
     // ─── Reads: a loan ───────────────────────────────────────────────────
@@ -439,12 +479,15 @@ library LibLoanCollateral {
     }
 
     /// @notice Raise `loan`'s collateral by `amount_` and refresh its tokens'
-    ///         metadata. No mark: nothing left the position. Refuses a basket
-    ///         (use {addToLeg}).
+    ///         metadata. No mark: nothing left the position. A failed-sale
+    ///         record ends here when this makes the loan well again (#3538,
+    ///         `LibFallbackGate.endIfRecovered`). Refuses a basket (use
+    ///         {addToLeg}).
     function add(LibVaipakam.Loan storage loan, uint256 amount_) internal {
         _requireSingleLoan(loan.id);
         loan.collateralAmount += amount_;
         LibPositionNFT.refreshLoan(loan.id);
+        LibFallbackGate.endIfRecovered(loan.id);
     }
 
     /// @notice Set `loan`'s collateral to `amount_`: marked when that is lower
@@ -519,6 +562,7 @@ library LibLoanCollateral {
     function addToLeg(LibVaipakam.Loan storage loan, uint256 index, uint256 amount_) internal {
         _leg(loan, index).amount += amount_;
         LibPositionNFT.refreshLoan(loan.id);
+        LibFallbackGate.endIfRecovered(loan.id);
     }
 
     /// @notice #4537 A4 — the index of `asset` among `loan`'s basket legs;
@@ -532,6 +576,32 @@ library LibLoanCollateral {
         for (uint256 i; i < rec.length; ++i) {
             if (rec[i].asset == asset_) return (true, i);
         }
+    }
+
+    /// @notice Every asset `loan`'s collateral is made of, in leg order: one
+    ///         for a single collateral of any kind (an NFT included), each leg
+    ///         for a basket. For a rule that asks the same question of every
+    ///         collateral asset (a pause, a party's risk access).
+    function assets(LibVaipakam.Loan storage loan) internal view returns (address[] memory out) {
+        LibVaipakam.BasketLeg[] storage rec = LibVaipakam.storageSlot().loanBasketLegs[loan.id];
+        uint256 n = rec.length;
+        if (n == 0) {
+            out = new address[](1);
+            out[0] = loan.collateralAsset;
+            return out;
+        }
+        out = new address[](n);
+        for (uint256 i; i < n; ++i) out[i] = rec[i].asset;
+    }
+
+    /// @notice #4537 — the index of `asset_` among basket loan `loan`'s legs;
+    ///         refuses a loan that holds no basket and an asset that is not
+    ///         one of its legs. The check every step on a named leg opens with.
+    function requireLeg(LibVaipakam.Loan storage loan, address asset_) internal view returns (uint256 index) {
+        if (!isBasket(loan)) revert NotABasketLoan(loan.id);
+        bool found;
+        (found, index) = legIndexOf(loan, asset_);
+        if (!found) revert BasketLegNotFound(loan.id, asset_);
     }
 
     /// @notice #4537 — the structural rule for a basket's legs: two or three,

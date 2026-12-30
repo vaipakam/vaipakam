@@ -29,23 +29,19 @@ import {
   type ApprovalFlow,
 } from './approvalFlow';
 import { ensureAllowance } from './erc20';
-import { ensureNftApproval, ensureNftTokenApproval } from './nft';
 
 const addr = (n: string) => `0x${n.repeat(20)}` as `0x${string}`;
 const OWNER = addr('01');
 const SPENDER = addr('02');
 const TOKEN_A = addr('0a');
 const TOKEN_B = addr('0b');
-const NFT = addr('0c');
 const OTHER = addr('0d');
 const STEP_TX = `0x${'ee'.repeat(32)}` as const;
 
-/** ERC-20 allowances per token, one collection, and one step transaction. */
-function chain(start: { allowance?: Record<string, bigint>; tokenApproved?: `0x${string}` } = {}) {
+/** ERC-20 allowances per token, and one step transaction. */
+function chain(start: { allowance?: Record<string, bigint> } = {}) {
   const s = {
     allowance: { [TOKEN_A]: 0n, [TOKEN_B]: 0n, ...start.allowance } as Record<string, bigint>,
-    operator: false,
-    tokenApproved: start.tokenApproved ?? addr('00'),
     block: 100n,
     prompts: [] as string[],
     /** Prompts at these positions (from 0) are declined. */
@@ -60,8 +56,6 @@ function chain(start: { allowance?: Record<string, bigint>; tokenApproved?: `0x$
   const publicClient = {
     readContract: async (c: { functionName: string; address: string }) => {
       if (c.functionName === 'allowance') return s.allowance[c.address];
-      if (c.functionName === 'isApprovedForAll') return s.operator;
-      if (c.functionName === 'getApproved') return s.tokenApproved;
       throw new Error(`unexpected read ${c.functionName}`);
     },
     getBlockNumber: async () => s.block,
@@ -86,23 +80,17 @@ function chain(start: { allowance?: Record<string, bigint>; tokenApproved?: `0x$
     chain: { id: 1 },
     writeContract: async (c: { functionName: string; address: string; args: readonly unknown[] }) => {
       const at = s.prompts.length;
-      s.prompts.push(`${c.functionName}:${String(c.args[c.functionName === 'approve' && c.address === NFT ? 0 : 1])}`);
+      s.prompts.push(`${c.functionName}:${String(c.args[1])}`);
       if (s.decline.has(at)) throw new Error('declined');
       s.block += 1n;
       s.n += 1;
-      if (c.functionName === 'setApprovalForAll') s.operator = c.args[1] as boolean;
-      else if (c.address === NFT) s.tokenApproved = c.args[0] as `0x${string}`;
-      else s.allowance[c.address] = c.args[1] as bigint;
+      s.allowance[c.address] = c.args[1] as bigint;
       return `0x${s.n.toString(16).padStart(64, '0')}` as const;
     },
   } as unknown as WalletClient;
   const approve = (flow: ApprovalFlow, token: `0x${string}`, amount: bigint) =>
     ensureAllowance({ flow, publicClient, walletClient, token, owner: OWNER, spender: SPENDER, amount });
-  const nft = (flow: ApprovalFlow) =>
-    ensureNftApproval({ flow, publicClient, walletClient, contract: NFT, owner: OWNER, operator: SPENDER });
-  const nftToken = (flow: ApprovalFlow) =>
-    ensureNftTokenApproval({ flow, publicClient, walletClient, contract: NFT, owner: OWNER, spender: SPENDER, tokenId: 5n });
-  return { s, publicClient, walletClient, approve, nft, nftToken };
+  return { s, publicClient, walletClient, approve };
 }
 
 /** A screen: its message, everything it said, and whether it is held. */
@@ -144,14 +132,12 @@ describe('withApprovals', () => {
     await withApprovals(screen().ui, async (flow) => {
       await c.approve(flow, TOKEN_A, 10n);
       await c.approve(flow, TOKEN_B, 20n);
-      await c.nft(flow);
     });
     expect(c.s.prompts).toEqual([
-      'approve:0', 'approve:10', 'approve:20', 'setApprovalForAll:true',
-      'setApprovalForAll:false', 'approve:0', 'approve:0', 'approve:3',
+      'approve:0', 'approve:10', 'approve:20',
+      'approve:0', 'approve:0', 'approve:3',
     ]);
     expect(c.s.allowance).toEqual({ [TOKEN_A]: 3n, [TOKEN_B]: 0n });
-    expect(c.s.operator).toBe(false);
   });
 
   it('puts the prior figure back when the raise stops after its reset to zero', async () => {
@@ -163,19 +149,12 @@ describe('withApprovals', () => {
     expect(c.s.allowance[TOKEN_A]).toBe(3n);
   });
 
-  it('gives a token approval back to the address it named before', async () => {
-    const c = chain({ tokenApproved: OTHER });
-    await withApprovals(screen().ui, (flow) => c.nftToken(flow));
-    expect(c.s.tokenApproved).toBe(OTHER);
-  });
-
-  it.each(['nft', 'nftToken'] as const)('puts a sped-up %s approval back without asking for its outcome again', async (kind) => {
-    const c = chain({ tokenApproved: OTHER });
+  it('puts a sped-up approval back without asking for its outcome again', async () => {
+    const c = chain();
     c.s.speedUpFirst = true;
     const { v, ui } = screen();
-    await withApprovals(ui, (flow) => c[kind](flow));
-    expect(c.s.operator).toBe(false);
-    expect(c.s.tokenApproved).toBe(OTHER);
+    await withApprovals(ui, (flow) => c.approve(flow, TOKEN_A, 10n));
+    expect(c.s.allowance[TOKEN_A]).toBe(0n);
     expect(c.s.prompts).toHaveLength(2);
     expect(v.error).toBeNull();
   });

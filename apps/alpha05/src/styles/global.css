@@ -617,6 +617,12 @@ h1 {
   margin: 0;
   color: var(--text-body);
 }
+/* Several values under one label line up with the single ones. */
+.facts dd ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
 /* Figures line up digit for digit and never break inside a number. */
 .facts dd.value-amount {
   font-variant-numeric: tabular-nums;
@@ -1086,6 +1092,16 @@ dd.value-unknown > .icon {
    how funds come back): plain text under a small heading. */
 .receipt-section {
   margin: 12px 0 8px;
+  overflow-wrap: anywhere;
+}
+.receipt-group {
+  margin: 14px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.receipt-group h3 {
+  margin: 0 0 6px;
+  font-size: 1rem;
   overflow-wrap: anywhere;
 }
 .receipt-section h4 {
@@ -2948,4 +2964,23 @@ a.btn {
 }
 .glance-assets {
   padding-inline-start: 16px;
+}
+/* #4102: an asset's lending card, one block per collateral. */
+.lend-pairs {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 12px;
+}
+.lend-pairs > li {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  overflow-wrap: anywhere;
+}
+.lend-pairs h4 {
+  margin: 0 0 4px;
+}
+.lend-pairs p {
+  margin: 0 0 4px;
 }

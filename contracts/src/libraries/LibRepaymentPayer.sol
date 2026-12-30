@@ -41,10 +41,29 @@ library LibRepaymentPayer {
     bytes32 private constant LOAN_SLOT = keccak256("vaipakam.repaymentPayer.loan");
     bytes32 private constant PAYER_SLOT = keccak256("vaipakam.repaymentPayer.payer");
     bytes32 private constant SOURCE_SLOT = keccak256("vaipakam.repaymentPayer.source");
+    /// @dev How far below the largest number the bound ceiling lies, so an
+    ///      unset slot reads as no ceiling.
+    bytes32 private constant BELOW_MAX_SLOT = keccak256("vaipakam.repaymentPayer.belowMax");
+
+    /// @notice The repayment needs `needed` in all, more than the `maxTotal`
+    ///         its payer allowed.
+    error SafetyStepAboveCeiling(uint256 needed, uint256 maxTotal);
 
     /// @notice Bind the next self-called repayment of `loanId` in this
     ///         transaction to `payer`, paying from `source`.
     function bind(uint256 loanId, address payer, uint8 source) internal {
+        bindCapped(loanId, payer, source, type(uint256).max);
+    }
+
+    /// @notice {bind} with the most the repayment may take from `payer` in
+    ///         all (#4973). It is compared where the money leaves the vault
+    ///         ({requireWithinCeiling}), with the exact figure, and stands
+    ///         until the binder clears it.
+    function bindCapped(uint256 loanId, address payer, uint8 source, uint256 maxTotal) internal {
+        bytes32 d = BELOW_MAX_SLOT;
+        assembly ("memory-safe") {
+            tstore(d, not(maxTotal))
+        }
         bytes32 a = LOAN_SLOT;
         bytes32 b = PAYER_SLOT;
         bytes32 c = SOURCE_SLOT;
@@ -75,8 +94,23 @@ library LibRepaymentPayer {
         }
     }
 
+    /// @notice Refuse a repayment that takes more than the ceiling bound with
+    ///         its payer.
+    function requireWithinCeiling(uint256 amount) internal view {
+        bytes32 d = BELOW_MAX_SLOT;
+        uint256 maxTotal;
+        assembly ("memory-safe") {
+            maxTotal := not(tload(d))
+        }
+        if (amount > maxTotal) revert SafetyStepAboveCeiling(amount, maxTotal);
+    }
+
     /// @notice Clear any binding, used by the binder after its call.
     function clear() internal {
+        bytes32 d = BELOW_MAX_SLOT;
+        assembly ("memory-safe") {
+            tstore(d, 0)
+        }
         bytes32 a = LOAN_SLOT;
         bytes32 b = PAYER_SLOT;
         bytes32 c = SOURCE_SLOT;

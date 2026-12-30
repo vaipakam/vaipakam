@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
@@ -31,14 +32,15 @@ import {
 } from './priceGuard';
 
 /** The store key one offer's guard change keeps its state under. */
-export function guardKey(id: bigint): string {
-  return `offers.guard.${id.toString()}`;
+export function guardKey(scope: FlowScope, id: bigint): string {
+  return flowKey('offers.guard', scope, id);
 }
 
 /** The change open or in flight for an offer's guard: the limit in bps
  *  (0 = clear), or null when none is. */
 export function useGuardHeld(id: bigint): { bps: number | null; inFlight: boolean; open: (bps: number | null) => void } {
-  const key = guardKey(id);
+  const flowScope = useFlowScope();
+  const key = guardKey(flowScope, id);
   const entry = useTxEntry(key);
   const [bps, setBps] = useStoredValue<number>(`${key}:bps`);
   return { bps, inFlight: holdsFlow(entry.phase), open: setBps };
@@ -182,7 +184,8 @@ function GuardActionFlow({ id, chain, own, bps, onClose }: FlowProps) {
   const config = useConfig();
   const diamond = chain.diamondAddress;
   const identity = reviewIdentity(own);
-  const key = guardKey(id);
+  const flowScope = useFlowScope();
+  const key = guardKey(flowScope, id);
   const [review, setReview] = useStoredValue<GuardReview>(`${key}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(key);

@@ -32,6 +32,7 @@ interface ILaunchRowsDiamond {
     function basketRoutesCarried() external view returns (uint256 routes);
     function basketsEnabled() external view returns (bool);
     function graceSaleEnabled() external view returns (bool);
+    function lastResortHoldRule() external view returns (uint8);
 }
 
 /// @dev The vault code reads of the vault rows: the beacon's current
@@ -95,8 +96,11 @@ library LaunchRows {
     ///      the order {_basketRouteName} names them. The Diamond's
     ///      `basketRoutesCarried()` sets a route's bit once that route works
     ///      on a basket (#4537, BasketCollateralDesign section 3.9).
-    uint256 private constant BASKET_ROUTES = 9;
+    uint256 private constant BASKET_ROUTES = 10;
     string internal constant GRACE_SALES = "grace-sales";
+    /// @dev The last resort of a loan whose price source ended (#3640) waits
+    ///      while a move to a new source is announced (#3437): rule 1 or more.
+    string internal constant LAST_RESORT_HOLD = "last-resort-hold";
 
     /// @dev `getRewardRole()`'s Unconfigured value (Canonical 0, Mirror 1,
     ///      Unconfigured 2, Detached 3).
@@ -116,7 +120,7 @@ library LaunchRows {
         return _eq(id, PLATFORM_TOKEN_AND_TRANSPORT) || _eq(id, RATE_REFERENCE)
             || _eq(id, FLASH_LENDING) || _eq(id, INTERNAL_MATCH) || _eq(id, VAULT_SIGNED_COLLATERAL)
             || _eq(id, VAULT_SIGNED_RENEWALS) || _eq(id, BASKET_LOANS_COMPLETE)
-            || _eq(id, GRACE_SALES) || _eq(id, VAULT_LIEN_INCREASES);
+            || _eq(id, GRACE_SALES) || _eq(id, VAULT_LIEN_INCREASES) || _eq(id, LAST_RESORT_HOLD);
     }
 
     /// @notice Whether `id` has an on-chain read today. Only a provable row
@@ -137,13 +141,14 @@ library LaunchRows {
         }
         if (_eq(id, INTERNAL_MATCH)) {
             return _switch(
-                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 128, "internal match switch"
+                diamond, abi.encodeCall(ILaunchRowsDiamond.getInternalMatchConfigBundle, ()), 96, "internal match switch"
             );
         }
         if (_eq(id, VAULT_SIGNED_COLLATERAL)) return _vaultSignedCollateral(diamond);
         if (_eq(id, VAULT_SIGNED_RENEWALS)) return _vaultSignedRenewals(diamond);
         if (_eq(id, VAULT_LIEN_INCREASES)) return _vaultLienIncreases(diamond);
         if (_eq(id, BASKET_LOANS_COMPLETE)) return _basketLoansComplete(diamond);
+        if (_eq(id, LAST_RESORT_HOLD)) return _lastResortHold(diamond);
         if (_eq(id, GRACE_SALES)) {
             return _switch(diamond, abi.encodeCall(ILaunchRowsDiamond.graceSaleEnabled, ()), 32, "grace sale switch");
         }
@@ -266,6 +271,27 @@ library LaunchRows {
         return rule >= onFrom ? (Observed.On, what) : (Observed.Off, what);
     }
 
+    /// @dev The Diamond's `lastResortHoldRule()`: 1 or more is on, 0 is off. A
+    ///      Diamond that does not route the getter states no rule and reads
+    ///      off. Any other revert, or an answer that is not a small number, is
+    ///      unknown.
+    function _lastResortHold(address diamond) private view returns (Observed, string memory) {
+        (bool ok, bytes memory ret) =
+            diamond.staticcall{gas: PROBE_GAS}(abi.encodeCall(ILaunchRowsDiamond.lastResortHoldRule, ()));
+        if (!ok) {
+            if (ret.length != 4 || bytes4(ret) != VaipakamDiamond.FunctionDoesNotExist.selector) {
+                return (Observed.Unknown, "the last resort hold rule is unreadable");
+            }
+            return (Observed.Off, "the Diamond states no last resort hold rule");
+        }
+        if (ret.length != 32 || uint256(bytes32(ret)) > type(uint8).max) {
+            return (Observed.Unknown, "the last resort hold rule read is malformed");
+        }
+        return uint256(bytes32(ret)) != 0
+            ? (Observed.On, "the last resort waits for an announced move")
+            : (Observed.Off, "the last resort hold rule is 0");
+    }
+
     /// @dev Every step in {_basketRouteName} works on a basket loan: the
     ///      Diamond's `basketRoutesCarried()` has all their bits set. One
     ///      missing reads off, and the detail names each one missing. A
@@ -319,7 +345,8 @@ library LaunchRows {
         if (i == 5) return "the lender's direct sale";
         if (i == 6) return "the lender's listed sale";
         if (i == 7) return "payments from the reserve";
-        return "the public reads";
+        if (i == 8) return "the public reads";
+        return "a later asset's sale range, and a liquidation's form chosen before the sale";
     }
 
     /// @dev A Diamond switch read as the first word of a settings getter

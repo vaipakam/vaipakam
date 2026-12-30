@@ -21,7 +21,6 @@ import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {AggregatorAdapterFactoryFacet} from "../../src/facets/AggregatorAdapterFactoryFacet.sol";
 import {LibAccessControl} from "../../src/libraries/LibAccessControl.sol";
 import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
-import {VPFIDiscountFacet} from "../../src/facets/VPFIDiscountFacet.sol";
 import {RewardAggregatorFacet} from "../../src/facets/RewardAggregatorFacet.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {VPFITokenFacet} from "../../src/facets/VPFITokenFacet.sol";
@@ -238,18 +237,18 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
     // ─── 2. Facet count + every cut facet present in the loupe ────────
 
     /// @notice The live diamond's facet count equals the cuts-array length
-    ///         from `DeployDiamond.run()` (currently 36 — the value the
-    ///         script's own post-cut-2 assertion enforces). Belt-and-
+    ///         from `DeployDiamond.run()` plus the DiamondCutFacet the
+    ///         constructor installs. Belt-and-
     ///         suspenders for the in-script require so the same property
     ///         is observable from outside the deploy script.
     function test_DeployedDiamond_HasExactCutFacetCount() public {
         (address diamond,,) = _deploy(true);
-        string[187] memory names = cutFacetNames();
+        string[204] memory names = cutFacetNames();
         uint256 observed = DiamondLoupeFacet(diamond).facetAddresses().length;
         assertEq(
             observed,
-            names.length,
-            "loupe facet count must equal cutFacetNames().length"
+            names.length + 1,
+            "loupe facet count must equal cutFacetNames().length and the cut facet"
         );
     }
 
@@ -312,8 +311,8 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
 
         assertEq(
             facets.length,
-            cutFacetNames().length,
-            "facets() length must equal cutFacetNames().length"
+            cutFacetNames().length + 1,
+            "facets() length must equal cutFacetNames().length and the cut facet"
         );
 
         // For every (facetAddress, selectors[]) pair the loupe enumerates,
@@ -566,45 +565,19 @@ contract DeployDiamondIntegrationTest is Test, DiamondFacetNames {
     ///         ceremony (pre-live: green-field asserts, no migration
     ///         variants — owner 2026-07-18):
     ///
-    ///         1. The VPFI peg is UNSET (`vpfiDiscountWeiPerVpfi == 0`) —
-    ///            the retail deploy never prices VPFI; an accidentally-set
-    ///            peg would arm the VPFI-payment discount path.
-    ///
-    ///            #884 — this assert was TRUE and the deployment still ended
-    ///            up pegged: it observes a FRESH deploy, and the configure
-    ///            phase that ran next invoked `ConfigureVPFIBuy`, which sets
-    ///            the peg. A green guardrail described a state the pipeline
-    ///            immediately left. The configure step is now opt-in
-    ///            (`CONFIGURE_VPFI_PEG=1`), so this assert and the pipeline
-    ///            agree.
-    ///
-    ///            This used to end "no Solidity test can observe that
-    ///            branch — it lives in a broadcast script behind an env
-    ///            var — so the guarantee rests on the spell, not on this
-    ///            file." That was false, and it is the sentence that
-    ///            justified shipping the #884 fix with no executable
-    ///            coverage. `vm.setEnv` exists and
-    ///            {DiamondConfigSpellPegGateTest} now pins BOTH gate values
-    ///            directly, so the guarantee rests on a test. Left as a
-    ///            correction rather than deleted: an untestability claim is
-    ///            the kind that stops the next person from trying.
-    ///         2. New-origination fees resolve to the rev-8 freeze:
+    ///         1. New-origination fees resolve to the rev-8 freeze:
     ///            LIF 20 bps / yield (treasury) fee 200 bps.
-    ///         3. `feeEntitlementEnabled == false` — the joint-cutover gate
+    ///         2. `feeEntitlementEnabled == false` — the joint-cutover gate
     ///            (#1351 + #1353 + #1354 + `D*` armed) as a deploy assert,
     ///            and the Full-tariff coefficient sits at its bounded
     ///            default.
-    ///         4. The governor is UNARMED (`armedFromDay == 0`) — arming is
+    ///         3. The governor is UNARMED (`armedFromDay == 0`) — arming is
     ///            an M7 ceremony gated on M1b + (Base-only rewards OR M3).
-    ///         5. The retired ETH·day tariff knob still reads its default —
+    ///         4. The retired ETH·day tariff knob still reads its default —
     ///            it is unwired for Phase-1 absorption (#1350 supersession)
     ///            and a moved value would mean someone set a dead knob.
     function test_DeployedDiamond_RetailGuardrails_M2Defaults() public {
         (address diamond, address _deployAdmin,) = _deploy(true);
-
-        (uint256 weiPerVpfi, ) =
-            VPFIDiscountFacet(diamond).getVPFIDiscountConfig();
-        assertEq(weiPerVpfi, 0, "VPFI peg must be UNSET on a fresh deploy");
 
         assertEq(
             ConfigFacet(diamond).getLoanInitiationFeeBps(),

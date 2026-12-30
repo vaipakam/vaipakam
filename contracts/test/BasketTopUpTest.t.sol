@@ -7,8 +7,11 @@ import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibStandingInstructions} from "../src/libraries/LibStandingInstructions.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {StandingInstructionPlanFacet} from "../src/facets/StandingInstructionPlanFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
+import {LibVaultCommitmentTypes} from "../src/vault/LibVaultCommitmentTypes.sol";
 import {BorrowingFacet} from "../src/facets/BorrowingFacet.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketExitPlanFacet} from "../src/facets/BasketExitPlanFacet.sol";
@@ -279,18 +282,17 @@ contract BasketTopUpTest is SetupTest {
         _si().setStandingInstructions(b, 0, StandingInstructionFacet.InstructionInput(TRIGGER, TARGET, false, false, 0));
     }
 
-    /// @notice The interest payment and the due-date repayment stay refused
-    ///         on a basket by name.
-    function test_set_paymentsStayRefused() public {
+    /// @notice The due-date repayment is carried beside the top-up. The
+    ///         interest payment is refused here only because this loan has no
+    ///         payment periods, as on any loan ({BasketRepayTest} runs both).
+    function test_set_paymentsCarried() public {
         uint256 b = _open();
         _nameLeg(b, tokB);
-        vm.prank(borrower);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                LibLoanCollateral.BasketNotSupported.selector, StandingInstructionFacet.setStandingInstructions.selector
-            )
-        );
+        vm.startPrank(borrower);
+        _si().setStandingInstructions(b, 0, StandingInstructionFacet.InstructionInput(TRIGGER, TARGET, false, true, 0));
+        vm.expectRevert(abi.encodeWithSelector(StandingInstructionFacet.StandingInstructionNotOffered.selector, LOAN, uint8(2)));
         _si().setStandingInstructions(b, 0, StandingInstructionFacet.InstructionInput(TRIGGER, TARGET, true, false, 0));
+        vm.stopPrank();
     }
 
     /// @notice A basket borrowing with the top-up set holds one loan: a second
@@ -349,17 +351,16 @@ contract BasketTopUpTest is SetupTest {
                 continue;
             }
             ++n;
-            (, address asset, uint256 idx, uint256 amount, uint256 newLeg, uint256 hb, uint256 ha, uint256 left,) = abi
-                .decode(
-                logs[i].data, (address, address, uint256, uint256, uint256, uint256, uint256, uint256, address)
+            // Holder, leg asset, leg index, amount, leg after, health before
+            // and after, reserve left, who ran it, health after read, one source.
+            assertEq(
+                logs[i].data,
+                abi.encode(
+                    borrower, tokB, uint256(1), planned, legBefore + planned, hfBefore, hfAfter,
+                    100_000 ether - planned, RUNNER, true, false
+                ),
+                "event"
             );
-            assertEq(asset, tokB, "event: the leg's asset");
-            assertEq(idx, 1, "event: the leg's index");
-            assertEq(amount, planned, "event: the amount");
-            assertEq(newLeg, legBefore + planned, "event: the leg after");
-            assertEq(hb, hfBefore, "event: health before");
-            assertEq(ha, hfAfter, "event: health after");
-            assertEq(left, 100_000 ether - planned, "event: the reserve left");
         }
         assertEq(n, 1, "one event");
         (uint256 skips,) = _skipReason(logs);
@@ -410,6 +411,99 @@ contract BasketTopUpTest is SetupTest {
         assertEq(reason, LibStandingInstructions.SKIP_PRICE_UNAVAILABLE, "for the price");
         assertEq(_legB(), legBefore, "nothing moved");
         assertEq(_reserve(b).collateralReserve, 10_000 ether, "the reserve is whole");
+    }
+
+    /// @notice A basket borrowing holds one loan, so it has no other loan to
+    ///         draw from: the shared top-up is refused by name, and the
+    ///         walk's sizing stays the reserve's own with the switch on.
+    function test_sharedTopUp_refusedOnABasket() public {
+        uint256 b = _ready(10 ether);
+        vm.prank(owner);
+        SharedTopUpFacet(address(diamond)).setSharedTopUpEnabled(true);
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibLoanCollateral.BasketNotSupported.selector, SharedTopUpFacet.setSharedTopUp.selector)
+        );
+        SharedTopUpFacet(address(diamond)).setSharedTopUp(b, 3e18);
+        _drop();
+        assertEq(StandingInstructionPlanFacet(address(diamond)).topUpNowFor(b, LOAN), 10 ether, "the reserve alone");
+    }
+
+    // ─── The reserve refill (#4534 step 3b) ───────────────────────────────
+
+    /// @dev Records the owner's refill rule on `b`'s reserve, for leg B.
+    function _setRefillRule(uint256 b, uint256 targetHf) internal {
+        vm.prank(owner);
+        ReserveRefillFacet(address(diamond)).setReserveRefillEnabled(true);
+        ReserveRefillFacet.RefillRuleInput memory r = ReserveRefillFacet.RefillRuleInput({
+            triggerHf: TRIGGER,
+            targetHf: targetHf,
+            floor: 1_000 ether,
+            maxPerRefill: 40_000 ether,
+            maxPerWindow: 40_000 ether,
+            endsAt: uint64(vm.getBlockTimestamp() + 30 days)
+        });
+        LibVaultCommitmentTypes.VaultProof memory p = LibTestOfferPost.signedRefillRule(
+            address(diamond),
+            borrower,
+            borrowerPk,
+            tokB,
+            b,
+            [r.triggerHf, r.targetHf, r.floor, r.maxPerRefill, r.maxPerWindow, uint256(r.endsAt)]
+        );
+        vm.prank(borrower);
+        ReserveRefillFacet(address(diamond)).setRefillRule(b, r, p);
+    }
+
+    /// @notice A basket borrowing refills the leg its owner named, sized by
+    ///         the basket's own health rule to the rule's target, and the walk
+    ///         adds it to that leg in the same run.
+    function test_refill_servesTheNamedLeg() public {
+        uint256 b = _ready(10 ether);
+        _deposit(tokB, 50_000 ether);
+        _setRefillRule(b, 1.6e18);
+        _drop();
+        StandingInstructionPlanFacet plans = StandingInstructionPlanFacet(address(diamond));
+        StandingInstructionPlanFacet.RefillPlan memory plan = plans.refillPlan(b);
+        assertGt(plan.gap, 0, "a refill is due");
+        assertEq(plan.amount, plan.gap, "the gap sets the amount");
+        assertEq(plans.topUpNowFor(b, LOAN), plan.gap + 10 ether, "the whole walk: the reserve and its refill");
+        assertTrue(plans.topUpLiftsTo(b, LOAN, 1.6e18), "the exit planners see the refill");
+        uint256 legBefore = _legB();
+        uint256 ownBefore = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0);
+
+        vm.prank(RUNNER);
+        _si().runCollateralTopUp(b);
+
+        assertEq(_legB(), legBefore + plan.gap + 10 ether, "the named leg took both");
+        assertGe(_hf(), 1.6e18, "the rule's target is reached");
+        assertLt(_hf(), 1.601e18, "and not passed");
+        assertEq(_reserve(b).collateralReserve, 0, "nothing left over");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, tokB, 0),
+            ownBefore - plan.gap,
+            "paid from the owner's own balance"
+        );
+    }
+
+    /// @notice Naming another leg ends the rule signed for the one before: no
+    ///         refill of the old asset, or of the new one, is due under it.
+    function test_refill_anotherLegEndsTheRule() public {
+        uint256 b = _open();
+        _nameLeg(b, tokB);
+        _setTopUp(b);
+        _deposit(tokB, 50_000 ether);
+        _setRefillRule(b, 1.6e18);
+        // Naming the same leg again changes nothing.
+        _nameLeg(b, tokB);
+        StandingInstructionPlanFacet plans = StandingInstructionPlanFacet(address(diamond));
+        _drop();
+        assertFalse(plans.refillPlan(b).vault.rule.ended, "still in force");
+        assertGt(plans.refillPlan(b).gap, 0, "and due");
+
+        _nameLeg(b, mockCollateralERC20);
+        assertTrue(plans.refillPlan(b).vault.rule.ended, "ended");
+        assertEq(plans.refillPlan(b).gap, 0, "nothing due under it");
     }
 
     // ─── The top-up acts before an exit sale ──────────────────────────────

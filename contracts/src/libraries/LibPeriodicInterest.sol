@@ -2,9 +2,12 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "./LibVaipakam.sol";
+import {LibGraceSchedule} from "./LibGraceSchedule.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
 import {LibPausable} from "./LibPausable.sol";
+import {LibRevert} from "./LibRevert.sol";
+import {OracleFacet} from "../facets/OracleFacet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
@@ -176,7 +179,7 @@ library LibPeriodicInterest {
     ///      when cadence is None. Reuses the existing T-044 grace
     ///      schedule indexed by `intervalDays - 1` per design doc §4.2
     ///      mapping (Monthly→slot 1, Quarterly→slot 2, SemiAnnual→slot 3,
-    ///      Annual→slot 4) — since `gracePeriod(d)` returns the grace
+    ///      Annual→slot 4) — since {LibGraceSchedule.period} returns the grace
     ///      for the first bucket whose `maxDurationDays > d`, we shift
     ///      by one so that e.g. a 30-day Monthly cadence lands in
     ///      slot 1 (maxDays=30, default 1 day) and not slot 2. A grace end
@@ -198,7 +201,32 @@ library LibPeriodicInterest {
         // end inside the latest sequencer outage window moves to the
         // window's end (PLT-091): nobody settles against a borrower for a
         // period they could not pay in.
-        return LibLoanClock.outageMoved(boundary + LibVaipakam.gracePeriod(days_ - 1));
+        return LibLoanClock.outageMoved(boundary + LibGraceSchedule.period(days_ - 1, loan.graceSchedule));
+    }
+
+    /// @notice Whether the current period of `loan` has a sale of its own
+    ///         (row 69a): its grace ({settleAllowedFromAt}) ends before the
+    ///         loan is due. A payment whose grace would end on or after the
+    ///         due date is paid with the loan. False for a loan with no
+    ///         cadence.
+    function periodHasOwnSale(LibVaipakam.Loan storage loan) internal view returns (bool) {
+        uint256 graceEndsAt = settleAllowedFromAt(loan);
+        return graceEndsAt != 0 && graceEndsAt < LibLoanClock.maturity(loan);
+    }
+
+    /// @notice Whether the current period of `loan` is past its grace and is
+    ///         settled on its own ({periodHasOwnSale}): what a refinance waits
+    ///         for. A period paid with the loan never holds one up, since the
+    ///         refinance pays the old lender everything the loan owes.
+    /// @return overdue     Whether it is.
+    /// @return graceEndsAt When the period's grace ended.
+    function periodOverdue(LibVaipakam.Loan storage loan)
+        internal
+        view
+        returns (bool overdue, uint256 graceEndsAt)
+    {
+        graceEndsAt = settleAllowedFromAt(loan);
+        overdue = block.timestamp >= graceEndsAt && periodHasOwnSale(loan);
     }
 
     /// @dev The current period's shortfall: {periodShortfall} at the next
@@ -214,22 +242,57 @@ library LibPeriodicInterest {
     /// @dev The shortfall a periodic settlement would sell for if it ran
     ///      now: {currentShortfall} when a settlement is allowed (periodic
     ///      interest enabled, the loan Active on a cadence, the period's grace
-    ///      over), zero otherwise. The same preconditions
+    ///      over, a period with a sale of its own), zero otherwise. The same preconditions
     ///      `RepayPeriodicFacet.settlePeriodicInterest` refuses on, read as a
     ///      zero rather than a revert so a preview can say "no sale is due".
     function settleableShortfall(
         LibVaipakam.Loan storage loan
     ) internal view returns (uint256) {
-        if (!LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled) return 0;
-        if (loan.status != LibVaipakam.LoanStatus.Active) return 0;
-        if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None) return 0;
-        if (block.timestamp < settleAllowedFromAt(loan)) return 0;
-        return currentShortfall(loan);
+        return settleRefusal(loan, loan.id).length == 0 ? currentShortfall(loan) : 0;
     }
 
-    /// @notice The ONE precondition of a periodic settlement run by anyone
-    ///         (#4537 C3): periodic interest enabled, the loan Active on a
-    ///         cadence, the period's grace over. Read by the single-asset
+    /// @notice The refusal of a periodic settlement run by anyone now, or
+    ///         empty: the ONE precondition (#4537 C3), periodic interest enabled, the loan Active on a
+    ///         cadence, the period's grace over, and, when it is short, a
+    ///         period with a sale of its own. {requireSettleDue} reverts with it
+    ///         and the previews report it, so what they say and what the
+    ///         entries do cannot differ. The platform's pause is the
+    ///         entries' own check; {entryRefusal} adds it for a preview.
+    /// @return refusal The refusal the entries raise, ABI-encoded.
+    function settleRefusal(LibVaipakam.Loan storage loan, uint256 loanId) internal view returns (bytes memory refusal) {
+        if (!LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled) {
+            return abi.encodeWithSelector(IVaipakamErrors.PeriodicInterestDisabled.selector);
+        }
+        if (
+            loan.status != LibVaipakam.LoanStatus.Active
+                || loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None
+        ) {
+            return abi.encodeWithSelector(IVaipakamErrors.PeriodicSettleNotApplicable.selector, loanId);
+        }
+        uint256 graceEndsAt = settleAllowedFromAt(loan);
+        uint256 boundary = periodEndAt(loan);
+        if (block.timestamp < graceEndsAt) {
+            return abi.encodeWithSelector(
+                IVaipakamErrors.PeriodicSettleNotDue.selector, loanId, boundary, graceEndsAt
+            );
+        }
+        uint256 shortfall = periodShortfall(loan, boundary);
+        if (shortfall != 0 && !periodHasOwnSale(loan)) {
+            return abi.encodeWithSelector(
+                IVaipakamErrors.PeriodicInterestDueWithLoan.selector, loanId, shortfall
+            );
+        }
+    }
+
+    /// @notice {settleRefusal} as an entry meets it: the platform's pause
+    ///         first, as the entries' own check does. For previews.
+    function entryRefusal(LibVaipakam.Loan storage loan, uint256 loanId) internal view returns (bytes memory) {
+        if (LibPausable.paused()) return abi.encodeWithSelector(LibPausable.EnforcedPause.selector);
+        return settleRefusal(loan, loanId);
+    }
+
+    /// @notice The opening check of a periodic settlement: reverts with
+    ///         {settleRefusal}. Read by the single-asset
     ///         entry (`RepayPeriodicFacet.settlePeriodicInterest`) and the
     ///         basket one (`BasketOpenStepFacet.settleBasketPeriodicInterest`),
     ///         so they refuse alike.
@@ -240,19 +303,27 @@ library LibPeriodicInterest {
         view
         returns (uint256 boundary, uint256 shortfall)
     {
-        if (!LibVaipakam.storageSlot().protocolCfg.periodicInterestEnabled) {
-            revert IVaipakamErrors.PeriodicInterestDisabled();
-        }
-        if (loan.status != LibVaipakam.LoanStatus.Active)
-            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
-        if (loan.periodicInterestCadence == LibVaipakam.PeriodicInterestCadence.None)
-            revert IVaipakamErrors.PeriodicSettleNotApplicable(loanId);
-        uint256 graceEndsAt = settleAllowedFromAt(loan);
+        LibRevert.bubble(settleRefusal(loan, loanId));
         boundary = periodEndAt(loan);
-        if (block.timestamp < graceEndsAt) {
-            revert IVaipakamErrors.PeriodicSettleNotDue(loanId, boundary, graceEndsAt);
-        }
         shortfall = periodShortfall(loan, boundary);
+    }
+
+    /// @notice The opening of every periodic settlement run by anyone, single
+    ///         asset or basket, before it is known whether a sale is needed:
+    ///         {requireSettleDue}, then the step's own sequencer read, which
+    ///         records the recovery of an unreadable episode (PRC-136). The
+    ///         entry screens its caller itself, in its own body, where
+    ///         `check-sanctions-screens.mjs` looks for it.
+    /// @dev    The read only records. A sequencer that is down or cannot be
+    ///         read refuses nothing here: a period that is fully paid closes
+    ///         with no price, and a sale's own price reads refuse by
+    ///         themselves.
+    function openSettlement(LibVaipakam.Loan storage loan, uint256 loanId)
+        internal
+        returns (uint256 boundary, uint256 shortfall)
+    {
+        (boundary, shortfall) = requireSettleDue(loan, loanId);
+        OracleFacet(address(this)).sequencerHealthyRecording();
     }
 
     /// @dev True when the current period's boundary has passed and nothing

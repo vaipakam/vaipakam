@@ -4,7 +4,8 @@
     "Checked by contracts/script/check-permissionless-steps.mjs (predeploy-check step 1e; the keeper typecheck runs its --ledger-only half). Its header defines each class.",
     "A keeper row a close-out or a promise to a user depends on carries `launch: \"required\"` and a `reason`; those rows are the one list of keeper flags every main network needs on. A row whose flag arms a step inside another pass names that pass's own flag as `parent`.",
     "`flags` covers the keeper's on/off flags no row speaks for: `required` ones arm a step that calls nothing anyone may call, and `notRequired` says why each other flag is not on the list. A gap row a feature needs carries `launch: \"required\"` and that `feature`; a network keeps it off until a keeper runs the step.",
-    "An open entry point with no row fails the check, and so does a row for a function that is gated or gone. Add a row with the function that adds the entry point."
+    "An open entry point with no row fails the check, and so does a row for a function that is gated or gone. Add a row with the function that adds the entry point.",
+    "A row marked `closeOutPrice` may rest on the primary price alone during an announced silence of the cross-check source; the marks must equal LibCloseOutRead's two lists. A row marked `savesPrice` stores a price for later readers and must carry the reentrancy guard."
   ],
   "flags": {
     "required": {
@@ -29,6 +30,11 @@
         "reason": "promised",
         "feature": "always",
         "what": "warns a wallet with open offers, Auto-lend or standing instructions before new Terms apply"
+      },
+      "GRACE_SETTLE_IN_KIND_ENABLED": {
+        "reason": "liveness",
+        "parent": "GRACE_DEFAULT_ENABLED",
+        "what": "lets the default of a loan past its grace period settle in kind once the chain's window for it has opened and every sale failed"
       }
     },
     "needsOneOf": {
@@ -68,7 +74,8 @@
           "SANCTIONS_FRESHNESS_ALERT_ENABLED",
           "PLEDGE_SHORT_ALERT_ENABLED",
           "LIQUIDITY_TIER_ALERT_ENABLED",
-          "CONFIDENCE_NO_VERDICT_ALERT_ENABLED"
+          "CONFIDENCE_NO_VERDICT_ALERT_ENABLED",
+          "PRICE_CHANGE_DUE_ALERT_ENABLED"
         ],
         "why": "The operator's own alerts and machine records: the line on the keeper's own alerts in docs/ops/MainnetOpsBaseline.md holds them."
       },
@@ -77,7 +84,7 @@
           "BASKET_MATCH_ENABLED",
           "BASKET_SLOT_FILL_ENABLED"
         ],
-        "why": "Matching of basket offers: baskets stay off on a main network until a keeper runs their close-outs (the gap rows of #4537). Decide it then."
+        "why": "Matching of basket offers only opens new basket loans, and baskets are off on a main network. Their close-outs run under BASKET_SERVICING_ENABLED, which is needed wherever baskets are on; decide matching when baskets are switched on."
       },
       {
         "flags": [
@@ -88,7 +95,6 @@
       },
       {
         "flags": [
-          "MATCH_AVAILABILITY_ENABLED",
           "ASSET_RANKINGS_ENABLED",
           "MARKET_DATA_COINGECKO_ENABLED",
           "MARKET_DATA_COINPAPRIKA_ENABLED",
@@ -107,6 +113,12 @@
           "PLEDGE_COUNT_ENABLED"
         ],
         "why": "Corrects a pledged total only once it is found short; the pledge alert tells the operator, who then turns it on."
+      },
+      {
+        "flags": [
+          "PRICE_DAY_FILL_ENABLED"
+        ],
+        "why": "Saves a newly listed asset a wait of 30 days at the lowest tier; without it the asset's own price record gets there, and no loan or promise depends on it."
       },
       {
         "flags": [
@@ -185,39 +197,62 @@
       "evidence": "apps/keeper/src/pledgeRecordUpkeep.ts"
     },
     "BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the basket default after grace; the keeper's basket pass is part D of the basket work and ships disarmed",
+      "class": "keeper",
       "launch": "required",
-      "feature": "setBasketsEnabled(bool)"
+      "feature": "setBasketsEnabled(bool)",
+      "pass": "graceDefault",
+      "flag": "BASKET_SERVICING_ENABLED",
+      "parent": "GRACE_DEFAULT_ENABLED",
+      "evidence": "apps/keeper/src/basketSale.ts",
+      "note": "#4537 part D2: the past-grace default of a basket loan, or its in-kind end where nothing can be sold: the pass quotes each leg the preview says it sells, simulates the call and sends it; ships disarmed, and never reads the switch for new basket loans",
+      "closeOutPrice": "closeOut",
+      "reason": "with-feature"
     },
     "BasketLiquidationFacet.triggerBasketLiquidation(uint256,struct:BasketSaleFacet.LegQuotes,struct:BasketSaleFacet.LegQuotes)": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the one basket liquidation entry; the keeper's basket pass is part D of the basket work and ships disarmed",
+      "class": "keeper",
       "launch": "required",
-      "feature": "setBasketsEnabled(bool)"
+      "feature": "setBasketsEnabled(bool)",
+      "pass": "liquidator",
+      "flag": "BASKET_SERVICING_ENABLED",
+      "evidence": "apps/keeper/src/basketSale.ts",
+      "note": "#4537 part D2: the pass reads each loan's health and, for a basket, the form the contract would run (bring back or close), quotes the legs that form sells, simulates the call and sends it; a close that only opens the wait before the in-kind end is sent too, because it is recorded, and a bring-back that would only record a failure is not; ships disarmed, and never reads the switch for new basket loans",
+      "closeOutPrice": "closeOut",
+      "reason": "with-feature"
     },
     "BasketOpenStepFacet.settleBasketPeriodicInterest(uint256,struct:BasketSaleFacet.LegQuotes)": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the periodic interest sale on a basket loan; the keeper's basket pass is part D of the basket work and ships disarmed",
+      "class": "keeper",
       "launch": "required",
-      "feature": "setBasketsEnabled(bool)"
+      "feature": "setBasketsEnabled(bool)",
+      "pass": "periodicSettle",
+      "flag": "BASKET_SERVICING_ENABLED",
+      "parent": "PERIODIC_SETTLE_ENABLED",
+      "evidence": "apps/keeper/src/basketSale.ts",
+      "note": "#4537 part D2: the interest sale on a basket loan whose period is past its grace, quoted per leg from previewBasketPeriodic; ships disarmed, and never reads the switch for new basket loans",
+      "reason": "with-feature"
     },
     "BasketExitFacet.runBasketExit(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the exit instruction's close on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed",
+      "class": "keeper",
       "launch": "required",
-      "feature": "setBasketsEnabled(bool)"
+      "feature": "setBasketsEnabled(bool)",
+      "pass": "exitRunner",
+      "flag": "BASKET_SERVICING_ENABLED",
+      "parent": "EXIT_RUNNER_ENABLED",
+      "evidence": "apps/keeper/src/basketSale.ts",
+      "note": "#4537 part D2: the exit instruction's close, run when previewBasketExit says the holder's line is crossed; ships disarmed, and never reads the switch for new basket loans",
+      "closeOutPrice": "ownProtection",
+      "reason": "with-feature"
     },
     "BasketExitFacet.runBasketReduce(uint256,struct:BasketSaleFacet.LegQuotes,uint64)": {
-      "class": "gap",
-      "issue": "#4537",
-      "why": "the exit instruction's reduce on a basket loan; the keeper's basket branch of the exit runner is part D of the basket work and ships disarmed",
+      "class": "keeper",
       "launch": "required",
-      "feature": "setBasketsEnabled(bool)"
+      "feature": "setBasketsEnabled(bool)",
+      "pass": "exitRunner",
+      "flag": "BASKET_SERVICING_ENABLED",
+      "parent": "EXIT_RUNNER_ENABLED",
+      "evidence": "apps/keeper/src/basketSale.ts",
+      "note": "#4537 part D2: the exit instruction's reduce, run when previewBasketExit says the holder's line is crossed; ships disarmed, and never reads the switch for new basket loans",
+      "closeOutPrice": "ownProtection",
+      "reason": "with-feature"
     },
     "BasketMatchFacet.matchBasketOffers(uint256,uint256)": {
       "class": "keeper",
@@ -240,6 +275,11 @@
     "CollectionOfferFacet.fillCollectionOffer(uint256,uint256,bytes32[],struct:LibAcceptTerms.AcceptTerms,bytes)": {
       "class": "user",
       "why": "the borrower opens its own loan against its own token, under its own signed acceptance"
+    },
+    "ForcedSalePreviewFacet.previewAsCloseOut(struct:ICloseOutPreview.CloseOutAsk[])": {
+      "class": "user",
+      "why": "a read, simulated by whoever asks (the keeper, an app, the flash-loan receiver): it takes the guard so the price reads answer as a close-out's would, writes nothing else and moves nothing, so no keeper is owed",
+      "closeOutPrice": "closeOut"
     },
     "SignedCollectionOfferFacet.fillSignedCollectionOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,struct:SignedCollectionOfferFacet.SignedTake,struct:LibAcceptTerms.AcceptTerms,bytes,struct:LibSignedOffer.FillAuth)": {
       "class": "user",
@@ -275,7 +315,8 @@
       "flag": "CONFIDENCE_READING_ENABLED",
       "evidence": "apps/keeper/src/liquidityConfidence.ts",
       "launch": "required",
-      "reason": "cost"
+      "reason": "cost",
+      "savesPrice": true
     },
     "ConsolidationFacet.consolidateCollateralToHolder(uint256)": {
       "class": "user",
@@ -291,7 +332,8 @@
       "flag": "GRACE_DEFAULT_ENABLED",
       "evidence": "apps/keeper/src/closeOut.ts",
       "launch": "required",
-      "reason": "liveness"
+      "reason": "liveness",
+      "closeOutPrice": "closeOut"
     },
     "EarlyWithdrawalDirectFacet.sellLoanViaBuyOffer(uint256,uint256,uint256,uint256,uint64)": {
       "class": "user",
@@ -315,7 +357,8 @@
       "evidence": "apps/keeper/src/exitRunner.ts",
       "launch": "required",
       "reason": "promised",
-      "feature": "always"
+      "feature": "always",
+      "closeOutPrice": "ownProtection"
     },
     "ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)": {
       "class": "keeper",
@@ -324,7 +367,8 @@
       "evidence": "apps/keeper/src/exitRunner.ts",
       "launch": "required",
       "reason": "promised",
-      "feature": "always"
+      "feature": "always",
+      "closeOutPrice": "ownProtection"
     },
     "GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)": {
       "class": "keeper",
@@ -386,10 +430,10 @@
       "class": "user",
       "why": "the caller adds to its own lending balance from its own vault and wallet; nothing is owed to anyone else"
     },
-    "LendingBalanceFacet.withdrawLendingBalance(address,address,uint256)": {
+    "LendingBalanceFacet.withdrawLendingBalance(address,address,uint256,address,uint256)": {
       "class": "gap",
       "issue": "#3246",
-      "why": "the account's manager withdraws its own lending balance; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
+      "why": "the account's manager withdraws its own lending balance through the one Withdraw; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
     },
     "MarketLedgerFacet.rollMarketLedger(address,uint256)": {
       "class": "user",
@@ -521,10 +565,10 @@
       "launch": "required",
       "feature": "setRateAuctionEnabled(bool)"
     },
-    "RateAuctionSettleFacet.settleRateAuction(uint256,uint256)": {
+    "RateAuctionSettleFacet.settleRateAuction(uint256,uint256[])": {
       "class": "gap",
       "issue": "#4132",
-      "why": "opens the loans of the bids the close filled, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work",
+      "why": "opens the loans of the filled bids the caller names, from the close until the end time; a bid not settled by then is released and its loan never opens, so the keeper settle pass is to be built, disarmed, with the auction's keeper work",
       "launch": "required",
       "feature": "setRateAuctionEnabled(bool)"
     },
@@ -544,15 +588,16 @@
       "class": "user",
       "why": "the creator posts its own borrower offer, with its own collateral, naming the loan whose obligation it offers to take over; it serves the creator alone, so no keeper is owed"
     },
-    "OfferCreateFacet.getUserVault(address)": {
-      "class": "user",
-      "why": "creates or returns a user's own vault; no step waits on it"
-    },
     "OfferMatchFacet.matchOffers(uint256,uint256)": {
       "class": "keeper",
       "pass": "matcher",
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/matcher.ts"
+    },
+    "OfferMatchFacet.matchOffersAsShown(uint256,uint256,struct:OfferMatchFacet.ShownLoan)": {
+      "class": "alternative",
+      "of": "OfferMatchFacet.matchOffers(uint256,uint256)",
+      "why": "the same match, run by a person who holds it to the loan their screen showed; the keeper matches the same offers with matchOffers"
     },
     "RecoveryClawbackFacet.sweepRecovered(address,struct:VaultOutflowTypes.ClawbackAsset[])": {
       "class": "gap",
@@ -569,14 +614,24 @@
       "reason": "liveness"
     },
     "TreasuryParkFacet.releaseParkedTreasury(address,address)": {
-      "class": "gap",
-      "issue": "#3669",
-      "why": "moves treasury shares a token refused at a close-out from the payer's vault to the treasury the vault code names, once the token allows it; the destination is fixed. The keeper pass (read TreasuryShareParked rows, retry while getParkedTreasury is non-zero, shipped disarmed) lands with the contract batch"
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PARKED_RELEASE_ENABLED",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always",
+      "evidence": "apps/keeper/src/parkedRelease.ts",
+      "note": "#3669: moves treasury shares a token refused at a close-out from the payer's vault to the treasury the vault code names; the destination is fixed. The parked release pass finds the records in the Diamond's own logs, reads each one, and sends only when the simulation succeeds (a token still refusing sends nothing and is tried again after a growing wait); hourly in positionUpkeep's slot, shipped disarmed"
     },
     "SettlementLegFacet.releaseParkedHeldLeg(uint256,address)": {
-      "class": "gap",
-      "issue": "#3396",
-      "why": "moves a held lender payment a token refused on an open loan from the payer's vault into the stored lender's vault; the destination is fixed and the lender side's terminal claim waits until every record is released. The keeper pass (read HeldLegParked rows, retry while getParkedHeldLeg reports an open record, shipped disarmed) lands with the contract batch"
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PARKED_RELEASE_ENABLED",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always",
+      "evidence": "apps/keeper/src/parkedRelease.ts",
+      "note": "#3396: moves a held lender payment a token refused on an open loan from the payer's vault into the stored lender's vault and held store; the destination is fixed. A claim made meanwhile pays what has arrived, and this payment is shared when it arrives. The parked release pass finds the records in the Diamond's own logs, reads each one, and sends only when the simulation succeeds (a token still refusing sends nothing and is tried again after a growing wait); hourly in positionUpkeep's slot, shipped disarmed"
     },
     "SignedOfferMatchFacet.matchSignedOffer(struct:LibSignedOffer.SignedOffer,bytes,struct:LibSignedOffer.OfferSet,uint256,uint256,struct:LibSignedOffer.FillAuth)": {
       "class": "alternative",
@@ -591,7 +646,7 @@
     },
     "OfferParallelSaleFacet.releaseParallelSaleLock(uint96)": {
       "class": "user",
-      "why": "the borrower unwinds its own parallel-sale binding"
+      "why": "the holder ends its own listing; one whose position moved sells nothing, and the next listing over the collateral or the loan's opening ends it by itself"
     },
     "OfferParallelSaleFacet.syncPrepaySaleOffer(uint96)": {
       "class": "keeper",
@@ -607,7 +662,8 @@
       "class": "keeper",
       "pass": "dailyOracleSnapshot",
       "flag": "KEEPER_ENABLED",
-      "evidence": "apps/keeper/src/dailyOracleSnapshot.ts"
+      "evidence": "apps/keeper/src/dailyOracleSnapshot.ts",
+      "savesPrice": true
     },
     "OracleFacet.refreshTierLtvCache()": {
       "class": "keeper",
@@ -617,8 +673,8 @@
     },
     "OracleFacet.sequencerHealthyRecording()": {
       "class": "alternative",
-      "of": "PriceGuard.recordSequencerState()",
-      "why": "the sequencer check the default and the liquidations make (#4003); when the feed reads up and an unreadable episode is still open it records the recovery as the guard's own step does, so the episode closes at the first good read a step makes"
+      "of": "SequencerOutageRecord.record()",
+      "why": "the sequencer check the default, the liquidations and the periodic settlement make (#4003); when the feed answers and an unreadable episode is still open it first records the recovery as the guard's own step does, then answers no until the recovery grace is over"
     },
     "PositionNFT.approve(address,uint256)": {
       "class": "user",
@@ -641,7 +697,7 @@
     "PositionNFT.executeUnlock(address)": {
       "class": "gap",
       "issue": "#3205",
-      "why": "applies a holder's own requested unlock once its lock delay has passed; anyone may call it and only the holder waits on it. No keeper pass backs it yet; a follow-up issue tracks one"
+      "why": "applies a holder's own requested unlock once its lock delay has passed and before it lapses; anyone may call it and only the holder waits on it. No keeper pass backs it yet; a follow-up issue tracks one"
     },
     "PositionNFT.lock()": {
       "class": "user",
@@ -717,16 +773,7 @@
     },
     "ProtectedAccountFacet.applyProtection(address)": {
       "class": "user",
-      "why": "the vault's own lock, unlock, switch-off and replacement apply it in their transaction (#3489 r9, r10, r12), and the owner's switch-on sends it; a separate call only retries a best-effort application, which never leaves a lock's cancellations undone (they bind by lock number)"
-    },
-    "ProtectedAccountFacet.finalizeSettingChanges(address)": {
-      "class": "keeper",
-      "pass": "protectedAccount",
-      "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts",
-      "launch": "required",
-      "reason": "promised",
-      "feature": "always"
+      "why": "the vault's own unlock, switch-off and replacement apply it in their transaction or are refused (#3489 r9, r10, r12), and the owner's switch-on sends it. A lock applies it too where the platform answers and otherwise lands alone (VLT-184): anyone's call then brings the platform in line, and the unlock does so at the latest. Nothing waiting can act in between: rows bind by lock number and the other readers ask the vault's live lock"
     },
     "ProtocolBroadcastFacet.deliverTierPush(address)": {
       "class": "keeper",
@@ -746,20 +793,38 @@
     },
     "PriceGuard.executeChange(enum:PriceGuardState.Kind,bytes32)": {
       "class": "user",
-      "why": "governance applies a config change it proposed through the Timelock once the guard's own delay has passed; a change nobody executes leaves the current entry in place"
+      "why": "governance applies a config change it proposed through the Timelock once the guard's own delay has passed, for 14 days from then; a change nobody executes lapses and leaves the current entry in place"
+    },
+    "PriceGuard.noteSilence(address,uint64,uint64)": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PRICE_SILENCE_ENABLED",
+      "evidence": "apps/keeper/src/priceSilence.ts",
+      "launch": "required",
+      "reason": "liveness",
+      "note": "#3640: looks at every source of an asset in use, and at whether the guard vouches for a price of it, and records what it finds. A source that gives no time, and a missing price, must be looked at at least once a day; the price silence pass does it every six hours, hourly in positionUpkeep's slot, shipped disarmed"
+    },
+    "PriceGuard.confirmSilence(address,uint64,uint64)": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PRICE_SILENCE_ENABLED",
+      "evidence": "apps/keeper/src/priceSilence.ts",
+      "launch": "required",
+      "reason": "liveness",
+      "note": "#3640: confirms a record once it has stood for its whole wait and before twice that; the same price silence pass, checked every hour, shipped disarmed"
     },
     "PriceGuard.recordSequencerState()": {
+      "class": "alternative",
+      "of": "SequencerOutageRecord.record()",
+      "why": "the record's own step calls it first, then takes in the feed's rounds; on its own it records the sequencer's state alone, for a settlement step that has just read it"
+    },
+    "SequencerOutageRecord.record()": {
       "class": "keeper",
       "pass": "sequencerRecord",
       "flag": "SEQUENCER_RECORD_ENABLED",
       "evidence": "apps/keeper/src/sequencerRecord.ts",
       "launch": "required",
       "reason": "liveness"
-    },
-    "SequencerOutageRecord.record()": {
-      "class": "gap",
-      "issue": "#4455",
-      "why": "brings the platform's own sequencer outage record up to now from the guard's own feed; no one chooses a value. Unrecorded, the outage clock reads the feed's rounds live after the last record, and any history they no longer hold counts as outage for at most the unreadable-state cap. The keeper's sequencer record pass is to call it when the feed has a round newer than the record, shipped disarmed"
     },
     "PriceGuard.recordRate(address,bytes32)": {
       "class": "keeper",
@@ -772,15 +837,15 @@
     },
     "PriceGuard.executeSecondaryRemoval(enum:PriceGuardState.Source)": {
       "class": "user",
-      "why": "the owner or the guardian applies a secondary-source removal it proposed once the fixed 48-hour wait has passed; a removal nobody executes leaves the source muted, still able to refuse a price"
+      "why": "anyone applies a secondary-source removal the owner proposed, once the fixed 48-hour wait has passed, for 14 days from then; a removal nobody executes lapses and leaves the source muted, still able to refuse a price"
     },
-    "OutflowLimitConfig.execute(enum:OutflowLimitConfig.Param)": {
+    "OutflowLimitConfig.execute(enum:LibOutflowLimitBounds.Param)": {
       "class": "user",
       "why": "governance applies a loosening of the withdrawal limit it proposed through the Timelock once the settings' own delay has passed; a change nobody executes leaves the current, tighter setting in place"
     },
-    "ProtocolRegistry.executeAdd(bytes32,address)": {
+    "OutflowLimitConfig.executeUnitRoom(address)": {
       "class": "user",
-      "why": "governance applies a change it proposed through the Timelock once the registry's own delay has passed; a change nobody executes leaves the current entry in place"
+      "why": "governance applies a loosening of a token's withdrawal rooms in its own units, proposed through the Timelock, once the settings' own delay has passed; a change nobody executes leaves the current, tighter rooms in place"
     },
     "ProtocolRegistry.executeDelay()": {
       "class": "user",
@@ -1096,10 +1161,11 @@
       "class": "user",
       "why": "the vault owner's own risk setting"
     },
-    "RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted(uint256,bytes)": {
+    "RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted(uint256,uint256,uint256)": {
       "class": "alternative",
       "of": "RiskFacet.triggerLiquidation(uint256,uint256,struct:LibSwap.AdapterCall[])",
-      "why": "the flash-loan discount route; the keeper reaches it only through its own FlashLoanLiquidator (liquidateViaAaveV3 / liquidateViaBalancerV2), on the chains DISCOUNT_PATH_CHAIN_IDS lists, which ships empty (#2697); since #3205 part 2 the seized collateral pays only the liquidator that called (msg.sender), with no recipient argument"
+      "why": "the flash-loan discount route; the keeper reaches it only through its own FlashLoanLiquidator (liquidateViaAaveV3 / liquidateViaBalancerV2), on the chains DISCOUNT_PATH_CHAIN_IDS lists, which ships empty (#2697); since #3205 part 2 the seized collateral pays only the liquidator that called (msg.sender), with no recipient argument",
+      "closeOutPrice": "closeOut"
     },
     "RiskFacet.triggerLiquidation(uint256,uint256,struct:LibSwap.AdapterCall[])": {
       "class": "keeper",
@@ -1107,20 +1173,14 @@
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/keeper.ts",
       "launch": "required",
-      "reason": "liveness"
-    },
-    "RiskFacet.triggerPartialLiquidation(uint256,uint256,struct:LibSwap.AdapterCall[])": {
-      "class": "keeper",
-      "pass": "liquidator",
-      "flag": "KEEPER_ENABLED",
-      "evidence": "apps/keeper/src/keeper.ts",
-      "launch": "required",
-      "reason": "liveness"
+      "reason": "liveness",
+      "closeOutPrice": "closeOut"
     },
     "RiskMatchLiquidationFacet.triggerInternalMatchLiquidation(uint256,uint256,uint256)": {
       "class": "alternative",
       "of": "RiskFacet.triggerLiquidation(uint256,uint256,struct:LibSwap.AdapterCall[])",
-      "why": "fills an unhealthy loan from a standing lender offer instead of a swap; the liquidation itself is backed by triggerLiquidation"
+      "why": "fills an unhealthy loan from a standing lender offer instead of a swap; the liquidation itself is backed by triggerLiquidation",
+      "closeOutPrice": "closeOut"
     },
     "RiskSplitLiquidationFacet.triggerLiquidationSplit(uint256,struct:LibSwap.SplitCall[])": {
       "class": "keeper",
@@ -1128,15 +1188,28 @@
       "flag": "KEEPER_ENABLED",
       "evidence": "apps/keeper/src/keeper.ts",
       "launch": "required",
-      "reason": "liveness"
+      "reason": "liveness",
+      "closeOutPrice": "closeOut"
     },
-    "SaleFloorFacet.checkpointHourlyPrices(address[])": {
+    "PriceRecordFacet.checkpointHourlyPrices(address[])": {
       "class": "keeper",
       "pass": "priceCheckpoint",
       "flag": "PRICE_CHECKPOINT_ENABLED",
       "evidence": "apps/keeper/src/priceCheckpoint.ts",
+      "savesPrice": true,
       "launch": "required",
       "reason": "cost"
+    },
+    "PriceRecordFacet.fillPriceDay(address,uint256,uint80[],uint80[])": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PRICE_DAY_FILL_ENABLED",
+      "evidence": "apps/keeper/src/priceDayFill.ts",
+      "note": "#3384: fills a day before an asset's own price record from the price source's past answers; the past price days pass names them, hourly in positionUpkeep's slot, until the asset has the 30 days a higher tier needs, shipped disarmed. Without it the asset waits for its own days"
+    },
+    "PriceRecordFacet.widenPriceDay(address,uint256,uint80,uint80)": {
+      "class": "user",
+      "why": "adds another past answer to a filled day, which can only widen it; nothing waits for it"
     },
     "SanctionsClearanceAttestor.sendReply(bytes32,bytes)": {
       "class": "service",
@@ -1169,6 +1242,16 @@
     "SellerClaimFacet.claimAsSeller(uint256)": {
       "class": "user",
       "why": "the seller withdraws what it is owed"
+    },
+    "SellerClaimFacet.releaseParkedSellerShare(uint256,address,address,address)": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PARKED_RELEASE_ENABLED",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always",
+      "evidence": "apps/keeper/src/parkedRelease.ts",
+      "note": "#3396: moves a past lender's share a token refused from the vault it waits in to that seller's own vault; the seller and the amount are fixed by the record. The parked release pass finds the records in the Diamond's own logs, reads each one, and sends only when the simulation succeeds (a token still refusing sends nothing and is tried again after a growing wait); hourly in positionUpkeep's slot, shipped disarmed"
     },
     "ServiceCapacityFacet.postCapacityDeposit(uint8,uint256,struct:LibServiceCapacity.ArmingBind)": {
       "class": "user",
@@ -1213,7 +1296,9 @@
       "evidence": "apps/keeper/src/standingInstructions.ts",
       "launch": "required",
       "reason": "promised",
-      "feature": "always"
+      "feature": "always",
+      "closeOutPrice": "ownProtection",
+      "closeOutEntry": "topUpLoan"
     },
     "SwapToRepayIntentFacet.cancelExpiredIntent(uint256)": {
       "class": "keeper",
@@ -1233,7 +1318,7 @@
       "class": "user",
       "why": "the borrower-side holder sells their own vault token to repay their own loan; it serves that holder alone, so no keeper is owed"
     },
-    "VaultRecovery.cancelPositionMove(struct:VaultProtectionBase.Auth)": {
+    "VaultReplacement.cancelPositionMove(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1249,15 +1334,35 @@
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultRecovery.clawback(struct:VaultOutflowTypes.ClawbackAsset[],struct:VaultProtectionBase.Auth)": {
+    "VaultRecovery.clawback(address,struct:VaultOutflowTypes.ClawbackAsset[],struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultRecovery.clearRecoveryAddress(struct:VaultProtectionBase.Auth)": {
+    "VaultRecovery.clearRecoveryAddress(address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultRecovery.requestPositionMove(struct:VaultProtectionBase.Auth)": {
+    "VaultNftArrival.onERC721Received(address,address,uint256,bytes)": {
+      "class": "gated",
+      "gate": "refuses every direct call (delegated: it runs only inside a vault, as the token's own receive callback); there it books an NFT only when the vault's owner sent it and the balance shows it arrived, accepts one a platform step is moving, and refuses every other send"
+    },
+    "VaultNftArrival.onERC1155Received(address,address,uint256,uint256,bytes)": {
+      "class": "gated",
+      "gate": "refuses every direct call (delegated: it runs only inside a vault, as the token's own receive callback); there it books an NFT only when the vault's owner sent it and the balance shows it arrived, accepts one a platform step is moving, and refuses every other send"
+    },
+    "VaultNftArrival.onERC1155BatchReceived(address,address,uint256[],uint256[],bytes)": {
+      "class": "gated",
+      "gate": "refuses every direct call (delegated: it runs only inside a vault, as the token's own receive callback); there it books an NFT only when the vault's owner sent it and the balance shows it arrived, accepts one a platform step is moving, and refuses every other send"
+    },
+    "VaipakamVaultImplementation.takeOutOfLocker(address,enum:VaultOutflowTypes.AssetKind,address,uint256)": {
+      "class": "gated",
+      "gate": "runs only the vault's fixed listing-locker code, which refuses anyone but the vault's owner wallet; what comes out arrives in the vault, untracked"
+    },
+    "VaultReplacement.endLapsedChanges()": {
+      "class": "gated",
+      "gate": "refuses every direct call (onlyDelegateCall), and the vault's protect refuses its selector to every caller; only VaultProtection runs it, before it writes another delay, and it ends only changes that no longer count"
+    },
+    "VaultReplacement.requestPositionMove(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1277,7 +1382,7 @@
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultRecovery.setReplacementDelay(uint32,struct:VaultProtectionBase.Auth)": {
+    "VaultReplacement.setReplacementDelay(uint32,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1295,11 +1400,15 @@
     },
     "VaipakamFeedRegistry.execute(uint256,struct:VaipakamFeedRegistry.Change[])": {
       "class": "user",
-      "why": "the proposer executes its own feed change after the delay (the feed service, ops/feed-registry, executes its own proposals); a change nobody executes leaves the current feeds in place"
+      "why": "the proposer executes its own feed change after the delay (the feed service, ops/feed-registry, executes its own proposals), for 14 days from then; a change nobody executes lapses and leaves the current feeds in place"
     },
     "VaipakamRewardMessenger.initialize(address,address,address,bool,uint256,uint256)": {
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
+    },
+    "VaipakamTimelock.clearVoid(bytes32)": {
+      "class": "user",
+      "why": "takes an operation that can never be executed off the list of waiting ones; it moves nothing and nothing waits for it"
     },
     "VaipakamTimelock.execute(address,uint256,bytes,bytes32,bytes32)": {
       "class": "gated",
@@ -1335,15 +1444,15 @@
     },
     "VaipakamVaultImplementation.protect(bytes)": {
       "class": "gated",
-      "gate": "runs only the vault's fixed VaultProtection code, whose every write is authorized by its key (a direct call from the key, or the key's EIP-712 / ERC-1271 signature bound to the chain, the vault, a per-purpose nonce and an expiry); its four finalizers are the permissionless steps recorded under VaultProtection"
+      "gate": "runs only the vault's fixed VaultProtection code, whose every write is authorized by its key (a direct call from the key, or the key's EIP-712 / ERC-1271 signature bound to the chain, the vault, a per-purpose nonce and an expiry); a waiting change is applied by the vault's owner, and a replacement completed by the new wallet"
     },
     "VaipakamVaultImplementation.ledger(bytes)": {
       "class": "gated",
-      "gate": "runs only the vault's fixed VaultLedger code (#3379 B3), whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
+      "gate": "runs only the vault's fixed VaultLedger code (#3379 B3) and, for a loan's lien as a whole, the one VaultLoanLiens code it names, whose every write refuses any caller but the Diamond (`LedgerNotDiamond`) and any call not made by delegatecall from the vault (`NotDelegateCall`); the vault's balance record changes only through the platform's bookings"
     },
     "VaultBeacon.cancelPin(address,uint64,bytes)": {
       "class": "gated",
-      "gate": "the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
+      "gate": "ends the vault's waiting pin change and its waiting shorter pin delay; the Diamond (its protected-mode cancel path), or the vault owner's EIP-712 CancelPin signature over (vault, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; cancelling only ever refuses a change"
     },
     "VaultBeacon.executeCurrentVersion()": {
       "class": "keeper",
@@ -1385,15 +1494,15 @@
       "class": "gated",
       "gate": "the vault owner's EIP-712 PinDelay signature over (vault, delay, nonce, expiry), refused after its expiry, verified at the beacon against the owner wallet the vault recorded; a lowering then waits the current delay"
     },
-    "VaultDepositoryFacet.disownUntracked(uint8,address,uint256)": {
+    "VaultDepositoryFacet.bringBackListedLot(address,bool,uint256)": {
       "class": "user",
-      "why": "the vault owner disowns its own untracked asset"
+      "why": "asks a listed NFT that its token refused to return when the listing ended back into the vault it came from. No step waits on it: every claim, close-out and withdrawal that needs the lot asks for it itself, so only a lot whose hold already ended uses this, and its owner sends it"
     },
-    "VaultDepositoryFacet.withdrawCredited(uint8,address,uint256)": {
+    "VaultDepositoryFacet.withdrawCredited(uint8,address,uint256,address,uint256)": {
       "class": "user",
       "why": "the account withdraws, to its own wallet, what its own batch credited to its free balance (the one Withdraw, for msg.sender only)"
     },
-    "VaultDepositoryFacet.withdrawFromVault(address,uint8,address,uint256,uint256,address)": {
+    "VaultDepositoryFacet.withdrawFromVault(address,uint8,address,uint256,uint256,address,uint256)": {
       "class": "user",
       "why": "the one Withdraw: the account's manager (LibVaultWithdraw, requireManager) withdraws the account's own free balance"
     },
@@ -1401,7 +1510,7 @@
       "class": "user",
       "why": "creates or returns a user's own vault; no step waits on it"
     },
-    "VaultPayoutFacet.escapeWithdraw(uint8,address,uint256,uint256)": {
+    "VaultPayoutFacet.escapeWithdraw(uint8,address,uint256,uint256,address)": {
       "class": "user",
       "why": "the vault owner's own withdrawal during a long pause"
     },
@@ -1414,7 +1523,7 @@
       "reason": "promised",
       "feature": "always"
     },
-    "VaultProtection.addAllowlisted(address,struct:VaultProtectionBase.Auth)": {
+    "VaultOwnLimits.addAllowlisted(address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1422,7 +1531,7 @@
       "class": "user",
       "why": "a key voids its own next signature nonce for a purpose, through the vault (a direct call to this code is refused)"
     },
-    "VaultProtection.cancelAllowlisted(address,struct:VaultProtectionBase.Auth)": {
+    "VaultOwnLimits.cancelAllowlisted(address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1434,51 +1543,27 @@
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultProtection.finalizeAllowlisted(address)": {
-      "class": "keeper",
-      "pass": "protectedAccount",
-      "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts",
-      "launch": "required",
-      "reason": "promised",
-      "feature": "always"
+    "VaultProtection.applyChange(uint8,address,struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
     },
-    "VaultProtection.finalizeReplacement()": {
-      "class": "keeper",
-      "pass": "protectedAccount",
-      "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts",
-      "launch": "required",
-      "reason": "promised",
-      "feature": "always"
+    "VaultReplacement.completeReplacement(struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
     },
-    "VaultProtection.finalizeSettings()": {
-      "class": "keeper",
-      "pass": "protectedAccount",
-      "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts",
-      "launch": "required",
-      "reason": "promised",
-      "feature": "always"
-    },
-    "VaultProtection.finalizeSigner(address)": {
-      "class": "keeper",
-      "pass": "protectedAccount",
-      "flag": "PROTECTED_ACCOUNT_ENABLED",
-      "evidence": "apps/keeper/src/protectedAccount.ts",
-      "launch": "required",
-      "reason": "promised",
-      "feature": "always"
+    "VaultReplacement.requestPositionUnlock(struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
     },
     "VaultProtection.lock(struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultProtection.removeAllowlisted(address,struct:VaultProtectionBase.Auth)": {
+    "VaultOwnLimits.removeAllowlisted(address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultProtection.replacement(uint8,address,struct:VaultProtectionBase.Auth)": {
+    "VaultReplacement.replacement(uint8,address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1498,7 +1583,7 @@
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
-    "VaultProtection.verifyDestination(address,address,struct:VaultProtectionBase.Auth)": {
+    "VaultOwnLimits.verifyDestination(address,address,struct:VaultProtectionBase.Auth)": {
       "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
       "class": "gated"
     },
@@ -1509,6 +1594,10 @@
     "VpfiReturnSender.initialize(address,address,address,address,uint256)": {
       "class": "init",
       "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
+    },
+    "ReadyBalanceFacet.cancelReadyIdleChange(address)": {
+      "class": "gated",
+      "gate": "the account itself or one of its active signers (`_requireOwnerOrSigner` refuses any other msg.sender); it only cancels a waiting longer idle period, so the shorter one stays"
     },
     "ReadyBalanceFacet.cancelReadyTopUp(address,address)": {
       "class": "gated",
@@ -1574,7 +1663,7 @@
       "class": "user",
       "why": "the borrower position's manager swaps its own loan's collateral into an asset the lender position holder's slot agreed to (the manager check runs first, in CollateralSwapCheckFacet.requireSwapOpen); no step waits on it"
     },
-    "LenderCashOutFacet.setBuyingSlot(address,address,uint8,bool)": {
+    "LenderCashOutFacet.setBuyingSlot(address,address,uint8,bool,uint64)": {
       "class": "user",
       "why": "a slot owner sets or clears its own slot's consent to buy existing loans; no step waits on it"
     },
@@ -1593,6 +1682,20 @@
       "launch": "required",
       "feature": "setAdvancesEnabled(bool)"
     },
+    "OutflowLimitFacet.noteOwnLimit(address,uint8,address)": {
+      "class": "user",
+      "why": "tells the platform's line of a looser withdrawal setting or a trusted address the vault states; the vault does it in the owner's own step, and a missed note only leaves the platform's own, tighter value in force until the owner runs it"
+    },
+    "PauseRecord.note()": {
+      "class": "keeper",
+      "pass": "pauseRecord",
+      "flag": "PAUSE_RECORD_ENABLED",
+      "launch": "required",
+      "reason": "promised",
+      "feature": "always",
+      "evidence": "apps/keeper/src/pauseRecord.ts",
+      "note": "#4230: brings the record of the platform's manual pauses into step with the platform; the platform does it itself with every pause and unpause, so a call is needed only where that one failed (PauseNotRecorded). The pass compares the two hourly and calls it, shipped disarmed"
+    },
     "RateReference.update(address)": {
       "class": "keeper",
       "pass": "rateReferenceUpdate",
@@ -1604,7 +1707,7 @@
     },
     "RateReference.executeChange(enum:IRateReference.Kind,bytes32)": {
       "class": "user",
-      "why": "governance applies a change it proposed (a setting, a series opening, an unmute) once the reference's own delay has passed; a change nobody executes leaves the current state in place"
+      "why": "governance applies a change it proposed (a setting, a series opening, an unmute) once the reference's own delay has passed, for 14 days from then; a change nobody executes lapses and leaves the current state in place"
     },
     "BorrowingFacet.prune(uint256)": {
       "class": "gap",
@@ -1623,7 +1726,7 @@
     "StandingInstructionFacet.withdrawBorrowingReserve(address,uint256,uint8,uint256)": {
       "class": "gap",
       "issue": "#3246",
-      "why": "the account's manager withdraws its own unused borrowing reserve; for a RECOVERED account anyone may return it to the account's vault, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
+      "why": "the account's manager withdraws its own unused borrowing reserve; for a RECOVERED account anyone may return it to the account's vault once no loan counts in the borrowing any more, where the recovered account's sweep moves it to the recovery address. The keeper pass is to be built, disarmed, with the protected-account work"
     },
     "FlashLoanFacet.flashLoan(address,uint256,uint16,address[],bytes)": {
       "class": "user",
@@ -1668,6 +1771,79 @@
     "BasketSlotFacet.cancelBasketSlot(address,uint8)": {
       "class": "user",
       "why": "the lender's own basket Auto-lend slot"
+    },
+    "LastSaleFacet.startLastSale(uint256)": {
+      "class": "keeper",
+      "pass": "positionUpkeep",
+      "flag": "PRICE_SILENCE_ENABLED",
+      "evidence": "apps/keeper/src/priceSilence.ts",
+      "launch": "required",
+      "reason": "liveness",
+      "note": "#3640: starts the last sale of a loan whose price source ended; the same price silence pass sends it when lastSaleStart names no refusal, shipped disarmed"
+    },
+    "GraceNftSaleFacet.buyAtNftSale(uint256,uint256)": {
+      "class": "user",
+      "why": "a buyer pays from its own wallet for the NFT it receives; nobody is owed the purchase, and an unsold NFT goes to the lender's side by the default, which the graceDefault pass sends"
+    },
+    "LastSaleFacet.buyAtLastSale(uint256,uint256,uint256[])": {
+      "class": "user",
+      "why": "a buyer pays from its own wallet for the collateral it receives; nobody is owed the purchase, and unsold collateral goes to the lender's side by the default, which the graceDefault pass sends"
+    },
+    "SafetyStepFacet.runSafetyRepay(struct:LibSafetyStep.SafetyRepay,bytes)": {
+      "class": "user",
+      "why": "the borrower position's holder signs its own repayment from its own vault; the safety relayer may send it and pay the network fee, and the holder can always send the ordinary repayment itself"
+    },
+    "SafetyStepFacet.runSafetyAddCollateral(struct:LibSafetyStep.SafetyAddCollateral,bytes)": {
+      "class": "user",
+      "why": "the borrower position's holder signs its own top-up from its own vault; the safety relayer may send it and pay the network fee, and the holder can always send the ordinary top-up itself"
+    },
+    "SafetyStepFacet.runSafetyClaim(struct:LibSafetyStep.SafetyClaim,bytes)": {
+      "class": "user",
+      "why": "the holder's manager signs the collection of a repaid loan's side into the holder's own vault; the safety relayer may send it and pay the network fee, and the holder can always claim itself"
+    },
+    "SafetyStepFacet.runSafetyCosignPayout(struct:LibSafetyStep.SafetyCosignPayout,bytes)": {
+      "class": "user",
+      "why": "one of an account's signers signs its co-signature of one waiting payout; any other wallet of theirs may send it, the platform's sender does not carry it, and the signer can always send its own"
+    },
+    "SafetyStepFacet.runSafetyCancelPayout(struct:LibSafetyStep.SafetyCancelPayout,bytes)": {
+      "class": "user",
+      "why": "an account's manager or one of its signers signs the cancel of one waiting payout; any other wallet of theirs may send it, the platform's sender does not carry it, and the signer can always send its own"
+    },
+    "SafetyStepFacet.cancelSafetyStepNonce(uint256)": {
+      "class": "user",
+      "why": "the caller uses up its own nonce, so a message it signed with it never runs"
+    },
+    "VaultOwnLimits.cancelOwnLimit(uint8,struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
+    },
+    "VaultOwnLimits.removeTrusted(address,struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
+    },
+    "VaultOwnLimits.setOwnLimit(uint8,uint256,struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
+    },
+    "VaultOwnLimits.trustAddress(address,struct:VaultProtectionBase.Auth)": {
+      "gate": "refuses every direct call (onlyDelegateCall: it runs only inside a vault, through the vault's protect); there the write is authorized by its key alone, by a direct call from that key or the key's EIP-712 signature (ERC-1271 for a contract wallet) bound to the chain, the vault, the key's next nonce for the purpose and an expiry",
+      "class": "gated"
+    },
+    "VaipakamVaultImplementation.limit(bytes)": {
+      "class": "gated",
+      "gate": "runs only the vault's fixed VaultLimit code, whose every write refuses any caller but the Diamond, except the end of a waiting withdrawal, which only the vault's owner or an active signer may ask; no step of it pays anything"
+    },
+    "VpfiPoolRateGovernor.initialize(address,address)": {
+      "class": "init",
+      "why": "the deployment, or the Diamond's factory, initializes each proxy once in the transaction that creates it"
+    },
+    "NFTPrepayListingAtomicFacet.matchOpenSeaOffer(uint256,struct:BidderOrder,bytes32,struct:CriteriaResolver[],uint256,bytes32)": {
+      "class": "user",
+      "why": "accepting a buyer's bid is the borrower side's own choice, and once the NFT sale has started anyone who found a bid at the sale's price may pass it on; nobody is owed the match, and an unsold NFT goes to the lender's side by the default, which the graceDefault pass sends"
+    },
+    "VaultLedger.endRefillRule(uint256)": {
+      "class": "gated",
+      "gate": "only the vault's owner or the Diamond: any other caller is refused before anything is written, and it moves no token"
     }
   }
 }

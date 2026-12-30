@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibPositionNFT} from "./LibPositionNFT.sol";
+import {LibHolderStepGuard} from "./LibHolderStepGuard.sol";
 import {LibConsolidation} from "./LibConsolidation.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {IOrderMixin} from "@1inch/limit-order-protocol/contracts/interfaces/IOrderMixin.sol";
@@ -133,7 +134,10 @@ library LibIntentCommit {
 
     /**
      * @notice Registers `o` as loan `loanId`'s one live order: refuses a loan
-     *         that already has one and a nonce the maker already used, locks
+     *         that already has one, an order the holder chose while a holder
+     *         step on the loan is not open (the wait or the lock its fill is
+     *         held to, {LibHolderStepGuard}), and a nonce the maker already
+     *         used, locks
      *         the borrower position for the order's life, has the borrower's
      *         vault (the maker) register the order with the pinned order
      *         protocol, and records the commit row, the order's kind and the
@@ -143,17 +147,23 @@ library LibIntentCommit {
      * @param  o           The order's fields (see {Order}).
      * @param  extension   The extension bytes (stored by hash, refcounted).
      * @param  committedBy Who posted it, kept on the row for the record.
+     * @param  forced      Whether it is a forced close (a grace-period order by
+     *                     anyone), which neither waits nor stops for a lock.
      * @return orderHash   The order's canonical hash.
      */
     function register(
         uint256 loanId,
         Order memory o,
         bytes calldata extension,
-        address committedBy
+        address committedBy,
+        bool forced
     ) internal returns (bytes32 orderHash) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         if (s.intentCommits[loanId].orderHash != bytes32(0)) revert IntentAlreadyCommitted(loanId);
+        // The fill takes the lot from `loan.borrower`'s vault under the guard's
+        // rule, so posting asks the same rule of the same vault.
+        if (!forced) LibHolderStepGuard.enforce(loan, loan.borrower, address(0));
         // #3334 — no grace record outlives its commit: a new commit starts
         // with none (the grace facet writes its own after this returns).
         delete s.graceSaleOrders[loanId];

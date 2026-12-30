@@ -1,9 +1,37 @@
-import { useCopy, type CopyAccess } from '../copy/useCopy';
+import { useCopy, type CopyAccess, type CopyKey } from '../copy/useCopy';
 import { Notice } from '../ui/Notice';
 import { formatBps } from '../ui/format';
 import type { Averaged } from '../offers/termAverage';
 import type { PostRateBand } from './postReview';
 import type { PostSide } from './postModel';
+
+/** What the reader is about to do with the rate: post it on an offer, or
+ *  agree to it for a running loan (#4192). The figures are the same; only
+ *  the sentences about the act differ. */
+export type RateAct = 'post' | 'change';
+
+const WORDS: Readonly<Record<RateAct, Readonly<Record<'lender' | 'lenderAbove' | 'borrower' | 'borrowerBelow' | 'ask' | 'confirm' | 'needed' | 'unread', CopyKey>>>> = {
+  post: {
+    lender: 'termAverage.farLender',
+    lenderAbove: 'termAverage.farLenderAbove',
+    borrower: 'termAverage.farBorrower',
+    borrowerBelow: 'termAverage.farBorrowerBelow',
+    ask: 'termAverage.farAsk',
+    confirm: 'termAverage.farConfirm',
+    needed: 'termAverage.farNeeded',
+    unread: 'termAverage.bandUnread',
+  },
+  change: {
+    lender: 'changeTerms.farLender',
+    lenderAbove: 'changeTerms.farLenderAbove',
+    borrower: 'changeTerms.farBorrower',
+    borrowerBelow: 'changeTerms.farBorrowerBelow',
+    ask: 'changeTerms.farAsk',
+    confirm: 'changeTerms.farConfirm',
+    needed: 'changeTerms.farNeeded',
+    unread: 'changeTerms.bandUnread',
+  },
+};
 
 /**
  * #3715 — the posted rate against the warning band, in the review. Outside
@@ -20,6 +48,7 @@ export function FarRateConfirm({
   durationDays,
   confirmed,
   onConfirm,
+  act = 'post',
 }: {
   band: PostRateBand;
   side: PostSide;
@@ -27,37 +56,38 @@ export function FarRateConfirm({
   durationDays: number;
   confirmed: boolean;
   onConfirm: (yes: boolean) => void;
+  act?: RateAct;
 }) {
   const copy = useCopy();
   const { text, format } = copy;
   if (band.kind !== 'outside') {
     return (
       <p className="tier-b" data-testid="rate-band" data-state={band.kind}>
-        {bandLine(band, copy)}
+        {bandLine(band, copy, act)}
       </p>
     );
   }
   return (
     <div data-testid="rate-band" data-state="outside" data-above={String(band.above)}>
       <Notice tone="warn" tier="A">
-        {farLines(band, side, asset, durationDays, copy).join(' ')}
+        {farLines(band, side, asset, durationDays, copy, act).join(' ')}
       </Notice>
       <p className="consent tier-a">
         <label>
           <input type="checkbox" checked={confirmed} onChange={(e) => onConfirm(e.target.checked)} data-testid="rate-far-confirm" />
-          <span>{format('termAverage.farConfirm', { rate: formatBps(band.rateBps) })}</span>
+          <span>{format(WORDS[act].confirm, { rate: formatBps(band.rateBps) })}</span>
         </label>
       </p>
-      {!confirmed && <p className="tier-b">{text('termAverage.farNeeded')}</p>}
+      {!confirmed && <p className="tier-b">{text(WORDS[act].needed)}</p>}
     </div>
   );
 }
 
 /** The one line a rate inside the band, without a band, or unread gets. */
-export function bandLine(band: Exclude<PostRateBand, { kind: 'outside' }>, copy: Pick<CopyAccess, 'text' | 'format'>): string {
+export function bandLine(band: Exclude<PostRateBand, { kind: 'outside' }>, copy: Pick<CopyAccess, 'text' | 'format'>, act: RateAct = 'post'): string {
   if (band.kind === 'inside') return copy.format('termAverage.bandInside', { rate: formatBps(band.rateBps), average: formatBps(band.averageBps) });
   if (band.kind === 'no-band') return copy.text('termAverage.bandNone');
-  return copy.format('termAverage.bandUnread', { reason: band.reason });
+  return copy.format(WORDS[act].unread, { reason: band.reason });
 }
 
 function windowText(a: Averaged, copy: Pick<CopyAccess, 'text' | 'format'>): string {
@@ -72,6 +102,7 @@ export function farLines(
   asset: string,
   durationDays: number,
   copy: Pick<CopyAccess, 'text' | 'format'>,
+  act: RateAct = 'post',
 ): string[] {
   const common = { rate: formatBps(band.rateBps), days: String(durationDays), gap: formatBps(band.distanceBps), average: formatBps(band.averageBps) };
   const figures = band.windows
@@ -85,7 +116,7 @@ export function farLines(
     : copy.format('termAverage.farNoWindows', { ...common, direction: copy.text(band.above ? 'termAverage.above' : 'termAverage.below') });
   const consequence =
     side === 'lender'
-      ? copy.text(band.above ? 'termAverage.farLenderAbove' : 'termAverage.farLender')
-      : copy.text(band.above ? 'termAverage.farBorrower' : 'termAverage.farBorrowerBelow');
-  return [figures, consequence, copy.text('termAverage.farAsk')];
+      ? copy.text(band.above ? WORDS[act].lenderAbove : WORDS[act].lender)
+      : copy.text(band.above ? WORDS[act].borrower : WORDS[act].borrowerBelow);
+  return [figures, consequence, copy.text(WORDS[act].ask)];
 }

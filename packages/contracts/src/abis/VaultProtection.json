@@ -6,6 +6,16 @@
         "name": "recovery",
         "type": "address",
         "internalType": "address"
+      },
+      {
+        "name": "replacement_",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "ownLimits",
+        "type": "address",
+        "internalType": "address"
       }
     ],
     "stateMutability": "nonpayable"
@@ -49,6 +59,71 @@
         "name": "",
         "type": "bytes32",
         "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "APPLY_CHANGE_TYPEHASH",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_CLAIM",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_DESTINATION_ADD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_SIGNER_ADD",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "CHANGE_SIGNER_REMOVE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
       }
     ],
     "stateMutability": "view"
@@ -146,6 +221,19 @@
   },
   {
     "type": "function",
+    "name": "OWN_LIMITS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "POSITION_MOVE_CANCEL_TYPEHASH",
     "inputs": [],
     "outputs": [
@@ -186,6 +274,19 @@
   {
     "type": "function",
     "name": "PURPOSE_ALLOWLIST_CANCEL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "PURPOSE_APPLY",
     "inputs": [],
     "outputs": [
       {
@@ -393,6 +494,19 @@
   },
   {
     "type": "function",
+    "name": "REPLACEMENT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "REPLACEMENT_TYPEHASH",
     "inputs": [],
     "outputs": [
@@ -420,6 +534,19 @@
   {
     "type": "function",
     "name": "REPLACE_CANCEL",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "REPLACE_COMPLETE",
     "inputs": [],
     "outputs": [
       {
@@ -524,6 +651,32 @@
   {
     "type": "function",
     "name": "SETTINGS_ENABLE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SETTINGS_POSITION_UNLOCK",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "SETTINGS_REPLACE_DELAY",
     "inputs": [],
     "outputs": [
       {
@@ -679,10 +832,15 @@
   },
   {
     "type": "function",
-    "name": "addAllowlisted",
+    "name": "applyChange",
     "inputs": [
       {
-        "name": "destination",
+        "name": "kind",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "who",
         "type": "address",
         "internalType": "address"
       },
@@ -720,41 +878,6 @@
         "name": "purpose",
         "type": "uint8",
         "internalType": "uint8"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "cancelAllowlisted",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
       }
     ],
     "outputs": [],
@@ -845,46 +968,6 @@
   },
   {
     "type": "function",
-    "name": "finalizeAllowlisted",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "finalizeReplacement",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "finalizeSettings",
-    "inputs": [],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "finalizeSigner",
-    "inputs": [
-      {
-        "name": "who",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "lock",
     "inputs": [
       {
@@ -921,81 +1004,6 @@
         "name": "by",
         "type": "address",
         "internalType": "address"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "removeAllowlisted",
-    "inputs": [
-      {
-        "name": "destination",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "replacement",
-    "inputs": [
-      {
-        "name": "action",
-        "type": "uint8",
-        "internalType": "uint8"
-      },
-      {
-        "name": "nominee",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
       }
     ],
     "outputs": [],
@@ -1107,46 +1115,6 @@
       },
       {
         "name": "who",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "auth",
-        "type": "tuple",
-        "internalType": "struct VaultProtectionBase.Auth",
-        "components": [
-          {
-            "name": "key",
-            "type": "address",
-            "internalType": "address"
-          },
-          {
-            "name": "expiry",
-            "type": "uint64",
-            "internalType": "uint64"
-          },
-          {
-            "name": "sig",
-            "type": "bytes",
-            "internalType": "bytes"
-          }
-        ]
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "verifyDestination",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      },
-      {
-        "name": "diamond",
         "type": "address",
         "internalType": "address"
       },
@@ -1322,6 +1290,31 @@
         "type": "address",
         "indexed": true,
         "internalType": "address"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "LockPlatformSideWaiting",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "lockCount",
+        "type": "uint64",
+        "indexed": false,
+        "internalType": "uint64"
+      },
+      {
+        "name": "reason",
+        "type": "bytes4",
+        "indexed": false,
+        "internalType": "bytes4"
       }
     ],
     "anonymous": false
@@ -2375,17 +2368,6 @@
   },
   {
     "type": "error",
-    "name": "Expired",
-    "inputs": [
-      {
-        "name": "expiredAt",
-        "type": "uint64",
-        "internalType": "uint64"
-      }
-    ]
-  },
-  {
-    "type": "error",
     "name": "InCooldown",
     "inputs": [
       {
@@ -2398,6 +2380,11 @@
   {
     "type": "error",
     "name": "Locked",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "LooseningPaused",
     "inputs": []
   },
   {
@@ -2530,6 +2517,17 @@
   },
   {
     "type": "error",
+    "name": "NothingWaiting",
+    "inputs": [
+      {
+        "name": "lapsedAt",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "OwnerBlockedBySignerLock",
     "inputs": []
   },
@@ -2545,17 +2543,39 @@
   },
   {
     "type": "error",
+    "name": "ProtectionCodeMissing",
+    "inputs": [
+      {
+        "name": "code",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "RecoveredAccount",
     "inputs": []
   },
   {
     "type": "error",
-    "name": "RecoveryChangePending",
-    "inputs": []
+    "name": "RecoveryAddressDiffers",
+    "inputs": [
+      {
+        "name": "named",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "applies",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
   },
   {
     "type": "error",
-    "name": "RecoveryCodeMissing",
+    "name": "RecoveryChangePending",
     "inputs": []
   },
   {
@@ -2584,6 +2604,17 @@
     "inputs": [
       {
         "name": "expiry",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "StillWaiting",
+    "inputs": [
+      {
+        "name": "readyAt",
         "type": "uint64",
         "internalType": "uint64"
       }

@@ -72,15 +72,16 @@ export interface MarketingProtocolConfig {
   tierDiscountBps: [number, number, number, number];
   /**
    * #4226 — the opening fee's rule beyond the first-period rate, from the
-   * snapshot's LABELLED `values` (`lifFirstPeriodDays`, `lifYearlyBps`),
+   * snapshot's LABELLED `values` (`lifFirstPeriodDays`, `lifYearlyBps`,
+   * `lifYearlyLimitBps`),
    * which the indexer publishes only when the code that answered is the
    * facet its deployment records. `null` when the snapshot does not carry
-   * both (a Diamond that predates the rule, a binding
+   * them all (a Diamond that predates the rule, a binding
    * the indexer could not show, a malformed value): the site then renders
    * the bundled defaults and badges them as such, never the base rate's
    * `published` status.
    */
-  lifTerms: { firstPeriodDays: number; yearlyBps: number } | null;
+  lifTerms: { firstPeriodDays: number; yearlyBps: number; yearlyLimitBps: number } | null;
 }
 
 /**
@@ -132,7 +133,7 @@ function asTokenQuad(value: unknown): [number, number, number, number] | null {
   // 10n ** 18n)` silently rounds past 2^53; dividing first keeps the
   // whole-token figure exact, which is the one a reader sees.
   const scale = 10n ** VPFI_DECIMALS;
-  // ...but that division FLOORS, and `ConfigFacet.setVpfiTierThresholds`
+  // ...but that division FLOORS, and `setVpfiDiscountTable`
   // permits a threshold that is not a whole multiple of 1e18. A
   // configured 100.9 VPFI would publish as "100 VPFI" wearing the
   // `published` badge — a documented eligibility boundary that is simply
@@ -152,8 +153,8 @@ function asTokenQuad(value: unknown): [number, number, number, number] | null {
 }
 
 /**
- * The rule's two settings from the snapshot's labelled `values`, or `null`
- * unless both are present and exact. Both or none: the fee for a term needs
+ * The rule's three settings from the snapshot's labelled `values`, or `null`
+ * unless all are present and exact. All or none: the fee for a term needs
  * each of them, so one live setting beside a default would be a figure no
  * deployment charges.
  */
@@ -162,11 +163,12 @@ export function decodeLifTerms(values: unknown): MarketingProtocolConfig['lifTer
   const v = values as Record<string, unknown>;
   const firstPeriodDays = toSafeNumber(asBigInt(v.lifFirstPeriodDays));
   const yearlyBps = toSafeNumber(asBigInt(v.lifYearlyBps));
-  if (firstPeriodDays === null || yearlyBps === null) return null;
+  const yearlyLimitBps = toSafeNumber(asBigInt(v.lifYearlyLimitBps));
+  if (firstPeriodDays === null || yearlyBps === null || yearlyLimitBps === null) return null;
   // The rule divides by the first period; the contract refuses a period
   // under seven days, so a zero is malformed.
   if (firstPeriodDays < 1) return null;
-  return { firstPeriodDays, yearlyBps };
+  return { firstPeriodDays, yearlyBps, yearlyLimitBps };
 }
 
 /** Map a display bundle onto the knobs the docs quote, or `null` if any
@@ -184,7 +186,7 @@ export function decodeMarketingConfig(
   const loanInitiationFeeBps = toSafeNumber(asBigInt(bundle[1]));
   const tierThresholdsTokens = asTokenQuad(bundle[7]);
   // The bundle carries the CONFIGURED per-tier discount, which
-  // `ConfigFacet.setVpfiTierDiscountBps` permits up to 9,000 BPS. What a
+  // `setVpfiDiscountTable` permits up to 9,000 BPS. What a
   // user actually receives is clamped to `LibVaipakam.MAX_FEE_DISCOUNT_BPS`
   // (5,000) by `getEffectiveDiscount` and every fee path. Publishing the
   // raw figure would advertise a 60% discount that reduces fees by 50%

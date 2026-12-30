@@ -41,7 +41,8 @@
  */
 import type { Env } from './env';
 import { isTickDue, isWithinUtcMinuteWindow } from '@vaipakam/lib/cronCadence';
-import { RUN_DEADLINE_MARGIN_MS } from './runWindow';
+import { passWouldRun } from './keeper';
+import { RUN_DEADLINE_MARGIN_MS, runInTurn } from './runWindow';
 
 import { runWatcher } from './watcher';
 import { runDailyOracleSnapshot } from './dailyOracleSnapshot';
@@ -69,11 +70,16 @@ import { PASS_CADENCE_SEC as PROTECTED_ACCOUNT_CADENCE_SEC, runProtectedAccount 
 import { PASS_CADENCE_SEC as STANDIN_REFRESH_CADENCE_SEC, runSanctionsStandInRefresh } from './sanctionsStandInRefresh';
 import { PASS_CADENCE_SEC as POSITION_UPKEEP_CADENCE_SEC, runPositionUpkeep } from './positionUpkeep';
 import { runFallbackEnd } from './fallbackEnd';
+import { runParkedRelease } from './parkedRelease';
+import { runPriceDayFill } from './priceDayFill';
+import { runPriceSilence } from './priceSilence';
+import { PASS_CADENCE_SEC as PAUSE_RECORD_CADENCE_SEC, runPauseRecord } from './pauseRecord';
 import { PASS_CADENCE_SEC as REWARD_STAGING_UPKEEP_CADENCE_SEC, runRewardStagingUpkeep } from './rewardStagingUpkeep';
 import { PASS_CADENCE_SEC as EXPIRED_TEARDOWN_CADENCE_SEC, runExpiredTeardown } from './expiredTeardown';
 import { PASS_CADENCE_SEC as VAULT_BEACON_UPKEEP_CADENCE_SEC, runVaultBeaconUpkeep } from './vaultBeaconUpkeep';
 import { runKeeperFeeBalance } from './keeperFeeBalance';
 import { runSanctionsFreshness } from './sanctionsFreshness';
+import { runPriceChangeDue } from './priceChangeDue';
 import { runTermsAnnouncementAlert } from './termsAnnouncementAlert';
 import { PASS_CADENCE_SEC as PRICE_CHECKPOINT_CADENCE_SEC, runPriceCheckpoint } from './priceCheckpoint';
 import { PASS_CADENCE_SEC as RATE_REFERENCE_UPDATE_CADENCE_SEC, runRateReferenceUpdate } from './rateReferenceUpdate';
@@ -162,6 +168,14 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     run: runSanctionsFreshness,
   },
   {
+    name: 'priceChangeDue',
+    // Every tick and paced inside, as sanctionsFreshness is
+    // (priceChangeDue.nextLookMs).
+    cadenceMinutes: 1,
+    why: 'tells ops of price and price-setting changes that are due and not carried out; it paces itself hourly per chain, since no staggered minute is free',
+    run: runPriceChangeDue,
+  },
+  {
     name: 'matcher',
     cadenceMinutes: 1,
     why: 'match latency is user-visible; left every tick pending a profile',
@@ -227,7 +241,9 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // invocation's subrequest allowance is shared — rotated rather than
     // urgency-ordered (graceDefault.ts): twelve attempts an hour across all
     // chains, which a testnet backlog never strains; revisit cadence and cap
-    // together if a mainnet one does.
+    // together if a mainnet one does. A sale already recorded as failed does
+    // not wait for its turn: every run tries those again on every chain, inside
+    // the ten minutes before the in-kind close can open (#4537).
     cadenceMinutes: 5,
     offsetMinutes: 3,
     why: 'acts on loans already days past grace; each attempt costs quotes and a simulation',
@@ -350,7 +366,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     cadenceMinutes: PREPAY_AUTO_LIST_CADENCE_SEC / 60,
     // The same minute as graceSale: the two share one reading of the loans.
     offsetMinutes: 1,
-    why: 'lists NFT collateral at the floor during grace; the shortest grace in the deploy settings is six hours (#4423), and five minutes of it are a small part (#2984)',
+    why: 'starts the falling-price sale of NFT collateral in grace and renews its marketplace order; the shortest grace in the deploy settings is six hours (#4423), and a sale started late has less time to fall (#2984, #3334)',
     run: runPrepayAutoList,
   },
   {
@@ -379,7 +395,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     cadenceMinutes: POSITION_UPKEEP_CADENCE_SEC / 60,
     // :36 — one of the minutes still clear of the passes slower than five minutes.
     offsetMinutes: 36,
-    why: 'deducts each NFT rental\'s elapsed day and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day and a fallback end is weeks after entry, so an hour is not material (#3097, #3865)',
+    why: 'deducts each NFT rental\'s elapsed day and finishes and announces the dated end of loans left in the fallback state; a rental day is due once a day and a fallback end is weeks after entry, so an hour is not material; its slot also releases parked payments and keeps the record of silent price sources and fills an asset\'s missing price days (#3097, #3865, #3396, #3640, #3384)',
     // #3865 — the fallback-end pass (`fallbackEnd.ts`) runs in this slot,
     // after the position steps. Every minute of the hour already carries one
     // staggered pass, so it cannot have a minute of its own, and its finish
@@ -388,9 +404,26 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     // module with its own flags (FALLBACK_END_ENABLED, FALLBACK_FINISH_ENABLED),
     // so arming one does not arm the other. Sequential, never side by side:
     // both sign from the one keeper key on each chain's nonce lane.
+    // #3396 — the parked release pass (`parkedRelease.ts`) runs after it in
+    // the same slot for the same reasons, under its own flag
+    // (PARKED_RELEASE_ENABLED): a payment a token refused waits on its
+    // token, not on a deadline, so an hour is not material.
+    // #3640 — the price silence pass (`priceSilence.ts`) runs next, under its
+    // own flag (PRICE_SILENCE_ENABLED): a silence without a date must be looked
+    // at once a day, and a record's wait is counted in weeks.
+    // #3384 — the past price days pass (`priceDayFill.ts`) runs last, under
+    // its own flag (PRICE_DAY_FILL_ENABLED): each asset needs it once, over a
+    // few runs.
+    // The five share the slot's window by turn (`runInTurn`), so a slow one
+    // never leaves those after it no time.
     run: async (env, tick) => {
-      await runPositionUpkeep(env, tick);
-      await runFallbackEnd(env, tick);
+      await runInTurn(tick, [
+        { works: passWouldRun(env, 'POSITION_UPKEEP_ENABLED'), run: (t) => runPositionUpkeep(env, t) },
+        { works: passWouldRun(env, 'FALLBACK_END_ENABLED'), run: (t) => runFallbackEnd(env, t) },
+        { works: passWouldRun(env, 'PARKED_RELEASE_ENABLED'), run: (t) => runParkedRelease(env, t) },
+        { works: passWouldRun(env, 'PRICE_SILENCE_ENABLED'), run: (t) => runPriceSilence(env, t) },
+        { works: passWouldRun(env, 'PRICE_DAY_FILL_ENABLED'), run: (t) => runPriceDayFill(env, t) },
+      ]);
     },
   },
   {
@@ -413,6 +446,14 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
     run: runVaultBeaconUpkeep,
   },
   {
+    name: 'pauseRecord',
+    // EVERY TICK, and paced inside: every staggered minute of the hour is
+    // taken. A chain is looked at once an hour (pauseRecord.paceAfter).
+    cadenceMinutes: PAUSE_RECORD_CADENCE_SEC / 60,
+    why: "compares the record of manual pauses the vaults read with the platform's pause log; the shortest escape period is 7 days, so it paces itself hourly per chain, since no staggered minute is free (#4230)",
+    run: runPauseRecord,
+  },
+  {
     name: 'priceCheckpoint',
     cadenceMinutes: PRICE_CHECKPOINT_CADENCE_SEC / 60,
     // :11 and :41 — half an hour apart and clear of the passes slower than
@@ -431,7 +472,7 @@ export const KEEPER_PASSES: readonly KeeperPass[] = [
   {
     name: 'sequencerRecord',
     cadenceMinutes: SEQUENCER_RECORD_CADENCE_SEC / 60,
-    why: "records when the sequencer feed stops and starts being readable, so the loan clock knows how long it was out; until a failure is recorded the clock counts it from now, so a minute's lag lets nothing fall due (#4003)",
+    why: "records when the sequencer feed stops and starts being readable and takes in its rounds, so the loan clock knows how long it was out; until a failure is recorded the clock counts it from now, so a minute's lag lets nothing fall due (#4003)",
     run: runSequencerRecord,
   },
   {

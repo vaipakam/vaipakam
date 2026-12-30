@@ -60,6 +60,9 @@ function sqliteD1() {
   return { d1: { prepare } as unknown as D1Database, db };
 }
 
+/** One order's own submission: which order a post carries can be told from it. */
+const submissionOf = (orderHash: Hex): GraceSubmission => ({ ...SUBMISSION, orderHash });
+
 const SUBMISSION: GraceSubmission = {
   orderHash: HASH,
   signature: '0x',
@@ -81,12 +84,13 @@ function setup(opts: { read?: ChainRead; post?: PostOutcome; slot?: boolean; blo
   let now = NOW;
   const posts: GraceSubmission[] = [];
   const reads: string[] = [];
-  const state = { read: opts.read ?? ({ kind: 'live', submission: SUBMISSION } as ChainRead), post: opts.post ?? ({ kind: 'acknowledged' } as PostOutcome), slot: opts.slot ?? true };
+  // Unset, every order reads as live and answers its own submission.
+  const state = { read: opts.read, post: opts.post ?? ({ kind: 'acknowledged' } as PostOutcome), slot: opts.slot ?? true };
   const deps: RelayDeps = {
     db: d1,
     now: () => now,
     blocks: () => opts.blocks ?? [],
-    read: async (_c, _l, h) => (reads.push(h), state.read),
+    read: async (_c, _l, h) => (reads.push(h), state.read ?? { kind: 'live', submission: submissionOf(h) }),
     takeSlot: async () => state.slot,
     post: async (_c, s) => (posts.push(s), state.post),
   };
@@ -433,6 +437,7 @@ describe('runGraceSaleRelay', () => {
     const r = await runGraceSaleRelay(t.deps);
     expect(r.submitted).toBe(2);
     expect(t.reads).toEqual([HASH, HASH2]);
+    expect(t.posts.map((p) => p.orderHash)).toEqual([HASH, HASH2]);
     // Acknowledged orders are not walked again.
     await runGraceSaleRelay(t.deps);
     expect(t.reads).toHaveLength(2);
@@ -496,6 +501,7 @@ describe('runGraceSaleRelay', () => {
     t.deps.read = async (...a) => (t.advance(70), read(...a));
     expect((await runGraceSaleRelay(t.deps)).submitted).toBe(2);
     expect((await runGraceSaleRelay(t.deps)).submitted).toBe(1);
+    expect(t.posts.map((p) => p.orderHash)).toEqual([0, 1, 2].map((i) => `0x${String(i).repeat(64)}`));
   });
 
   it('stops at its per-run bound', async () => {
@@ -503,6 +509,7 @@ describe('runGraceSaleRelay', () => {
     for (let i = 0; i < 5; i++) t.order(`0x${String(i).repeat(64)}`, 10 + i, { block: i });
     expect((await runGraceSaleRelay(t.deps, 3)).submitted).toBe(3);
     expect((await runGraceSaleRelay(t.deps, 3)).submitted).toBe(2);
+    expect(t.posts.map((p) => p.orderHash)).toEqual([0, 1, 2, 3, 4].map((i) => `0x${String(i).repeat(64)}`));
   });
 
   it('rotates orders that keep failing behind the rest, so they cannot starve newer ones (Codex r4)', async () => {

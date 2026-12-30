@@ -68,11 +68,12 @@ window.show=(theme,state,lang='en')=>{
  const locked=state==='locked'
  const s={owner,account:['backup','claim'].includes(state)?backup:owner,vault:address(3),now,
  core:[state!=='setup',locked,259200,owner,false],bounds:[172800n,432000n],
+ dates:new Map([[2,[now,now+86400n]],[4,[now,now+86400n]],[3,[state==='mixed'?now+60n:now,now+86400n]]]),
  pending:[172800,state==='shorter'||state==='mixed'?now:0n,locked?now:0n,state==='mixed'?now+60n:state==='off'?now:0n,locked?now-172800n:0n],
  backup:[['setup','backup','pending'].includes(state)?none:backup,state==='pending'?backup:none,now+345600n,false,0n],
  claim:state==='claim'?[true,2592000,0,0n,backup,now-2592000n,now,now+86400n,0n]:[false,0,0,0n,none,0n,0n,0n,0n],
  roles:[true,false,172800,0n,none,[address(5)],[address(7)]],coverage:'Coverage unknown.',cosign:true,cosignOffAt:0n,alerts:'Recovery claim alerts · coverage unknown.',
- movable:state==='unknown'?undefined:[[10n**18n,0n,0n,0n],backup,false]}
+ movable:state==='unknown'?undefined:[[10n**18n,0n,0n,0n],backup,false,[true,true,false,true]]}
  root.render(<DisplayLanguage.Provider value={lang}><Dialog key={theme+state+innerWidth+lang} title="Account controls" close={()=>{}}><div className="automation"><div className="vaultControls"><Settings s={s} review={task=>{window.review=task.label}}/></div></div></Dialog></DisplayLanguage.Provider>)
 }`
       },
@@ -156,14 +157,16 @@ try {
         if (state === 'backup') await button('Sign backup proof').waitFor()
         if (state === 'pending') assert.equal(await panel.getByText('Permanent recovery', { exact: true }).count(), 0)
         if (['locked', 'shorter', 'mixed', 'off'].includes(state)) {
-          await button('Review applying ready changes').click()
+          const apply = panel.getByRole('button',{name:/^Review and apply/})
+          assert.equal(await apply.count(),1)
+          await apply.click()
           const message = await page.evaluate(() => window.review)
-          if (state === 'mixed' || state === 'off') {
+          if (state === 'off') {
             assert.match(message, /Queued payouts can prevent switch-off/)
             assert.match(message, /If switch-off applies, it removes signers/)
           } else assert.doesNotMatch(message, /switch.off|removes signers/i)
-          if (state === 'locked') assert.match(message, /Unlock from/)
-          if (state === 'shorter' || state === 'mixed') assert.match(message, /Shorter delay to 2 days/)
+          if (state === 'locked') assert.match(message, /Unlock ·/)
+          if (state === 'shorter' || state === 'mixed') assert.match(message, /Shorter delay · 2 days/)
         }
         if (state === 'unknown' || state === 'claim') {
           await panel.getByText('Permanent recovery', { exact: true }).click()

@@ -168,8 +168,7 @@ contract SignedCollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, 
     }
 
     /// @dev Count one loan against the order's fill ledger; returns the
-    ///      principal filled before it. A cancelled order's ledger stands at
-    ///      its ceiling, so it has no loans left.
+    ///      principal filled before it.
     function _consumeSignedLoan(LibSignedOffer.SignedOffer calldata o, bytes32 orderHash, uint256 tokenId)
         private
         returns (uint256 filledBefore)
@@ -199,7 +198,7 @@ contract SignedCollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, 
                 OfferMaterializeFacet.createSignedCollectionSlice.selector,
                 o.signer,
                 q,
-                LibSignedOffer.makerFullFor(o, filledBefore, o.amount)
+                LibSignedOffer.makerSignedFor(o, filledBefore, o.amount)
             ),
             bytes4(0)
         );

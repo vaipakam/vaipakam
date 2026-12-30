@@ -49,8 +49,8 @@ contract GraceSaleQuoteFacet is IAmountGetter {
         uint256 floorNow;
         uint256 priceNow;
         /// @dev For an order by anyone, the lot's guarded value less the
-        ///      tier's forced-sale floor now (0 when no price is vouched): the
-        ///      order never answers below it.
+        ///      tier's forced-sale floor now (0 on a loan agreed without a
+        ///      price): the order never answers below it.
         uint256 guardedBound;
         /// @dev The default route read at posting (`LibDefaultRoute.Route`),
         ///      or `LibGraceSale.ROUTE_NOT_READ` for the holder's own order.
@@ -62,6 +62,10 @@ contract GraceSaleQuoteFacet is IAmountGetter {
         ///      cannot be read): the order cannot fill, and the holder should
         ///      cancel it.
         bool namedTakerRefused;
+        /// @dev True for an order by anyone while the price it needs is not
+        ///      vouched for: it can't fill now, `priceNow` and `guardedBound`
+        ///      are 0 (not known), and it can fill again once the price reads.
+        bool priceWaits;
     }
 
 
@@ -78,38 +82,39 @@ contract GraceSaleQuoteFacet is IAmountGetter {
      *         loan `loanId` ending at `endTime` would carry if posted now
      *         (`GraceSaleFacet.postGraceSaleByAnyone` posts exactly this).
      *         Reverts by name where no such order may be posted: a default
-     *         that would be refused, a distrusted price, or a priced pair that
-     *         is not calm.
+     *         that would be refused, a price the guard does not vouch for, or
+     *         a priced pair that is not calm.
      */
     function planGraceSaleByAnyone(uint256 loanId, uint64 endTime) external view returns (AnyonePlan memory plan) {
         LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
         // The borrower's recovery time after a sequencer outage is theirs: no
         // order by anyone is posted inside it (the fill refuses it too).
-        if (LibLoanClock.inOutageWindow()) revert GraceSaleSequencerRecovering(loanId);
+        if (LibLoanClock.outageOrUnread()) revert GraceSaleSequencerRecovering(loanId);
         uint256 pledged = LibLoanCollateral.amount(loan);
-        (bool readable, LibDefaultRoute.Route route) = LibGraceSale.routeNow(loan);
-        if (!readable) revert GraceSalePriceDistrusted(loanId);
+        if (pledged == 0) revert GraceSaleNothingToSell(loanId, 0);
+        LibGraceSale.PriceReading memory p = LibGraceSale.readPrice(loan);
+        LibGraceSale.requireAnswer(loanId, p);
+        LibDefaultRoute.Route route = LibDefaultRoute.erc20Route(loan);
         if (route == LibDefaultRoute.Route.Refused) revert GraceSaleDefaultRefused(loanId);
         plan.route = uint8(route);
         plan.lot = pledged;
-        (bool priced, LibFallback.Rate memory rate) =
-            LibFallback.tryOracleRate(address(this), LibLoanCollateral.asset(loan), loan.principalAsset);
-        if (!priced) {
+        if (p.answer == LibGraceSale.PriceAnswer.UnpricedByAgreement) {
             plan.sizing = uint8(LibGraceSale.LotSizing.WholeLotAtFloor);
             return plan;
         }
         (uint256 cAt, uint256 pAt) = _requireCalm(loanId, loan);
         if (route == LibDefaultRoute.Route.Sale) {
             uint256 debt = LibEntitlement.currentBorrowBalance(loan) + LibVaipakam.calculateLateFee(loanId);
-            uint256 bps = SaleFloorFacet(address(this)).saleFloorBps(loanId, pledged, debt).bps;
+            uint256 bps = SaleFloorFacet(address(this)).saleFloorBps(loanId, debt).bps;
             (bool covers, uint256 sell,) =
-                LibSaleSizing.sizeSaleAtRate(rate, LibGraceSale.floorAt(loanId, endTime), pledged, bps);
+                LibSaleSizing.sizeSaleAtRate(p.rate, LibGraceSale.floorAt(loanId, endTime), pledged, bps);
             if (covers) plan.lot = sell;
             plan.sizing = uint8(LibGraceSale.LotSizing.SizedToNeed);
             return plan;
         }
         plan.sizing = uint8(LibGraceSale.LotSizing.WholeLotFalling);
-        plan.startPrice = Math.max(LibFallback.toPrincipal(rate, pledged), _checkpointValue(loan, pledged, cAt, pAt));
+        plan.startPrice = Math.max(LibFallback.toPrincipal(p.rate, pledged), _checkpointValue(loan, pledged, cAt, pAt));
+        if (plan.startPrice == 0) revert GraceSaleNothingToSell(loanId, pledged);
     }
 
     /// @dev Refuses a pair that is not calm against the last two hourly
@@ -129,10 +134,9 @@ contract GraceSaleQuoteFacet is IAmountGetter {
                 cAsset, loan.principalAsset, cNow, pNow, LibVaipakam.cfgSaleFloor().calmMoveBps
             );
         if (calm != LibPairCalm.Calm.Calm) revert GraceSalePairNotCalm(loanId, uint8(calm));
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 hour = block.timestamp / 1 hours - 1;
-        cAt = s.hourlyPriceCheckpoint[cAsset][hour].price1e18;
-        pAt = s.hourlyPriceCheckpoint[loan.principalAsset][hour].price1e18;
+        cAt = LibPairCalm.checkpoint(cAsset, hour).price1e18;
+        pAt = LibPairCalm.checkpoint(loan.principalAsset, hour).price1e18;
     }
 
     /// @dev `lot` of collateral in principal units at the last hourly
@@ -156,13 +160,14 @@ contract GraceSaleQuoteFacet is IAmountGetter {
     /// @dev A time-based default of this loan would be refused, so no order
     ///      by anyone may be posted (the holder may still post their own).
     error GraceSaleDefaultRefused(uint256 loanId);
-    /// @dev The price guard distrusts a leg's price now, so no order by
-    ///      anyone may be posted.
-    error GraceSalePriceDistrusted(uint256 loanId);
     /// @dev The pair is not calm against the last two hourly checkpoints
     ///      (`calm` is `LibPairCalm.Calm`: 1 no checkpoint, 2 moving), so no
     ///      priced order by anyone may be posted.
     error GraceSalePairNotCalm(uint256 loanId, uint8 calm);
+    /// @dev The loan's collateral (`collateral` units left) is all sold or
+    ///      worth nothing at the guard's price, so there is no lot to post.
+    ///      The default closes the loan in kind.
+    error GraceSaleNothingToSell(uint256 loanId, uint256 collateral);
     /// @dev The network is inside a sequencer outage or its recovery window,
     ///      so no order by anyone may be posted until it ends.
     error GraceSaleSequencerRecovering(uint256 loanId);
@@ -186,6 +191,7 @@ contract GraceSaleQuoteFacet is IAmountGetter {
     ) external view returns (uint256) {
         (uint256 loanId, uint256 lot) = _liveLot(orderHash);
         if (makingAmount != lot) revert GraceSaleWholeLotOnly(makingAmount, lot);
+        // Refused by name while the order's price waits, as the fill is.
         (uint256 price,,) = LibGraceSale.priceNow(loanId);
         return price;
     }
@@ -226,7 +232,9 @@ contract GraceSaleQuoteFacet is IAmountGetter {
         v.endTime = o.endTime;
         v.startPrice = o.startPrice;
         v.minPrice = o.minPrice;
-        (v.priceNow, v.floorNow, v.guardedBound) = LibGraceSale.priceNow(loanId);
+        LibGraceSale.PriceReading memory p;
+        (p, v.priceNow, v.floorNow, v.guardedBound) = LibGraceSale.tryPriceNow(loanId);
+        v.priceWaits = p.answer == LibGraceSale.PriceAnswer.Refused;
         v.route = o.route;
         v.sizing = o.sizing;
         v.namedTaker = o.namedTaker;
@@ -238,7 +246,9 @@ contract GraceSaleQuoteFacet is IAmountGetter {
     /**
      * @notice The live grace-sale order's price now for its whole lot, the
      *         live floor, and (for an order by anyone) the lot's guarded value
-     *         less the tier's forced-sale floor (0 when no price is vouched).
+     *         less the tier's forced-sale floor (0 on a loan agreed without a
+     *         price). Refused by name (`LibGraceSale.GraceSalePriceDistrusted`)
+     *         while an order by anyone waits for its price.
      */
     function graceSalePriceNow(uint256 loanId) external view returns (uint256 price, uint256 floor, uint256 bound) {
         return LibGraceSale.priceNow(loanId);

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "./lib/NamedSettings.sol";
+import {Vm} from "forge-std/Vm.sol";
 import {console} from "forge-std/console.sol";
 import {ERC20Mock} from "../test/mocks/ERC20Mock.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
@@ -110,8 +112,7 @@ import {EnvNumbers} from "./lib/EnvNumbers.sol";
  *
  *         Every price move is three non-atomic owner-gated transactions (see
  *         {RepriceTestnetMock}) and every tLIQ position on the Diamond sees
- *         it. Each move lists every other tLIQ loan (LTV, or "unreadable";
- *         flagged when inside the external-liquidation priority window) and
+ *         it. Each move lists every other tLIQ loan (LTV, or "unreadable") and
  *         every open tLIQ offer (what is still fillable). Those lists are a
  *         snapshot taken at that STAGE's simulation: a position created
  *         after it is affected and not listed. Broadcast with `--slow`,
@@ -241,7 +242,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     function _stagePostA(RepriceTarget memory t, Actors memory a, address mUsdc) internal {
         uint256 p0 = vm.envOr("IM_P0_E8", uint256(2_000e8));
         uint256 principalA = vm.envOr("IM_PRINCIPAL_A", uint256(1e18)); // 1 tLIQ
-        (bool wasEnabled,,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (bool wasEnabled,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         require(
             !wasEnabled || vm.envOr("IM_ORIGINALLY_ENABLED", false),
             "BaseSepoliaInternalMatch: internal matching is already ON - if a partial run left it on, switch it off first; set IM_ORIGINALLY_ENABLED=true only if ON is the intended state"
@@ -336,16 +337,17 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         );
         _requireMatchingOff(t.diamond);
         _reportExposure(t, loanA, loanB);
-        // What each lender gives the matcher, from the live config and the
-        // live principals - the deduction the claim card should reflect.
-        (, , uint256 incentiveBps, ) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
-        console.log("matcher incentive from lender A (tLIQ wei, at most):", (la.principal * incentiveBps) / 10_000);
-        console.log("matcher incentive from lender B (mUSDC raw, at most):", (lb.principal * incentiveBps) / 10_000);
+        // Each leg is paid out of the OTHER loan's collateral, and so is the
+        // matcher's fee on it: no lender gives it.
+        _logLegRate("A, paid from loan B's collateral", lb);
+        _logLegRate("B, paid from loan A's collateral", la);
         // On right before the trigger, off right after it - two windows, see the header.
         _setMatching(t.diamond, a.adminKey, true);
+        vm.recordLogs();
         vm.startBroadcast(a.deployerKey);
         RiskMatchLiquidationFacet(t.diamond).triggerInternalMatchLiquidation(loanA, loanB, 0);
         vm.stopBroadcast();
+        _logLegsSettled(t.diamond, vm.getRecordedLogs());
         // Matching goes OFF at once; the price does NOT go back here. This
         // whole stage is simulated before anything is sent, so it cannot see
         // what the trigger actually closed (a partial repay landing first
@@ -471,7 +473,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         if (vm.envOr("IM_ORIGINALLY_ENABLED", false) || vm.envOr("IM_KEEP_ENABLED", false)) {
             _setMatching(t.diamond, a.adminKey, true);
         }
-        (bool endEnabled,,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
+        (bool endEnabled,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("internalMatchEnabled after:", endEnabled);
     }
 
@@ -515,7 +517,7 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     }
 
     function _requireMatchingOff(address diamond) internal view {
-        (bool on,,,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
+        (bool on,,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
         require(!on, "BaseSepoliaInternalMatch: internal matching is ON mid-run - run `restore`, or switch it off");
     }
 
@@ -523,16 +525,52 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         return vm.envOr("IM_RATE_BPS", uint256(1_000)); // 10% APR
     }
 
-    /// @dev The deployment's own internal-match settings, before anything is
-    ///      enabled: the window that blocks external liquidation while
-    ///      matching is on, and the incentive each lender gives the matcher.
+    /// @dev The deployment's own internal-match setting, before anything is
+    ///      enabled: the matcher's rate a loan opened now would record. An
+    ///      open loan keeps the rate it recorded ({_logLegRate}).
     function _logMatchConfig(address diamond) internal view {
-        (, uint256 windowBps, uint256 incentiveBps, ) = ConfigFacet(diamond).getInternalMatchConfigBundle();
-        // While matching is ON, a liquid loan whose LTV sits in
-        // [liq floor, liq floor + window) cannot be liquidated externally
-        // (RiskFacet: InternalMatchOnlyBand) - flagged per loan in each report.
-        console.log("external-liquidation priority window while matching is on (bps above each loan's floor):", windowBps);
-        console.log("internal-match incentive per leg (bps of each lender's principal):", incentiveBps);
+        (, uint256 feeBps,) = ConfigFacet(diamond).getInternalMatchConfigBundle();
+        console.log("matcher's fee a loan opened now would record (bps of the debt cleared on a leg):", feeBps);
+    }
+
+    /// @dev The matcher's fee rate on one leg: the rate the loan whose
+    ///      collateral pays it recorded when it opened, on top of the debt the
+    ///      leg clears and only out of what that collateral has left after it
+    ///      (`LibLoanFees.matchFeeBps`). The amount depends on the debt at the
+    ///      trigger's own block, so only the rate is stated here;
+    ///      {_logLegsSettled} reports the amounts.
+    function _logLegRate(string memory leg, LibVaipakam.Loan memory payer) internal pure {
+        if (payer.matchFeeBpsPlusOne == 0) {
+            console.log(string.concat("matcher's fee on leg ", leg, ": rate UNKNOWN (the paying loan recorded none)"));
+            return;
+        }
+        console.log(
+            string.concat("matcher's fee on leg ", leg, " (at most, bps of the debt cleared):"),
+            uint256(payer.matchFeeBpsPlusOne) - 1
+        );
+    }
+
+    /// @dev Each leg as the trigger's own event states it. This is the
+    ///      stage's simulation; the broadcast's receipts carry what happened.
+    function _logLegsSettled(address diamond, Vm.Log[] memory logs) internal pure {
+        uint256 legs;
+        for (uint256 i; i < logs.length; ++i) {
+            if (
+                logs[i].emitter != diamond
+                    || logs[i].topics[0] != RiskMatchLiquidationFacet.InternalMatchLegSettled.selector
+            ) continue;
+            (uint256 debtCleared, uint256 feePaid, RiskMatchLiquidationFacet.MatchFeeReason reason) =
+                abi.decode(logs[i].data, (uint256, uint256, RiskMatchLiquidationFacet.MatchFeeReason));
+            console.log("simulated leg: loan / paid from the collateral of loan:", uint256(logs[i].topics[1]), uint256(logs[i].topics[2]));
+            console.log("  debt cleared / matcher's fee (the leg's lending asset, raw):", debtCleared, feePaid);
+            if (reason == RiskMatchLiquidationFacet.MatchFeeReason.ReducedForLender) {
+                console.log("  fee below the rate: the collateral could not cover the debt and the whole fee");
+            } else if (reason == RiskMatchLiquidationFacet.MatchFeeReason.PartyToLoan) {
+                console.log("  no fee: the matcher is a party to a loan in the match");
+            }
+            ++legs;
+        }
+        require(legs != 0, "BaseSepoliaInternalMatch: the trigger settled no leg");
     }
 
     /// @dev The internal-match kill-switch, from the admin.
@@ -667,7 +705,12 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
         vm.startBroadcast(borrowerKey);
         ERC20Mock(o.collateralAsset).mint(borrower, o.collateralAmount);
         ERC20Mock(o.collateralAsset).approve(diamond, o.collateralAmount);
-        loanId = OfferAcceptFacet(diamond).acceptOffer(offerId, terms, sig);
+        loanId = abi.decode(
+            NamedSettings.send(
+                diamond, terms.acceptor, abi.encodeCall(OfferAcceptFacet.acceptOffer, (offerId, terms, sig))
+            ),
+            (uint256)
+        );
         vm.stopBroadcast();
     }
 
@@ -743,7 +786,6 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
     ///      Simulation-time log only; writes nothing.
     function _reportExposure(RepriceTarget memory t, uint256 skipA, uint256 skipB) internal view {
         uint256 pageSize = 200;
-        (, uint256 windowBps,,) = ConfigFacet(t.diamond).getInternalMatchConfigBundle();
         console.log("[simulation-time snapshot - positions created after it are not listed]");
         console.log("Other matchable tLIQ loans - Active and FallbackPending (id, status, LTV bps, liq floor bps):");
         for (uint256 offset;; offset += pageSize) {
@@ -764,14 +806,12 @@ contract BaseSepoliaInternalMatch is RepriceTestnetMock {
                 if (ok && ret.length == 32) {
                     uint256 ltv = abi.decode(ret, (uint256));
                     uint256 floorBps = uint256(l.liquidationLtvBpsAtInit);
-                    bool inWindow = floorBps > 0 && ltv >= floorBps && ltv < floorBps + windowBps;
                     console.log(
                         string.concat(
                             "   id ",
                             vm.toString(ids[i]),
                             " ",
                             status,
-                            inWindow ? " [IN PRIORITY WINDOW: no external liquidation while matching is on]" : "",
                             ": LTV bps"
                         ),
                         ltv,

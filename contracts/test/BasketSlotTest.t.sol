@@ -15,6 +15,7 @@ import {IntentPreviewFacet} from "../src/facets/IntentPreviewFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
 import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderAdvanceRuleFacet} from "../src/facets/LenderAdvanceRuleFacet.sol";
 import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
@@ -318,7 +319,7 @@ contract BasketSlotTest is SetupTest {
         _refused(LenderAdvanceFacet.setAdvanceSlot.selector);
         LenderAdvanceFacet(d).setAdvanceSlot(mockERC20, address(0), 0, true, 5000);
         _refused(LenderCashOutFacet.setBuyingSlot.selector);
-        LenderCashOutFacet(d).setBuyingSlot(mockERC20, address(0), 0, true);
+        LenderCashOutFacet(d).setBuyingSlot(mockERC20, address(0), 0, true, type(uint64).max);
         _refused(CollateralSwapCheckFacet.setSwapInSlot.selector);
         CollateralSwapCheckFacet(d).setSwapInSlot(mockERC20, address(0), 0, true);
         _refused(LendingBalanceFacet.setRelendReturns.selector);
@@ -333,8 +334,8 @@ contract BasketSlotTest is SetupTest {
         OfferMatchIntentFacet(d).matchIntent(lender, mockERC20, address(0), 0, 1, 100 ether);
         _refused(IntentPreviewFacet.previewIntent.selector);
         IntentPreviewFacet(d).previewIntent(borrower, borrower, lender, mockERC20, address(0), 0, 1, 100 ether);
-        _refused(LenderAdvanceFacet.requireAdvanceSlotLive.selector);
-        LenderAdvanceFacet(d).requireAdvanceSlotLive(lender, mockERC20, address(0), 0);
+        _refused(LenderAdvanceRuleFacet.requireAdvanceSlotLive.selector);
+        LenderAdvanceRuleFacet(d).requireAdvanceSlotLive(lender, mockERC20, address(0), 0);
 
         InstantMarketFacet.InstantBorrowRequest memory req;
         req.lendingAsset = mockERC20;

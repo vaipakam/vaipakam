@@ -3,7 +3,7 @@
  * puts back what the flow set up only for a call that did not take effect;
  * `release` takes back what the flow set up for the call alone, whatever
  * the call did (an ERC-1155 operator approval is the case today). A failure
- * inside either is reported as a leg that did not land, never swallowed.
+ * inside either is reported as a leg whose result is unknown, never swallowed.
  */
 import type { LegOutcome } from './outcome';
 
@@ -18,7 +18,7 @@ export interface CleanUpResult {
 
 /** A clean-up result as the finish card's leg. */
 export function cleanUpLeg(r: CleanUpResult, label: string): LegOutcome {
-  return r.status === 'done' ? { status: 'done', label } : { status: r.status, label, reason: r.sentence };
+  return r.status === 'done' ? { status: 'done', label } : r.status === 'unknown' ? { status: 'unknown', label, reason: r.sentence } : { status: 'not-done', label, reason: r.sentence, proof: 'read-back' };
 }
 
 export interface CleanUpSteps {
@@ -47,6 +47,7 @@ async function runStep(step: Step): Promise<LegOutcome | null> {
   try {
     return await step();
   } catch (e) {
-    return { status: 'not-done', label: 'clean-up', reason: (e as Error).message };
+    // A throw says nothing about a call it may already have sent.
+    return { status: 'unknown', label: 'clean-up', reason: (e as Error).message };
   }
 }

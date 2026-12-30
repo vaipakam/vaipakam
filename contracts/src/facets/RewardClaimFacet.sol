@@ -14,6 +14,13 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 
+/// @dev The one entry of {VaultFactoryFacet} this facet calls, typed so its
+///      refusal comes back by name without inline assembly here, which would
+///      withhold the memory guard the claim body needs.
+interface IClaimantVault {
+    function getOrCreateUserVault(address user) external returns (address);
+}
+
 /// @title  RewardClaimFacet
 /// @notice The interaction-reward CLAIM surface, split out of
 ///         {InteractionRewardsFacet} by #1351 slice 2c.
@@ -113,8 +120,8 @@ contract RewardClaimFacet is
         // {settleSanctionedInteractionRewards} instead. Screened at each PUBLIC
         // entry rather than in {_claimFor}, because that settlement runs the
         // same body for a barred owner by design — and screened by an
-        // OBSERVATION ({_requireNotBarredObserved}), so a clean read commits.
-        _requireNotBarredObserved(msg.sender);
+        // OBSERVATION ({_requireMayBePaid}), so a clean read commits.
+        _requireMayBePaid(msg.sender);
         return _claimFor(msg.sender, LibVaipakam.RewardDelivery.Default);
     }
 
@@ -146,7 +153,7 @@ contract RewardClaimFacet is
         returns (uint256 paid, uint256 fromDay, uint256 toDay)
     {
         _requireSelectableVenue(deliverTo);
-        _requireNotBarredObserved(msg.sender); // as {claimInteractionRewards}
+        _requireMayBePaid(msg.sender); // as {claimInteractionRewards}
         return _claimFor(msg.sender, deliverTo);
     }
 
@@ -180,7 +187,7 @@ contract RewardClaimFacet is
         whenNotPaused
     {
         _requireSelectableVenue(deliverTo);
-        _requireNotBarredObserved(user); // the claim's own refusal is the preview's answer (its writes revert with it)
+        _requireMayBePaid(user); // the claim's own refusal is the preview's answer (its writes revert with it)
         (uint256 paid, uint256 fromDay, uint256 toDay) = _claimFor(user, deliverTo);
         revert InteractionRewardsSimulation(paid, fromDay, toDay);
     }
@@ -298,7 +305,7 @@ contract RewardClaimFacet is
         returns (uint256 paid)
     {
         _requireSelectableVenue(deliverTo);
-        _requireNotBarredObserved(msg.sender);
+        _requireMayBePaid(msg.sender);
         address vpfi = LibVaipakam.storageSlot().vpfiToken;
         if (vpfi == address(0)) revert VPFITokenNotSet();
         paid = LibRewardCustody.callReleaseSanctionsHeld(msg.sender);
@@ -308,8 +315,10 @@ contract RewardClaimFacet is
         emit InteractionRewardsClaimed(msg.sender, 0, 0, paid);
     }
 
-    /// @dev #1566 (Codex #2489 r1 P1) — the public entries' sanctions gate,
-    ///      as an OBSERVATION that commits rather than a read: an authoritative
+    /// @dev The public entries' opening rule: the claimant may be paid, and has
+    ///      a vault to be paid into.
+    ///      #1566 (Codex #2489 r1 P1) — the sanctions gate is
+    ///      an OBSERVATION that commits rather than a read: an authoritative
     ///      Clean read clears the classifier's chain and the #1123 marker (and
     ///      records the window of a confirmed chain it ends), so a wallet that
     ///      claims while clean and is re-flagged later starts a NEW chain — the
@@ -318,9 +327,16 @@ contract RewardClaimFacet is
     ///      invariant), so this refuses precisely what
     ///      `LibVaipakam.assertRecipientNotBarred` refused, with its error; a
     ///      refusal reverts the observation with it, as the read wrote nothing.
-    function _requireNotBarredObserved(address user) private {
+    function _requireMayBePaid(address user) private {
         if (LibRewardSanctions.callObserve(user) != LibRewardSanctions.Decision.Deliver) {
             revert LibVaipakam.SanctionedAddress(user);
+        }
+        // The reward may be paid by a later step anyone sends (a staged day),
+        // and a payment makes no vault (VLT-034), so the claimant's own claim
+        // makes it. A simulation somebody else sends makes none and may meet
+        // {IVaipakamErrors.PayeeHasNoVault}: send it from the claimant.
+        if (user == msg.sender && LibVaipakam.storageSlot().userVaipakamVaults[user] == address(0)) {
+            IClaimantVault(address(this)).getOrCreateUserVault(user);
         }
     }
 

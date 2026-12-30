@@ -47,6 +47,9 @@ export const VAULT_ACCOUNT_KINDS: readonly string[] = [
   'AllowlistRemoved',
   'DestinationVerified',
   'PositionMoveCancelled',
+  'OwnLimitCancelled',
+  'OwnLimitLoosening',
+  'OwnLimitTightened',
   'PositionMoveDropped',
   'PositionMoveRequested',
   'PrimaryReplaced',
@@ -81,7 +84,10 @@ export const VAULT_ACCOUNT_KINDS: readonly string[] = [
   'SignerChangeCancelled',
   'SignerRemoveRequested',
   'SignerRemoved',
+  'TrustedAddressNamed',
+  'TrustedAddressRemoved',
   'VaultLocked',
+  'LockPlatformSideWaiting',
 ];
 
 const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead>([
@@ -114,13 +120,27 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   ['LoanInitiated', arg('borrower')],
   ['LoanRepaid', arg('repayer')],
   // T-092 Phase 3 (#503) Codex round-4 P2 — `caller` is the
-  // address that initiated the extension (the keeper, or the
-  // borrower-NFT owner extending directly). Indexed on-chain so
+  // address that changed the loan's terms: whoever ran an extension
+  // (the keeper, or the borrower-NFT owner directly), or the side that
+  // completed a change both agreed (#4192). Indexed on-chain so
   // `pluckActivityRefs` can return it as the activity actor.
   // Without this, `?actor=...` filters would miss direct
   // borrower self-extensions because `DecodedLog` doesn't store
   // `msg.sender`.
-  ['LoanExtended', arg('caller')],
+  ['LoanTermsChanged', arg('caller')],
+  ['LoanChangeAgreed', arg('by')],
+  ['LoanChangeWithdrawn', arg('by')],
+  // #3640 — the wallet that paid in a loan's last sale and took the
+  // collateral. Who started the sale is not in its event.
+  ['LastSaleBought', arg('buyer')],
+  // The sale of an overdue loan's NFT collateral: who started it, and who
+  // paid for the NFT and received it.
+  ['NftSaleStarted', arg('by')],
+  ['NftSaleBought', arg('buyer')],
+  // #4973 — a safety step is its signer's own, whoever sent it.
+  ['SafetyStepRun', arg('signer')],
+  ['SafetyStepNonceCancelled', arg('signer')],
+  ['SafetyPayoutStepRun', arg('signer')],
   // T-090 Sub 2 — `borrower` is `msg.sender` (current borrower-NFT
   // owner), the load-bearing authority root for the swap-to-repay
   // surface (see SwapToRepayFacet round-3 P2 #1).
@@ -189,7 +209,19 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   // ended). Every step of it is filed under them, so the Claims page can find
   // the borrowings they hold a reserve on (`/activity?actor=…&kind=…`).
   ['BorrowingReserveFunded', arg('holder')],
+  // The same funding drawn from the holder's own vault in place of a wallet.
+  ['BorrowingReserveFundedFromVault', arg('holder')],
   ['BorrowingReserveWithdrawn', arg('holder')],
+  // #4534 — a shared top-up move is the owner's own collateral moving between
+  // two of their loans: filed under the owner, not under whoever submitted
+  // it (a keeper or the owner; the caller is a party).
+  ['SharedTopUpMoved', arg('owner')],
+  // #4534 step 3b — a refill sets the owner's own vault balance aside in
+  // their own reserve: filed under the owner, whoever sent the walk.
+  ['ReserveRefillRuleSet', arg('owner')],
+  ['ReserveRefillRun', arg('owner')],
+  ['ReserveRefillSkipped', arg('owner')],
+  ['RefillRuleEndedByPlatform', arg('owner')],
   // #3681 — each run of a standing instruction draws the holder's reserve:
   // filed under that holder, not under whoever ran it (the caller is a party).
   ['InterestPaidFromReserve', arg('holder')],
@@ -202,7 +234,6 @@ const ACTIVITY_ACTOR: ReadonlyMap<string, ActorRead> = new Map<string, ActorRead
   ['ExtendChargeDrawn', arg('holder')],
   ['RepayPartialPeriodAdvanced', arg('advancedBy')],
   ['VPFIDepositedToVault', arg('user')],
-  ['VPFIWithdrawnFromVault', arg('user')],
   // RL-2 (#1303) — reward loop-closure events: actor = the wallet whose
   // claim / vault the VPFI moved through, so the Activity feed's
   // per-wallet filter surfaces them (the ledger itself lives in the

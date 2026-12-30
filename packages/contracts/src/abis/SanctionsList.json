@@ -30,6 +30,19 @@
   },
   {
     "type": "function",
+    "name": "DEFAULT_ADDER_DECLARED_DELISTING_CAP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_ADDER_DAILY_ADDITION_CAP",
     "inputs": [],
     "outputs": [
@@ -43,7 +56,33 @@
   },
   {
     "type": "function",
+    "name": "MAX_ADDER_DECLARED_DELISTING_CAP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MIN_ADDER_DAILY_ADDITION_CAP",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MIN_ADDER_DECLARED_DELISTING_CAP",
     "inputs": [],
     "outputs": [
       {
@@ -103,6 +142,19 @@
   {
     "type": "function",
     "name": "adderDailyAdditionCap",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "adderDeclaredDelistingCap",
     "inputs": [],
     "outputs": [
       {
@@ -563,6 +615,19 @@
   },
   {
     "type": "function",
+    "name": "setAdderDeclaredDelistingCap",
+    "inputs": [
+      {
+        "name": "cap",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "setRemover",
     "inputs": [
       {
@@ -604,6 +669,19 @@
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "stopAdder",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -652,6 +730,19 @@
   },
   {
     "type": "event",
+    "name": "AdderDeclaredDelistingCapSet",
+    "inputs": [
+      {
+        "name": "cap",
+        "type": "uint32",
+        "indexed": false,
+        "internalType": "uint32"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
     "name": "AdderSet",
     "inputs": [
       {
@@ -665,6 +756,25 @@
         "type": "bool",
         "indexed": false,
         "internalType": "bool"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "AdderStopped",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
+      },
+      {
+        "name": "by",
+        "type": "address",
+        "indexed": true,
+        "internalType": "address"
       }
     ],
     "anonymous": false
@@ -977,6 +1087,33 @@
   },
   {
     "type": "error",
+    "name": "AdderDeclaredDelistingCapOutOfRange",
+    "inputs": [
+      {
+        "name": "cap",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "AdderDeclaredDelistingsExceeded",
+    "inputs": [
+      {
+        "name": "declared",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "cap",
+        "type": "uint32",
+        "internalType": "uint32"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "AlreadyListed",
     "inputs": [
       {
@@ -1004,6 +1141,17 @@
   },
   {
     "type": "error",
+    "name": "NotAdder",
+    "inputs": [
+      {
+        "name": "account",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "NotListed",
     "inputs": [
       {
@@ -1016,6 +1164,17 @@
   {
     "type": "error",
     "name": "NotRemover",
+    "inputs": [
+      {
+        "name": "caller",
+        "type": "address",
+        "internalType": "address"
+      }
+    ]
+  },
+  {
+    "type": "error",
+    "name": "NotStopper",
     "inputs": [
       {
         "name": "caller",

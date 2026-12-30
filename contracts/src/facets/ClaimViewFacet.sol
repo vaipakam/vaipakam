@@ -3,6 +3,7 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 
 /**
@@ -48,7 +49,7 @@ contract ClaimViewFacet {
             ? s.lenderClaims[loanId]
             : s.borrowerClaims[loanId];
         // #1209 — the lender side reads what the holder is paid: the row less
-        // the part the terminal split moves to past sellers.
+        // the part the next division moves to past sellers.
         amount = isLender ? LibInterestLedger.holderClaimAmount(s, loanId) : claim.amount;
         return (claim.asset, amount, claim.claimed);
     }
@@ -88,7 +89,7 @@ contract ClaimViewFacet {
             : s.borrowerClaims[loanId];
         asset = claim.asset;
         // #1209 — the lender side reads what the holder is paid: the row less
-        // the part the terminal split moves to past sellers.
+        // the part the next division moves to past sellers.
         amount = isLender ? LibInterestLedger.holderClaimAmount(s, loanId) : claim.amount;
         claimed = claim.claimed;
         assetType = claim.assetType;
@@ -115,19 +116,23 @@ contract ClaimViewFacet {
     ///         an overload of the single collateral asset/amount slot.
     /// @dev    Discoverable by the CURRENT holder: resolve the holder's loanIds
     ///         via `MetricsFacet.getUserPositionLoans(holder)` (NFT-owner-indexed)
-    ///         and query this per loan; `MetricsFacet.getNFTPositionSummary`
+    ///         and query this per loan; `PositionWorthFacet.getNFTPositionSummary`
     ///         also carries the surplus lane keyed by the position NFT.
     /// @param loanId The loan to query.
     /// @return asset   Principal asset of the frozen surplus (0x0 if none).
-    /// @return amount  Surplus amount recorded (gross of the claimed flag).
+    /// @return amount  What is still held, in the stored borrower's vault and
+    ///                 in any other ({ClaimPartsFacet.getClaimParts} lists
+    ///                 each), or the amount paid once `claimed`.
     /// @return claimed Whether the surplus has already been claimed out.
     function getBorrowerSurplusClaim(uint256 loanId)
         external
         view
         returns (address asset, uint256 amount, bool claimed)
     {
-        LibVaipakam.ClaimInfo storage sc =
-            LibVaipakam.storageSlot().borrowerSurplusClaims[loanId];
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        (asset, amount) = LibCloseoutFreeze.borrowerHeld(s, loanId);
+        if (amount != 0) return (asset, amount, false);
+        LibVaipakam.ClaimInfo storage sc = s.borrowerSurplusClaims[loanId];
         return (sc.asset, sc.amount, sc.claimed);
     }
 
@@ -143,7 +148,7 @@ contract ClaimViewFacet {
     ///         path — the other view return values are zero.
     /// @param loanId Loan to query.
     /// @return lenderCollateral     Collateral units routed to the lender if
-    ///                              the claim-time retry fails, capped at the
+    ///                              the lender claims without routes, capped at the
     ///                              available collateral. Computed by
     ///                              `LibFallback.computeFallbackEntitlements`
     ///                              (no late fee — #2428); a partial internal
@@ -152,16 +157,18 @@ contract ClaimViewFacet {
     ///                              (≈2% of principal, or zero if
     ///                              undercollateralized).
     /// @return borrowerCollateral   Remainder back to the borrower.
-    /// @return lenderPrincipalDue   Principal-asset amount the lender is
-    ///                              owed if the claim-time swap retry
-    ///                              succeeds (drives the proceeds split).
-    /// @return treasuryPrincipalDue Principal-asset amount routed to
-    ///                              treasury when the retry succeeds.
+    /// @return lenderPrincipalDue   What the lender's collateral was sized
+    ///                              for, in the principal asset: the debt at
+    ///                              the entry (less what a part match cleared)
+    ///                              plus the 3% premium that only the split
+    ///                              in kind pays. A sale at the claim doesn't
+    ///                              pay this figure: it pays what the loan
+    ///                              owes at that moment, without the premium.
+    /// @return treasuryPrincipalDue What the treasury's collateral was sized
+    ///                              for, in the principal asset. A sale at the
+    ///                              claim charges its fee on the debt instead.
     /// @return active               True iff this loan is in the fallback
     ///                              path (snapshot is meaningful).
-    /// @return retryAttempted       True iff `ClaimFacet` already ran the
-    ///                              one-shot claim-time retry against this
-    ///                              snapshot.
     function getFallbackSnapshot(uint256 loanId)
         external
         view
@@ -171,8 +178,7 @@ contract ClaimViewFacet {
             uint256 borrowerCollateral,
             uint256 lenderPrincipalDue,
             uint256 treasuryPrincipalDue,
-            bool active,
-            bool retryAttempted
+            bool active
         )
     {
         LibVaipakam.FallbackSnapshot storage snap =
@@ -183,8 +189,7 @@ contract ClaimViewFacet {
             snap.borrowerCollateral,
             snap.lenderPrincipalDue,
             snap.treasuryPrincipalDue,
-            snap.active,
-            snap.retryAttempted
+            snap.active
         );
     }
 

@@ -14,6 +14,7 @@ import {
 } from "../interfaces/IBalancerV2Vault.sol";
 import {LibDiscountedLiquidation} from "../libraries/LibDiscountedLiquidation.sol";
 import {ISwapAdapter} from "../interfaces/ISwapAdapter.sol";
+import {ICloseOutPreview} from "../interfaces/ICloseOutPreview.sol";
 
 /// @title IDiscountedLiquidationDiamond
 /// @dev   The Diamond selectors this receiver calls. The preview's return
@@ -27,12 +28,11 @@ interface IDiscountedLiquidationDiamond {
 
     function isSwapAdapterDisabled(address adapter) external view returns (bool);
 
-    function previewDiscountedLiquidation(uint256 loanId)
+    function previewAsCloseOut(ICloseOutPreview.CloseOutAsk[] calldata asks)
         external
-        view
-        returns (LibDiscountedLiquidation.Preview memory);
+        returns (ICloseOutPreview.CloseOutAnswer[] memory answers);
 
-    function triggerLiquidationDiscounted(uint256 loanId, bytes calldata extraData) external;
+    function triggerLiquidationDiscounted(uint256 loanId, uint256 maxDebt, uint256 minCollateral) external;
 }
 
 /**
@@ -366,10 +366,9 @@ contract FlashLoanLiquidator is
         uint256 minProfit,
         address swapAdapter,
         bytes calldata adapterData
-    ) private view returns (address principalAsset, uint256 debt, bytes memory params) {
+    ) private returns (address principalAsset, uint256 debt, bytes memory params) {
         _requireRoutedAdapter(swapAdapter);
-        LibDiscountedLiquidation.Preview memory p =
-            IDiscountedLiquidationDiamond(DIAMOND).previewDiscountedLiquidation(loanId);
+        LibDiscountedLiquidation.Preview memory p = _preview(loanId);
         if (p.status != LibDiscountedLiquidation.Status.Ready) {
             revert NotLiquidatable(loanId, uint8(p.status));
         }
@@ -386,6 +385,23 @@ contract FlashLoanLiquidator is
                 adapterData: adapterData
             })
         );
+    }
+
+    /// @dev The discounted liquidation as it would run now, read as the
+    ///      liquidation itself reads its prices
+    ///      (`ForcedSalePreviewFacet.previewAsCloseOut`). A refusal is passed
+    ///      on as it came.
+    function _preview(uint256 loanId) private returns (LibDiscountedLiquidation.Preview memory) {
+        ICloseOutPreview.CloseOutAsk[] memory asks = new ICloseOutPreview.CloseOutAsk[](1);
+        asks[0] = ICloseOutPreview.CloseOutAsk(loanId, ICloseOutPreview.CloseOutAskKind.Discounted);
+        ICloseOutPreview.CloseOutAnswer memory a = IDiscountedLiquidationDiamond(DIAMOND).previewAsCloseOut(asks)[0];
+        if (!a.ok) {
+            bytes memory reason = a.data;
+            assembly ("memory-safe") {
+                revert(add(reason, 0x20), mload(reason))
+            }
+        }
+        return abi.decode(a.data, (LibDiscountedLiquidation.Preview));
     }
 
     /// @dev `adapter` must be in the Diamond's swap-adapter registry and not
@@ -551,10 +567,9 @@ contract FlashLoanLiquidator is
         IERC20(principalAsset).forceApprove(DIAMOND, totalDebt);
         // The seized collateral lands with this contract, the caller that
         // paid the debt (#3205 part 2: the payee is always `msg.sender`).
-        IDiscountedLiquidationDiamond(DIAMOND).triggerLiquidationDiscounted(
-            r.loanId,
-            "" /* extraData reserved for v2 */
-        );
+        // Its limits are this run's own figures: the debt that was borrowed
+        // and the collateral the swap is to sell.
+        IDiscountedLiquidationDiamond(DIAMOND).triggerLiquidationDiscounted(r.loanId, totalDebt, r.sellAmount);
         IERC20(principalAsset).forceApprove(DIAMOND, 0);
         uint256 collateralNow = IERC20(r.collateralAsset).balanceOf(address(this));
         collateralSeized = collateralNow > collateralAtEntry ? collateralNow - collateralAtEntry : 0;

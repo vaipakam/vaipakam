@@ -160,7 +160,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
             uint8(LibVaipakam.LoanStatus.FallbackPending),
             "fixture-live: the real producer entered FallbackPending"
         );
-        (uint256 l, uint256 t, uint256 b, , , bool active, ) =
+        (uint256 l, uint256 t, uint256 b, , , bool active) =
             ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertTrue(active, "fixture-live: the snapshot is active");
         assertGt(l, 0, "fixture-live: a non-zero lender slice");
@@ -201,27 +201,21 @@ contract FallbackCustodyFacetGateTest is SetupTest {
 
         vm.prank(caller);
         vm.expectRevert(FallbackCustodyFacet.OnlyDiamondInternal.selector);
-        FallbackCustodyFacet(address(diamond)).retryFallbackSwap(loanId, calls);
+        FallbackCustodyFacet(address(diamond)).retryFallbackSwap(loanId, COLLATERAL, calls, caller);
 
         vm.prank(caller);
         vm.expectRevert(FallbackCustodyFacet.OnlyDiamondInternal.selector);
         FallbackCustodyFacet(address(diamond)).disposeFallbackCustody(loanId);
 
-        // The retry's distribution rewrites the claim rows from proceeds the
-        // caller names, so an outside call would be a free claim: gated too.
-        vm.prank(caller);
-        vm.expectRevert(FallbackCustodyFacet.OnlyDiamondInternal.selector);
-        FallbackCustodyFacet(address(diamond)).distributeRetryProceeds(loanId, COLLATERAL);
     }
 
-    /// @dev Nothing moved: still FallbackPending, snapshot active and unretried,
+    /// @dev Nothing moved: still FallbackPending, snapshot active,
     ///      the Diamond's balance and the borrower's vault unchanged, and the
     ///      read still (total, 0).
     function _fcAssertCustodyUntouched() internal view {
         assertEq(uint8(_fcStatus(loanId)), uint8(LibVaipakam.LoanStatus.FallbackPending), "still FallbackPending");
-        (, , , , , bool active, bool retried) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (, , , , , bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertTrue(active, "the snapshot is still active");
-        assertFalse(retried, "no retry was recorded");
         assertEq(_bal(address(diamond)), diamondHeldAfterEntry, "the Diamond's balance did not move");
         assertEq(_bal(_borrowerVault()), borrowerVaultAfterEntry, "the borrower's vault did not move");
         (uint256 vaultHeld, uint256 legacyDiamondHeld) =
@@ -361,7 +355,7 @@ contract FallbackCustodyFacetGateTest is SetupTest {
         assertEq(_bal(treasury) - treasury0, treasuryCol, "treasury slice paid");
         assertEq(_bal(_borrowerVault()), borrowerCol, "the borrower slice stays in the borrower's vault");
         assertEq(_bal(address(diamond)), diamondHeldAfterEntry, "the Diamond is never a waypoint");
-        (, , , , , bool active, ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
+        (, , , , , bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertFalse(active, "the claim closed the snapshot");
         (uint256 vaultHeld, uint256 diamondHeld) =
             FallbackCustodyFacet(address(diamond)).getFallbackCustody(loanId);

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "../libraries/LibFeeLevels.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibSlippage} from "../libraries/LibSlippage.sol";
@@ -145,8 +146,15 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     /**
      * @notice Classification entry point for "is this asset liquid on the
      *         active network?" used at transaction-authorization boundaries.
-     * @dev Fail-closed: oracle / registry / pool failures default to
-     *      Illiquid. WETH is treated as Liquid whenever ETH/USD is fresh.
+     * @dev Three answers, not two. Liquid; Illiquid, when a price source or a
+     *      deep enough route is genuinely missing; and a refusal, with the
+     *      price's own error, when the answer rests on a DISTRUSTED price
+     *      (the asset's own, its quote asset's, or any price while the
+     *      sequencer is down or recovering). Illiquid switches the value
+     *      floor, the loan-to-value cap and the health-factor test off, so it
+     *      is never the answer to "not known now" ({liquidityAnswer} tells
+     *      the two apart without refusing).
+     *      WETH is Liquid whenever its price is trusted and ETH/USD is fresh.
      *      #3354: an admission read. A pool's depth is the LOWER of its
      *      current in-range liquidity and its harmonic mean over the TWAP
      *      window, so a top-up made around one transaction cannot make an
@@ -155,17 +163,41 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      */
     function checkLiquidity(
         address asset
-    ) external view returns (LibVaipakam.LiquidityStatus) {
+    ) external view returns (LibVaipakam.LiquidityStatus status) {
         if (asset == address(0)) revert InvalidAsset();
-        return _checkLiquidity(asset);
+        address distrusted;
+        (status, distrusted) = _classifyLiquidity(asset, /*closeOut=*/ false);
+        if (distrusted != address(0)) _refuseDistrusted(distrusted);
+    }
+
+    /**
+     * @notice {checkLiquidity} for a reader that must not be stopped by a
+     *         price: a listed sale of an existing loan, an identity limit's
+     *         value, a screen. It never refuses for a distrusted price; it
+     *         names it instead.
+     * @dev    Never open or admit a position on `status` alone: with
+     *         `distrusted` set, Illiquid means "not known now".
+     * @param  asset      The token to classify.
+     * @return status     Liquid or Illiquid.
+     * @return distrusted The asset whose distrusted price the Illiquid answer
+     *                    rests on; zero when no price was distrusted.
+     */
+    function liquidityAnswer(address asset)
+        external
+        view
+        returns (LibVaipakam.LiquidityStatus status, address distrusted)
+    {
+        if (asset == address(0)) revert InvalidAsset();
+        return _classifyLiquidity(asset, /*closeOut=*/ false);
     }
 
     /**
      * @notice The liquidity check a forced close routes on (the time-based
      *         default's swap-or-in-kind choice, the split liquidation's
-     *         liquid-only gate). Same classification as {checkLiquidity},
-     *         with one difference (#666): an Illiquid verdict that rests on
-     *         a DISTRUSTED price is not returned. It reverts with that
+     *         liquid-only gate). Same classification and the same refusal as
+     *         {checkLiquidity}; only the depth it credits a pool with differs
+     *         (#3354, below). An Illiquid verdict that rests on a DISTRUSTED
+     *         price is not returned (#666). It reverts with that
      *         price read's own divergence error instead
      *         ({OraclePriceDivergence} or {OracleCrossCheckDivergence}), so
      *         the close-out is refused and can be retried once the feeds
@@ -177,9 +209,9 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      *         own price read is {PriceStatus.Divergent}, or a quote asset it
      *         has a pool with is (that route's verdict is then unknown rather
      *         than absent). A missing price stays Illiquid, as before.
-     *         {checkLiquidity} keeps the Illiquid reading for every case: it
-     *         gates new positions, where treating a distrusted asset as
-     *         illiquid is the conservative answer.
+     *         So does a price refused because the sequencer is down or
+     *         recovering, or an ETH price that is not fresh for WETH itself:
+     *         the close-out waits, it is not settled in kind.
      *
      *         #3354 — a close-out read credits a pool with its harmonic-mean
      *         liquidity over the TWAP window ALONE, not the lower of that and
@@ -213,14 +245,17 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         revert OraclePriceDivergence();
     }
 
-    /// @dev {_classifyLiquidity} without the distrust flag, for every
-    ///      caller that reads a distrusted price as Illiquid.
+    /// @dev {_classifyLiquidity} without the distrust flag, for the display
+    ///      reads only, where a distrusted price shows as Illiquid
+    ///      ({liquidityAnswer} tells the two cases apart). Never for a step
+    ///      that admits a position.
     function _checkLiquidity(address asset) internal view returns (LibVaipakam.LiquidityStatus status) {
         (status, ) = _classifyLiquidity(asset, /*closeOut=*/ false);
     }
 
     /// @dev Internal dispatch. Pre-checks the sequencer circuit breaker
-    ///      fail-closed, special-cases WETH, then runs the asset/WETH
+    ///      (down or recovering: every price is distrusted, so `asset` is
+    ///      named), special-cases WETH, then runs the asset/WETH
     ///      pool depth + freshness gate for everything else. `distrusted`
     ///      is non-zero only on an Illiquid verdict that a distrusted price
     ///      produced (see {checkLiquidityOnActiveNetwork}), and names the
@@ -247,7 +282,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         returns (LibVaipakam.LiquidityStatus, address distrusted)
     {
         IPriceGuard guard = LibPriceGuard.guardForRead();
-        if (!guard.sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}()) return (LibVaipakam.LiquidityStatus.Illiquid, address(0));
+        if (!guard.sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}()) return (LibVaipakam.LiquidityStatus.Illiquid, asset);
 
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address weth = guard.weth();
@@ -282,10 +317,13 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         if (!okDec) return (LibVaipakam.LiquidityStatus.Illiquid, address(0));
 
         // WETH itself: no asset/WETH pool (circular); Liquid iff ETH/USD
-        // is fresh (2h, no peg branch — ETH is volatile).
+        // is fresh (2h, no peg branch — ETH is volatile). A feed that is
+        // configured and not fresh is a distrusted price, not a missing one.
         if (asset == weth) {
             (bool ok, , ) = guard.readFeed(ethFeed, /*allowStablePeg=*/ false);
-            return (ok ? LibVaipakam.LiquidityStatus.Liquid : LibVaipakam.LiquidityStatus.Illiquid, address(0));
+            return ok
+                ? (LibVaipakam.LiquidityStatus.Liquid, address(0))
+                : (LibVaipakam.LiquidityStatus.Illiquid, asset);
         }
 
         // Every other asset must have a fresh asset/USD OR asset/ETH
@@ -327,14 +365,9 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         // on-chain via `factory.getPool`. The asset's
         // own price was gated above.
 
-        // ETH/USD freshness — kept as a soft pre-flight: the
-        // route-search itself rechecks each quote-asset's oracle via
-        // `getAssetPriceStatus(q)`, but bailing out early here when
-        // the ETH numeraire feed is stale matches the previous
-        // behaviour and short-circuits the ~3 V3 staticcalls per PAA
-        // quote that would otherwise run.
-        (bool ethOk, , ) = guard.readFeed(ethFeed, false);
-        if (!ethOk) return (LibVaipakam.LiquidityStatus.Illiquid, address(0));
+        // No ETH/USD test here: the route search reads each quote asset's
+        // own price and names a distrusted one, so a stale ETH feed never
+        // hides a route over another quote asset, nor passes as "no route".
         if (gatesOnly) return (LibVaipakam.LiquidityStatus.Liquid, address(0));
 
         (bool passes, address distrustedQuote) = _passesFloorSlippage(asset, tokenDec, s, closeOut);
@@ -573,7 +606,10 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     /// @param  assets List of assets to snapshot in one tx (gas-
     ///         efficient batch). Order doesn't matter; per-asset
     ///         snapshots are independent.
-    function captureDailyPriceSnapshot(address[] calldata assets) external {
+    /// @dev    Inside a running guarded step it records nothing: a close-out
+    ///         or exit may price from one source alone ({LibCloseOutRead}),
+    ///         and such a price must not become a record.
+    function captureDailyPriceSnapshot(address[] calldata assets) external onlyBetweenSteps {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 today = block.timestamp / 1 days;
         for (uint256 i = 0; i < assets.length; i++) {
@@ -754,7 +790,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         }
         ltvCeilingSet = LibVaipakam.assetInitLtvCeilingSet(token);
         loanInitLtvCeilingBps = LibVaipakam.assetInitLtvCeilingBps(token);
-        liqBonusBps = LibVaipakam.storageSlot().assetRiskParams[token].liqBonusBps;
+        liqBonusBps = LibFeeLevels.assetRewardCapBps(token);
         status = _checkLiquidity(token);
         isSupported = status == LibVaipakam.LiquidityStatus.Liquid;
     }
@@ -904,6 +940,9 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
      *                   figure credited no more than the average depth (ties:
      *                   the lower address; zero = none). A recorded keeper
      *                   reading keeps it, and the next reading walks it first.
+     * @return purchaseLead The same pool for a purchase of the asset. A size
+     *                   counts only when a sale and a purchase of it each
+     *                   stay within the bound, each in its own best pool.
      */
     function readConfidenceTier(address asset)
         external
@@ -915,7 +954,8 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             address[] memory pools,
             address[] memory stopped,
             address[] memory unread,
-            address lead
+            address lead,
+            address purchaseLead
         )
     {
         // 3 factories x 4 fee tiers per quote asset.
@@ -927,7 +967,15 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         if (asset != address(0)) _liquidityTier(asset, LibVaipakam.storageSlot(), true, slots, marks);
         // total-bound ruling: the pools are walked in the chain's own order under one
         // total read bound; reaching it decides each size on what was read.
-        return IConfidencePoolReader(address(this)).readPools(asset, slots, marks);
+        // Its answer is this one's, word for word, so it is handed on as it
+        // came: decoding three lists to encode them again buys nothing.
+        (bool ok, bytes memory answer) =
+            address(this).staticcall(abi.encodeCall(IConfidencePoolReader.readPools, (asset, slots, marks)));
+        // Memory-safe: both ends read only `answer`'s own bytes and leave.
+        assembly ("memory-safe") {
+            if iszero(ok) { revert(add(answer, 0x20), mload(answer)) }
+            return(add(answer, 0x20), mload(answer))
+        }
     }
 
     // ─── Phase 4: autonomous tier-LTV cache ─────────────────────────────
@@ -1064,7 +1112,8 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
     ///         loan-init gate will use: the cached peer reading while it is
     ///         at most 14 days old and peer reads are not paused, otherwise
     ///         the tier default, and in both cases no more than the tier's
-    ///         governance ceiling (#3547). Returns 0 for invalid tier indices.
+    ///         governance ceiling (#3547). Tier 0 returns the cap of a priced
+    ///         loan with no tier; an index past the last tier reverts.
     function getEffectiveTierMaxInitLtvBps(uint8 tier) external view returns (uint16) {
         return LibVaipakam.effectiveTierMaxInitLtvBps(tier);
     }
@@ -1077,19 +1126,16 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256[] storage active = s.activeLoanIdsList;
         uint256 aLen = active.length;
-        address[] memory unique = new address[](aLen * 2);
+        address[] memory unique = new address[](aLen * (1 + LibVaipakam.BASKET_MAX_LEGS));
         uint256 n;
         for (uint256 i = 0; i < aLen; i++) {
             LibVaipakam.Loan storage l = s.loans[active[i]];
             if (l.assetType == LibVaipakam.AssetType.ERC20 && l.principalAsset != address(0)) {
                 n = _pushUniqueAddr(unique, n, l.principalAsset);
             }
-            if (
-                LibLoanCollateral.assetType(l) == LibVaipakam.AssetType.ERC20 &&
-                LibLoanCollateral.asset(l) != address(0)
-            ) {
-                n = _pushUniqueAddr(unique, n, LibLoanCollateral.asset(l));
-            }
+            // Every ERC-20 leg: a basket's legs, or the one collateral (#4537).
+            LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.legs(l);
+            for (uint256 j; j < legs.length; ++j) n = _pushUniqueAddr(unique, n, legs[j].asset);
         }
         address[] memory tmp = new address[](n);
         uint256 m;
@@ -1157,91 +1203,6 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         return [V3_TIER_LOW, V3_TIER_LOW_MID, V3_TIER_PANCAKE, V3_TIER_STANDARD];
     }
 
-
-    /// @dev Read a Uni-V3-clone pool's state for the depth-tier route
-    ///      search. `ok == false` on any malformed or failed read, an
-    ///      un-initialised pool, or a pool whose own oracle cannot answer
-    ///      for the whole `twapWindow` (`observe` reverts `OLD` on a
-    ///      low-cardinality pool).
-    ///
-    ///      #3354: the oracle read is REQUIRED, not best-effort. It yields
-    ///      the two time-weighted figures the route search needs: the
-    ///      window's mean tick (the recent-manipulation guard) and its
-    ///      harmonic-mean in-range liquidity, `window · 2¹²⁸ / Δ(seconds
-    ///      per liquidity)`. The second is what makes depth durable:
-    ///      liquidity that sits in the pool for one block contributes one
-    ///      block's worth of seconds to the window, so it barely moves the
-    ///      mean. Before #3354 a pool with no oracle history was searched
-    ///      on its current state alone, so liquidity added and removed
-    ///      around one transaction could make a token read Liquid.
-    ///      `liquidity` is the current in-range figure and may be zero (a
-    ///      pool just drained); the caller decides which figure it credits.
-    function _readV3PoolState(address pool, uint32 twapWindow)
-        private
-        view
-        returns (
-            bool ok,
-            uint160 sqrtPriceX96,
-            uint128 liquidity,
-            int24 currentTick,
-            int24 meanTick,
-            uint256 meanLiquidity
-        )
-    {
-        if (pool == address(0) || pool.code.length == 0 || twapWindow == 0) {
-            return (false, 0, 0, 0, 0, 0);
-        }
-        // Every word is read by position and range-checked (LibPriceGuard),
-        // never `abi.decode`d, so a venue whose slot0 lays out its tail
-        // differently or a word out of range reads as not-ok instead of reverting the verdict.
-        bool slotOk;
-        (slotOk, sqrtPriceX96, currentTick) = LibPriceGuard.readSlot0(pool);
-        if (!slotOk) return (false, 0, 0, 0, 0, 0);
-        (bool liqOk, uint256 liq) = LibPriceGuard.venueReadWord(pool, abi.encodeWithSignature("liquidity()"), 128);
-        if (!liqOk) return (false, 0, 0, 0, 0, 0);
-        // forge-lint: disable-next-line(unsafe-typecast)
-        liquidity = uint128(liq);
-        int256[2] memory tickCumulatives;
-        uint256[2] memory splCumulatives;
-        {
-            uint32[] memory secondsAgos = new uint32[](2);
-            secondsAgos[0] = twapWindow;
-            secondsAgos[1] = 0;
-            (bool obsOk, bytes memory obsData) = LibPriceGuard.venueRead(
-                pool,
-                abi.encodeWithSignature("observe(uint32[])", secondsAgos)
-            );
-            if (!obsOk) return (false, 0, 0, 0, 0, 0);
-            // observe returns (int56[] tickCumulatives, uint160[]
-            // secondsPerLiquidityCumulativeX128s): each array's offset and
-            // length are bounded by the return, each element by its type.
-            for (uint256 i; i < 2; ++i) {
-                (bool tOk, uint256 t) = LibPriceGuard.venueArrayWord(obsData, 0, i);
-                (bool sOk, uint256 sp) = LibPriceGuard.venueArrayWord(obsData, 1, i);
-                // forge-lint: disable-next-line(unsafe-typecast)
-                int256 ti = int256(t);
-                if (!tOk || !sOk || ti < type(int56).min || ti > type(int56).max || sp >> 160 != 0) {
-                    return (false, 0, 0, 0, 0, 0);
-                }
-                tickCumulatives[i] = ti;
-                splCumulatives[i] = sp;
-            }
-        }
-        // The accumulator only grows; a pool reporting otherwise is not a
-        // V3 pool this search can read.
-        if (splCumulatives[1] <= splCumulatives[0]) return (false, 0, 0, 0, 0, 0);
-        int256 delta = tickCumulatives[1] - tickCumulatives[0];
-        // REVIEW-SAFECAST: intentional unchecked truncation on the
-        // never-reverting route search. A junk meanTick from a malformed
-        // pool fails the band comparison in {_accumulatePoolImpacts}
-        // instead of reverting the view (Codex P1, PR #267).
-        // forge-lint: disable-next-line(unsafe-typecast)
-        meanTick = int24(delta / int256(uint256(twapWindow)));
-        meanLiquidity = (uint256(twapWindow) << 128) /
-            uint256(splCumulatives[1] - splCumulatives[0]);
-        ok = true;
-    }
-
     /// @dev Asset-side parameters shared across the whole route search,
     ///      bundled to keep {_liquidityTier} / {_routeOverQuote} /
     ///      {_accumulatePoolImpacts} clear of the viaIR stack ceiling.
@@ -1301,7 +1262,7 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
             int24 curTick,
             int24 meanTick,
             uint256 meanLiquidity
-        ) = _readV3PoolState(pool, ctx.twapWindow);
+        ) = LibPriceGuard.readPoolState(pool, ctx.twapWindow);
         if (!stOk) return;
         // #3354 — the depth credited. Admission (a loan opening, a tier, an
         // offer bound) credits the LOWER of the current and the
@@ -1371,15 +1332,11 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
                 uint256 bp = LibVaipakam.BASIS_POINTS;
                 if (ctx.band < bp && lo * bp < hi * (bp - ctx.band)) return;
             }
-            // Guard 2 — the `twapWindow`-mean tick must be within `band`
-            // ticks of the current tick (1 tick ≈ 1 bp of price for small
-            // `band`), which catches a *recently*-manipulated pool that
-            // guard 1 alone would miss if the price has since reverted.
-            int256 d = int256(curTick) - int256(meanTick);
-            if (d < 0) d = -d;
-            // safe: `d` was just made non-negative above.
-            // forge-lint: disable-next-line(unsafe-typecast)
-            if (uint256(d) > ctx.band) return;
+            // Guard 2 — the `twapWindow`-mean price must be within `band`
+            // bps of the current one, which catches a *recently*-manipulated
+            // pool that guard 1 alone would miss if the price has since
+            // reverted.
+            if (!LibPoolRange.withinBand(curTick, meanTick, ctx.band)) return;
         }
         // Fold the price-impact at each test size into the running best.
         // Each size keeps its own best (lowest) impact over every pool. The
@@ -1735,20 +1692,21 @@ contract OracleFacet is DiamondReentrancyGuard, DiamondPausable, DiamondAccessCo
         return LibPriceGuard.guardForRead().sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}();
     }
 
-    /// @notice {sequencerHealthy}, for a step that acts on the answer (the
-    ///         default and the liquidations, #4003): when the sequencer reads
-    ///         healthy and an unreadable-sequencer episode is still open on
-    ///         the guard, the step also records the recovery, so the episode's
-    ///         window closes at the first good read a step makes. Its own
-    ///         facet's mutating call, so a view caller keeps {sequencerHealthy}.
+    /// @notice {sequencerHealthy}, for a step that acts on the answer (#4003):
+    ///         when the sequencer's state can be read and an unreadable episode
+    ///         is still open, the step first records the recovery (PRC-136), so
+    ///         the recovery grace starts at the first good read a step makes.
+    ///         The answer is then false until that grace is over. A step that
+    ///         refuses on it leaves no record; one that needs no price, such as
+    ///         a paid period's close, keeps it. Its own facet's mutating call,
+    ///         so a view caller keeps {sequencerHealthy}.
     function sequencerHealthyRecording() external returns (bool healthy) {
         IPriceGuard g = LibPriceGuard.guardForRead();
-        healthy = g.sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}();
-        if (!healthy) return false;
-        g = LibPriceGuard.guardForRead();
         if (g.sequencerRecoveryPending{gas: LibPriceGuard.GUARD_READ_GAS}()) {
             LibPriceGuard.requireReadGas(0);
             g.recordSequencerState{gas: LibPriceGuard.GUARD_READ_GAS}();
         }
+        LibPriceGuard.requireReadGas(0);
+        healthy = g.sequencerHealthy{gas: LibPriceGuard.GUARD_READ_GAS}();
     }
 }

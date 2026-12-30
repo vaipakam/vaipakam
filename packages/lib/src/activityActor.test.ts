@@ -47,6 +47,7 @@ describe('activityActor', () => {
   it('files every step of an extension reserve under its depositor (#2814, #3808)', () => {
     for (const kind of [
       'BorrowingReserveFunded',
+      'BorrowingReserveFundedFromVault',
       'BorrowingReserveWithdrawn',
       'InterestPaidFromReserve',
       'DueRepaymentRun',

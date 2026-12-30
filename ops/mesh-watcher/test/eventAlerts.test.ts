@@ -3,11 +3,15 @@
  * and — the part that decides whether an event can be lost — where its
  * position moves after delivery.
  */
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { encodeFunctionData, keccak256, parseAbi, toHex, type Address, type Hex } from 'viem';
 import { deliverFindings } from '../src/deliver';
 import {
   EVENT_DETAIL_MAX_CHARS,
+  PRICE_GUARD_KINDS,
+  RATE_REFERENCE_KINDS,
+  SECOND_SOURCES,
   eventCursorWrites,
   scanEvents,
   type EventClient,
@@ -150,7 +154,7 @@ describe('scanEvents', () => {
           logIndex: 2,
         },
       ],
-      ready: [1_800_000_000n],
+      ready: [1_800_000_000n, 1_801_209_600n],
     });
     const scan = await scanEvents(input({ client, cursors: new Map([['timelock', { nextBlock: 999_000n, notified: true }]]) }));
     const alert = scan.findings.find((f) => f.code === 'event-alert')!;
@@ -163,7 +167,26 @@ describe('scanEvents', () => {
       'action: Calls function 0x12345678 on the diamond; the call could not be decoded (call data 0x12345678deadbeef).',
     );
     expect(alert.detail).toContain('delay = 172800 s (48.0 h)');
-    expect(alert.detail).toContain(`executable from: ${new Date(1_800_000_000_000).toISOString()}`);
+    expect(alert.detail).toContain(
+      `executable from: ${new Date(1_800_000_000_000).toISOString()}, lapses after ${new Date(1_801_209_600_000).toISOString()}`,
+    );
+  });
+
+  it('pages when either of the timelock\'s two waits changes', async () => {
+    const log = (eventName: string, logIndex: number) => ({
+      address: TIMELOCK,
+      eventName,
+      args: { oldDuration: 604_800n, newDuration: 864_000n },
+      blockNumber: 999_500n,
+      transactionHash: TX(1),
+      logIndex,
+    });
+    const { client } = fakeClient({ logs: [log('MinDelayChange', 1), log('StandardDelayChange', 2)] });
+    const scan = await scanEvents(input({ client, cursors: new Map([['timelock', { nextBlock: 999_000n, notified: true }]]) }));
+    const alerts = scan.findings.filter((f) => f.code === 'event-alert');
+    expect(alerts.map((f) => f.severity)).toEqual(['critical', 'critical']);
+    expect(alerts.map((f) => f.detail).join('\n')).toContain('event: StandardDelayChange');
+    for (const a of alerts) expect(a.detail).toContain('newDuration = 864000 s (240.0 h)');
   });
 
   it('puts a queued call into plain words with the shared decoder', async () => {
@@ -177,6 +200,11 @@ describe('scanEvents', () => {
       abi: parseAbi(['function transferOwnership(address newOwner)']),
       functionName: 'transferOwnership',
       args: [account],
+    });
+    const restart = encodeFunctionData({
+      abi: parseAbi(['function restartFeature(uint8 feature, address subject, uint64 expectedStops)']),
+      functionName: 'restartFeature',
+      args: [0, '0x0000000000000000000000000000000000000000', 3n],
     });
     const call = (data: Hex, target: Address, logIndex: number, name = 'CallScheduled'): FakeLog => ({
       address: TIMELOCK,
@@ -195,8 +223,8 @@ describe('scanEvents', () => {
       logIndex,
     });
     const { client } = fakeClient({
-      logs: [call(grant, DIAMOND, 0), call(handover, LIST, 1), call(grant, DIAMOND, 2, 'CallExecuted')],
-      ready: [1n, 1n],
+      logs: [call(grant, DIAMOND, 0), call(handover, LIST, 1), call(restart, DIAMOND, 2), call(grant, DIAMOND, 3, 'CallExecuted')],
+      ready: [1n, 1n, 1n],
     });
     const scan = await scanEvents(
       input({
@@ -208,10 +236,13 @@ describe('scanEvents', () => {
         ]),
       }),
     );
-    const [granted, handed, executed] = scan.findings.filter((f) => f.code === 'event-alert');
+    const [granted, handed, restarted, executed] = scan.findings.filter((f) => f.code === 'event-alert');
     expect(granted!.detail).toContain(`action: Grants PAUSER_ROLE to ${account} on the diamond.`);
     expect(handed!.detail).toContain(
       `action: Names ${account} as the new owner of the sanctionsList; where ownership is two-step, it moves only when that address accepts. Sends 5 wei of the chain's native token from the timelock.`,
+    );
+    expect(restarted!.detail).toContain(
+      'action: Starts the keepers acting for users again on the diamond, only while stop number 3 is the latest one.',
     );
     expect(executed!.detail).toContain(`action: Grants PAUSER_ROLE to ${account} on the diamond.`);
   });
@@ -229,7 +260,7 @@ describe('scanEvents', () => {
           logIndex: 0,
         },
       ],
-      ready: [1_800_000_000n],
+      ready: [1_800_000_000n, 1_801_209_600n],
     });
     const scan = await scanEvents(input({ client, cursors: new Map([['timelock', { nextBlock: 999_000n, notified: true }]]) }));
     const detail = scan.findings.find((f) => f.code === 'event-alert')!.detail;
@@ -397,5 +428,90 @@ describe('deliverFindings — which alerts count as delivered', () => {
   it('counts nothing when no destination is configured', async () => {
     const report = await deliverFindings(request(store([]), null));
     expect(report.delivered.size).toBe(0);
+  });
+});
+
+describe('price sources', () => {
+  const GUARD = '0x00000000000000000000000000000000000000a1' as Address;
+  const REGISTRY = '0x00000000000000000000000000000000000000a2' as Address;
+  const FEED = '0x00000000000000000000000000000000000000f1';
+  const at = (id: string) => new Map([[id, { nextBlock: 999_000n, notified: true }]]);
+
+  it('names the setting a price guard change carries and when it can apply', async () => {
+    const { client } = fakeClient({
+      logs: [
+        {
+          address: GUARD,
+          eventName: 'ChangeProposed',
+          args: { kind: 5, subject: `0x${'0'.repeat(64)}`, value: `0x${'0'.repeat(64)}`, executableAt: 1_800_000_000n },
+          blockNumber: 999_500n,
+          transactionHash: TX(1),
+          logIndex: 0,
+        },
+      ],
+    });
+    const scan = await scanEvents(input({ client, addresses: { priceGuard: GUARD }, cursors: at('priceGuard') }));
+    const alert = scan.findings.find((f) => f.code === 'event-alert')!;
+    expect(alert.severity).toBe('critical');
+    expect(alert.detail).toContain('kind = SequencerFeed (5)');
+    expect(alert.detail).toContain('executableAt = 2027-01-15T08:00:00.000Z');
+  });
+
+  it('says so when a setting is not one it knows', async () => {
+    const { client } = fakeClient({
+      logs: [
+        {
+          address: GUARD,
+          eventName: 'ConfigSet',
+          args: { kind: 200, subject: `0x${'0'.repeat(64)}`, value: `0x${'0'.repeat(64)}` },
+          blockNumber: 999_500n,
+          transactionHash: TX(1),
+          logIndex: 0,
+        },
+      ],
+    });
+    const scan = await scanEvents(input({ client, addresses: { priceGuard: GUARD }, cursors: at('priceGuard') }));
+    expect(scan.findings.find((f) => f.code === 'event-alert')!.detail).toContain('kind = NOT KNOWN to this watcher (200)');
+  });
+
+  it('lists the feeds a proposal would change, and counts the ones it leaves out', async () => {
+    const change = { base: DIAMOND, quote: LIST, feed: FEED, pair: 'ETH / USD', heartbeat: 3600n };
+    const { client } = fakeClient({
+      logs: [
+        {
+          address: REGISTRY,
+          eventName: 'ChangesProposed',
+          args: {
+            id: 9n,
+            proposer: TIMELOCK,
+            executableAt: 1_800_000_000n,
+            directorySha256: `0x${'ab'.repeat(32)}`,
+            directoryDate: 20261223,
+            changes: Array.from({ length: 8 }, () => change),
+          },
+          blockNumber: 999_500n,
+          transactionHash: TX(1),
+          logIndex: 0,
+        },
+      ],
+    });
+    const scan = await scanEvents(input({ client, addresses: { feedRegistry: REGISTRY }, cursors: at('feedRegistry') }));
+    const alert = scan.findings.find((f) => f.code === 'event-alert')!;
+    expect(alert.severity).toBe('critical');
+    expect(alert.detail).toContain('changes = 8 in all:');
+    expect(alert.detail).toContain(`base ${DIAMOND} (diamond)`);
+    expect(alert.detail).toContain('feed 0x00000000000000000000000000000000000000f1, pair ETH / USD');
+    expect(alert.detail).toContain('and 2 more, in the transaction on chain');
+    expect(alert.detail).toContain(`tx ${TX(1)}`);
+  });
+
+  it.each([
+    ['Kind', 'oracle/PriceGuardState.sol', PRICE_GUARD_KINDS],
+    ['Source', 'oracle/PriceGuardState.sol', SECOND_SOURCES],
+    ['Kind', 'interfaces/IRateReference.sol', RATE_REFERENCE_KINDS],
+  ])('names every %s of %s as the contract does', (name, file, names) => {
+    const sol = readFileSync(new URL(`../../../contracts/src/${file}`, import.meta.url), 'utf8').replace(/\/\/.*$/gm, '');
+    const body = new RegExp(`enum ${name} \\{([^}]*)\\}`).exec(sol)![1]!;
+    expect([...body.matchAll(/\w+/g)].map((m) => m[0])).toEqual(names);
   });
 });

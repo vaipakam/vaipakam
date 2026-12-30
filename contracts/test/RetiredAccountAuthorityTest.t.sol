@@ -116,7 +116,7 @@ contract RetiredAccountAuthorityTest is SetupTest {
         LibTestProtection.enable(address(diamond), holder, DELAY);
         LibTestProtection.propose(address(diamond), holder, holder, nominee);
         vm.warp(block.timestamp + DELAY);
-        LibTestProtection.finalizeReplacement(address(diamond), holder);
+        LibTestProtection.completeReplacement(address(diamond), holder);
     }
 
     function _recover(uint256 tokenId) internal {
@@ -197,17 +197,34 @@ contract RetiredAccountAuthorityTest is SetupTest {
         assertEq(uint8(_loan(loanId).status), uint8(LibVaipakam.LoanStatus.Repaid));
     }
 
-    /// Rent paid AHEAD is a holder step, not servicing: the day's rent would
-    /// leave the stored borrower's locked vault, so it is refused (#4211).
+    /// Rent paid AHEAD is a step at the holder's own choice (VLT-157), and a
+    /// replaced account's new wallet gives the holder's authority (VLT-455):
+    /// it settles the day from the renter's own prepaid amount, never from its
+    /// own vault. The replaced wallet can't, nor can the new one while the
+    /// account is locked.
     function test_controllerPaysARentalDayFromTheStoredBorrowersPrepay() public {
         uint256 loanId = _openRental();
         address nominee = makeAddr("borrowerReplacement");
         _retire(borrower, nominee);
         uint256 before = _prepayVaultBal();
+        LibTestProtection.lock(address(diamond), borrower, nominee);
         vm.prank(nominee);
         vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.PositionNftsLocked.selector, borrower));
         RepayFacet(address(diamond)).repayPartial(loanId, 1);
-        assertEq(_prepayVaultBal(), before, "nothing left the locked prepay");
+        // A new wallet waits the delay out before it may ask to unlock.
+        vm.warp(vm.getBlockTimestamp() + DELAY);
+        LibTestProtection.unlock(address(diamond), borrower, DELAY);
+        vm.prank(borrower);
+        vm.expectRevert();
+        RepayFacet(address(diamond)).repayPartial(loanId, 1);
+        assertEq(_prepayVaultBal(), before, "nothing left the prepay");
+
+        uint256 rentLeft = _loan(loanId).prepayAmount;
+        vm.prank(nominee);
+        RepayFacet(address(diamond)).repayPartial(loanId, 1);
+        assertEq(before - _prepayVaultBal(), 10, "one day's rent, the treasury's part included");
+        assertEq(rentLeft - _loan(loanId).prepayAmount, 10, "one day fewer to pay for");
+        assertEq(_loan(loanId).durationDays, 30, "the agreed term stands");
     }
 
     /// The core finds each holder's vault where the factory creates it.
@@ -243,13 +260,13 @@ contract RetiredAccountAuthorityTest is SetupTest {
         _core().requestUnlock();
         vm.warp(block.timestamp + 30 days);
         vm.prank(attacker);
-        vm.expectRevert(abi.encodeWithSelector(PositionNFT.NoUnlockPending.selector, borrower));
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.HolderVaultDecides.selector, borrower));
         _core().executeUnlock(borrower);
 
         // No move by the wallet or by its earlier operator.
         LibTestPositionNFT.waitOutCooldown(address(diamond), tokenId);
         vm.prank(borrower);
-        vm.expectRevert(abi.encodeWithSelector(PositionNFT.HolderIsLocked.selector, borrower));
+        vm.expectRevert(abi.encodeWithSelector(PositionNFT.HolderHeldByVault.selector, borrower));
         _core().transferFrom(borrower, attacker, tokenId);
         vm.prank(operator);
         vm.expectRevert();
@@ -273,8 +290,8 @@ contract RetiredAccountAuthorityTest is SetupTest {
         LibVaipakam.Loan memory l = _loan(loanId);
         address nominee = makeAddr("borrowerReplacement");
         _retire(borrower, nominee);
-        (bool locked,,,,) = _core().lockOf(borrower);
-        assertTrue(locked, "the replacement locked the old wallet's tokens");
+        (bool held,, bool byVault,) = _core().holdOf(borrower);
+        assertTrue(held && byVault, "the replacement holds the old wallet's tokens");
 
         uint256[] memory ids = new uint256[](1);
         ids[0] = l.borrowerTokenId;

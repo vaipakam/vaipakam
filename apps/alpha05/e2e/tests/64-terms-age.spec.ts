@@ -40,9 +40,9 @@ test('a just-changed offer says how long is left before it can be taken, and the
   await page.getByTestId('offer-page-take').click();
 
   const review = page.locator(`.accept-offer[data-offer-id="${id}"]`);
-  const wait = review.getByText('An offer can be taken only once its terms have stood 1 min');
+  const wait = review.getByText('Its terms must stand a few seconds first');
   await expect(wait).toBeVisible({ timeout: 60_000 });
-  await expect(wait).toContainText(/at the last block read \d+ s was left/);
+  await expect(wait).toContainText(/At the last block read \d+ s was left/);
   await expect(wait).toContainText('this refusal lifts by itself when the time is up. Nothing was sent.');
   await expect(review.getByTestId('accept-consent')).toHaveCount(0);
   await fitsWidth(page);

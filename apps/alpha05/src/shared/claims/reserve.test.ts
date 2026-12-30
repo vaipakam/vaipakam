@@ -20,7 +20,7 @@ function loan(over: Partial<LoanDetails> = {}, counts: boolean | null = true, lo
   return { loanId, loan: { status: 0, assetType: 0, periodicInterestCadence: 0, principalAsset: WETH, borrowerTokenId: 2n, ...over } as LoanDetails, counts };
 }
 function row(over: Partial<ReserveRow> = {}): ReserveRow {
-  return { borrowingId: 3n, kind: RESERVE_PAYMENT, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ...over };
+  return { borrowingId: 3n, kind: RESERVE_PAYMENT, reserve: { owner: ME, asset: WETH, reserved: 500n }, loans: [loan()], ownerHeld: false, ...over };
 }
 const reserve = (reserved: bigint, owner: Hex = ME) => ({ owner, asset: WETH, reserved });
 const code = (v: ReturnType<typeof reserveVerdict>) => (v.state === 'open' ? 'open' : v.state === 'unknown' ? 'unknown' : v.refusals[0]!.code);
@@ -64,6 +64,18 @@ describe('borrowing reserve rules', () => {
     expect(code(reserveVerdict(row({ reserve: reserve(0n) }), false, 'self', copy, 1))).toBe('LoanReserveZeroAmount');
     // Open whatever its loans' states, and whoever owns the borrowing now.
     expect(code(reserveVerdict(row({ reserve: reserve(500n, OTHER), loans: [loan({ status: 1 }, false)] }), false, 'self', copy, 1))).toBe('open');
+  });
+
+  it('stays for an open loan while its owner is locked, and comes back once none is open', () => {
+    const at = (over: Partial<ReserveRow>) => code(reserveVerdict(row({ ownerHeld: true, ...over }), false, 'self', copy, 1));
+    expect(at({})).toBe('LockedReservePaysOpenLoan');
+    expect(at({ loans: [loan({}, false)] })).toBe('open');
+    expect(at({ loans: [] })).toBe('open');
+    expect(at({ loans: null })).toBe('unknown');
+    expect(at({ loans: [loan({}, null)] })).toBe('unknown');
+    expect(at({ ownerHeld: null })).toBe('unknown');
+    expect(at({ ownerHeld: null, loans: [] })).toBe('open');
+    expect(reserveRowKey(row())).not.toBe(reserveRowKey(row({ ownerHeld: true })));
   });
 
   it('is open only for the wallet that manages the account, after the pause and before the screen', () => {
@@ -147,11 +159,11 @@ describe('reserve withdrawal record', () => {
     const done = measureReserve(r, [withdrawn(500n), released(500n)], DIAMOND, words, copy);
     expect(done.map((l) => l.status)).toEqual(['done']);
     expect(done[0]!.label).toBe('payout.legCredit{"what":"500"}');
-    expect(measureReserve(r, [], DIAMOND, words, copy)[0]!.status).toBe('not-done');
+    expect(measureReserve(r, [], DIAMOND, words, copy)[0]!.status).toBe('unknown');
     // A wallet transfer, another class or another loan is not the release.
-    expect(measureReserve(r, [withdrawn(500n), transfer(500n)], DIAMOND, words, copy)[0]!.status).toBe('not-done');
-    expect(measureReserve(r, [withdrawn(500n), released(500n, 20)], DIAMOND, words, copy)[0]!.status).toBe('not-done');
-    expect(measureReserve(r, [withdrawn(500n), released(500n, 19, 4n)], DIAMOND, words, copy)[0]!.status).toBe('not-done');
+    expect(measureReserve(r, [withdrawn(500n), transfer(500n)], DIAMOND, words, copy)[0]!.status).toBe('unknown');
+    expect(measureReserve(r, [withdrawn(500n), released(500n, 20)], DIAMOND, words, copy)[0]!.status).toBe('unknown');
+    expect(measureReserve(r, [withdrawn(500n), released(500n, 19, 4n)], DIAMOND, words, copy)[0]!.status).toBe('unknown');
     expect(measureReserve(r, [withdrawn(500n), released(300n)], DIAMOND, words, copy)[0]!.status).toBe('unknown');
     const left = measureReserve(r, [withdrawn(500n, 30n), released(500n)], DIAMOND, words, copy);
     expect(left.map((l) => l.label)).toContain('reserve.legLeft{"amount":"30"}');
@@ -169,9 +181,11 @@ describe('reserve withdrawal record', () => {
     expect(reserveCall(3n, ME, RESERVE_PAYMENT, 500n).args).toEqual([ME, 3n, 0, 500n]);
   });
 
-  it('keeps each account’s withdrawal under its own key, the wallet’s own unchanged', () => {
-    expect(reserveKey(3n, RESERVE_COLLATERAL)).toBe('claim.borrowingReserve.3-collateral');
-    expect(reserveKey(3n, RESERVE_COLLATERAL, OTHER)).toBe(`claim.borrowingReserve.${OTHER.toLowerCase()}-3-collateral`);
+  it('keeps each account’s withdrawal under its own key, the wallet’s own without one', () => {
+    const scope = { chainId: 84532, diamond: DIAMOND, account: ME };
+    const at = `@84532:${DIAMOND.toLowerCase()}:${ME.toLowerCase()}`;
+    expect(reserveKey(scope, 3n, RESERVE_COLLATERAL)).toBe(`claim.borrowingReserve.3-collateral${at}`);
+    expect(reserveKey(scope, 3n, RESERVE_COLLATERAL, OTHER)).toBe(`claim.borrowingReserve.${OTHER.toLowerCase()}-3-collateral${at}`);
   });
 
   it('states the reserve and where it lands, and that a running extension loses it', () => {

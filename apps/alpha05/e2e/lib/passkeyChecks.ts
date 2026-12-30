@@ -213,9 +213,9 @@ export async function checkDiscovery(c: PasskeyChain): Promise<void> {
   await deploy(c, b, planB);
   const challenge = keccak256(toHex('find'));
   const own = await findAccount(c.client, { credentialId: 'a', signature: a.sign(challenge), userHandle: encodeUserHandle(planA.salt, null) });
-  check(own?.account === accA, 'the passkey did not find its own account');
+  check(own.kind === 'match' && own.account === accA, 'the passkey did not find its own account');
   const foreign = await findAccount(c.client, { credentialId: 'a', signature: a.sign(challenge), userHandle: encodeUserHandle(planB.salt, null) });
-  check(foreign === null, 'a handle naming another account was taken');
+  check(foreign.kind !== 'match', 'a handle naming another account was taken');
 }
 
 /** C10 — choice 3: one signature alone cannot execute; both can. Also the

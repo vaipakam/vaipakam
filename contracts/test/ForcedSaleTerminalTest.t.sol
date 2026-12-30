@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 import {LibTestListCase} from "./helpers/LibTestListCase.sol";
 import {RiskDiscountedLiquidationFacet} from "../src/facets/RiskDiscountedLiquidationFacet.sol";
 import {RiskMatchLiquidationFacet} from "../src/facets/RiskMatchLiquidationFacet.sol";
 import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {LibGraceSchedule} from "../src/libraries/LibGraceSchedule.sol";
 import {LibSwap} from "../src/libraries/LibSwap.sol";
 import {LibEntitlement} from "../src/libraries/LibEntitlement.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -26,6 +28,9 @@ import {MockSwapAdapter} from "./mocks/MockSwapAdapter.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {LibTestFallbackGate} from "./helpers/LibTestFallbackGate.sol";
+import {LibTestOutflowLimit} from "./helpers/LibTestOutflowLimit.sol";
+import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
+import {OutflowLimitViewFacet} from "../src/facets/OutflowLimitViewFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /// @title ForcedSaleTerminalTest
@@ -146,7 +151,7 @@ contract ForcedSaleTerminalTest is SetupTest {
     }
 
     function _pastGrace() internal {
-        vm.warp(startTs + 90 days + LibVaipakam.gracePeriod(90) + 1);
+        vm.warp(startTs + 90 days + LibGraceSchedule.period(90, 0) + 1);
     }
 
     /// @dev What `who` owns of `token`: its balance plus, since #3205 part 2,
@@ -322,6 +327,65 @@ contract ForcedSaleTerminalTest is SetupTest {
         assertGe(lenderAmount, 1000 ether, "the lender recovers at least the principal");
     }
 
+    /// @notice Of a liquidation only what leaves the platform counts in the
+    ///         room all vaults share: the caller's bonus and the treasury's
+    ///         share. The sale itself, here ten times the room, does not: what
+    ///         it raised came back.
+    function test_liquidation_onlyBonusAndTreasuryShareCountAsLeaving() public {
+        address outside = makeAddr("outsideTreasury");
+        LibTestVaultBeacon.setTreasury(address(diamond), outside);
+        uint128 cap = 100_000e18;
+        LibTestOutflowLimit.set(address(diamond), type(uint128).max, type(uint128).max, cap);
+        _collateralWorth(11_000);
+
+        vm.prank(keeper);
+        RiskFacet(address(diamond)).triggerLiquidation(LOAN, PLEDGED, _calls());
+
+        uint256 bonus = IERC20(mockERC20).balanceOf(keeper);
+        uint256 share = IERC20(mockERC20).balanceOf(outside);
+        assertGt(bonus, 0, "a bonus left");
+        assertGt(share, 0, "a treasury share left");
+        (, uint256 roomNow,,) = OutflowLimitViewFacet(address(diamond)).withdrawRoom(mockERC20);
+        // One unit of the lending asset is worth 1,000.
+        assertEq(cap - roomNow, (bonus + share) * 1_000, "exactly what left the platform");
+        (, uint256 collateralRoom,,) = OutflowLimitViewFacet(address(diamond)).withdrawRoom(mockCollateralERC20);
+        assertEq(collateralRoom, cap, "the sold collateral is an exchange");
+    }
+
+    /// @notice The discounted liquidation of a loan far above the shared room
+    ///         goes through: the liquidator's payment and the collateral it
+    ///         buys are an exchange, so only the treasury's share counts.
+    function test_discountedLiquidation_aboveTheSharedRoom_onlyTheTreasuryShareCounts() public {
+        address outside = makeAddr("outsideTreasury");
+        LibTestVaultBeacon.setTreasury(address(diamond), outside);
+        ConfigFacet(address(diamond)).setDiscountPathEnabled(true);
+        // The tier and discount recorded at a real opening.
+        LibVaipakam.Loan memory opened = LoanFacet(address(diamond)).getLoanDetails(LOAN);
+        opened.liqDiscountTierAtInit = 1;
+        opened.liqDiscountBpsAtInit = LibVaipakam.tierLiqDiscountLibraryDefaultBps(1);
+        TestMutatorFacet(address(diamond)).setLoan(LOAN, opened);
+        // Interest is what the treasury has a share of.
+        skip(15 days);
+        _collateralWorth(20_000);
+        uint128 cap = 10_000e18;
+        LibTestOutflowLimit.set(address(diamond), type(uint128).max, type(uint128).max, cap);
+
+        deal(mockERC20, keeper, 2_000 ether);
+        vm.startPrank(keeper);
+        IERC20(mockERC20).approve(address(diamond), 2_000 ether);
+        RiskDiscountedLiquidationFacet(address(diamond)).triggerLiquidationDiscounted(LOAN, type(uint256).max, 0);
+        vm.stopPrank();
+
+        uint256 share = IERC20(mockERC20).balanceOf(outside);
+        assertGt(share, 0, "a treasury share left");
+        // One unit of the lending asset is worth 1,000.
+        assertGt((2_000 ether - IERC20(mockERC20).balanceOf(keeper)) * 1_000, cap, "fixture: above the room");
+        (, uint256 roomNow,,) = OutflowLimitViewFacet(address(diamond)).withdrawRoom(mockERC20);
+        assertEq(cap - roomNow, share * 1_000, "only the treasury's share left");
+        (, uint256 collateralRoom,,) = OutflowLimitViewFacet(address(diamond)).withdrawRoom(mockCollateralERC20);
+        assertEq(collateralRoom, cap, "the collateral is an exchange");
+    }
+
     /// @dev §5.1 step 5: when every route fails and the fallback is open
     ///      (#3538: an earlier failed sale is old enough), the whole
     ///      collateral enters the fallback, as before the rule.
@@ -338,7 +402,7 @@ contract ForcedSaleTerminalTest is SetupTest {
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(LOAN);
         assertEq(uint256(l.status), uint256(LibVaipakam.LoanStatus.FallbackPending), "in the fallback");
         assertEq(l.collateralAmount, PLEDGED, "the fallback holds the whole collateral");
-        (,,,,, bool active, ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
+        (,,,,, bool active) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
         assertTrue(active, "a fallback snapshot exists");
         assertEq(_bal(mockERC20, keeper), 0, "nothing paid");
     }
@@ -398,14 +462,13 @@ contract ForcedSaleTerminalTest is SetupTest {
     /// @custom:spec PLT-065 functional
     /// @custom:spec PLT-066 functional
     function test_liquidationSenders_confirmedFlagRemembered() public {
-        bytes[] memory calls = new bytes[](5);
+        bytes[] memory calls = new bytes[](4);
         calls[0] = abi.encodeCall(RiskFacet.triggerLiquidation, (999, 1, _calls()));
-        calls[1] = abi.encodeCall(RiskFacet.triggerPartialLiquidation, (999, 1_000, _calls()));
-        calls[2] = abi.encodeCall(
+        calls[1] = abi.encodeCall(
             RiskSplitLiquidationFacet.triggerLiquidationSplit, (999, new LibSwap.SplitCall[](1))
         );
-        calls[3] = abi.encodeCall(RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted, (999, ""));
-        calls[4] = abi.encodeCall(RiskMatchLiquidationFacet.triggerInternalMatchLiquidation, (998, 999, 0));
+        calls[2] = abi.encodeCall(RiskDiscountedLiquidationFacet.triggerLiquidationDiscounted, (999, type(uint256).max, 0));
+        calls[3] = abi.encodeCall(RiskMatchLiquidationFacet.triggerInternalMatchLiquidation, (998, 999, 0));
 
         bytes memory refused = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, keeper);
         for (uint256 i; i < calls.length; ++i) {

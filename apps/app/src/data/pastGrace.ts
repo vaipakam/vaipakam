@@ -113,9 +113,9 @@ export function useLoanPastGrace(loanId: number, enabled: boolean): GraceVerdict
     // See the block comment above: an answer lives only as long as the
     // observation that read it.
     gcTime: 0,
-    // Polled in BOTH states. A `true` is not final: governance can lengthen
-    // the grace schedule (`setGraceBuckets` / `clearGraceBuckets`), which
-    // re-derives an open loan's deadline and can reopen ordinary repayment.
+    // Polled in BOTH states. A `true` is not final: an extension gives the
+    // loan a new term, and a sequencer outage reported later can move its
+    // grace end, either of which can reopen ordinary repayment.
     // A minute is fine-grained enough for a list badge, stretched once the
     // session goes idle so an unattended Positions tab does not keep every
     // mounted row reading forever.

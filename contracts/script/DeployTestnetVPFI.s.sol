@@ -4,7 +4,6 @@ pragma solidity ^0.8.29;
 import {Script} from "forge-std/Script.sol";
 import {console} from "forge-std/console.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {VPFIDiscountFacet} from "../src/facets/VPFIDiscountFacet.sol";
 import {Deployments} from "./lib/Deployments.sol";
 import {Signers, Signer} from "./lib/Signers.sol";
 import {VpfiRegistration} from "./lib/VpfiRegistration.sol";
@@ -30,11 +29,7 @@ import {VpfiRegistration} from "./lib/VpfiRegistration.sol";
  *              users' tiers would wait for a message from another chain. Tier thresholds (100 / 1,000 / 5,000
  *              / 20,000 VPFI) and tier BPS (10 / 15 / 20 / 24 %) already
  *              have on-chain defaults — no tier config needed.
- *           2. (admin) `setVPFIDiscountETHPriceAsset(weth)` +
- *              `setVPFIDiscountRate(rate)` — the ETH-price reference and
- *              the wei-per-VPFI rate the borrower LIF-rebate quote uses.
- *              WETH must be oracle-priced (it is, via the oracle mocks).
- *           3. (VPFI source) transfer VPFI from the holder (the treasury
+ *           2. (VPFI source) transfer VPFI from the holder (the treasury
  *              holds the full initial supply on testnet) to up to four
  *              recipient wallets so they can deposit VPFI and climb tiers.
  *
@@ -45,25 +40,16 @@ import {VpfiRegistration} from "./lib/VpfiRegistration.sol";
  *          - ADMIN_PRIVATE_KEY         : holds ADMIN_ROLE on the Diamond.
  *          - VPFI_SOURCE_PRIVATE_KEY   : key of the wallet HOLDING VPFI
  *                                        (the treasury on a fresh testnet
- *                                        deploy). Used only for step 3.
+ *                                        deploy). Used only for step 2.
  *        Optional env:
- *          - VPFI_DISCOUNT_RATE        : wei-per-VPFI for the rebate quote
- *                                        (default 1e12 — symbolic, testnet).
  *          - VPFI_RECIPIENT_1..4       : addresses to fund (each optional).
  *          - VPFI_AMOUNT_EACH          : whole VPFI per recipient
  *                                        (default 25000 → top tier).
- *          - <PREFIX>_WETH_ADDRESS     : WETH override (else canonical).
  *
- *        Idempotent: setVPFIToken no-ops on an unchanged write; the
- *        discount setters are straight assigns; transfers just top up.
+ *        Idempotent: setVPFIToken no-ops on an unchanged write;
+ *        transfers just top up.
  */
 contract DeployTestnetVPFI is Script {
-    address constant BASE_WETH_DEFAULT = 0x4200000000000000000000000000000000000006;
-    address constant SEPOLIA_WETH_DEFAULT = 0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14;
-    // NOTE: no BNB Testnet default on purpose — WBNB is not WETH; see _wethFor.
-    address constant ARB_SEPOLIA_WETH_DEFAULT = 0x980B62Da83eFf3D4576C647993b0c1D7faf17c73;
-    address constant OP_SEPOLIA_WETH_DEFAULT = 0x4200000000000000000000000000000000000006;
-
     function run() external {
         uint256 cid = block.chainid;
         require(
@@ -76,32 +62,21 @@ contract DeployTestnetVPFI is Script {
         // The same token and role the deploy's configure step gives this chain.
         (address vpfi, bool canonical) = VpfiRegistration.resolve();
         VpfiRegistration.requireToken(vpfi, canonical);
-        address weth = _wethFor(cid);
-        // A zero WETH would wire setVPFIDiscountETHPriceAsset(0), which
-        // DISABLES the discount quote while this script reports success.
-        require(
-            weth != address(0),
-            "DeployTestnetVPFI: WETH unresolved (set ANVIL_WETH or run DeployTestnetMocks first)"
-        );
-        uint256 rate = vm.envOr("VPFI_DISCOUNT_RATE", uint256(1e12));
 
         console.log("=== Enable Testnet VPFI ===");
         console.log("Chain id: ", cid);
         console.log("Diamond:  ", diamond);
         console.log("VPFI:     ", vpfi);
         console.log("Canonical:", canonical);
-        console.log("WETH:     ", weth);
         console.log("Admin:    ", adminSigner.addr);
 
-        // ── Step 1+2: admin wiring ─────────────────────────────────────
+        // ── Step 1: admin wiring ───────────────────────────────────────
         Signers.start(adminSigner);
         VpfiRegistration.register(diamond, vpfi, canonical);
-        VPFIDiscountFacet(diamond).setVPFIDiscountETHPriceAsset(weth);
-        VPFIDiscountFacet(diamond).setVPFIDiscountRate(rate);
         vm.stopBroadcast();
-        console.log("Registered VPFI + set discount rate", rate, "eth-asset WETH.");
+        console.log("Registered VPFI.");
 
-        // ── Step 3: distribute VPFI from the holder ───────────────────
+        // ── Step 2: distribute VPFI from the holder ───────────────────
         uint256 amountEach = vm.envOr("VPFI_AMOUNT_EACH", uint256(25000)) * 1e18;
         address[4] memory recips = [
             vm.envOr("VPFI_RECIPIENT_1", address(0)),
@@ -136,23 +111,5 @@ contract DeployTestnetVPFI is Script {
         console.log("VPFI enabled. Verify: cast call <diamond> 'getVPFIToken()(address)'");
         console.log("Recipients can now deposit VPFI in /vpfi to climb tiers");
         console.log("(100/1,000/5,000/20,000 VPFI => 10/15/20/24% fee discount).");
-    }
-
-    function _wethFor(uint256 cid) private view returns (address) {
-        if (cid == 84532) return vm.envOr("BASE_SEPOLIA_WETH_ADDRESS", BASE_WETH_DEFAULT);
-        if (cid == 11155111) return vm.envOr("SEPOLIA_WETH_ADDRESS", SEPOLIA_WETH_DEFAULT);
-        // BNB Testnet: WBNB is NOT WETH — the discount math prices the
-        // ETH-reference asset via the ETH/USD feed, so defaulting to
-        // WBNB would misprice it. REQUIRE the same explicit bridged/
-        // mock WETH address DeployTestnetMocks uses.
-        if (cid == 97) return vm.envAddress("BNB_TESTNET_WETH_ADDRESS");
-        if (cid == 421614) return vm.envOr("ARB_SEPOLIA_WETH_ADDRESS", ARB_SEPOLIA_WETH_DEFAULT);
-        if (cid == 11155420) return vm.envOr("OP_SEPOLIA_WETH_ADDRESS", OP_SEPOLIA_WETH_DEFAULT);
-        // Anvil: prefer the explicit env, else reuse the mock WETH
-        // DeployTestnetMocks persisted to the artifact's `.weth` — the
-        // common local sequence runs that script first.
-        address w = vm.envOr("ANVIL_WETH", address(0));
-        if (w == address(0)) w = Deployments.readWethOptional();
-        return w;
     }
 }

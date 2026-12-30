@@ -37,6 +37,12 @@ function defaultQuote(address diamond, uint256 loanId) view returns (uint256) {
     return forcedSaleQuote(diamond, loanId, ForcedSaleFacet.ForcedSaleKind.TimeBasedDefault);
 }
 
+/// @notice {forcedSaleQuote} for the sale at the lender's claim on a loan in
+///         the fallback state.
+function claimSaleQuote(address diamond, uint256 loanId) view returns (uint256) {
+    return forcedSaleQuote(diamond, loanId, ForcedSaleFacet.ForcedSaleKind.FallbackRetry);
+}
+
 /// @notice {forcedSaleQuote} for the Health-Factor liquidation.
 function liquidationQuote(address diamond, uint256 loanId) view returns (uint256) {
     return forcedSaleQuote(diamond, loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation);

@@ -9,7 +9,7 @@
  * confirmed: the initiation snapshot (0032) is backed by the chain's own
  * `LoanInitiatedDetails` (`init_terms_unbacked = 0`, migration 0058), which
  * by the writer invariant below carries both the rate and the duration. The market is then the agreed
- * duration, which `LoanExtended` never rewrites, so an extended 30-day loan
+ * duration, which `LoanTermsChanged` never rewrites, so an extended 30-day loan
  * stays a 30-day fill.
  *
  * A loan whose terms are NOT confirmed is placed in no market. Its snapshot

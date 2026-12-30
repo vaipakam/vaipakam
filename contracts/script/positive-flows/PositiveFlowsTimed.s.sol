@@ -3,7 +3,7 @@ pragma solidity ^0.8.29;
 
 import {ForcedSalePreviewFacet} from "../../src/facets/ForcedSalePreviewFacet.sol";
 import {console} from "forge-std/console.sol";
-import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
+import {PositiveFlowsWithdrawal} from "./PositiveFlowsWithdrawal.sol";
 import {Signers} from "../lib/Signers.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibSwap} from "../../src/libraries/LibSwap.sol";
@@ -11,9 +11,6 @@ import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {OfferCancelFacet} from "../../src/facets/OfferCancelFacet.sol";
 import {VaultDepositoryFacet} from "../../src/facets/VaultDepositoryFacet.sol";
-import {VaultPayoutFacet} from "../../src/facets/VaultPayoutFacet.sol";
-import {OutflowLimitFacet} from "../../src/facets/OutflowLimitFacet.sol";
-import {LibProtectedAccount} from "../../src/libraries/LibProtectedAccount.sol";
 import {ERC20Mock} from "../../test/mocks/ERC20Mock.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
@@ -38,15 +35,15 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
  *         stage per `forge script` call, which `script/positive-flows/run-staged.sh
  *         PositiveFlowsTimed` drives. On a local Anvil the runner steps the
  *         clock; on a live rehearsal chain it waits out the cancel cooldown
- *         (five minutes) and stops before a longer wait (a queued withdrawal's,
+ *         (five seconds) and stops before a longer wait (a queued withdrawal's,
  *         and the month PF-116 waits), saying when to run it again.
  *
  *           - PF-045 / PF-046: post the offer and show its cancel is refused
  *             inside the cooldown; once the cooldown has passed, cancel it,
  *             check exactly what was locked is free in the vault, and withdraw
- *             it. The Diamond says whether the withdrawal limit makes that
- *             withdrawal wait: one that pays now reaches the wallet, one that
- *             waits is queued, refused before its time and released after it.
+ *             it ({PositiveFlowsWithdrawal}): one that pays now reaches the
+ *             wallet, one that waits is queued, refused before its time and
+ *             released after it.
  *           - PF-116: turn on the periodic-interest switch if it is off,
  *             register the settlement adapter, lower the finer-cadence
  *             threshold if needed, and post a Monthly-cadence offer; once its
@@ -71,7 +68,7 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
  *         setting is never the stage that depends on its change landing.
  *         Fixture, runner and ids: {PositiveFlowsBase}.
  */
-contract PositiveFlowsTimed is PositiveFlowsStaged {
+contract PositiveFlowsTimed is PositiveFlowsWithdrawal {
     /// @dev PF-116's principal: twice the fixture's loan, so its value sits
     ///      clearly above the lowest finer-cadence threshold governance may set.
     uint256 private constant PERIODIC_PRINCIPAL = 2 * LOAN_AMOUNT;
@@ -86,8 +83,6 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
     string private constant OFFER = "offer";
     string private constant LOAN = "loan";
     string private constant ADAPTER = "adapter";
-    /// @dev The payout a cancel's withdrawal was queued as; 0 when it paid at once.
-    string private constant PAYOUT = "payout";
     string private constant SWITCH_WAS_OFF = "switchWasOff";
     string private constant THRESHOLD_LOWERED = "thresholdLowered";
 
@@ -162,7 +157,7 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
             _keep(OFFER, id);
             return _requireCooldownHolds(lender, id, "PF-045");
         }
-        if (step == 2) return _releaseIfQueued(lenderKey, lender, usdc, LOAN_AMOUNT, "PF-045");
+        if (step == 2) return _releaseIfQueued(lenderKey, lender, usdc, "PF-045");
         uint256 offerId = _kept(OFFER);
         _requireOpenOffer(offerId, lender, "PF-045");
         VaultDepositoryFacet depo = VaultDepositoryFacet(diamond);
@@ -174,7 +169,9 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
         // holder's own withdrawal is what reaches the wallet.
         require(depo.getDepositoryHolding(lender, address(usdc), 0) - freeBefore == LOAN_AMOUNT,
             "PF-045: the cancel should free exactly the locked principal in the vault");
-        _withdrawOrQueue(lenderKey, lender, usdc, LOAN_AMOUNT, "PF-045");
+        _withdrawOrQueue(
+            lenderKey, lender, usdc, LOAN_AMOUNT, _toWallet(lender, usdc, LOAN_AMOUNT), "PF-045"
+        );
         require(OfferCancelFacet(diamond).getOffer(offerId).creator == address(0),
             "PF-045: the cancelled offer should be gone");
         console.log("Lender offer cancelled; principal freed:", LOAN_AMOUNT);
@@ -190,7 +187,7 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
             _keep(OFFER, id);
             return _requireCooldownHolds(borrower, id, "PF-046");
         }
-        if (step == 2) return _releaseIfQueued(borrowerKey, borrower, weth, COLLATERAL_AMOUNT, "PF-046");
+        if (step == 2) return _releaseIfQueued(borrowerKey, borrower, weth, "PF-046");
         uint256 offerId = _kept(OFFER);
         _requireOpenOffer(offerId, borrower, "PF-046");
         VaultDepositoryFacet depo = VaultDepositoryFacet(diamond);
@@ -202,64 +199,20 @@ contract PositiveFlowsTimed is PositiveFlowsStaged {
         // holder's own withdrawal is what reaches the wallet.
         require(depo.getDepositoryHolding(borrower, address(weth), 0) - freeBefore == COLLATERAL_AMOUNT,
             "PF-046: the cancel should free exactly the locked collateral in the vault");
-        _withdrawOrQueue(borrowerKey, borrower, weth, COLLATERAL_AMOUNT, "PF-046");
+        _withdrawOrQueue(
+            borrowerKey, borrower, weth, COLLATERAL_AMOUNT, _toWallet(borrower, weth, COLLATERAL_AMOUNT), "PF-046"
+        );
         require(OfferCancelFacet(diamond).getOffer(offerId).creator == address(0),
             "PF-046: the cancelled offer should be gone");
         console.log("Borrower offer cancelled; collateral freed:", COLLATERAL_AMOUNT);
     }
 
-    /// @dev `who` withdraws `amount` of `token` to its own wallet. The Diamond
-    ///      says first whether the withdrawal limit makes it wait (#3206): one
-    ///      that pays now must reach the wallet exactly; one that waits must
-    ///      reach nothing now, stand as one queued payout of the whole amount,
-    ///      and be refused a release before its time. The next step waits for
-    ///      that time and releases it ({_releaseIfQueued}).
-    function _withdrawOrQueue(uint256 key, address who, ERC20Mock token, uint256 amount, string memory id) internal {
-        uint8 kind = uint8(LibVaipakam.AssetType.ERC20);
-        (uint8 reason, uint256 value,) = OutflowLimitFacet(diamond).wouldWait(who, kind, address(token), amount);
-        uint256 before = token.balanceOf(who);
-        uint256 queuedBefore = VaultPayoutFacet(diamond).getPendingPayoutIds(who).length;
-        vm.startBroadcast(key);
-        VaultDepositoryFacet(diamond).withdrawFromVault(who, kind, address(token), 0, amount, who);
-        vm.stopBroadcast();
-        uint256[] memory queued = VaultPayoutFacet(diamond).getPendingPayoutIds(who);
-        if (reason == 0) {
-            require(token.balanceOf(who) - before == amount && queued.length == queuedBefore,
-                string.concat(id, ": the withdrawal should return exactly what the cancel freed"));
-            console.log("Withdrawn to the wallet:", amount);
-            return _keep(PAYOUT, 0);
-        }
-        require(token.balanceOf(who) == before && queued.length == queuedBefore + 1,
-            string.concat(id, ": a withdrawal past the limit should queue, and pay nothing yet"));
-        uint256 payoutId = queued[queued.length - 1];
-        LibVaipakam.PendingPayout memory row = VaultPayoutFacet(diamond).getPendingPayout(payoutId);
-        require(row.user == who && row.recipient == who && row.asset == address(token) && row.amount == amount
-            && row.releaseAt > block.timestamp,
-            string.concat(id, ": the queued payout should be the whole withdrawal, to the same wallet"));
-        _requireRefusedWithSelector(
-            who,
-            abi.encodeCall(VaultPayoutFacet.releasePayout, (payoutId)),
-            LibProtectedAccount.PayoutNotDue.selector,
-            string.concat(id, ": a release before its time should be refused (PayoutNotDue)")
+    /// @dev `withdrawFromVault` of `amount` of `token`, whole, to `who`'s wallet.
+    function _toWallet(address who, ERC20Mock token, uint256 amount) private pure returns (bytes memory) {
+        return abi.encodeCall(
+            VaultDepositoryFacet.withdrawFromVault,
+            (who, uint8(LibVaipakam.AssetType.ERC20), address(token), 0, amount, who, amount)
         );
-        console.log("Withdrawal queued by the limit; reason / value (1e18):", reason, value);
-        console.log("  release opens at (unix):", row.releaseAt);
-        _keep(PAYOUT, payoutId);
-        _nextStepNotBefore(row.releaseAt);
-    }
-
-    /// @dev Releases the withdrawal the last step queued, if it queued one: it
-    ///      must reach the wallet whole.
-    function _releaseIfQueued(uint256 key, address who, ERC20Mock token, uint256 amount, string memory id) internal {
-        uint256 payoutId = _kept(PAYOUT);
-        if (payoutId == 0) return console.log("The withdrawal was paid at once; nothing to release");
-        uint256 before = token.balanceOf(who);
-        vm.startBroadcast(key);
-        VaultPayoutFacet(diamond).releasePayout(payoutId);
-        vm.stopBroadcast();
-        require(token.balanceOf(who) - before == amount,
-            string.concat(id, ": the release should pay exactly the queued withdrawal"));
-        console.log("Queued withdrawal released to the wallet:", amount);
     }
 
     /// @dev The creator's cancel is refused now, and the next step waits

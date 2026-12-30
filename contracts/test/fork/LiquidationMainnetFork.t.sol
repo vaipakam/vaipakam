@@ -90,7 +90,11 @@ contract LiquidationMainnetForkTest is Test {
 
         IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
         AccessControlFacet(address(diamond)).initializeAccessControl();
+        // Opened as a test network opens, without the launch gate.
+        uint256 chain = vm.getChainId();
+        vm.chainId(11155111);
         AdminFacet(address(diamond)).unpause();
+        vm.chainId(chain);
     }
 
     /// @dev #3272 part 2 — the Diamond prices through a price guard. A fork of

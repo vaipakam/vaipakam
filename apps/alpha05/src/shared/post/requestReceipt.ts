@@ -5,16 +5,18 @@
  * request binds, and every consequence. The lender's offer has its own
  * receipt (lenderPostReceipt); `postReceipt` picks by side.
  */
+import { openingRiseLines } from '../fees/waitingRises';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { Posture } from '../capability/types';
 import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/types';
-import { assetName, exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
+import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatScaled, formatSpan, formatUtc } from '../ui/format';
 import { lifRateText } from '../offers/initiationFee';
 import { allInRow } from '../offers/allInRow';
 import { pageHandoff } from '../../routes/pageMap';
 import { isRanged, postFigures, ZERO, type ParsedPost } from './postModel';
 import { lockedName, ltvText, needsApproval, promptCount, type LtvRead, type PostReview, type StartGate } from './postReview';
+import { nftConsequences, nftRowText } from '../nft/nftStake';
 import { tariffConsequences, tariffRows } from './tariffReview';
 import { guardConsequences, guardRows } from './guardPost';
 import { scheduleConsequences, scheduleRows } from './scheduleReview';
@@ -69,7 +71,6 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
   const illiquid = r.lendingClass === 'illiquid' || r.collateralClass === 'illiquid';
   const h = r.holding;
   const tokenName = lockedName(h, pair.collateral, meta, format);
-  const collection = assetName(pair.collateral, meta);
   const lent = (v: bigint, exact: boolean) => (exact ? exactTokenAmount(v, pair.lending, meta, format) : tokenAmount(v, pair.lending, meta, format));
 
   // #4531 — a request can open at more than one size: the picture shows the
@@ -167,17 +168,14 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     ...openingRows(opening, copy, sizes.length > 1 ? 'highest' : 'stated'),
     ...(advanced ? startRows(r.risk.start, copy) : []),
     {
-      label: text('accept.rowApproval'),
+      label: text(h.kind === 'nft' ? 'nftSend.rowLabel' : 'accept.rowApproval'),
       value: {
         kind: 'text',
-        text: !needsApproval(r)
-          ? h.kind === 'erc1155'
-            ? format('request.approvalOperatorEnough', { collection })
-            : text(h.kind === 'erc721' ? 'request.approvalTokenEnough' : 'accept.approvalEnough')
-          : h.kind === 'erc721'
-            ? format('request.approvalToken', { token: tokenName })
-            : h.kind === 'erc1155'
-              ? format('request.approvalOperator', { collection })
+        text:
+          h.kind === 'nft'
+            ? nftRowText(h.stake, copy)
+            : !needsApproval(r)
+              ? text('accept.approvalEnough')
               : format(h.approvalSteps === 2 ? 'request.approvalZeroFirst' : 'request.approvalNeeded', {
                   amount: exactTokenAmount(parsed.collateral, pair.collateral, meta, format),
                 }),
@@ -192,6 +190,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
   const manage = pageHandoff('/offers');
   const consequences: ReceiptText[] = [
     text('request.loseLocked'),
+    ...(h.kind === 'nft' ? nftConsequences(h.stake, copy) : []),
     ...(manage.kind === 'here' ? [] : [text(manage.kind === 'currentApp' ? 'request.manageElsewhere' : 'request.manageNowhere')]),
     text(r.draft.expiresAt === 0n ? 'request.loseOpen' : 'request.loseLapse'),
     text('request.loseTaken'),
@@ -207,6 +206,7 @@ export function requestReceipt(r: PostReview, meta: TokenMetaMap | null, copy: P
     ...(h.kind === 'erc20' ? [text('request.classAtOpening')] : []),
     text(parsed.fullTerm ? (parsed.allowsPartialRepay ? 'accept.loseFullTermPartial' : 'accept.loseFullTerm') : 'accept.loseProRata'),
     text('accept.losePause'),
+    ...openingRiseLines(r.rises, parsed.durationDays, r.draft.expiresAt, copy),
     text('request.loseBinding'),
   ];
 

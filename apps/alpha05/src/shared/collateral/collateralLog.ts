@@ -18,7 +18,7 @@ type Hex = `0x${string}`;
 const ADD = AddCollateralFacetABI as Abi;
 const WITHDRAW = PartialWithdrawalFacetABI as Abi;
 
-type Args = Record<string, bigint | number | string | undefined>;
+type Args = Record<string, bigint | number | string | boolean | undefined>;
 
 function eventsOf(logs: readonly Log[], diamond: Hex, loanId: bigint, eventName: string, abi: Abi = ADD): Args[] {
   const own = logs.filter((l) => l.address.toLowerCase() === diamond.toLowerCase());
@@ -28,15 +28,17 @@ function eventsOf(logs: readonly Log[], diamond: Hex, loanId: bigint, eventName:
 
 export interface Added {
   newCollateralAmount: bigint;
-  /** 1e18-scaled. The protocol records this and `newLtv` both as 0 when it
-   *  could not read either ({@link figuresKnown}). */
+  /** 1e18-scaled. */
   newHf: bigint;
   newLtv: bigint;
 }
 
-/** Whether the log's figures are readings: both 0 means the protocol could
- *  not read them, and neither is then stated as a figure. */
-export const figuresKnown = (a: Pick<Added, 'newHf' | 'newLtv'>): boolean => a.newHf !== 0n || a.newLtv !== 0n;
+/** A top-up's figures, with the log's own word on whether they were read:
+ *  false means neither was, and neither is then stated; a zero with true is a
+ *  reading. */
+export interface ToppedUp extends Added {
+  figuresRead: boolean;
+}
 
 function figures(last: Args | undefined): Added | null {
   if (!last || last.newCollateralAmount === undefined) return null;
@@ -45,8 +47,10 @@ function figures(last: Args | undefined): Added | null {
 
 /** The top-up this transaction made to the loan, or null when it recorded
  *  none. */
-export function collateralAdded(logs: readonly Log[], diamond: Hex, loanId: bigint): Added | null {
-  return figures(eventsOf(logs, diamond, loanId, 'CollateralAdded').at(-1));
+export function collateralAdded(logs: readonly Log[], diamond: Hex, loanId: bigint): ToppedUp | null {
+  const last = eventsOf(logs, diamond, loanId, 'CollateralAdded').at(-1);
+  const f = figures(last);
+  return f && { ...f, figuresRead: last?.figuresRead === true };
 }
 
 /** The withdrawal this transaction made from the loan's collateral, or null

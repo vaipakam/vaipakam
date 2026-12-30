@@ -10,6 +10,7 @@ const rates = {
   periodStart: 1,
   periodEnd: 2,
   slotMinimumBps: 500,
+  slotMinimumLinked: false,
   minLoans: 5,
   minBorrowers: 3,
   comparison: { enough: true, loanCount: 7, borrowerCount: 4, lowestBps: 400, highestBps: 900, halfAmountBps: '600' },
@@ -35,6 +36,7 @@ describe('slot history', () => {
   });
   it('states a slot the index has not filed, and refuses another slot or a missing basis', async () => {
     expect(await readSlotHistory(client(null, 404, 'slot-not-indexed'), ref)).toEqual({ kind: 'not-indexed' });
+    expect(await readSlotHistory(client(null, 400, 'basket-slot-not-covered'), ref)).toEqual({ kind: 'basket' });
     // An index without the route answers a 404 naming nothing: a failure, never "not indexed".
     await expect(readSlotHistory(client(null, 404), ref)).rejects.toThrow(IndexerUnavailable);
     await expect(readSlotHistory(client({ ...answer, slot: 3 }), ref)).rejects.toThrow('different Auto-lend');
@@ -45,6 +47,7 @@ describe('slot history', () => {
     expect(parseLentShare({ available: true, periodStart: 1, periodEnd: 2, daysOfRecord: 30, shareBps: null })).toMatchObject({ shareBps: null });
     expect(() => parseLentShare({ available: true, periodStart: 1, periodEnd: 2, daysOfRecord: 30, shareBps: 10_001 })).toThrow();
     expect(() => parseLentShare({ available: false, periodStart: 1, periodEnd: 2, daysOfRecord: 30, reason: 'other' })).toThrow();
+    expect(() => parseSlotRates({ ...rates, slotMinimumLinked: undefined })).toThrow('market link');
     expect(() => parseSlotRates({ ...rates, comparison: { ...rates.comparison, lowestBps: 1000 } })).toThrow('out of order');
     expect(parseSlotRates({ ...rates, comparison: { enough: false } }).comparison).toEqual({ enough: false });
   });

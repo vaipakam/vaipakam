@@ -1,24 +1,18 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
-import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {AggregatorV3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV3Interface.sol";
-import {AggregatorV2V3Interface} from "@chainlink/contracts/src/v0.8/shared/interfaces/AggregatorV2V3Interface.sol";
-import {FeedRegistryInterface} from "@vaipakam-vendor/chainlink/FeedRegistryInterface.sol";
-import {IFeedRegistryPairBase} from "../interfaces/IFeedRegistryPairBase.sol";
-import {ITellor} from "../interfaces/ITellor.sol";
-import {IApi3ServerV1} from "../interfaces/IApi3ServerV1.sol";
-import {IDIAOracleV2} from "../interfaces/IDIAOracleV2.sol";
-import {IPyth} from "../interfaces/IPyth.sol";
 import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
-import {IVersionedFeedRegistry} from "../interfaces/IVersionedFeedRegistry.sol";
-import {IRateReader} from "../interfaces/IRateReader.sol";
-import {TestnetChains} from "../compliance/TestnetChains.sol";
+import {IPriceSilence} from "../interfaces/IPriceSilence.sol";
+import {IPastFeeds} from "../interfaces/IPastFeeds.sol";
 import {PriceGuardState} from "./PriceGuardState.sol";
 import {PriceGuardReader} from "./PriceGuardReader.sol";
-import {LibSafeRead} from "./LibSafeRead.sol";
+import {PriceGuardRules} from "./PriceGuardRules.sol";
+import {PriceGuardPart} from "./PriceGuardPart.sol";
+import {OwnerEpoch} from "../governance/OwnerEpoch.sol";
+import {LibChangeLapse} from "../libraries/LibChangeLapse.sol";
+import {SequencerOutageRecord} from "./SequencerOutageRecord.sol";
 
 /**
  * @title  PriceGuard
@@ -56,6 +50,8 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  *           executable by anyone no sooner than the delay later, with one
  *           change pending per entry. Its waiting time is fixed when it is
  *           proposed. The owner or the guardian may cancel a pending change.
+ *           It ends when the guard's owner changes: the new owner starts
+ *           with nothing of the old one's waiting ({OwnerEpoch}).
  *         - The delay is 7 to 14 days on a production chain, never shorter
  *           than the vault code delay (owner decision 2026-11-10): a price
  *           change can move value out of every vault, so it is visible at
@@ -67,8 +63,9 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  *           longer approves a price, but it still refuses one it contradicts,
  *           so muting can only refuse more prices, never accept one the
  *           quorum refused. Removing a source's refusals too loosens the
- *           quorum, so it waits {SECONDARY_REMOVAL_DELAY} after it is
- *           proposed, visibly, and the owner or the guardian may cancel it.
+ *           quorum, so only the owner proposes it; it waits
+ *           {SECONDARY_REMOVAL_DELAY} after that, visibly, and the owner or
+ *           the guardian may cancel it.
  *           Re-enabling a muted or removed source waits the delay.
  *         - Every price setting is VERSIONED (#3437,
  *           `LoanSettingsSnapshotDesign.md`). Each executed change to one
@@ -90,24 +87,34 @@ import {LibSafeRead} from "./LibSafeRead.sol";
  *           bound marks the price distrusted until the new level is
  *           confirmed under a fixed rule, and an optional market feed may
  *           only lower the result. Such a token is collateral only.
- *         - Its pricing path runs in a separate immutable contract, the
- *           {PriceGuardReader} named at construction (#3437; the split keeps
- *           both under the contract size limit). Every price read runs the
- *           reader's code over this guard's storage inside a static call, so
- *           a read can never write. The reader must carry this guard's
- *           numeraire identity, and the two share one storage layout
- *           ({PriceGuardState}).
+ *         - Two of its parts run in separate immutable contracts named at
+ *           construction (#3437; the split keeps all three under the contract
+ *           size limit): its pricing path in the {PriceGuardReader}, and its
+ *           rules, what a setting may be and when a source is silent, in the
+ *           {PriceGuardRules}. Both run over this guard's storage inside a
+ *           static call: they answer or decide, and only this contract
+ *           writes. Both must carry this guard's numeraire identity, and all
+ *           share one storage layout ({PriceGuardState}).
+ *         - It keeps the one record that a source of an asset's price has
+ *           stopped answering (#3640, {IPriceSilence}). Anyone may make it,
+ *           look again or confirm it; nobody's word ends a source.
  *         - Every write emits an event naming exactly what it changed.
  */
-contract PriceGuard is PriceGuardState, Ownable2Step {
+contract PriceGuard is PriceGuardState, IPriceGuard, IPriceSilence, IPastFeeds, OwnerEpoch {
     using EnumerableSet for EnumerableSet.Bytes32Set;
 
     /// @notice The contract whose code answers every price read (#3437).
     address public immutable READER;
+    /// @notice The contract whose code judges every change to a setting.
+    address public immutable RULES;
+    /// @notice The platform's own sequencer outage record (#4455): the one the
+    ///         reader's outage clock pins. It keeps every outage and every
+    ///         episode in which the sequencer's state could not be read.
+    SequencerOutageRecord public immutable SEQUENCER_RECORD;
 
-    /// @notice The reader is not a {PriceGuardReader} built for this guard's
+    /// @notice `part` is not a {PriceGuardPart} built for this guard's
     ///         identity.
-    error ReaderMismatch(address reader);
+    error PartMismatch(address part);
     /// @notice {readThroughReader} is the guard's own entry.
     error NotSelf();
 
@@ -123,17 +130,22 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///                  unset. Rate bindings, levers and the floor are refused
     ///                  here: they come later, through the delay.
     /// @param reader_   The {PriceGuardReader} built for this identity.
+    /// @param rules_   The {PriceGuardRules} built for this identity.
     constructor(
         address owner_,
         address guardian_,
         Identity memory id,
         uint64 delay_,
         Change[] memory initial,
-        address reader_
+        address reader_,
+        address rules_
     ) PriceGuardState(id) Ownable(owner_) {
         if (guardian_ == address(0)) revert ZeroAddress();
-        _requireReader(reader_);
+        _requirePart(reader_);
+        _requirePart(rules_);
         READER = reader_;
+        RULES = rules_;
+        SEQUENCER_RECORD = PriceGuardReader(reader_).CLOCK().RECORD();
         _checkDelay(delay_);
         delay = delay_;
         guardian = guardian_;
@@ -157,16 +169,16 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         }
     }
 
-
-    /// @dev The reader must carry exactly this guard's identity: a reader
-    ///      built for another numeraire would price in it.
-    function _requireReader(address reader_) private view {
-        if (reader_.code.length == 0) revert ReaderMismatch(reader_);
-        (Identity memory r, bool testnet) = PriceGuardReader(reader_).identity();
+    /// @dev A part must carry exactly this guard's identity: a reader built
+    ///      for another numeraire would price in it, and checks built for one
+    ///      would judge this guard's settings by it.
+    function _requirePart(address part) private view {
+        if (part.code.length == 0) revert PartMismatch(part);
+        (Identity memory p, bool testnet) = PriceGuardPart(part).identity();
         if (
-            r.numeraireDenominator != NUMERAIRE_DENOMINATOR || r.numeraireSymbol != NUMERAIRE_SYMBOL
-                || r.padDenominator != PAD_DENOMINATOR || r.ethDenominator != ETH_DENOMINATOR || testnet != TESTNET
-        ) revert ReaderMismatch(reader_);
+            p.numeraireDenominator != NUMERAIRE_DENOMINATOR || p.numeraireSymbol != NUMERAIRE_SYMBOL
+                || p.padDenominator != PAD_DENOMINATOR || p.ethDenominator != ETH_DENOMINATOR || testnet != TESTNET
+        ) revert PartMismatch(part);
     }
 
     // ─── Price reads, answered by the reader ─────────────────────────────
@@ -239,34 +251,11 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     }
 
     /// @inheritdoc IPriceGuard
-    /// @dev The read is the guard's one sequencer read ({_round}), whose
-    ///      gas check refuses a starved caller before anything is read, so a
-    ///      failure is only ever recorded for a feed that refused its full
-    ///      bound. A down answer is reported and recorded nowhere: the feed's
-    ///      own round times carry that outage.
+    /// @dev The outage record reads the state and keeps the episode; it takes
+    ///      this call from its own guard alone, so the answer stamp moves with
+    ///      every write it makes.
     function recordSequencerState() external writesGuard returns (uint8 finding) {
-        address feed = sequencerFeed();
-        if (feed == address(0)) return uint8(SequencerFinding.NoFeed);
-        (bool ok, LibSafeRead.Round memory r) = _round(feed);
-        SequencerEpisode memory e = sequencerEpisode;
-        bool open = e.feed == feed && e.failedAt != 0 && e.recoveredAt == 0;
-        if (!ok) {
-            if (!open) {
-                e = SequencerEpisode({feed: feed, failedAt: uint64(block.timestamp), recoveredAt: 0});
-                sequencerEpisode = e;
-            }
-            emit SequencerFault(feed, SequencerFinding.Unreadable, e.failedAt);
-            return uint8(SequencerFinding.Unreadable);
-        }
-        if (open) {
-            sequencerEpisode.recoveredAt = uint64(block.timestamp);
-            emit SequencerReadRecovered(feed, e.failedAt, block.timestamp);
-        }
-        if (r.answer != 0 || r.startedAt == 0 || r.startedAt > block.timestamp) {
-            emit SequencerFault(feed, SequencerFinding.Down, r.startedAt);
-            return uint8(SequencerFinding.Down);
-        }
-        return uint8(SequencerFinding.Up);
+        return SEQUENCER_RECORD.noteState(sequencerFeed(), sequencerUnknownCap);
     }
 
     /// @inheritdoc IPriceGuard
@@ -347,21 +336,86 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         and it does so only inside a static call ({_forward}), so the
     ///         reader's code can never write here.
     function readThroughReader(bytes calldata data) external {
+        _run(READER, data);
+    }
+
+    /// @notice {readThroughReader} for the rules' code.
+    function readThroughRules(bytes calldata data) external {
+        _run(RULES, data);
+    }
+
+    function _run(address code, bytes calldata data) private {
         if (msg.sender != address(this)) revert NotSelf();
-        (bool ok, bytes memory ret) = READER.delegatecall(data);
+        (bool ok, bytes memory ret) = code.delegatecall(data);
+        if (!ok) _revertWith(ret);
         assembly ("memory-safe") {
-            if iszero(ok) { revert(add(ret, 32), mload(ret)) }
             return(add(ret, 32), mload(ret))
         }
     }
 
-    /// @dev One cross-check note: the reader decides what to record and how
+    // ─── Silent price sources (#3640) ────────────────────────────────────
+
+    /// @inheritdoc IPriceSilence
+    function silenceRecord(address, uint64, uint64) external view returns (SilenceRecord memory) {
+        bytes memory ret = _readRules(msg.data);
+        assembly ("memory-safe") {
+            return(add(ret, 32), mload(ret))
+        }
+    }
+
+    /// @inheritdoc IPriceSilence
+    function noteSilence(address asset, uint64 guardEpoch, uint64 registryEpoch) external {
+        _writeSilence(
+            asset, abi.encodeCall(PriceGuardRules.silenceNotes, (asset, guardEpoch, registryEpoch, _sentStraight()))
+        );
+    }
+
+    /// @inheritdoc IPriceSilence
+    function confirmSilence(address asset, uint64 guardEpoch, uint64 registryEpoch) external {
+        _writeSilence(
+            asset, abi.encodeCall(PriceGuardRules.silenceConfirm, (asset, guardEpoch, registryEpoch, _sentStraight()))
+        );
+    }
+
+    /// @dev Whether this call is a transaction sent straight here by a plain
+    ///      account: nothing else can be open around it. An account that
+    ///      carries code (EIP-7702 included) could call from inside a step.
+    function _sentStraight() private view returns (bool) {
+        // Not an authorization: anyone may note a silence.
+        // slither-disable-next-line tx-origin
+        return msg.sender == tx.origin && msg.sender.code.length == 0;
+    }
+
+    /// @dev Keep what the rules decided and emit each event they encoded, one
+    ///      of the guard's own declared events, with the asset and the source
+    ///      as its topics.
+    function _writeSilence(address asset, bytes memory question) private {
+        SilenceNote[] memory notes = abi.decode(_readRules(question), (SilenceNote[]));
+        for (uint256 i; i < notes.length; ++i) {
+            SilenceNote memory note = notes[i];
+            _silence[note.key] = note.next;
+            bytes32 topic0 = note.topic0;
+            address source = note.source;
+            bytes memory data = note.data;
+            assembly ("memory-safe") {
+                log3(add(data, 32), mload(data), topic0, asset, source)
+            }
+        }
+    }
+
+    /// @dev One cross-check note: the reader decides what to record, for which
+    ///      asset (the one whose own sources confirm `asset`'s price) and how
     ///      to announce it ({PriceGuardReader.crossCheckNote}); this writes it
     ///      and emits the event the reader encoded, one of the guard's own
-    ///      declared events, with `asset` as its first topic.
+    ///      declared events, with that asset as its first topic.
     function _noteCrossCheck(address asset, bool wait) private {
-        (uint64 at, bytes32 topic0, bytes32 topic2, bytes memory data) = abi.decode(
-            _read(abi.encodeCall(PriceGuardReader.crossCheckNote, (asset, wait))), (uint64, bytes32, bytes32, bytes)
+        uint64 at;
+        bytes32 topic0;
+        bytes32 topic2;
+        bytes memory data;
+        (asset, at, topic0, topic2, data) = abi.decode(
+            _read(abi.encodeCall(PriceGuardReader.crossCheckNote, (asset, wait))),
+            (address, uint64, bytes32, bytes32, bytes)
         );
         if (wait) crossCheckWaitAt[asset] = at;
         else crossCheckDivergentSince[asset] = at;
@@ -373,25 +427,46 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         }
     }
 
-    /// @dev The reader's answer to `data`, read the way {_forward} reads,
-    ///      for the guard's own use; a refusal is passed on as it is.
-    function _read(bytes memory data) private view returns (bytes memory ret) {
+    /// @dev The reader's answer to `data`, inside a static call, so its code
+    ///      can never write here; a refusal is passed on as it is.
+    function _read(bytes memory data) private view returns (bytes memory) {
+        return _static(abi.encodeCall(this.readThroughReader, (data)));
+    }
+
+    /// @dev {_read} for the rules' code.
+    function _readRules(bytes memory data) private view returns (bytes memory) {
+        return _static(abi.encodeCall(this.readThroughRules, (data)));
+    }
+
+    function _static(bytes memory call) private view returns (bytes memory ret) {
         bool ok;
-        (ok, ret) = address(this).staticcall(abi.encodeCall(this.readThroughReader, (data)));
-        if (!ok) {
-            assembly ("memory-safe") {
-                revert(add(ret, 32), mload(ret))
-            }
+        (ok, ret) = address(this).staticcall(call);
+        if (!ok) _revertWith(ret);
+    }
+
+    /// @dev Revert with exactly `ret`.
+    function _revertWith(bytes memory ret) private pure {
+        assembly ("memory-safe") {
+            revert(add(ret, 32), mload(ret))
         }
     }
 
     /// @dev Answer the current call from the reader, returning or reverting
-    ///      with exactly what it did. Reads `ret`, a bytes array this
-    ///      function holds, only within its length.
+    ///      with exactly what it did.
     function _forward() private view {
-        (bool ok, bytes memory ret) = address(this).staticcall(abi.encodeCall(this.readThroughReader, (msg.data)));
+        _answer(_read(msg.data));
+    }
+
+    /// @dev {_forward} for the reads of the settings themselves, whose code
+    ///      stands with the rules.
+    function _forwardToRules() private view {
+        _answer(_readRules(msg.data));
+    }
+
+    /// @dev Return exactly `ret`. Reads `ret`, a bytes array this function
+    ///      holds, only within its length.
+    function _answer(bytes memory ret) private pure {
         assembly ("memory-safe") {
-            if iszero(ok) { revert(add(ret, 32), mload(ret)) }
             return(add(ret, 32), mload(ret))
         }
     }
@@ -405,7 +480,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     /// @notice The value a price setting had at guard epoch `at` (#3437).
     function configAt(Kind, bytes32, uint64) external view returns (bytes32) {
-        _forward();
+        _forwardToRules();
     }
 
     // Named reads of the live settings, for consoles and scripts that read
@@ -472,23 +547,39 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     /// @notice Every stable-peg reference symbol with a live feed, in no
     ///         particular order.
     function stableRefSymbols() external view returns (bytes32[] memory) {
-        _forward();
+        _forwardToRules();
+    }
+
+    /// @inheritdoc IPastFeeds
+    function pastFeeds(address) external view returns (PastFeed memory, PastFeed memory) {
+        _forwardToRules();
     }
 
     /// @notice A rate binding registered by {proposeRateBinding}.
     function rateBindingOf(bytes32) external view returns (RateBinding memory) {
-        _forward();
+        _forwardToRules();
     }
 
     /// @notice What the guard has measured of `token`'s rate under binding
     ///         `hash` (#3683).
     function rateStateOf(address, bytes32) external view returns (RateState memory) {
-        _forward();
+        _forwardToRules();
     }
 
-    /// @notice The pending change to (`kind`, `subject`); `executableAt` 0 = none.
-    function pendingChange(Kind, bytes32) external view returns (bytes32 value, uint256 executableAt) {
-        _forward();
+    /// @notice The pending change to (`kind`, `subject`); `executableAt` 0 = none,
+    ///         or one that lapsed or that an earlier owner proposed.
+    function pendingChange(Kind kind, bytes32 subject) external view returns (bytes32 value, uint256 executableAt) {
+        Pending storage p = _pending[_id(kind, subject)];
+        if (_isWaiting(p.executableAt, p.askedIn)) return (p.value, p.executableAt);
+    }
+
+    /// @notice The last moment the change asked for at (`kind`, `subject`) can
+    ///         be applied: fixed when it is asked for, whatever becomes of the
+    ///         delay, and still answered once it has passed. 0 = none, or one
+    ///         an earlier owner asked for.
+    function lapsesAt(Kind kind, bytes32 subject) external view returns (uint256) {
+        Pending storage p = _pending[_id(kind, subject)];
+        return _ofThisOwner(p.askedIn) ? LibChangeLapse.lapsesAt(p.executableAt) : 0;
     }
 
     /// @notice Propose a change, executable by anyone once `delay` has passed.
@@ -524,7 +615,8 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         }
     }
 
-    /// @notice Apply a pending change whose delay has passed. Anyone may call.
+    /// @notice Apply a pending change whose delay has passed, within
+    ///         {LibChangeLapse.LIFETIME} of that moment. Anyone may call.
     ///         A change to a price setting raises the {epoch}. A floor change
     ///         that comes due after the current version moved on lapses: it
     ///         is dropped unapplied, and says so.
@@ -532,9 +624,11 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         Pending storage p = _pending[_id(kind, subject)];
         uint64 at = p.executableAt;
         if (at == 0) revert NothingPending(kind, subject);
+        _requireThisOwner(p.askedIn);
         if (block.timestamp < at) revert NotReady(kind, subject, at);
+        LibChangeLapse.requireOpen(at);
         bytes32 value = p.value;
-        delete _pending[_id(kind, subject)];
+        _endPending(_id(kind, subject));
         if (kind == Kind.Delay) {
             uint64 d = uint64(uint256(value));
             emit DelaySet(delay, d);
@@ -547,6 +641,10 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
                 e = ++epoch;
                 emit EpochAdvanced(e);
             }
+            // The outgoing feed's rounds are taken in first, so an outage or a
+            // recovery it knows of outlives the change (#4455). Refused while
+            // some are left; {SequencerOutageRecord.record} takes them in.
+            if (kind == Kind.SequencerFeed) SEQUENCER_RECORD.recordOutgoingFeed();
             _apply(kind, subject, value, e);
         }
     }
@@ -554,10 +652,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     /// @notice Cancel a pending change. The owner or the guardian; a cancel
     ///         only ever refuses a change.
     function cancelChange(Kind kind, bytes32 subject) external onlyOwnerOrGuardian writesGuard {
-        bytes32 key = _id(kind, subject);
-        if (_pending[key].executableAt == 0) revert NothingPending(kind, subject);
-        delete _pending[key];
-        emit ChangeCancelled(kind, subject, msg.sender);
+        if (!_cancelPending(kind, subject)) revert NothingPending(kind, subject);
     }
 
     /// @notice Mute a secondary source at once (#3537): its agreement stops
@@ -568,10 +663,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         this stop cannot undo it; the way back is a new proposal that
     ///         waits the full delay. Muting a removed source changes nothing.
     function muteSecondary(Source source) external onlyOwnerOrGuardian writesGuard {
-        _cancelPending(Kind.SecondaryEnabled, bytes32(uint256(uint8(source))));
-        if (secondaryState[source] != SecondaryState.Counted) return;
-        secondaryState[source] = SecondaryState.Muted;
-        emit SecondaryMuted(source, msg.sender);
+        _muteSecondary(source);
     }
 
     /// @notice Propose removing a secondary source from the quorum (#3537).
@@ -579,35 +671,49 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///         when the removal executes, {SECONDARY_REMOVAL_DELAY} later.
     ///         This is the lever for a source that is broken rather than
     ///         wrong in the price's favour: while it waits, an asset that
-    ///         source contradicts stays refused.
-    function proposeSecondaryRemoval(Source source) external onlyOwnerOrGuardian writesGuard {
+    ///         source contradicts stays refused. Owner only: a removal
+    ///         loosens the quorum, and the guardian's powers only stop. A
+    ///         guardian that finds a source broken mutes it at once and the
+    ///         owner proposes the removal.
+    function proposeSecondaryRemoval(Source source) external onlyOwner writesGuard {
         if (secondaryState[source] == SecondaryState.Removed) revert SecondaryAlreadyRemoved(source);
-        uint64 pendingAt = secondaryRemovalAt[source];
+        uint64 pendingAt = secondaryRemovalAt(source);
         if (pendingAt != 0) revert SecondaryRemovalPending(source, pendingAt);
-        _cancelPending(Kind.SecondaryEnabled, bytes32(uint256(uint8(source))));
-        if (secondaryState[source] == SecondaryState.Counted) {
-            secondaryState[source] = SecondaryState.Muted;
-            emit SecondaryMuted(source, msg.sender);
-        }
+        _endRemoval(source);
+        _muteSecondary(source);
         uint64 at = uint64(block.timestamp) + SECONDARY_REMOVAL_DELAY;
-        secondaryRemovalAt[source] = at;
+        _secondaryRemoval[source] = PendingRemoval({executableAt: at, askedIn: _openWait()});
         emit SecondaryRemovalProposed(source, msg.sender, at);
+    }
+
+    /// @notice When a proposed removal of the source may execute; 0 = none, or
+    ///         one that lapsed or that an earlier owner proposed.
+    function secondaryRemovalAt(Source source) public view returns (uint64) {
+        PendingRemoval storage p = _secondaryRemoval[source];
+        return _isWaiting(p.executableAt, p.askedIn) ? p.executableAt : 0;
+    }
+
+    /// @notice The last moment a proposed removal of the source can be
+    ///         executed, answered as {lapsesAt} answers for a change.
+    function secondaryRemovalLapsesAt(Source source) external view returns (uint256) {
+        PendingRemoval storage p = _secondaryRemoval[source];
+        return _ofThisOwner(p.askedIn) ? LibChangeLapse.lapsesAt(p.executableAt) : 0;
     }
 
     /// @notice Cancel a proposed removal. The owner or the guardian; a cancel
     ///         keeps the source's refusals and leaves it muted.
     function cancelSecondaryRemoval(Source source) external onlyOwnerOrGuardian writesGuard {
-        if (secondaryRemovalAt[source] == 0) revert NoSecondaryRemovalPending(source);
-        delete secondaryRemovalAt[source];
-        emit SecondaryRemovalCancelled(source, msg.sender);
+        if (!_cancelRemoval(source)) revert NoSecondaryRemovalPending(source);
     }
 
     /// @notice Execute a proposed removal once it has waited. Anyone may call.
     function executeSecondaryRemoval(Source source) external writesGuard {
-        uint64 at = secondaryRemovalAt[source];
+        uint64 at = _secondaryRemoval[source].executableAt;
         if (at == 0) revert NoSecondaryRemovalPending(source);
+        _requireThisOwner(_secondaryRemoval[source].askedIn);
         if (block.timestamp < at) revert SecondaryRemovalNotReady(source, at);
-        delete secondaryRemovalAt[source];
+        LibChangeLapse.requireOpen(at);
+        _endRemoval(source);
         secondaryState[source] = SecondaryState.Removed;
         emit SecondaryRemoved(source);
     }
@@ -695,11 +801,13 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         emit RateConfirmed(token, hash, level, msg.sender);
     }
 
-    /// @notice Raise the delay at once: a longer wait only tightens. Changes
-    ///         already pending keep their waiting time.
+    /// @notice Raise the delay at once: a longer wait only tightens. It ends a
+    ///         pending lower delay; other changes already pending keep their
+    ///         waiting time.
     function raiseDelay(uint64 newDelay) external onlyOwner writesGuard {
         if (newDelay <= delay) revert DelayOutOfRange(newDelay, uint256(delay) + 1, MAX_DELAY);
         _checkDelay(newDelay);
+        _cancelPending(Kind.Delay, bytes32(0));
         emit DelaySet(delay, newDelay);
         delay = newDelay;
     }
@@ -733,7 +841,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
 
     function _propose(Kind kind, bytes32 subject, bytes32 value) private {
         Pending storage p = _pending[_id(kind, subject)];
-        if (p.executableAt != 0) revert ChangePending(kind, subject);
+        if (_isWaiting(p.executableAt, p.askedIn)) revert ChangePending(kind, subject);
         if (kind == Kind.Delay) {
             uint256 d = uint256(value);
             // One delay, so one pending lowering; a raise is instant.
@@ -747,18 +855,41 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         // the delay (PRM-039).
         uint64 at = uint64(block.timestamp)
             + (kind == Kind.CrossCheckFeed && value == bytes32(0) ? SECONDARY_REMOVAL_DELAY : delay);
+        _endPending(_id(kind, subject));
         p.value = value;
         p.executableAt = at;
+        p.askedIn = _openWait();
         emit ChangeProposed(kind, subject, value, at);
     }
 
-    /// @dev Drop a pending change, even one already due.
-    function _cancelPending(Kind kind, bytes32 subject) private {
-        bytes32 key = _id(kind, subject);
-        if (_pending[key].executableAt != 0) {
-            delete _pending[key];
-            emit ChangeCancelled(kind, subject, msg.sender);
-        }
+    /// @dev Whether a proposal still waits: neither lapsed nor an earlier
+    ///      owner's. The one question every read of a waiting change asks.
+    function _isWaiting(uint64 executableAt, uint64 askedIn) private view returns (bool) {
+        return LibChangeLapse.waiting(executableAt) && _ofThisOwner(askedIn);
+    }
+
+    /// @dev Drop a pending change, even one already due. Whether the owner in
+    ///      force had one.
+    function _cancelPending(Kind kind, bytes32 subject) private returns (bool found) {
+        found = _endPending(_id(kind, subject));
+        if (found) emit ChangeCancelled(kind, subject, msg.sender);
+    }
+
+    /// @dev Clear a row, whatever became of its change. Whether it was one of
+    ///      the owner in force, whose count ({waitingChanges}) it leaves.
+    function _endPending(bytes32 key) private returns (bool counted) {
+        Pending storage p = _pending[key];
+        counted = p.executableAt != 0 && _ofThisOwner(p.askedIn);
+        if (counted) _closeWait();
+        delete _pending[key];
+    }
+
+    /// @dev As {_endPending}, for a source's proposed removal.
+    function _endRemoval(Source source) private returns (bool counted) {
+        PendingRemoval storage p = _secondaryRemoval[source];
+        counted = p.executableAt != 0 && _ofThisOwner(p.askedIn);
+        if (counted) _closeWait();
+        delete _secondaryRemoval[source];
     }
 
     /// @dev Whether executing a change of `kind` changes what a price read
@@ -772,207 +903,19 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
         if (d < min || d > MAX_DELAY) revert DelayOutOfRange(d, min, MAX_DELAY);
     }
 
-    /// @dev The one validation of a change, run at proposal and at execution
-    ///      (a contract may lose its code in between only by self-destruct,
-    ///      which no longer clears code; the second run guards a stale proposal).
-    function _validate(Kind kind, bytes32 subject, bytes32 value) private view {
-        uint256 v = uint256(value);
-        if (kind == Kind.Delay) revert InvalidChange(kind, subject, value);
-        bool keyed = kind == Kind.SecondarySource || kind == Kind.FeedMaxStaleness || kind == Kind.FeedMinAnswer
-            || kind == Kind.StableRef || kind == Kind.AssetDirectFeed || kind == Kind.SecondaryEnabled
-            || kind == Kind.RateBinding || kind == Kind.RateSourceEnabled || kind == Kind.CrossCheckFeed
-            || kind == Kind.CrossCheckEnabled;
-        if (!keyed && subject != bytes32(0)) revert InvalidChange(kind, subject, value);
-
-        if (kind == Kind.PythFeedId) return;
-        if (kind == Kind.FeedMinAnswer) {
-            _requireAddress(kind, subject, value, subject, false);
+    /// @dev The one validation of a change ({PriceGuardRules.validate}), run
+    ///      at proposal and at execution. A deployed guard runs it inside a
+    ///      static call. While the guard is being built it has no code to
+    ///      call, so the rules' code, which can neither write nor call out
+    ///      with a write (`PriceGuardReaderOpcodeTest`), runs directly.
+    function _validate(Kind kind, bytes32 subject, bytes32 value) private {
+        bytes memory data = abi.encodeCall(PriceGuardRules.validate, (kind, subject, value));
+        if (address(this).code.length != 0) {
+            _readRules(data);
             return;
         }
-        if (kind == Kind.PythMaxStaleness) return _range(kind, subject, value, PYTH_MAX_STALENESS_MIN, PYTH_MAX_STALENESS_MAX);
-        if (kind == Kind.PythMaxDeviationBps) {
-            return _range(kind, subject, value, PYTH_MAX_DEVIATION_BPS_MIN, PYTH_MAX_DEVIATION_BPS_MAX);
-        }
-        if (kind == Kind.PythConfidenceMaxBps) {
-            return _range(kind, subject, value, PYTH_CONFIDENCE_MAX_BPS_MIN, PYTH_CONFIDENCE_MAX_BPS_MAX);
-        }
-        if (kind == Kind.SecondaryMaxDeviationBps) {
-            return _range(kind, subject, value, SECONDARY_MAX_DEVIATION_BPS_MIN, SECONDARY_MAX_DEVIATION_BPS_MAX);
-        }
-        if (kind == Kind.SecondaryMaxStaleness) {
-            return _range(kind, subject, value, SECONDARY_MAX_STALENESS_MIN, SECONDARY_MAX_STALENESS_MAX);
-        }
-        if (kind == Kind.RateObservation) {
-            return _range(kind, subject, value, RATE_OBSERVATION_MIN, RATE_OBSERVATION_MAX);
-        }
-        if (kind == Kind.SequencerUnknownCap) {
-            return _range(kind, subject, value, SEQUENCER_UNKNOWN_CAP_MIN, SEQUENCER_UNKNOWN_CAP_MAX);
-        }
-        if (kind == Kind.CrossCheckReadingMaxAge) {
-            return _range(kind, subject, value, CROSS_CHECK_READING_MAX_AGE_MIN, CROSS_CHECK_READING_MAX_AGE_MAX);
-        }
-        if (kind == Kind.CrossCheckNeedAfter) {
-            return _range(kind, subject, value, CROSS_CHECK_NEED_AFTER_MIN, CROSS_CHECK_NEED_AFTER_MAX);
-        }
-        if (kind == Kind.CrossCheckWaitCap) {
-            return _range(kind, subject, value, CROSS_CHECK_WAIT_CAP_MIN, CROSS_CHECK_WAIT_CAP_MAX);
-        }
-        if (kind == Kind.CrossCheckFeed || kind == Kind.CrossCheckEnabled) {
-            // subject = an asset; the feed id may be any value (0 removes it),
-            // an unmute only 1.
-            _requireAddress(kind, subject, value, subject, false);
-            if (kind == Kind.CrossCheckEnabled && v != 1) revert InvalidChange(kind, subject, value);
-            return;
-        }
-        if (kind == Kind.FeedMaxStaleness) {
-            _requireAddress(kind, subject, value, subject, false);
-            // 0 removes the override; a set override may only be tighter
-            // than the stable ceiling, which always applies on top.
-            if (v > STABLE_STALENESS) revert InvalidChange(kind, subject, value);
-            return;
-        }
-        if (kind == Kind.SecondaryEnabled) {
-            if (uint256(subject) > uint256(type(Source).max) || v != 1) revert InvalidChange(kind, subject, value);
-            return;
-        }
-        if (kind == Kind.RateSourceEnabled) {
-            if (uint256(subject) > type(uint160).max || v != 1) revert InvalidChange(kind, subject, value);
-            return;
-        }
-        if (kind == Kind.PriceFloor) {
-            // Only the current version, and only upwards (#3437).
-            (uint64 g, uint64 r) = priceVersion();
-            if (v != (uint256(g) << 64 | r) || (g == _floorGuardEpoch && r == _floorRegistryEpoch)) {
-                revert InvalidChange(kind, subject, value);
-            }
-            return;
-        }
-        if (kind == Kind.RateBinding) return _validateRateBinding(subject, value);
-
-        // Every remaining kind sets an address.
-        if (v > type(uint160).max) revert InvalidChange(kind, subject, value);
-        if (kind == Kind.FeedRegistry || kind == Kind.EthNumeraireFeed) {
-            // Load-bearing: without either, nothing is priced.
-            _requireAddress(kind, subject, value, value, false);
-        } else if (kind == Kind.SecondarySource) {
-            if (uint256(subject) > uint256(type(Source).max)) revert InvalidChange(kind, subject, value);
-            _requireAddress(kind, subject, value, value, true);
-        } else if (kind == Kind.StableRef) {
-            uint256 len;
-            while (len < 32 && subject[len] != 0) ++len;
-            if (len == 0 || len > MAX_STABLE_SYMBOL_LEN) revert InvalidChange(kind, subject, value);
-            _requireAddress(kind, subject, value, value, true);
-        } else if (kind == Kind.AssetDirectFeed) {
-            // Only the industrial pivot reads it; on retail it would be dead config.
-            if (padIsNumeraire()) revert InvalidChange(kind, subject, value);
-            if (uint256(subject) > type(uint160).max || subject == bytes32(0)) {
-                revert InvalidChange(kind, subject, value);
-            }
-            _requireAddress(kind, subject, value, value, true);
-        } else {
-            // Weth, EthPadFeed, PadNumeraireRateFeed, SequencerFeed, PythOracle: 0 turns it off.
-            _requireAddress(kind, subject, value, value, true);
-        }
-        _probe(kind, subject, _addr(value));
-    }
-
-    /// @dev A source is set only if a read of it now has the shape the guard
-    ///      expects (#4003), at the proposal and again at the execution, and
-    ///      for the guard's first settings. A feed and the registry must
-    ///      answer in their shape. A cross-check or a secondary source may
-    ///      refuse the question asked (it may have no reading for it), but a
-    ///      reply it does give must have its shape. This is a check made once,
-    ///      not the defence: every read takes a reply only in its shape.
-    function _probe(Kind kind, bytes32 subject, address a) private view {
-        if (a == address(0) || kind == Kind.Weth) return;
-        bool well;
-        if (kind == Kind.FeedRegistry) {
-            (well,) = LibSafeRead.uintWord(a, abi.encodeCall(IVersionedFeedRegistry.epoch, ()), REGISTRY_READ_GAS, 64);
-        } else if (kind == Kind.SequencerFeed) {
-            (well,) = _round(a);
-        } else if (kind == Kind.PythOracle) {
-            (bool success, uint256 size,) = LibSafeRead.readUpTo(
-                a, abi.encodeCall(IPyth.getPriceUnsafe, (_cfg[_id(Kind.PythFeedId, 0)])), PYTH_READ_GAS, 0
-            );
-            well = !success || size == 128;
-        } else if (kind == Kind.SecondarySource) {
-            Source source = Source(uint8(uint256(subject)));
-            (bool named, bytes memory data, uint256 cap, uint256 len) = _secondaryCall(source, bytes32("eth"));
-            if (!named) return;
-            (bool success, uint256 size, bytes memory ret) = LibSafeRead.readUpTo(a, data, cap, len);
-            if (!success) {
-                well = true;
-            } else if (size == len) {
-                (well,,,) = _secondaryReading(source, ret);
-            } else {
-                // TellorFlex with nothing found: `(false, "", 0)`, the three
-                // head words and a zero length.
-                well = source == Source.Tellor && size == TELLOR_EMPTY_LEN && uint256(LibSafeRead.word(ret, 0)) == 0
-                    && uint256(LibSafeRead.word(ret, 1)) == 0x60 && uint256(LibSafeRead.word(ret, 3)) == 0;
-            }
-        } else {
-            // A price feed: EthNumeraireFeed, EthPadFeed, PadNumeraireRateFeed,
-            // AssetDirectFeed, StableRef.
-            (well,) = _round(a);
-            if (well) (well,) = _feedDecimals(a);
-        }
-        if (!well) revert SourceShapeRefused(kind, a);
-    }
-
-    /// @dev A binding for the token `subject` (#3683): the token is a
-    ///      contract that is neither WETH nor any live binding's underlying;
-    ///      the underlying is a different contract that is not itself
-    ///      rate-priced; the bounds are in range; the rate source answers
-    ///      now; and a rate feed and a market feed are each the one the feed
-    ///      registry holds for the pair, with its heartbeat. Zero removes the
-    ///      binding.
-    function _validateRateBinding(bytes32 subject, bytes32 value) private view {
-        Kind kind = Kind.RateBinding;
-        _requireAddress(kind, subject, value, subject, false);
-        address token = _addr(subject);
-        if (value == bytes32(0)) return;
-        RateBinding memory b = _rateBinding[value];
-        address under = b.underlying;
-        if (
-            under == address(0) || under == token || token == weth() || _underlyingRefs[token] != 0
-                || _cfg[_id(kind, _w(under))] != bytes32(0) || b.maxRiseBpsPerDay == 0
-                || b.maxRiseBpsPerDay > RATE_MAX_RISE_BPS_PER_DAY || b.maxFallBps < RATE_MAX_FALL_BPS_MIN
-                || b.maxFallBps > RATE_MAX_FALL_BPS_MAX
-        ) revert InvalidChange(kind, subject, value);
-        _requireAddress(kind, subject, value, _w(under), false);
-        _requireAddress(kind, subject, value, _w(b.source), false);
-        address registry = feedRegistry();
-        if (!b.sourceIsReader) {
-            IVersionedFeedRegistry.Entry memory re = IVersionedFeedRegistry(registry).rateEntry(token, under);
-            if (re.feed != b.source || re.heartbeat != b.rateHeartbeat) revert InvalidChange(kind, subject, value);
-        }
-        if (b.marketFeed != address(0)) {
-            IVersionedFeedRegistry.Entry memory me = IVersionedFeedRegistry(registry).entry(token, NUMERAIRE_DENOMINATOR);
-            if (me.feed != b.marketFeed || me.heartbeat != b.marketHeartbeat) revert InvalidChange(kind, subject, value);
-        }
-        (bool ok,) = _reportedRate(token, b);
-        if (!ok) revert InvalidChange(kind, subject, value);
-    }
-
-    function _range(Kind kind, bytes32 subject, bytes32 value, uint256 lo, uint256 hi) private pure {
-        uint256 v = uint256(value);
-        if (v < lo || v > hi) revert InvalidChange(kind, subject, value);
-    }
-
-    /// @dev `word` (the change's value, or its subject for a keyed entry)
-    ///      must name a contract, or be zero where `zeroAllowed`. A refusal
-    ///      names the change as proposed.
-    function _requireAddress(Kind kind, bytes32 subject, bytes32 value, bytes32 word, bool zeroAllowed)
-        private
-        view
-    {
-        if (uint256(word) > type(uint160).max) revert InvalidChange(kind, subject, value);
-        address a = address(uint160(uint256(word)));
-        if (a == address(0)) {
-            if (!zeroAllowed) revert InvalidChange(kind, subject, value);
-            return;
-        }
-        if (a.code.length == 0) revert NotAContract(kind, a);
+        (bool ok, bytes memory ret) = RULES.delegatecall(data);
+        if (!ok) _revertWith(ret);
     }
 
     /// @dev Validate and write one entry at epoch `at`, keeping the value it
@@ -1053,7 +996,7 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     function _rateBindingPending(address token, bytes32 hash) private view returns (bool) {
         bytes32 key = _id(Kind.RateBinding, _w(token));
         Pending storage p = _pending[key];
-        return p.executableAt != 0 && p.value == hash && _cfg[key] != hash;
+        return _isWaiting(p.executableAt, p.askedIn) && p.value == hash && _cfg[key] != hash;
     }
 
     /// @dev A re-enable counts the source again and drops any removal still
@@ -1061,10 +1004,23 @@ contract PriceGuard is PriceGuardState, Ownable2Step {
     ///      the guardian's call, and this one waited the longer delay.
     function _reEnable(Source source) private {
         secondaryState[source] = SecondaryState.Counted;
-        if (secondaryRemovalAt[source] != 0) {
-            delete secondaryRemovalAt[source];
-            emit SecondaryRemovalCancelled(source, msg.sender);
+        _cancelRemoval(source);
+    }
+
+    /// @dev Stop a counted source from counting, and end any waiting re-enable.
+    function _muteSecondary(Source source) private {
+        _cancelPending(Kind.SecondaryEnabled, bytes32(uint256(uint8(source))));
+        if (secondaryState[source] == SecondaryState.Counted) {
+            secondaryState[source] = SecondaryState.Muted;
+            emit SecondaryMuted(source, msg.sender);
         }
+    }
+
+    /// @dev Drop a proposed removal, even one already due. Whether the owner
+    ///      in force had one.
+    function _cancelRemoval(Source source) private returns (bool found) {
+        found = _endRemoval(source);
+        if (found) emit SecondaryRemovalCancelled(source, msg.sender);
     }
 
     /// @dev Keep `symbol` among the symbols a peg read walks. At most

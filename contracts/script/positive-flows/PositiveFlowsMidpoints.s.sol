@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "../lib/NamedSettings.sol";
 import {console} from "forge-std/console.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {PositiveFlowsStaged} from "./PositiveFlowsStaged.sol";
@@ -40,7 +41,7 @@ import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
  *         its terms have stood the minimum age. `run()` is the simulation and
  *         `stage()` the broadcastable run
  *         (`script/positive-flows/run-staged.sh PositiveFlowsMidpoints`).
- *         Fixture, actors and amounts: {PositiveFlowsBase}.
+ *         Fixture and actors: {PositiveFlowsBase}.
  *
  *         THE STATES ARE LEFT ON PURPOSE, SO NONE IS RECORDED TO RESTORE.
  *         An open offer, an active loan, a keeper approval or a stray token
@@ -72,6 +73,14 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     ///      ({PositiveFlowsBase} mints 100-139).
     uint256 private constant BORROWER_NFT = 110;
     uint256 private constant LENDER_NFT = 120;
+    /// @dev Half the standard amounts. Every loan here stays open, so its
+    ///      collateral stays pledged. At the standard amounts the pledged
+    ///      total of this run's mock WETH, which has no proven liquidity
+    ///      tier, passes the High concentration level before the last
+    ///      scenario, and a new loan is then held to a lower cap than these
+    ///      offers ask. At half, the whole module stays below that level.
+    uint256 private constant LEND = LOAN_AMOUNT / 2;
+    uint256 private constant PLEDGE = COLLATERAL_AMOUNT / 2;
     /// @dev The days a rental runs.
     uint256 private constant RENTAL_DAYS = 7;
 
@@ -135,27 +144,27 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
 
     /// @dev The offer a two-step scenario's first step posts.
     function _post(uint256 index) internal returns (uint256) {
-        if (index == 2) return _createLenderOffer(newLenderKey);
+        if (index == 2) return _postAs(newLenderKey, _lenderTerms(), address(usdc), LEND);
         if (index == 4) return _postNftCollateralOffer();
         if (index == 5) return _postRentalOffer();
         if (index == 7) {
-            LibVaipakam.CreateOfferParams memory p = _lenderOfferStandard();
+            LibVaipakam.CreateOfferParams memory p = _lenderTerms();
             p.allowsPartialRepay = true;
-            return _postAs(lenderKey, p, address(usdc), LOAN_AMOUNT);
+            return _postAs(lenderKey, p, address(usdc), LEND);
         }
-        return _createLenderOffer(lenderKey);
+        return _postAs(lenderKey, _lenderTerms(), address(usdc), LEND);
     }
 
     // ─── MID-A / MID-B ────────────────────────────────────────────────────
 
     function _openLenderOffer() internal {
-        uint256 offerId = _createLenderOffer(lenderKey);
+        uint256 offerId = _postAs(lenderKey, _lenderTerms(), address(usdc), LEND);
         _requireOpen(offerId, "MID-A: the lender offer should stay open");
         console.log("Action: accept this offer from the borrower side of the app:", offerId);
     }
 
     function _openBorrowerOffer() internal {
-        uint256 offerId = _postAs(borrowerKey, _borrowerOfferStandard(), address(weth), COLLATERAL_AMOUNT);
+        uint256 offerId = _postAs(borrowerKey, _borrowerTerms(), address(weth), PLEDGE);
         _requireOpen(offerId, "MID-B: the borrower offer should stay open");
         console.log("Action: accept this offer from the lender side of the app:", offerId);
     }
@@ -165,7 +174,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     /// @dev newLender's offer, filled by newBorrower, so the loan sits apart
     ///      from the lender / borrower loans the other scenarios open.
     function _activeLiquidLoan(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(newBorrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(newBorrowerKey, offerId, address(weth), PLEDGE);
         _requireActive(loanId, "MID-C: the loan should be Active");
         console.log("Action: repay, add collateral or preclose from Loan Details; loan:", loanId);
     }
@@ -175,7 +184,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     /// @dev Repaid with no claim made, so the Claim Center shows the lender's
     ///      principal and interest beside the borrower's collateral.
     function _repaidUnclaimed(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), PLEDGE);
         _repayInFull(borrowerKey, loanId);
         require(
             LoanFacet(diamond).getLoanDetails(loanId).status == LibVaipakam.LoanStatus.Repaid,
@@ -187,21 +196,21 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     // ─── MID-E ────────────────────────────────────────────────────────────
 
     function _postNftCollateralOffer() internal returns (uint256 offerId) {
-        LibVaipakam.CreateOfferParams memory p = _borrowerOfferStandard();
+        LibVaipakam.CreateOfferParams memory p = _borrowerTerms();
         p.collateralAsset = address(nft721);
         p.collateralAmount = 1;
         p.collateralAmountMax = 1;
         p.collateralAssetType = LibVaipakam.AssetType.ERC721;
         p.collateralTokenId = BORROWER_NFT;
         vm.startBroadcast(borrowerKey);
-        nft721.approve(diamond, BORROWER_NFT);
+        _sendNftToVault(borrower, LibVaipakam.AssetType.ERC721, address(nft721), BORROWER_NFT, 1);
         offerId = OfferPostCommit.post(borrowerKey, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Borrower offer with ERC-721 collateral:", offerId);
     }
 
     function _activeNftCollateralLoan(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(lenderKey, offerId, address(usdc), LOAN_AMOUNT);
+        uint256 loanId = _acceptAs(lenderKey, offerId, address(usdc), LEND);
         _requireActive(loanId, "MID-E: the NFT-collateral loan should be Active");
         console.log("Action: inspect the NFT collateral on Loan Details; loan:", loanId);
     }
@@ -224,7 +233,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         p.tokenId = LENDER_NFT;
         p.quantity = 1;
         vm.startBroadcast(newLenderKey);
-        nft721.approve(diamond, LENDER_NFT);
+        _sendNftToVault(newLender, LibVaipakam.AssetType.ERC721, address(nft721), LENDER_NFT, 1);
         offerId = OfferPostCommit.post(newLenderKey, diamond, p, type(uint64).max);
         vm.stopBroadcast();
         console.log("Lender rental offer:", offerId);
@@ -241,27 +250,27 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     // ─── P-G ──────────────────────────────────────────────────────────────
 
     /// @dev Posts the three offers: lender's single-value offer (to be filled
-    ///      whole), newLender's range offer [1k, 5k], and newBorrower's 1k
+    ///      whole), newLender's range offer [500, 2.5k], and newBorrower's 500
     ///      offer that the match fills against the range offer's lower bound.
     function _postOfferStates() internal {
-        _keep(OFFER, _createLenderOffer(lenderKey));
+        _keep(OFFER, _postAs(lenderKey, _lenderTerms(), address(usdc), LEND));
 
-        LibVaipakam.CreateOfferParams memory range = _lenderOfferStandard();
-        range.amountMax = LOAN_AMOUNT * 5;
+        LibVaipakam.CreateOfferParams memory range = _lenderTerms();
+        range.amountMax = LEND * 5;
         // The collateral floor scales with amountMax, and a lender offer keeps
         // collateralAmountMax equal to collateralAmount
         // (LenderCollateralRangeNotAllowed).
-        range.collateralAmount = 5 * COLLATERAL_AMOUNT;
-        range.collateralAmountMax = 5 * COLLATERAL_AMOUNT;
-        _keep(RANGE_OFFER, _postAs(newLenderKey, range, address(usdc), LOAN_AMOUNT * 5));
+        range.collateralAmount = 5 * PLEDGE;
+        range.collateralAmountMax = 5 * PLEDGE;
+        _keep(RANGE_OFFER, _postAs(newLenderKey, range, address(usdc), LEND * 5));
 
-        _keep(BORROWER_OFFER, _postAs(newBorrowerKey, _borrowerOfferStandard(), address(weth), COLLATERAL_AMOUNT));
+        _keep(BORROWER_OFFER, _postAs(newBorrowerKey, _borrowerTerms(), address(weth), PLEDGE));
     }
 
-    /// @dev Fills the single-value offer whole and matches 1k of the range offer.
+    /// @dev Fills the single-value offer whole and matches 500 of the range offer.
     function _fillOfferStates() internal {
         uint256 filledOfferId = _kept(OFFER);
-        uint256 loanId = _acceptAs(borrowerKey, filledOfferId, address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(borrowerKey, filledOfferId, address(weth), PLEDGE);
         console.log("Filled offer:", filledOfferId, "loan:", loanId);
 
         uint256 rangeOfferId = _kept(RANGE_OFFER);
@@ -281,8 +290,8 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
 
     /// @dev The lender opted into partial repayment; the borrower repays 30%.
     function _partialRepayApplied(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
-        uint256 partialAmt = (LOAN_AMOUNT * 30) / 100;
+        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), PLEDGE);
+        uint256 partialAmt = (LEND * 30) / 100;
         vm.startBroadcast(borrowerKey);
         // Covers the part repaid plus the interest accrued to it.
         usdc.approve(diamond, partialAmt + 100e6);
@@ -291,20 +300,22 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
 
         LibVaipakam.Loan memory loan = LoanFacet(diamond).getLoanDetails(loanId);
         require(loan.status == LibVaipakam.LoanStatus.Active, "P-N: the loan should still be Active");
-        require(loan.principal == LOAN_AMOUNT - partialAmt, "P-N: the principal should drop by the part repaid");
+        require(loan.principal == LEND - partialAmt, "P-N: the principal should drop by the part repaid");
         console.log("Loan", loanId, "principal after the partial repayment:", loan.principal);
     }
 
     // ─── P-O ──────────────────────────────────────────────────────────────
 
     function _collateralDoubled(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), PLEDGE);
         vm.startBroadcast(borrowerKey);
-        weth.approve(diamond, COLLATERAL_AMOUNT);
-        AddCollateralFacet(diamond).addCollateral(loanId, COLLATERAL_AMOUNT);
+        weth.approve(diamond, PLEDGE);
+        NamedSettings.send(
+            diamond, vm.addr(borrowerKey), abi.encodeCall(AddCollateralFacet.addCollateral, (loanId, PLEDGE))
+        );
         vm.stopBroadcast();
         require(
-            LoanFacet(diamond).getLoanDetails(loanId).collateralAmount == 2 * COLLATERAL_AMOUNT,
+            LoanFacet(diamond).getLoanDetails(loanId).collateralAmount == 2 * PLEDGE,
             "P-O: the loan's collateral should have doubled"
         );
         console.log("Loan", loanId, "collateral doubled");
@@ -319,7 +330,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     ///      first, but only when the chain shows one (a revoke with nothing to
     ///      revoke would be refused on the broadcast).
     function _keeperApproved(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), PLEDGE);
         address keeper = newBorrower;
         bool alreadyApproved = ProfileFacet(diamond).isApprovedKeeper(borrower, keeper);
         vm.startBroadcast(borrowerKey);
@@ -341,8 +352,8 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     ///      until when), here 6% for a year. A refinance request carries the
     ///      old collateral over, so it locks no new collateral.
     function _refinanceRequestPosted(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
-        LibVaipakam.CreateOfferParams memory request = _borrowerOfferStandard();
+        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), PLEDGE);
+        LibVaipakam.CreateOfferParams memory request = _borrowerTerms();
         request.interestRateBps = INTEREST_BPS / 2;
         request.interestRateBpsMax = INTEREST_BPS / 2;
         request.fillMode = LibVaipakam.FillMode.Aon; // a refinance request is all-or-nothing
@@ -367,7 +378,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     /// @dev The lender lists its position for seven days at the loan's rate,
     ///      and no buyer takes it.
     function _loanSaleListed(uint256 offerId) internal {
-        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), COLLATERAL_AMOUNT);
+        uint256 loanId = _acceptAs(borrowerKey, offerId, address(weth), PLEDGE);
         vm.recordLogs();
         vm.startBroadcast(lenderKey);
         EarlyWithdrawalFacet(diamond).createLoanSaleOffer(
@@ -416,7 +427,7 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
         uint256[5] memory terms = [uint256(7), 30, 90, 14, 60];
         for (uint256 i = 0; i < 5; i++) {
             bool lenderSide = i < 3;
-            LibVaipakam.CreateOfferParams memory p = lenderSide ? _lenderOfferStandard() : _borrowerOfferStandard();
+            LibVaipakam.CreateOfferParams memory p = lenderSide ? _lenderTerms() : _borrowerTerms();
             p.amount = amounts[i];
             p.amountMax = amounts[i];
             p.collateralAmount = collaterals[i];
@@ -433,6 +444,28 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     }
 
     // ─── Helpers ──────────────────────────────────────────────────────────
+
+    /// @dev The standard lender offer at this module's amounts.
+    function _lenderTerms() internal view returns (LibVaipakam.CreateOfferParams memory p) {
+        return _atModuleAmounts(_lenderOfferStandard());
+    }
+
+    /// @dev The standard borrower offer at this module's amounts.
+    function _borrowerTerms() internal view returns (LibVaipakam.CreateOfferParams memory p) {
+        return _atModuleAmounts(_borrowerOfferStandard());
+    }
+
+    function _atModuleAmounts(LibVaipakam.CreateOfferParams memory p)
+        private
+        pure
+        returns (LibVaipakam.CreateOfferParams memory)
+    {
+        p.amount = LEND;
+        p.amountMax = LEND;
+        p.collateralAmount = PLEDGE;
+        p.collateralAmountMax = PLEDGE;
+        return p;
+    }
 
     /// @dev `key` approves `amount` of `asset` and posts `p`.
     function _postAs(uint256 key, LibVaipakam.CreateOfferParams memory p, address asset, uint256 amount)

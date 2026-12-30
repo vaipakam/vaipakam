@@ -41,8 +41,9 @@ __lenv_baseline="$(declare -p $(compgen -v) 2>/dev/null)"
 #
 # Required env (sourced from contracts/.env if present):
 #   <CHAIN>_RPC_URL  — for --check mode RPC reads. Calldata mode
-#                       needs no RPC; --unpause-calldata also needs
-#                       none.
+#                       needs no RPC. --unpause-calldata needs one
+#                       only for the Timelock operation, whose calls
+#                       name the pause each lifts.
 #
 # Settings, per chain, from the reviewed file of its networks
 # (deployments/<testnets|mainnets>.settings.env, #5225), or from the
@@ -58,6 +59,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 CONTRACTS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 # shellcheck source=lib/load-env.sh
 source "$SCRIPT_DIR/lib/load-env.sh"
+# shellcheck source=lib/tied-unpause.sh
+source "$SCRIPT_DIR/lib/tied-unpause.sh"
 # shellcheck source=lib/deploy-env.sh
 source "$SCRIPT_DIR/lib/deploy-env.sh"
 
@@ -255,8 +258,8 @@ list_pause_targets() {
   # `buybackRemittanceReceiver` both carry `GuardianPausable` with
   # `whenNotPaused`-guarded handlers; omitting them let an incident pause report
   # success while those inbound/outbound paths stayed live. `vpfiTokenPool` /
-  # `vpfiPoolRateGovernor` are governed by CCIP rate-limits, not a pause switch,
-  # so they stay out. Missing keys are skipped by the emptiness check below.
+  # `vpfiPoolRateGovernor` have no pause switch, so they stay out: one VPFI lane
+  # is closed through the governor (close-network.sh). Missing keys are skipped by the emptiness check below.
   # #776 — the mirror-side rewardRemittanceReceiver is a GuardianPausable
   # inbound surface (Base->mirror reward-budget deliveries); include it so an
   # incident pause actually freezes that ingress and operators can keep just it
@@ -430,7 +433,8 @@ BANNER
 ║     EOA. Call unpause() DIRECTLY on each contract (first block).      ║
 ║   • POST-handover (mainnet cutover done): owner = governance          ║
 ║     TIMELOCK. Queue the batch via schedule/execute (second block) —   ║
-║     never the fast Pauser path.                                       ║
+║     never the fast Pauser path. Each call names the pause it lifts,   ║
+║     so this needs the chain's RPC URL.                                ║
 ║                                                                      ║
 ║  ONLY run this once root cause is confirmed fixed and reviewed by    ║
 ║  the security on-call. There is no "unpause budget" — go slow,       ║
@@ -438,32 +442,14 @@ BANNER
 ╚══════════════════════════════════════════════════════════════════════╝
 BANNER
     UNPAUSE_SELECTOR=$(cast sig 'unpause()' 2>/dev/null || echo "0x3f4ba83a")
-    ZERO32=0x0000000000000000000000000000000000000000000000000000000000000000
-    # The timelock has two waits (#3828) and refuses a delay below what the
-    # batch needs (safe failure). Only the Diamond's own unpause() is on its
-    # restart list; this batch also unpauses the cross-chain contracts, so it
-    # waits the STANDARD delay (default 7 days) unless the Pauser Safe first
-    # approves its exact id as urgent (approveUrgent), which lets it run at
-    # the restart delay (getMinDelay, 48h). Confirm with
-    # `cast call <timelock> "requiredDelay(bytes32,address[],uint256[],bytes[])(uint256)"`.
-    # Override with UNPAUSE_TIMELOCK_DELAY (e.g. 172800 after an urgent approval).
-    # Read per chain below: the two sets of networks have their own settings.
-    # Salt MUST be run-unique: OZ TimelockController keeps executed ops
-    # registered as Done and scheduleBatch() rejects any id that already exists,
-    # so a zero (constant) salt would let only the FIRST incident's unpause be
-    # queued — a later identical unpause on the same target set would revert with
-    # no obvious cause during a recovery window. Default to a run-specific nonce
-    # (overridable); the per-chain salt below folds in the slug so each chain's
-    # op id is distinct too. RUN_NONCE is stamped once so schedule + execute of a
-    # given chain share the same salt.
-    RUN_NONCE="$(date +%s)"
+    # The Timelock operation (second block) names each pause it lifts, so it is
+    # built from the live contracts: {tied_unpause_section}.
     echo
-    echo "Selector:      unpause()  =  $UNPAUSE_SELECTOR"
-    echo "Timelock delay: stated per chain (default 604800 s; override UNPAUSE_TIMELOCK_DELAY; must be >= the timelock's requiredDelay for the batch:"
-    echo "               the standard delay, or getMinDelay once the Pauser Safe has approved the batch id as urgent)"
-    echo "Salt nonce:    $RUN_NONCE (per-chain salt = keccak(vaipakam-unpause-<slug>-$RUN_NONCE); override UNPAUSE_TIMELOCK_SALT)"
+    echo "Selector:      unpause()  =  $UNPAUSE_SELECTOR   (direct calls only)"
+    echo "Timelock wait: what each timelock asks for its operation (override UNPAUSE_TIMELOCK_DELAY,"
+    echo "               e.g. 172800 once the Pauser Safe has approved the operation as urgent)"
     echo "Handover:      set POST_HANDOVER=1 for chains where the timelock already owns unpause"
-    echo "               (makes missing-cast a hard failure; default treats it as pre-handover)"
+    echo "               (then an operation that can't be written is a hard failure)"
     echo
 
     for slug in "${CHAINS[@]}"; do
@@ -488,78 +474,20 @@ BANNER
         TL_SALT_OVERRIDE="${UNPAUSE_TIMELOCK_SALT:-}"
       fi
       env_assert_bool post_handover || exit 1
-      TL_DELAY="${TL_DELAY:-604800}"
       # (1) PRE-handover: direct owner call on each contract.
       echo "  [pre-handover] admin/Pauser EOA -> unpause() direct:"
-      addrs=()
+      targets=()
       while IFS=: read -r key addr; do
         printf "    %-20s to=%s data=%s\n" "$key" "$addr" "$UNPAUSE_SELECTOR"
-        addrs+=("$addr")
+        targets+=("$key:$addr")
       done < <(list_pause_targets "$slug")
 
-      # (2) POST-handover: wrap the WHOLE set in ONE timelock batch op (atomic
-      # unpause, single review window). Only when a `.timelock` is recorded AND
-      # `cast` can encode the array calldata.
+      # (2) POST-handover: the whole set in ONE timelock operation (atomic
+      # unpause, single review window), each call naming the pause it lifts.
       tl=$(jq -r '.timelock // empty' "$DEPLOY_ROOT/$slug/addresses.json" 2>/dev/null || echo "")
-      if [ -z "$tl" ]; then
-        echo "  [post-handover] (no .timelock recorded — pre-handover deploy; use the direct calls above)"
-      elif ! command -v cast >/dev/null 2>&1; then
-        # A recorded `.timelock` does NOT by itself mean this chain is
-        # post-handover: DeployTimelock records it in the contracts phase, while
-        # Handover.s.sol grants UNPAUSER_ROLE / transfers Ownable ownership to it
-        # only later. We can't confirm that ownership on-chain here (no cast), so
-        # infer handover state from the operator's explicit POST_HANDOVER signal:
-        #   - POST_HANDOVER=1 → the timelock OWNS unpause and the direct calls
-        #     above are NOT executable; without cast we can't emit the required
-        #     timelock calldata → abort rather than green-light an incomplete
-        #     recovery plan (#857 round-7).
-        #   - default (pre-handover, e.g. testnets that stay admin-owned) → the
-        #     direct unpause() calls above ARE the valid path, so a missing cast
-        #     is non-fatal; just note the timelock block couldn't be emitted
-        #     (#857 round-8 P3).
-        if [ "${post_handover:-0}" = "1" ]; then
-          echo "  [post-handover] ERROR: POST_HANDOVER=1 but 'cast' is unavailable — cannot emit" >&2
-          echo "  the timelock scheduleBatch/executeBatch calldata this chain requires (the direct" >&2
-          echo "  calls above don't work once the timelock owns unpause). Install foundry (cast)" >&2
-          echo "  and re-run. Aborting." >&2
-          exit 1
-        fi
-        echo "  [post-handover] (cast unavailable — timelock batch calldata not emitted; the"
-        echo "                  pre-handover direct calls above are valid here. If this chain is"
-        echo "                  already handed over, install foundry + re-run, or set"
-        echo "                  POST_HANDOVER=1 to make this a hard failure. timelock=$tl)"
-      elif [ "${#addrs[@]}" -eq 0 ]; then
-        echo "  [post-handover] (no pausable targets resolved for this chain)"
-      else
-        T=$(IFS=,; echo "${addrs[*]}")
-        V=$(printf '0,%.0s' $(seq "${#addrs[@]}")); V="${V%,}"
-        P=$(printf "$UNPAUSE_SELECTOR,%.0s" $(seq "${#addrs[@]}")); P="${P%,}"
-        # Run-unique per-chain salt (see RUN_NONCE note above). An explicit
-        # UNPAUSE_TIMELOCK_SALT override wins verbatim.
-        if [ -n "$TL_SALT_OVERRIDE" ]; then
-          salt="$TL_SALT_OVERRIDE"
-        elif ! salt=$(cast keccak "vaipakam-unpause-${slug}-${RUN_NONCE}" 2>/dev/null); then
-          echo "  ERROR: cast keccak failed computing the timelock salt for $slug — aborting." >&2
-          exit 1
-        fi
-        # A failed encode must ABORT — emitting a `<placeholder>` that an operator
-        # could paste into the timelock/Safe during a live recovery is worse than
-        # a hard stop they can diagnose (bad salt / array format / cast version).
-        if ! sched=$(cast calldata "scheduleBatch(address[],uint256[],bytes[],bytes32,bytes32,uint256)" \
-          "[$T]" "[$V]" "[$P]" "$ZERO32" "$salt" "$TL_DELAY" 2>/dev/null); then
-          echo "  ERROR: cast failed to encode scheduleBatch for $slug — aborting (check salt/array/cast version)." >&2
-          exit 1
-        fi
-        if ! execd=$(cast calldata "executeBatch(address[],uint256[],bytes[],bytes32,bytes32)" \
-          "[$T]" "[$V]" "[$P]" "$ZERO32" "$salt" 2>/dev/null); then
-          echo "  ERROR: cast failed to encode executeBatch for $slug — aborting." >&2
-          exit 1
-        fi
-        echo "  [post-handover] governance timelock ($tl) -> scheduleBatch then executeBatch:"
-        echo "    salt=$salt"
-        echo "    [1] queue:   to=$tl data=$sched"
-        echo "    [2] execute: to=$tl data=$execd   (after >= $TL_DELAY s, same salt)"
-      fi
+      rpc_var=$(chain_rpc_var "$slug")
+      POST_HANDOVER="$post_handover" UNPAUSE_TIMELOCK_DELAY="$TL_DELAY" UNPAUSE_TIMELOCK_SALT="$TL_SALT_OVERRIDE" \
+        tied_unpause_section "$slug" "$tl" "${rpc_var:+${!rpc_var:-}}" ${targets[@]+"${targets[@]}"} || exit 1
       echo
     done
     ;;

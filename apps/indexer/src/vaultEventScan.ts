@@ -2,7 +2,7 @@
  * The events a protected account's own vault emits (VLT-600, VLT-602,
  * VLT-641, VLT-420; keeper #3797 / #4028 root fix).
  *
- * Every `VaultProtection` / `VaultRecovery` event — a signer or allowlist
+ * Every event of the vault's protection contracts — a signer or allowlist
  * change requested, a setting requested, a recovery claim, a lock, a
  * replacement proposed, a manager or recovery change (#3719) — is emitted by
  * the account's VAULT, not by the Diamond, so the chain scan, which reads
@@ -29,7 +29,7 @@
  * and read again later (`vaultEventGaps.ts`).
  */
 import { decodeEventLog, type Abi, type AbiEvent, type PublicClient } from 'viem';
-import { VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_EVENTS_ABI } from '@vaipakam/lib/protectedAccountView';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import type { DecodedLog } from './chainIndexer';
 import type { VaultEmittedLog } from './userVaults';
@@ -41,10 +41,8 @@ export const VAULT_EVENT_REFUSED_KIND = 'vault-event-refused';
  *  that was rejected: its emitter is not the account's recorded vault. */
 export const VAULT_EVENT_REJECTED_KIND = 'vault-event-rejected';
 
-/** Every event of the vault protection ABI (the recovery ABI carries the same set). */
-export const VAULT_EVENTS: readonly AbiEvent[] = (VaultProtectionABI as Abi).filter(
-  (i): i is AbiEvent => i.type === 'event',
-);
+/** Every event the contracts a vault runs its protection steps through emit. */
+export const VAULT_EVENTS = VAULT_PROTECT_EVENTS_ABI as readonly AbiEvent[];
 const VAULT_EVENT_ABI = VAULT_EVENTS as unknown as Abi;
 
 /** The kinds this scan can write, by event name. */

@@ -4,14 +4,16 @@ pragma solidity ^0.8.29;
 /**
  * @title  ProofLedgerVault
  * @notice A user vault reduced to its balance record, for the proofs under
- *         `test/proofs/` (#4188). Its `ledger` entry answers the three calls
+ *         `test/proofs/` (#4188). Its `ledger` entry answers the four calls
  *         the collateral-lien entries and the free-balance rule make through
  *         `LibVaultLedger` as the real vault's ledger code
- *         (`src/vault/VaultLedger.sol`, `src/vault/LibVaultLienRows.sol`)
- *         does: `figures` returns the three figures; `adjust` raises or
+ *         (`src/vault/VaultLedger.sol`, `src/vault/LibVaultLienRows.sol`,
+ *         `src/vault/VaultLoanLiens.sol`) does: `figures` returns the three figures; `adjust` raises or
  *         lowers one, refusing a decrement past the figure; `lienAdjust`
  *         raises or lowers one lien's row and the liened figure with it,
- *         refusing a row that is missing, names another asset or holds less.
+ *         refusing a row that is missing, names another asset or holds less;
+ *         `lienEnd` ends a loan's collateral row, refusing any other figure
+ *         than the row's.
  *         Any other call is refused, so a proof whose code starts using a
  *         new vault entry stops succeeding there; its `reach_` functions are
  *         what makes that loud.
@@ -25,18 +27,24 @@ contract ProofLedgerVault {
 
     error LienMissing(uint8 class_, uint256 ref);
     error LienMismatch(uint8 class_, uint256 ref);
+    error LienEndMismatch(uint256 loanId, uint256 held, uint256 stated);
     error LienUnderflow(uint8 class_, uint256 ref, uint256 requested, uint256 available);
 
-    /// @dev One lien's row. The real row is deleted when its amount reaches
-    ///      zero, so here a row with amount zero is a row that is missing.
+    /// @dev One lien's row. `stands` is the real row's class: a collateral row
+    ///      stands with nothing under it until `lienEnd`; any other row is
+    ///      deleted when its amount reaches zero.
     struct Row {
         address asset;
         uint256 tokenId;
         uint256 amount;
+        bool stands;
     }
 
     bytes4 internal constant LIEN_ADJUST =
         bytes4(keccak256("lienAdjust(uint8,uint256,address,uint256,uint256,bool)"));
+    bytes4 internal constant LIEN_END = bytes4(keccak256("lienEnd(uint256,uint256[])"));
+    /// @dev `LibVaultLienTypes.COLLATERAL`.
+    uint8 internal constant COLLATERAL = 3;
     bytes4 internal constant ADJUST = bytes4(keccak256("adjust(uint8,address,uint256,uint256,bool)"));
     bytes4 internal constant FIGURES = bytes4(keccak256("figures(address,uint256)"));
 
@@ -49,7 +57,7 @@ contract ProofLedgerVault {
 
     /// @dev Sets one lien's row only; the caller sets the liened figure.
     function setRow(uint8 class_, uint256 ref, address asset, uint256 tokenId, uint256 amount) external {
-        rows[class_][ref] = Row(asset, tokenId, amount);
+        rows[class_][ref] = Row(asset, tokenId, amount, true);
     }
 
     function ledger(bytes calldata data) external returns (bytes memory) {
@@ -60,6 +68,10 @@ contract ProofLedgerVault {
         }
         if (sel == LIEN_ADJUST) {
             _lienAdjust(data[4:]);
+            return "";
+        }
+        if (sel == LIEN_END) {
+            _lienEnd(data[4:]);
             return "";
         }
         require(sel == ADJUST);
@@ -83,10 +95,11 @@ contract ProofLedgerVault {
         if (amount == 0) return;
         Row storage r = rows[class_][ref];
         uint256 cur = r.amount;
-        if (cur == 0) {
+        if (!r.stands) {
             if (!up) revert LienMissing(class_, ref);
             r.asset = asset;
             r.tokenId = tokenId;
+            r.stands = true;
         } else if (r.asset != asset || r.tokenId != tokenId) {
             revert LienMismatch(class_, ref);
         }
@@ -98,8 +111,27 @@ contract ProofLedgerVault {
             if (amount > cur) revert LienUnderflow(class_, ref, amount, cur);
             if (amount > agg) revert LedgerUnderflow(1, amount, agg);
             r.amount = cur - amount;
+            if (cur == amount && class_ != COLLATERAL) r.stands = false;
             fig[1][asset][tokenId] = agg - amount;
         }
+    }
+
+    /// @dev `VaultLoanLiens.lienEnd` for a lien that is not a basket's.
+    function _lienEnd(bytes calldata args) private {
+        (uint256 loanId, uint256[] memory left) = abi.decode(args, (uint256, uint256[]));
+        require(left.length == 1);
+        Row storage r = rows[COLLATERAL][loanId];
+        uint256 cur = r.amount;
+        if (!r.stands) {
+            if (left[0] != 0) revert LienMissing(COLLATERAL, loanId);
+            return;
+        }
+        if (left[0] != cur) revert LienEndMismatch(loanId, cur, left[0]);
+        uint256 agg = fig[1][r.asset][r.tokenId];
+        if (cur > agg) revert LedgerUnderflow(1, cur, agg);
+        fig[1][r.asset][r.tokenId] = agg - cur;
+        r.amount = 0;
+        r.stands = false;
     }
 }
 

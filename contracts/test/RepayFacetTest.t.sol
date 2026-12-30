@@ -10,6 +10,7 @@ import {LibTestCadenceAdmissionCut} from "./helpers/LibTestCadenceAdmissionCut.s
 import {LibTestRateLinkCut} from "./helpers/LibTestRateLinkCut.sol";
 import {LibTestClaimViewCut} from "./helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "./helpers/LibTestProtectedCut.sol";
+import {LastSaleViewFacet} from "../src/facets/LastSaleViewFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
@@ -118,6 +119,11 @@ contract RepayFacetTest is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
 
     function mockOraclePrice(
@@ -185,10 +191,10 @@ contract RepayFacetTest is Test {
         testMutatorFacet = new TestMutatorFacet();
 
         // Deploy vault impl
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         // Cut facets into diamond
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](27);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](28);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -363,6 +369,13 @@ contract RepayFacetTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getClaimFacetSelectors()
         });
+        // #3640 — whether repayment closed at the grace end is asked of the last
+        // sale's reads: a loan that waits for a price stays open to repay.
+        cuts[27] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LastSaleViewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLastSaleViewFacetSelectors()
+        });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
@@ -446,11 +459,9 @@ contract RepayFacetTest is Test {
         // Set loanInitMaxLtvBps in risk params (assume owner sets)
         // For mockERC20 collateral: loanInitMaxLtvBps 8000 (80%)
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
 
         // Assume create/accept loan for tests (mock or call)
         // vm.prank(lender);
@@ -621,14 +632,14 @@ contract RepayFacetTest is Test {
         helperOfferLoan();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(1);
         assertEq(
-            loan.treasuryFeeBpsAtInit,
+            loan.treasuryFeeBps,
             1000,
             "treasury fee snapshotted at the 10% default at init (#3649)"
         );
         assertEq(
             loan.loanInitiationFeeBpsAtInit,
-            20,
-            "LIF snapshotted at the 0.2% default at init (rev-8 freeze #1352)"
+            9,
+            "opening fee recorded in whole bps: 0.2% held to 1.2% a year over 30 days"
         );
 
         // Loan 2 (created by helperOfferLoan) is an NFT rental — no ERC-20 LIF
@@ -641,7 +652,7 @@ contract RepayFacetTest is Test {
             "NFT rental records NO LIF (fee not charged on the rental path)"
         );
         assertEq(
-            rental.treasuryFeeBpsAtInit,
+            rental.treasuryFeeBps,
             1000,
             "treasury fee still snapshotted on the NFT rental (#3649 default)"
         );
@@ -674,7 +685,7 @@ contract RepayFacetTest is Test {
     /// @dev The preview's refusal is the exact revert the entry raises.
     function _assertPreviewRefusalMatches(uint256 loanId, uint256 amount, bytes memory expected) internal {
         RepayPeriodicFacet.PartialRepayPreview memory p =
-            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, amount);
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(loanId, amount, address(this));
         assertEq(p.refusal, expected, "preview names the entry's refusal");
         assertEq(p.payerTotal, 0, "no figures on a refusal");
         vm.prank(borrower);
@@ -688,7 +699,7 @@ contract RepayFacetTest is Test {
         _assertPreviewRefusalMatches(
             1, 1000, abi.encodeWithSelector(RepayFacet.PartialWouldRetireFullPrincipal.selector)
         );
-        _assertPreviewRefusalMatches(2, 31, abi.encodeWithSelector(RepayFacet.InsufficientPartialAmount.selector));
+        _assertPreviewRefusalMatches(2, 31, abi.encodeWithSelector(RepayFacet.PartialAboveRemainingDays.selector));
         vm.warp(block.timestamp + 30 days + 3 days + 1);
         _assertPreviewRefusalMatches(1, 500, abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector));
     }
@@ -709,7 +720,7 @@ contract RepayFacetTest is Test {
         // Past the due date, inside the grace period: interest and a late fee.
         vm.warp(block.timestamp + 30 days + 1 days);
         RepayPeriodicFacet.PartialRepayPreview memory p =
-            RepayPeriodicFacet(address(diamond)).previewPartialRepay(1, 400);
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(1, 400, address(this));
         assertEq(p.refusal.length, 0, "goes ahead");
         assertGt(p.lateFee, 0, "late fee past the due date");
         assertGe(p.interestCharged, p.lateFee, "late fee is part of the charge");
@@ -732,14 +743,14 @@ contract RepayFacetTest is Test {
         // held, and the preview says so with the entry's own refusal.
         (, uint256 opensAt) = VaultOutflowFacet(address(diamond)).holderStepBlocker(2, borrower);
         assertEq(
-            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3).refusal,
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3, address(this)).refusal,
             abi.encodeWithSelector(IVaipakamErrors.BorrowerSideNewlyHeld.selector, 2, opensAt),
             "the preview names the wait"
         );
         _pastRentalHolderWait();
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(2);
         RepayPeriodicFacet.PartialRepayPreview memory p =
-            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3);
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(2, 3, address(this));
         assertEq(p.refusal.length, 0, "goes ahead");
         assertEq(p.interestCharged, loan.principal * 3, "three days' fee");
         assertEq(p.payerTotal, loan.principal * 3, "drawn from the prepaid amount");
@@ -943,15 +954,27 @@ contract RepayFacetTest is Test {
         assertEq(due, 0); // NFT still returns 0 from prepay
     }
 
-    /// @dev Tests repayLoan reverts if past grace period.
-    function testRepayLoanRevertsIfPastGrace() public {
+    /// @dev Row 68 — a loan of tokens is repaid in full after its grace too,
+    ///      with its late fee, as long as no default has landed.
+    function testRepayLoan_inFullPastGrace() public {
         helperOfferLoan();
         // Advance past grace period for 30-day loan (grace = 3 days)
         vm.warp(block.timestamp + 30 days + 3 days + 1);
+        _assertInFullOnly(1);
+    }
 
+    /// @dev Past its grace `id` refuses a part repayment and takes a full one.
+    function _assertInFullOnly(uint256 id) internal {
+        assertEq(
+            RepayPeriodicFacet(address(diamond)).previewPartialRepay(id, 1, address(this)).refusal,
+            abi.encodeWithSelector(RepayFacet.RepaymentPastGracePeriod.selector),
+            "closed in part"
+        );
         vm.prank(borrower);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
-        RepayFacet(address(diamond)).repayLoan(1);
+        RepayFacet(address(diamond)).repayLoan(id);
+        assertEq(
+            uint8(LoanFacet(address(diamond)).getLoanDetails(id).status), uint8(LibVaipakam.LoanStatus.Repaid)
+        );
     }
 
     /// @dev Tests third-party repayment succeeds for ERC-20 loans.
@@ -1141,6 +1164,46 @@ contract RepayFacetTest is Test {
         ERC20Mock(mockERC20).approve(address(diamond), type(uint256).max);
         RepayPeriodicFacet(address(diamond)).payInterest(1, type(uint256).max);
         RepayFacet(address(diamond)).repayPartial(1, 500);
+        vm.stopPrank();
+    }
+
+    /// @dev An outsider confirmed flagged earlier is still refused on all three
+    ///      payments while the list cannot be read.
+    function test_3779_confirmedFlagKeptWhileListCannotBeRead() public {
+        helperOfferLoan();
+        address friend = _payer("friend", 10_000);
+        _flag(friend);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(friend);
+        MockSanctionsList(ProfileFacet(address(diamond)).getSanctionsOracle()).setRevertOnRead(true);
+        vm.warp(block.timestamp + 20 days);
+        _assertPayerRefused(friend);
+    }
+
+    /// @dev A flagged helper the borrower approved is an outsider like any
+    ///      other: the approval gives it no exemption from the screen.
+    function test_3779_flaggedApprovedHelperRefused() public {
+        helperOfferLoan();
+        address helper = _payer("helper", 10_000);
+        vm.startPrank(borrower);
+        ProfileFacet(address(diamond)).setKeeperAccess(true);
+        ProfileFacet(address(diamond)).approveKeeper(helper, LibVaipakam.KEEPER_ACTION_SIGNED_FILL);
+        ProfileFacet(address(diamond)).setLoanKeeperEnabled(1, helper, true);
+        vm.stopPrank();
+        _flag(helper);
+        vm.warp(block.timestamp + 20 days);
+        _assertPayerRefused(helper);
+    }
+
+    /// @dev Every payment an outsider may make on loan 1 refuses `who` by name.
+    function _assertPayerRefused(address who) internal {
+        bytes memory refusal = abi.encodeWithSelector(LibVaipakam.SanctionedAddress.selector, who);
+        vm.startPrank(who);
+        vm.expectRevert(refusal);
+        RepayFacet(address(diamond)).repayLoan(1);
+        vm.expectRevert(refusal);
+        RepayFacet(address(diamond)).repayPartial(1, 500);
+        vm.expectRevert(refusal);
+        RepayPeriodicFacet(address(diamond)).payInterest(1, type(uint256).max);
         vm.stopPrank();
     }
 
@@ -1393,7 +1456,7 @@ contract RepayFacetTest is Test {
     function testRepayPartialNFTRevertsAmountTooHigh() public {
         helperOfferLoan();
         vm.prank(borrower);
-        vm.expectRevert(RepayFacet.InsufficientPartialAmount.selector);
+        vm.expectRevert(RepayFacet.PartialAboveRemainingDays.selector);
         RepayFacet(address(diamond)).repayPartial(2, 31); // > 30 days
     }
 
@@ -2483,7 +2546,7 @@ contract RepayFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
 
-        // Create another 3-day loan and verify endTime + 1 hour + 1 reverts
+        // Create another 3-day loan and verify endTime + 1 hour + 1 is in full only
         // Need fresh balances
         deal(mockERC20, lender, 1e18);
         deal(mockERC20, borrower, 1e18);
@@ -2492,9 +2555,7 @@ contract RepayFacetTest is Test {
         uint256 endTime2 = startTime2 + 3 days;
 
         vm.warp(endTime2 + 1 hours + 1);
-        vm.prank(borrower);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
-        RepayFacet(address(diamond)).repayLoan(loanId2);
+        _assertInFullOnly(loanId2);
     }
 
     /// @dev 15-day loan: grace = 1 day. Repay at endTime + 23 hours succeeds.
@@ -2511,7 +2572,7 @@ contract RepayFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
 
-        // Verify endTime + 1 day + 1 reverts
+        // Verify endTime + 1 day + 1 is in full only
         deal(mockERC20, lender, 1e18);
         deal(mockERC20, borrower, 1e18);
         uint256 startTime2 = block.timestamp;
@@ -2519,9 +2580,7 @@ contract RepayFacetTest is Test {
         uint256 endTime2 = startTime2 + 15 days;
 
         vm.warp(endTime2 + 1 days + 1);
-        vm.prank(borrower);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
-        RepayFacet(address(diamond)).repayLoan(loanId2);
+        _assertInFullOnly(loanId2);
     }
 
     /// @dev 60-day loan: grace = 3 days. Repay at endTime + 2 days succeeds.
@@ -2537,7 +2596,7 @@ contract RepayFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
 
-        // Verify endTime + 3 days + 1 reverts
+        // Verify endTime + 3 days + 1 is in full only
         deal(mockERC20, lender, 1e18);
         deal(mockERC20, borrower, 1e18);
         uint256 startTime2 = block.timestamp;
@@ -2545,9 +2604,7 @@ contract RepayFacetTest is Test {
         uint256 endTime2 = startTime2 + 60 days;
 
         vm.warp(endTime2 + 3 days + 1);
-        vm.prank(borrower);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
-        RepayFacet(address(diamond)).repayLoan(loanId2);
+        _assertInFullOnly(loanId2);
     }
 
     /// @dev 120-day loan: grace = 1 week. Repay at endTime + 6 days succeeds.
@@ -2563,7 +2620,7 @@ contract RepayFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
 
-        // Verify endTime + 1 week + 1 reverts
+        // Verify endTime + 1 week + 1 is in full only
         deal(mockERC20, lender, 1e18);
         deal(mockERC20, borrower, 1e18);
         uint256 startTime2 = block.timestamp;
@@ -2571,9 +2628,7 @@ contract RepayFacetTest is Test {
         uint256 endTime2 = startTime2 + 120 days;
 
         vm.warp(endTime2 + 1 weeks + 1);
-        vm.prank(borrower);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
-        RepayFacet(address(diamond)).repayLoan(loanId2);
+        _assertInFullOnly(loanId2);
     }
 
     /// @dev 200-day loan: grace = 2 weeks. Repay at endTime + 13 days succeeds.
@@ -2589,7 +2644,7 @@ contract RepayFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
         assertEq(uint8(loan.status), uint8(LibVaipakam.LoanStatus.Repaid));
 
-        // Verify endTime + 2 weeks + 1 reverts
+        // Verify endTime + 2 weeks + 1 is in full only
         deal(mockERC20, lender, 1e18);
         deal(mockERC20, borrower, 1e18);
         uint256 startTime2 = block.timestamp;
@@ -2597,9 +2652,7 @@ contract RepayFacetTest is Test {
         uint256 endTime2 = startTime2 + 200 days;
 
         vm.warp(endTime2 + 2 weeks + 1);
-        vm.prank(borrower);
-        vm.expectRevert(RepayFacet.RepaymentPastGracePeriod.selector);
-        RepayFacet(address(diamond)).repayLoan(loanId2);
+        _assertInFullOnly(loanId2);
     }
 
     // ─── Late Fee Schedule Tests ─────────────────────────────────────────────
@@ -2718,7 +2771,7 @@ contract RepayFacetTest is Test {
 
         // The loan opened at a 2% share; since then the share is the 10%
         // default and the interest floor is raised to 5%.
-        TestMutatorFacet(address(diamond)).setTreasuryFeeBpsAtInitRaw(loanId, 200);
+        TestMutatorFacet(address(diamond)).setLoanInterestShareRaw(loanId, 200);
         TestMutatorFacet(address(diamond)).setFeeFloorsRaw(0, 500);
 
         vm.warp(block.timestamp + 365 days);
@@ -2732,8 +2785,8 @@ contract RepayFacetTest is Test {
         uint256 reservePart;
         for (uint256 i; i < logs.length; ++i) {
             if (
-                logs[i].topics.length == 3 && logs[i].topics[0] == ITreasuryFeeHost.TreasuryFeeSplit.selector
-                    && uint256(logs[i].topics[2]) == uint256(ITreasuryFeeHost.FeeKind.Interest)
+                logs[i].topics.length == 4 && logs[i].topics[0] == ITreasuryFeeHost.TreasuryFeeSplit.selector
+                    && uint256(logs[i].topics[1]) == loanId && uint256(logs[i].topics[3]) == uint256(ITreasuryFeeHost.FeeKind.Interest)
             ) {
                 (treasuryPart, reservePart) = abi.decode(logs[i].data, (uint256, uint256));
                 found = true;

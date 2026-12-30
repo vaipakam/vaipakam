@@ -18,10 +18,11 @@ library LibTestCadenceAdmissionCut {
     /// @notice CadenceAdmissionFacet's routed surface; mirrors
     ///         `DeployDiamond._getCadenceAdmissionSelectors`.
     function cadenceAdmissionSelectors() internal pure returns (bytes4[] memory s) {
-        s = new bytes4[](3);
+        s = new bytes4[](4);
         s[0] = CadenceAdmissionFacet.requireCadenceAdmitted.selector;
         s[1] = CadenceAdmissionFacet.requireOriginationCadenceAdmitted.selector;
         s[2] = CadenceAdmissionFacet.previewCadenceAdmission.selector;
+        s[3] = CadenceAdmissionFacet.requireOpeningAssets.selector;
     }
 
     /// @notice `cuts` with the cadence host appended.

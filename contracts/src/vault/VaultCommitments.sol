@@ -2,11 +2,10 @@
 pragma solidity ^0.8.29;
 
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
-import {IERC721Receiver} from "@openzeppelin/contracts/token/ERC721/IERC721Receiver.sol";
-import {IERC1155Receiver} from "@openzeppelin/contracts/token/ERC1155/IERC1155Receiver.sol";
 import {SignatureChecker} from "@openzeppelin/contracts/utils/cryptography/SignatureChecker.sol";
 import {LibVaultCommitmentsStorage as C} from "./LibVaultCommitmentsStorage.sol";
 import {LibVaultLedgerStorage as L} from "./LibVaultLedgerStorage.sol";
+import {LibVaultProtectionStorage as P} from "./LibVaultProtectionStorage.sol";
 import {LibVaultCommitmentTypes as T} from "./LibVaultCommitmentTypes.sol";
 import {LibVaultLienTypes as LT} from "./LibVaultLienTypes.sol";
 import {LibVaultLienRows as R} from "./LibVaultLienRows.sol";
@@ -17,7 +16,6 @@ import {ISignatureTransfer, LibPermit2} from "../libraries/LibPermit2.sol";
 interface ICommitmentsVaultSelf {
     function vaultOwner() external view returns (address);
     function vaultDiamond() external view returns (address);
-    function acceptsNftFrom(address operator) external view returns (bool);
 }
 
 /**
@@ -27,7 +25,7 @@ interface ICommitmentsVaultSelf {
  *         proof that it did (VaultOutflowPolicyDesign §3.7.1). A commitment is
  *         typed data of a kind `LibVaultCommitmentTypes` defines; the Diamond
  *         records a step only by having the vault use a commitment its owner
- *         proved, once. Three proofs, one rule:
+ *         proved, once. Four proofs, one rule:
  *           - a direct call from the owner's wallet to the vault's `authorize`
  *             earlier in the same transaction (a wallet that sends several
  *             calls as one);
@@ -35,13 +33,10 @@ interface ICommitmentsVaultSelf {
  *             own domain (ERC-1271, by static call, for a contract wallet);
  *           - a Permit2 witness transfer from the owner's wallet in which this
  *             vault is the spender and the commitment is the witness, so a
- *             pull that succeeds proves the owner signed that commitment.
- *         It also hosts the vault's NFT receive hooks, which the vault reaches
- *         through its fallback. They accept a delivery by the Diamond, a
- *         genuine vault or the vault's own listing locker, and refuse every
- *         other send, the owner's own included: an NFT enters through a
- *         deposit or a post, which run the opening checks and book it on
- *         every ledger.
+ *             pull that succeeds proves the owner signed that commitment;
+ *           - for an NFT, the owner's own send of it to this vault with the
+ *             commitment named in the send's data (VLT-182).
+ *         The receive hooks that record such a send are in `VaultNftArrival`.
  * @dev    Stateless and not upgradeable; every vault delegatecalls it, so it
  *         writes the calling vault's own storage, and a direct call refuses.
  *         Its address is fixed in the vault code, like `VaultLedger`, so
@@ -90,10 +85,10 @@ contract VaultCommitments {
     error CommitmentNotFree(bytes32 commitment, uint256 free, uint256 amount);
     /// @notice A Permit2 pull delivered other than the committed amount.
     error CommitmentPullShort(address asset, uint256 expected, uint256 received);
-    /// @notice An NFT from a sender this vault does not accept (the same
-    ///         error the vault's own hooks raised before they moved here).
-    error UnauthorizedNFTSender();
-
+    /// @notice On a protected account an NFT that rests in the vault is
+    ///         committed only by the send that brought it from the wallet
+    ///         (VLT-321).
+    error CommitmentNeedsSend(bytes32 commitment);
     constructor() {
         SELF = address(this);
     }
@@ -174,14 +169,14 @@ contract VaultCommitments {
         // Used before any outside call: a re-entry cannot use it twice.
         c.used[h] = true;
         if (proof == T.PROOF_PERMIT) _pull(kind, terms, h, asset, tokenId, amount, sig);
-        else proof = _prove(kind, h, proof, sig);
+        else proof = _prove(kind, h, proof, sig, C.NftSend(asset, tokenId, amount, 0));
         emit CommitmentUsed(h, kind, proof);
         if (class_ == LT.NONE) {
             // An accept proves its commitment before the loan it opens has
             // an id: what it sets aside waits for that lien, which opens
             // under it later in this transaction (`LibVaultLienRows`), with
             // the loan terms it signs (#3379 B3 part 2c-3c).
-            uint8 held = T.heldClass(kind);
+            uint8 held = T.heldClass(kind, terms);
             if (kind == T.KIND_BASKET_ACCEPT) {
                 // A basket acceptance holds its legs, each checked free
                 // when the basket lien opens under it (#4537 part B).
@@ -189,6 +184,11 @@ contract VaultCommitments {
                 if (legs.length != 0) R.holdBasket(h, held, legs, T.obligationOf(kind, terms));
             } else if (held != LT.NONE && amount != 0) {
                 R.hold(h, held, asset, tokenId, amount, T.obligationOf(kind, terms));
+            } else {
+                // An NFT lent or pledged is set aside with no lien of its own:
+                // it must be here and free all the same.
+                uint256 free = L.freeOf(L.layout(), asset, tokenId);
+                if (free < amount) revert CommitmentNotFree(h, free, amount);
             }
         } else {
             // A kind that names its own row (a lending balance's asset, a
@@ -198,6 +198,12 @@ contract VaultCommitments {
                 revert CommitmentRefMismatch(h, ref, own);
             }
             L.Layout storage l = L.layout();
+            // #4534 — a refill rule sets nothing aside: it records the
+            // owner's bound on later refills of that reserve row.
+            if (kind == T.KIND_RESERVE_REFILL) {
+                R.setRefill(l, LT.key(class_, ref), T.refillOf(terms, h), _owner());
+                return commitment;
+            }
             uint256 free = L.freeOf(l, asset, tokenId);
             if (free < amount) revert CommitmentNotFree(h, free, amount);
             if (T.widens(kind)) R.widen(l, class_, ref, asset, tokenId, amount, h, T.standingOf(kind, terms));
@@ -217,46 +223,20 @@ contract VaultCommitments {
         return _domainSeparator();
     }
 
-    // ─── NFT receive hooks (moved off the vault code) ───────────────────
-
-    /**
-     * @notice An ERC-721 arrives: accepted from a sender the vault accepts
-     *         (`acceptsNftFrom`), refused from any other, the vault's owner
-     *         included, whatever `data` says.
-     */
-    function onERC721Received(address operator, address, uint256, bytes calldata)
-        external
-        view
-        delegated
-        returns (bytes4)
-    {
-        _requireSender(operator);
-        return IERC721Receiver.onERC721Received.selector;
-    }
-
-    /// @notice An ERC-1155 arrives; as {onERC721Received}.
-    function onERC1155Received(address operator, address, uint256, uint256, bytes calldata)
-        external
-        view
-        delegated
-        returns (bytes4)
-    {
-        _requireSender(operator);
-        return IERC1155Receiver.onERC1155Received.selector;
-    }
-
-    /// @notice A batch of ERC-1155s arrives; as {onERC721Received}.
-    function onERC1155BatchReceived(address operator, address, uint256[] calldata, uint256[] calldata, bytes calldata)
-        external
-        view
-        delegated
-        returns (bytes4)
-    {
-        _requireSender(operator);
-        return IERC1155Receiver.onERC1155BatchReceived.selector;
-    }
-
     // ─── Internals ──────────────────────────────────────────────────────
+
+    /// @dev Whether the owner's send of `n` named `h` and still counts
+    ///      (VLT-182). Used once: the naming goes with the use.
+    function _sent(bytes32 h, C.NftSend memory n) private returns (bool) {
+        C.Layout storage c = C.layout();
+        C.NftSend storage s = c.nftSend[h][n.asset];
+        if (
+            s.amount == 0 || s.tokenId != n.tokenId || s.amount != n.amount
+                || s.exits != c.nftExits[n.asset][n.tokenId]
+        ) return false;
+        delete c.nftSend[h][n.asset];
+        return true;
+    }
 
     /// @dev The commitment's hash and header, refused if used or expired.
     function _open(C.Layout storage c, uint8 kind, bytes calldata terms)
@@ -271,16 +251,34 @@ contract VaultCommitments {
         if (block.timestamp > deadline) revert CommitmentExpired(h, deadline);
     }
 
-    /// @dev The owner's proof of `h` by its call or its signature.
-    ///      Returns the proof actually used, which differs from `proof` only
-    ///      for an acceptance a contract wallet approved in its own state.
+    /// @dev The owner's proof of `h`, which sets aside `n`, by its call, its
+    ///      send or its signature. Returns the proof actually used: with
+    ///      nothing authorized by a call in this transaction, a send that
+    ///      named `h` stands in its place, and then, for an acceptance, what a
+    ///      contract wallet approved in its own state.
+    ///
+    ///      On a protected account the balance the vault already holds is
+    ///      never committed at once (VLT-321), and an NFT has no Ready
+    ///      balance, so an NFT is committed there only by the send that brings
+    ///      it from the wallet.
     function _prove(
         uint8 kind,
         bytes32 h,
         uint8 proof,
-        bytes calldata sig
+        bytes calldata sig,
+        C.NftSend memory n
     ) private returns (uint8 used) {
-        used = proof;
+        used = _proofGiven(kind, h, proof, sig, n);
+        if (used != T.PROOF_SEND && n.amount != 0 && P.layout().enabled && LibAssetKind.isNft(n.asset)) {
+            revert CommitmentNeedsSend(h);
+        }
+    }
+
+    /// @dev {_prove}'s proof itself.
+    function _proofGiven(uint8 kind, bytes32 h, uint8 proof, bytes calldata sig, C.NftSend memory n)
+        private
+        returns (uint8)
+    {
         if (proof == T.PROOF_CALL) {
             bytes32 slot = _authorizedSlot(h);
             uint256 held;
@@ -289,6 +287,7 @@ contract VaultCommitments {
                 tstore(slot, 0)
             }
             if (held == 0) {
+                if (_sent(h, n)) return T.PROOF_SEND;
                 // An acceptance alone keeps the signature check's old reach:
                 // with nothing authorized in this transaction, a contract
                 // wallet that approved the acceptance in its own state is
@@ -299,14 +298,17 @@ contract VaultCommitments {
                 if (!T.isAccept(kind) || !SignatureChecker.isValidERC1271SignatureNow(_owner(), _digest(h), "")) {
                     revert CommitmentNotProven(h, proof);
                 }
-                used = T.PROOF_SIG;
+                return T.PROOF_SIG;
             }
+        } else if (proof == T.PROOF_SEND) {
+            if (!_sent(h, n)) revert CommitmentNotProven(h, proof);
         } else if (proof == T.PROOF_SIG) {
             // An ERC-1271 owner is asked by static call, so it cannot re-enter.
             if (!SignatureChecker.isValidSignatureNow(_owner(), _digest(h), sig)) revert CommitmentNotProven(h, proof);
         } else {
             revert CommitmentProofUnknown(proof);
         }
+        return proof;
     }
 
     /// @dev The vault's own Permit2 witness pull of the header's amount: a
@@ -342,10 +344,6 @@ contract VaultCommitments {
         uint256 received = IERC20(asset).balanceOf(address(this)) - before;
         if (received != amount) revert CommitmentPullShort(asset, amount, received);
         L.raiseTracked(L.layout(), asset, 0, amount);
-    }
-
-    function _requireSender(address operator) private view {
-        if (!ICommitmentsVaultSelf(address(this)).acceptsNftFrom(operator)) revert UnauthorizedNFTSender();
     }
 
     function _onlyOwner() private view {

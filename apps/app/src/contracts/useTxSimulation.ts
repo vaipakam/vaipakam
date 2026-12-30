@@ -34,6 +34,7 @@ import {
   BaseError,
   decodeErrorResult,
   erc20Abi,
+  type Abi,
   type Address,
   type Hex,
 } from 'viem';
@@ -41,8 +42,10 @@ import { usePublicClient } from 'wagmi';
 import { friendlyContractError } from '@vaipakam/lib';
 import { translateContractError } from '../lib/errors';
 import { useActiveChain } from '../chain/useActiveChain';
+import { VaultCommitmentsABI } from '@vaipakam/contracts/abis';
 import { DIAMOND_ABI_VIEM } from './diamond';
 import { dryRunStateOverride } from './offerPostProof';
+import { namedPreviewCallData } from './settingsVersion';
 
 export interface TxSimInput {
   to: Address;
@@ -59,11 +62,10 @@ export interface TxSimInput {
    *  zero, so that one revert is downgraded to the benign
    *  `approval-needed` verdict instead of crying wolf. */
   allowAllowanceRevert?: boolean;
-  /** NFT sibling of the above: set ONLY when the submit path runs
-   *  `setApprovalForAll` / NFT approval first (the rent LIST flow) —
-   *  the missing-operator revert at preview time is then the benign
-   *  `approval-needed` case, not a real failure. */
-  allowNftApprovalRevert?: boolean;
+  /** NFT sibling of the above: set ONLY when the submit path sends the NFT
+   *  to the owner's vault first (the rent LIST flow) — the vault not holding
+   *  it yet is then the benign `nft-send-needed` case, not a real failure. */
+  allowNftNotSentRevert?: boolean;
   /** Set ONLY when the calldata is an offer post (`createOffer` /
    *  `createTakeoverOffer`) carrying the placeholder `PREVIEW_PROOF`: the
    *  creator signs the real commitment at submit time, so the dry run puts
@@ -79,7 +81,7 @@ export interface SimResult {
    *  revert · revert: would fail (reason set) · approval-needed: the
    *  only blocker is the allowance the submit grants first ·
    *  unavailable: no verdict (RPC down / preview artefact). */
-  status: 'idle' | 'loading' | 'ok' | 'revert' | 'approval-needed' | 'unavailable';
+  status: 'idle' | 'loading' | 'ok' | 'revert' | 'approval-needed' | 'nft-send-needed' | 'unavailable';
   /** Friendly, user-facing reason (curated copy or a humanized error name). */
   revertReason?: string;
   /** Raw decoded error name (e.g. `MaxLendingAboveCeiling`) — kept alongside
@@ -95,6 +97,7 @@ export function useTxSimulation(input: TxSimInput | null, debounceMs = 400) {
   // Bound to the WALLET chain (undefined off-chain) — never the
   // read-chain fallback; see the header note.
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
+  const diamond = walletChain?.diamondAddress;
   const reqIdRef = useRef(0);
 
   /**
@@ -117,7 +120,7 @@ export function useTxSimulation(input: TxSimInput | null, debounceMs = 400) {
         input.value?.toString() ?? '',
         input.allowSignatureRevert ?? false,
         input.allowAllowanceRevert ?? false,
-        input.allowNftApprovalRevert ?? false,
+        input.allowNftNotSentRevert ?? false,
         input.standInCreatorSignature ?? false,
       ].join('|')
     : null;
@@ -202,10 +205,20 @@ export function useTxSimulation(input: TxSimInput | null, debounceMs = 400) {
     try {
       // viem `call` === `eth_call`: executes the calldata from the
       // user's address against current state; throws on revert.
+      // Stated as the send itself states the settings version, so the dry run
+      // is not refused for something the user will not be asked about.
+      const data =
+        diamond && input.to.toLowerCase() === diamond.toLowerCase()
+          ? await namedPreviewCallData(input.data, {
+              reader: publicClient,
+              diamond,
+              account: address as Address,
+            })
+          : input.data;
       await publicClient.call({
         account: address as Address,
         to: input.to,
-        data: input.data,
+        data,
         value: input.value,
         ...(input.standInCreatorSignature
           ? { stateOverride: [...dryRunStateOverride(address as Address)] }
@@ -220,11 +233,11 @@ export function useTxSimulation(input: TxSimInput | null, debounceMs = 400) {
           err,
           input.allowSignatureRevert ?? false,
           input.allowAllowanceRevert ?? false,
-          input.allowNftApprovalRevert ?? false,
+          input.allowNftNotSentRevert ?? false,
         ),
       );
     }
-  }, [address, onSupportedChain, publicClient]);
+  }, [address, onSupportedChain, publicClient, diamond]);
 
   useEffect(() => {
     // Latest input for `simulate` to read. Kept in a ref so `simulate` does
@@ -275,7 +288,8 @@ function rawRevertData(err: unknown): Hex | undefined {
  *  for an unknown reason" in a user-facing footer. */
 function decodeRevert(data: Hex | undefined): string | null {
   if (!data || data.length < 10) return null;
-  for (const abi of [DIAMOND_ABI_VIEM, erc20Abi]) {
+  // The vault's own refusals pass through the Diamond unchanged.
+  for (const abi of [DIAMOND_ABI_VIEM, erc20Abi, VaultCommitmentsABI as Abi]) {
     try {
       const dec = decodeErrorResult({ abi, data });
       // The Solidity built-ins decode to their GENERIC names — for
@@ -302,7 +316,7 @@ function classifyError(
   err: unknown,
   allowSignatureRevert: boolean,
   allowAllowanceRevert: boolean,
-  allowNftApprovalRevert: boolean,
+  allowNftNotSentRevert: boolean,
 ): SimResult {
   const msg = err instanceof BaseError ? err.shortMessage : String(err);
   const full = err instanceof BaseError ? err.message : String(err);
@@ -326,16 +340,14 @@ function classifyError(
   ) {
     return { status: 'approval-needed' };
   }
-  // ERC721InsufficientApproval (0x177e802f) / ERC1155MissingApprovalForAll
-  // (0xe237d922) or the legacy string variants — the rent LIST flow
-  // approves the NFT operator at submit time.
+  // The rent LIST flow sends the NFT to the vault at submit time, so before
+  // that the vault's free balance doesn't cover it, and a protected account
+  // answers that only a send commits it.
   if (
-    allowNftApprovalRevert &&
-    /0x177e802f|0xe237d922|InsufficientApproval|MissingApprovalForAll|not (?:token )?owner (?:n?or|or) approved|caller is not .*approved/i.test(
-      haystack,
-    )
+    allowNftNotSentRevert &&
+    (decoded === 'DepositoryHoldingExceeded' || decoded === 'CommitmentNeedsSend')
   ) {
-    return { status: 'approval-needed' };
+    return { status: 'nft-send-needed' };
   }
   // Prefer friendly, user-facing copy for the revert. `friendlyContractError`
   // returns curated copy for the errors a normal user can hit, else a

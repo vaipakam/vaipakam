@@ -8,7 +8,6 @@ import { selectorOf, useCapabilities } from '../capability/CapabilityContext';
 import { useCopy } from '../copy/useCopy';
 import { SWITCH_EFFECTS } from '../eligibility/switchClasses';
 import { WhyLink } from '../help/WhyLink';
-import { useChainRead } from '../reads/chainRead';
 import { readPosture, usePosture } from '../reads/posture';
 import { useOwnRead } from '../reads/useOwnRead';
 import { TermsPrompt } from '../terms/TermsPrompt';
@@ -21,7 +20,7 @@ import { useTrackedTx } from '../tx/useTrackedTx';
 import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { Notice } from '../ui/Notice';
 import { useHoldDiscount } from './holdDiscount';
-import { SET_CONSENT_SIGNATURE, VPFI_DISCOUNT_ABI, consentReceipt, readDeliveryMode, readFeeDiscountConsent, type Reviewed } from './feeDiscount';
+import { SET_CONSENT_SIGNATURE, VPFI_DISCOUNT_ABI, consentReceipt, readFeeDiscountConsent, type Reviewed } from './feeDiscount';
 
 type Hex = `0x${string}`;
 
@@ -47,7 +46,6 @@ export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
   // setting changes nothing and every fee is charged in full (launch rule).
   const enabled = chain !== null && hold !== 'none';
   const consent = useOwnRead(['feeDiscountConsent', diamond], (c) => readFeeDiscountConsent(c, diamond, account), { enabled });
-  const mode = useChainRead(['feeDiscountMode', diamond], (c) => readDeliveryMode(c, diamond), { enabled });
   const posture = usePosture(diamond);
   const terms = useTerms();
   const { caps } = useCapabilities();
@@ -72,7 +70,7 @@ export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
       const now = await at.read((c, b) => readFeeDiscountConsent(c, diamond, account, b));
       const label = format('consent.leg', { state: text(target ? 'consent.stateOn' : 'consent.stateOff') });
       if (now === target) return [{ status: 'done', label }];
-      return [{ status: 'not-done', label, reason: text('consent.legMissing') }];
+      return [{ status: 'not-done', label, reason: text('consent.legMissing'), proof: 'read-back' }];
     },
   });
 
@@ -94,7 +92,7 @@ export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
   const identity = reviewIdentity(own);
 
   const startReview = (next: boolean) => {
-    setReviewed({ target: next, mode: mode.state === 'ready' && mode.error === null ? mode.data : null, readAt: Date.now(), identity });
+    setReviewed({ target: next, readAt: Date.now(), identity });
     // A review left open when this page last unmounted has lost its inputs.
     if (tx.phase.kind !== 'idle') tx.reset();
     tx.review();
@@ -110,15 +108,11 @@ export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
 
   // RB-REVIEW: everything the receipt and the gate stand on, read again
   // through the own rail, then the call simulated as the sender.
-  const recheck = async (current: () => boolean): Promise<Recheck> => {
+  const recheck = async (): Promise<Recheck> => {
     if (!reviewed) return { kind: 'unreadable', reason: text('flow.reading') };
-    const [now, p, m, t] = await Promise.all([
+    const [now, p, t] = await Promise.all([
       own.read((c) => readFeeDiscountConsent(c, diamond, account)),
       own.read((c) => readPosture(c, diamond)),
-      own.read((c) => readDeliveryMode(c, diamond)).then(
-        (r) => r.value,
-        () => null,
-      ),
       reviewed.target ? own.read((c) => readTerms(c, diamond, account)).then((r) => r.value) : Promise.resolve(null),
     ]);
     if (p.value.paused) return { kind: 'refused', refusal: { code: 'EnforcedPause', reason: format('consent.paused', { staysOpen: SWITCH_EFFECTS['2'].staysOpen }), reopensAt: null, remedy: null } };
@@ -127,13 +121,6 @@ export function FeeDiscountConsent({ headingId }: { headingId?: string } = {}) {
     }
     if (now.value === reviewed.target) {
       return { kind: 'refused', refusal: { code: 'AlreadySet', reason: format('consent.already', { state: text(reviewed.target ? 'consent.stateOn' : 'consent.stateOff') }), reopensAt: null, remedy: null } };
-    }
-    // Turning it on can let vault VPFI be spent on fees: how the discount is
-    // delivered is a funds fact, so it must be READ before signing.
-    if (reviewed.target && m === null) return { kind: 'unreadable', reason: text('consent.modeUnknown') };
-    if (m !== reviewed.mode) {
-      if (current()) setReviewed({ ...reviewed, mode: m, readAt: Date.now() });
-      return { kind: 'changed', what: text('consent.changedMode') };
     }
     return simulateCall(own, { address: diamond, abi: VPFI_DISCOUNT_ABI, functionName: 'setVPFIDiscountConsent', args: [reviewed.target] });
   };

@@ -45,7 +45,7 @@ test('taking an offer the risk level does not cover: the review raises it in pla
   const borrower = accountFor('borrower').address;
   // The lender's offer is posted before the gate, and the lender raises its
   // own level, so the only block is the borrower's.
-  const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.3', collateralTliq: '1500', rateBps: 500, days: 30 });
+  const offerId = await postLenderOffer(sc, { lender: 'lender', principalWeth: '0.3', collateralTliq: '15', rateBps: 500, days: 30 });
   await sc.diamondWrite('lender', 'setVaultRiskTier', [1]);
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
   // #4083 — tLIQ held below blue-chip, so the pair needs the broad-liquid level.
@@ -57,7 +57,7 @@ test('taking an offer the risk level does not cover: the review raises it in pla
       ]),
     ),
   ).toBe(1);
-  await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('1500')]);
+  await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('15')]);
 
   const { page, flags } = await launchWallet('borrower');
   await page.goto('/borrow');
@@ -115,12 +115,15 @@ test("posting a request while a raise waits out the protocol's waiting period: t
   const borrower = accountFor('borrower').address;
   await sc.diamondWrite('admin', 'setRiskAccessGateEnabled', [true]);
   await sc.diamondWrite('admin', 'setRiskAccessUnlockCooldown', [3600n]);
+  // A vault's first raise has no wait; this wallet made its first choice earlier.
+  await sc.diamondWrite('borrower', 'setVaultRiskTier', [1]);
+  await sc.diamondWrite('borrower', 'setVaultRiskTier', [0]);
   await holdBelowBlueChip(sc, tliq);
-  await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('1000')]);
+  await sc.write('borrower', tliq, MINT_ABI, 'mint', [borrower, parseEther('10')]);
   await sc.write('borrower', tliq, erc20Abi, 'approve', [sc.diamond, 0n]);
 
   const { page, flags } = await launchWallet('borrower');
-  await openRequest(page, tliq, '0.1', '1000');
+  await openRequest(page, tliq, '0.1', '10');
   const flow = page.locator('.post-request');
   const gate = flow.getByTestId('risk-gate');
   await expect(gate).toHaveAttribute('data-risk-plan', 'raise', { timeout: 60_000 });

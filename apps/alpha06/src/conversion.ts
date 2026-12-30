@@ -1,10 +1,10 @@
 import { parse } from './model.ts'
 import type { Address } from 'viem'
 export const permit2 = '0x000000000022D473030F116dDEE9F6B43aC78BA3'
-export type Payoff = readonly [Address, bigint, bigint, bigint, bigint, Address, bigint, bigint, bigint, boolean]
+export type Payoff = readonly [Address, bigint, bigint, bigint, bigint, Address, bigint, bigint, bigint, boolean, boolean]
 export function readyPermit(p: Payoff, owner: Address, now: bigint) {
   return (
-    p[1] > 0n && (p[3] === 0n || (p[5].toLowerCase() === owner.toLowerCase() && !p[9] && p[6] >= p[3] && p[8] > now))
+    p[1] > 0n && (p[3] === 0n || (p[5].toLowerCase() === owner.toLowerCase() && p[10] && !p[9] && p[6] >= p[3] && p[8] > now))
   )
 }
 export function requestWindow(days: string, limit: bigint, now: bigint, grace: bigint) {

@@ -1,3 +1,4 @@
+import type { LegOutcome } from '../tx/outcome';
 import { useState, type ReactNode } from 'react';
 import { useConfig } from 'wagmi';
 import { useMode } from '../../app/ModeContext';
@@ -99,7 +100,7 @@ export function TierElsewhere({ chain, own }: { chain: SupportedChain; own: OwnS
       const standing = recordStanding(after);
       if (standing === 'same') return [{ status: 'done', label }];
       if (standing === 'unknown') return [{ status: 'unknown', label, reason: text('rewardsElsewhere.nowUnread') }];
-      return [{ status: 'not-done', label, reason: text('rewardsElsewhere.legRecordedMissing') }];
+      return [{ status: 'not-done', label, reason: text('rewardsElsewhere.legRecordedMissing'), proof: 'read-back' }];
     },
   });
 
@@ -127,14 +128,14 @@ export function TierElsewhere({ chain, own }: { chain: SupportedChain; own: OwnS
       // A send is proved only by its event; a lane whose record number moved
       // without one was settled with no message.
       const sentTo = new Set(sendsInReceipt(receipt, diamond, account).map((x) => x.chainId));
-      const legs = ids.map((id) => {
+      const legs = ids.map((id): LegOutcome => {
         const lane = status.lanes.find((l) => l.chainId === id);
         const label = format('rewardsElsewhere.legSent', { chain: networkName(id) });
         if (sentTo.has(id)) return { status: 'done' as const, label };
         if (!lane) return { status: 'unknown' as const, label, reason: format('rewardsElsewhere.legOwed', { chain: networkName(id) }) };
         return lane.delivered.nonce >= nonce
           ? { status: 'done' as const, label: format('rewardsElsewhere.legSettled', { chain: networkName(id) }) }
-          : { status: 'not-done' as const, label, reason: format('rewardsElsewhere.legOwed', { chain: networkName(id) }) };
+          : { status: 'not-done' as const, label, reason: format('rewardsElsewhere.legOwed', { chain: networkName(id) }), proof: 'read-back' };
       });
       const paid = paidByCaller(receipt, diamond, account);
       const sent = r ? r.send.value : null;

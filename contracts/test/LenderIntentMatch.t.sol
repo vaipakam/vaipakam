@@ -1,6 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestAccessLevel} from "./helpers/LibTestAccessLevel.sol";
+import {LegalFacet} from "../src/facets/LegalFacet.sol";
+import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
+import {LibCarried} from "../src/libraries/LibCarried.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {LibTerms} from "../src/libraries/LibTerms.sol";
+import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibIntentFill} from "../src/libraries/LibIntentFill.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {LibTestCalmPair} from "./helpers/LibTestCalmPair.sol";
@@ -21,6 +28,7 @@ import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
 import {LibOfferBounds} from "../src/libraries/LibOfferBounds.sol";
 import {LibEncumbrance} from "../src/libraries/LibEncumbrance.sol";
+import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
@@ -41,9 +49,11 @@ import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTiming} from "../src/libraries/LibTiming.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {IntegratorFacet} from "../src/facets/IntegratorFacet.sol";
 import {LibIntegrator} from "../src/libraries/LibIntegrator.sol";
 import {Vm} from "forge-std/Vm.sol";
+import {LibTestSlotFill} from "./helpers/LibTestSlotFill.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
 /**
@@ -225,7 +235,7 @@ contract LenderIntentMatchTest is SetupTest {
         vm.prank(lender);
         ERC20(mockERC20).approve(address(diamond), amount);
         vm.prank(lender);
-        LibTestOfferPost.addLendingBalance(address(diamond), mockERC20, amount);
+        LibTestOfferPost.addLendingBalanceRenewing(address(diamond), mockERC20, amount);
     }
 
     function _intentCapital() internal view returns (uint256) {
@@ -271,14 +281,88 @@ contract LenderIntentMatchTest is SetupTest {
         vm.warp(setAt + LibTiming.DEFAULT_MIN_TERMS_AGE_SEC);
         r = _preview(solver, PRINCIPAL, cp);
         assertTrue(r.ok, "aged intent previews fillable");
+        vm.recordLogs();
+        vm.prank(solver);
+        uint256 loanId = OfferMatchIntentFacet(address(diamond)).matchIntent(
+            lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
+        );
+        assertGt(loanId, 0, "aged intent fills");
+        assertEq(LibTestSlotFill.statedFor(vm.getRecordedLogs(), loanId), 1, "one fill, one waiting time");
+    }
+
+    /// @notice PLT-128 — a setting made before a pause fills only an hour
+    ///         after the pause ended. Money added inside the hour, by its
+    ///         owner, is not a look at its terms and does not end the wait;
+    ///         setting it again does.
+    function test_matchIntent_waitsTheHourAfterAPause() public {
+        _setIntent(MAX_EXPOSURE);
+        _fundIntent(PRINCIPAL);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        AdminFacet(address(diamond)).pause();
+        (, bool pauseRunning) = _slotReadyAt();
+        assertTrue(pauseRunning, "the view says a pause runs");
+        // The prices of the last two hours before the hour's end: one written
+        // while the pause runs, one as it ends.
+        address[] memory pair = new address[](2);
+        (pair[0], pair[1]) = (mockCollateralERC20, mockERC20);
+        uint256 endedAt = vm.getBlockTimestamp() + 1 days;
+        vm.warp(endedAt - 1 hours);
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(pair);
+        vm.warp(endedAt);
+        AdminFacet(address(diamond)).unpause();
+        PriceRecordFacet(address(diamond)).checkpointHourlyPrices(pair);
+        uint256 readyAt = endedAt + LibTiming.PAUSE_WAIT;
+
+        // Both posted after the pause, so only the setting waits.
+        uint256 cp = _postBorrower(_newBorrower("b-hour"), PRINCIPAL, 2 * PRINCIPAL);
+        _fundIntent(PRINCIPAL);
+        vm.warp(readyAt - 1);
+        uint256 shownReadyAt;
+        (shownReadyAt, pauseRunning) = _slotReadyAt();
+        assertFalse(pauseRunning);
+        assertEq(shownReadyAt, readyAt, "the view names the end of the hour");
+        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
+        assertFalse(r.ok);
+        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.TermsTooFresh));
+        vm.expectRevert(abi.encodeWithSelector(LibTiming.PauseEndedRecently.selector, readyAt));
+        vm.prank(solver);
+        OfferMatchIntentFacet(address(diamond)).matchIntent(
+            lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
+        );
+
+        vm.warp(readyAt);
         vm.prank(solver);
         assertGt(
             OfferMatchIntentFacet(address(diamond)).matchIntent(
                 lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
             ),
             0,
-            "aged intent fills"
+            "fills from the end of the hour"
         );
+    }
+
+    /// @notice PLT-128 — a setting its owner made again after the pause waits
+    ///         only the short age.
+    function test_matchIntent_settingMadeAfterThePauseDoesNotWaitTheHour() public {
+        _setIntent(MAX_EXPOSURE);
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        AdminFacet(address(diamond)).pause();
+        vm.warp(vm.getBlockTimestamp() + 1 days);
+        AdminFacet(address(diamond)).unpause();
+        vm.warp(vm.getBlockTimestamp() + 10 minutes);
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, mockCollateralERC20, 0, MAX_EXPOSURE, MIN_RATE_BPS,
+            MAX_INIT_LTV_BPS, MAX_DURATION, MIN_FILL, false, 0, false, true,
+            LibVaipakam.IntentRateTerms(0, 0, false),
+            type(uint64).max
+        );
+        (uint256 readyAt,) = _slotReadyAt();
+        assertEq(readyAt, vm.getBlockTimestamp() + LibTiming.DEFAULT_MIN_TERMS_AGE_SEC);
+    }
+
+    function _slotReadyAt() internal view returns (uint256 readyAt, bool pauseRunning) {
+        return OfferBookFacet(address(diamond)).getSlotReadyAt(lender, mockERC20, mockCollateralERC20, 0);
     }
 
     // ─── 1. Happy path — fill + lender-of-record + exposure increment ───────
@@ -333,6 +417,7 @@ contract LenderIntentMatchTest is SetupTest {
     ///      names the loan the fill opens.
     function test_matchIntent_integratorSettlementNamesTheLoan() public {
         address integ = makeAddr("integrator");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(makeAddr("integPayout"));
         IntegratorFacet(address(diamond)).setIntegrator(integ, makeAddr("integPayout"), 0, "Acme", new address[](0));
         _setIntent(MAX_EXPOSURE);
         _fundIntent(PRINCIPAL);
@@ -827,6 +912,7 @@ contract LenderIntentMatchTest is SetupTest {
         address b = _newBorrower("bKycHolder");
         uint256 cp = _postBorrower(b, PRINCIPAL, 2 * PRINCIPAL);
         address h = makeAddr("kycHolder");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(h); // a payment never makes it
         LibTestPositionNFT.move(address(diamond), OfferCancelFacet(address(diamond)).getOffer(cp).positionTokenId, h);
         AdminFacet(address(diamond)).setKYCEnforcement(true);
 
@@ -847,8 +933,7 @@ contract LenderIntentMatchTest is SetupTest {
     /// @dev A borrower offer linked as a lender-sale vehicle (`saleOfferToLoanId`)
     ///      is fillable ONLY through direct `acceptOffer`; `matchIntent` reverts
     ///      `SaleVehicleNotMatchable` (via the shared `executeMatch` guard).
-    ///      `previewIntent` must mirror that with `SaleVehicleTagged` rather than
-    ///      report Ok (Codex #959 round-8 P2/P3 preview parity).
+    ///      `previewIntent` asks the same check and reports it.
     function test_previewIntent_saleVehicleTagged_agrees() public {
         _setIntent(MAX_EXPOSURE);
         _fundIntent(PRINCIPAL);
@@ -861,8 +946,8 @@ contract LenderIntentMatchTest is SetupTest {
         assertFalse(r.ok, "preview !ok for a sale-vehicle counterparty");
         assertEq(
             uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.SaleVehicleTagged),
-            "intentError SaleVehicleTagged"
+            uint8(LibOfferMatch.IntentError.RequestNotMatchable),
+            "the request is not a match candidate"
         );
         // matchIntent reverts SaleVehicleNotMatchable ⇒ agrees with the preview.
         vm.prank(solver);
@@ -872,27 +957,18 @@ contract LenderIntentMatchTest is SetupTest {
         );
     }
 
-    // ── #1104 — no-borrow (effective-tier-0) collateral floor ──
+    // ── #1104 / PRC-611 — the collateral loses its tier after the offer ──
     //
-    // A collateral that admits NO borrow at loan-init (effective-tier-0 under
-    // depth-tiering; an unset per-asset ceiling is NOT no-borrow, #2696) can
-    // never back a loan, yet `minCollateralForLending` returns a FINITE
-    // HF-derived floor for it — so a floor-ONLY slice check would pass the
-    // preview and only fail later in the match core with a different reason.
-    // The #1104 guard mirrors `LibOfferBounds.noBorrowCollateral` in the slice
-    // check so the preview reports `SliceCollateralBelowFloor` up front, exactly
-    // as `matchIntent` reverts `MinCollateralBelowFloor` at slice materialization
-    // (`createSignedOfferVault` → `LibOfferBounds`). Affordable now that the
-    // RiskAccessFacet→RiskPreviewFacet split freed the EIP-170 headroom the
-    // guard's inlining needs. The borrower offer is posted while the collateral
-    // is still borrowable (S15 rejects a no-borrow collateral offer at CREATE),
-    // then demoted — the realistic dynamic-depth-drop path.
-    function test_previewIntent_noBorrowCollateralFloor_agrees() public {
+    // The borrower offer is posted while the collateral has a tier; the tier is
+    // then lost, so the pair has the lowest cap and the plain health floor and
+    // the slice falls short. The preview builds the lender side with the fill's
+    // own step, so it reports the very refusal `matchIntent` reverts with.
+    function test_previewIntent_collateralLostItsTier_agrees() public {
         _setIntent(MAX_EXPOSURE);
         _fundIntent(PRINCIPAL);
         address b = _newBorrower("bNoBorrow");
         uint256 cp = _postBorrower(b, PRINCIPAL, 2 * PRINCIPAL);
-        // Demote the collateral to no-borrow AFTER the borrower offer is posted:
+        // Take the collateral's tier away AFTER the borrower offer is posted:
         // depth-tiered LTV on, and the collateral measured at tier 0.
         vm.mockCall(
             address(diamond),
@@ -901,6 +977,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(0))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockCollateralERC20, 0);
         // #2747 — the switch needs a non-WETH quote; the tier is mocked above.
         address[] memory quotes = new address[](1);
         quotes[0] = mockERC20;
@@ -910,17 +987,16 @@ contract LenderIntentMatchTest is SetupTest {
         ConfigFacet(address(diamond)).setDepthTieredLtvEnabled(true);
 
         LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
-        assertFalse(r.ok, "preview !ok for no-borrow collateral");
+        assertFalse(r.ok, "preview !ok once the tier is lost");
         assertEq(
             uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.SliceCollateralBelowFloor),
-            "intentError SliceCollateralBelowFloor (mirrors materialize revert)"
+            uint8(LibOfferMatch.IntentError.LenderSideRefused),
+            "the lender side is refused"
         );
-        // matchIntent reverts `MinCollateralBelowFloor` at slice materialization
-        // ⇒ agrees with the preview's SliceCollateralBelowFloor. Selector-only
-        // match (the exact (provided, floor) payload is an internal derivation).
+        assertGt(r.refusal.length, 0, "the refusal is named");
+        // matchIntent refuses at slice materialization, for the same reason.
         vm.prank(solver);
-        vm.expectPartialRevert(LibOfferBounds.MinCollateralBelowFloor.selector);
+        vm.expectRevert(r.refusal);
         OfferMatchIntentFacet(address(diamond)).matchIntent(
             lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
         );
@@ -953,6 +1029,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(1))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockERC20, 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -960,6 +1037,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(1))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockCollateralERC20, 1);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
         // Also fail the collateral floor, so BOTH failures coincide: a 10%
@@ -968,17 +1046,12 @@ contract LenderIntentMatchTest is SetupTest {
             mockCollateralERC20, 1000
         );
 
-        // Preview reports the RISK block first (not the floor), and the stale
-        // floor code is cleared so a consumer keying on `intentError` doesn't
-        // still see the floor (Codex #1115 r2 — "clear stale floor error").
+        // Preview reports the risk refusal first, not the floor: the step that
+        // builds the lender side asks the standing before the bounds.
         LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
         assertFalse(r.ok, "combined risk+floor failure is not ok");
-        assertEq(r.riskBlock, 1, "risk block reported first, before the floor");
-        assertEq(
-            uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.Ok),
-            "stale floor intentError cleared when risk block is the reason"
-        );
+        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.LenderSideRefused));
+        assertEq(bytes4(r.refusal), LibRiskAccess.RiskTierTooLow.selector, "the standing, not the floor");
 
         // Live matchIntent reverts with the risk error, not MinCollateralBelowFloor
         // => the preview's risk-first report agrees with the live revert reason.
@@ -1010,6 +1083,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(1))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockERC20, 1);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -1017,6 +1091,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(1))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockCollateralERC20, 1);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
         // Arm the LENDER to BroadLiquid so its risk gate PASSES; the borrower
@@ -1036,7 +1111,7 @@ contract LenderIntentMatchTest is SetupTest {
         assertEq(r.riskBlock, 0, "borrower risk block must NOT be reported");
         assertEq(
             uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.SliceCollateralBelowFloor),
+            uint8(LibOfferMatch.IntentError.LenderSideRefused),
             "floor is the reason (borrower risk is post-floor live)"
         );
 
@@ -1054,7 +1129,7 @@ contract LenderIntentMatchTest is SetupTest {
     // (gating the lender at 883 against the SLICE assets) and then reverts
     // `SaleVehicleNotMatchable` in `executeMatch` BEFORE `assertMatchAllowed`
     // ever gates the sold-loan pair. So a lender that passes the slice pair but
-    // would fail the (riskier) sold-loan pair must still see `SaleVehicleTagged`,
+    // would fail the (riskier) sold-loan pair must still see that refusal,
     // not a risk block.
     function test_previewIntent_saleVehicleGatesLenderOnSlicePairNotSoldLoan()
         public
@@ -1085,6 +1160,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(3))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockERC20, 3);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -1092,6 +1168,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(3))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockCollateralERC20, 3);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -1099,18 +1176,19 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(1))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockIlliquidERC20, 1);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
 
-        // Lender passes its slice-pair gate => SaleVehicleTagged stands, NOT a
+        // Lender passes its slice-pair gate => the request's refusal stands, NOT a
         // risk block (which live never reaches for a sale vehicle).
         LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
         assertFalse(r.ok, "sale vehicle is not ok");
         assertEq(r.riskBlock, 0, "lender passes SLICE-pair gate => no risk block");
         assertEq(
             uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.SaleVehicleTagged),
-            "SaleVehicleTagged preserved (live reverts SaleVehicleNotMatchable)"
+            uint8(LibOfferMatch.IntentError.RequestNotMatchable),
+            "the request's own refusal stands"
         );
 
         vm.prank(solver);
@@ -1195,6 +1273,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(3))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockERC20, 3);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -1202,6 +1281,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(3))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockCollateralERC20, 3);
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(
@@ -1209,6 +1289,7 @@ contract LenderIntentMatchTest is SetupTest {
             ),
             abi.encode(uint8(1))
         );
+        LibTestAccessLevel.mockForTier(address(diamond), mockIlliquidERC20, 1);
         vm.prank(owner);
         ConfigFacet(address(diamond)).setRiskAccessGateEnabled(true);
 
@@ -1322,7 +1403,7 @@ contract LenderIntentMatchTest is SetupTest {
         assertFalse(r.ok, "preview !ok below the offer floor");
         assertEq(
             uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.SliceBelowMinOfferValue)
+            uint8(LibOfferMatch.IntentError.LenderSideRefused)
         );
         vm.prank(solver);
         vm.expectPartialRevert(LibOfferAdmission.OfferBelowMinimumValue.selector);
@@ -1609,7 +1690,7 @@ contract LenderIntentMatchTest is SetupTest {
 
     // ── #747 Codex r1/r2: a paused leg fails at the slice-MATERIALIZATION stage
     //    (createSignedOfferVault calls requireAssetNotPaused before the match),
-    //    so preview reports SlicePausedAsset — mirroring the live first reason.
+    //    so preview reports the same refusal of the lender side.
     function test_previewIntent_slicePausedAsset_agrees() public {
         _setIntent(MAX_EXPOSURE);
         _fundIntent(PRINCIPAL);
@@ -1617,13 +1698,13 @@ contract LenderIntentMatchTest is SetupTest {
         uint256 cp = _postBorrower(b, PRINCIPAL, 2 * PRINCIPAL);
         // Pause the lending asset AFTER the intent/offer exist.
         vm.prank(owner);
-        AdminFacet(address(diamond)).pauseAsset(mockERC20);
+        AdminFacet(address(diamond)).pauseAsset(mockERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
 
         LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
         assertFalse(r.ok, "preview !ok when a leg is paused");
         assertEq(
             uint8(r.intentError),
-            uint8(LibOfferMatch.IntentError.SlicePausedAsset)
+            uint8(LibOfferMatch.IntentError.LenderSideRefused)
         );
         vm.prank(solver);
         vm.expectRevert(); // live fill reverts at createSignedOfferVault's pause guard
@@ -1632,13 +1713,192 @@ contract LenderIntentMatchTest is SetupTest {
         );
     }
 
-    // NOTE: `SliceCollateralBelowFloor` is exercised in production but NOT
-    // pinned by an agreement test here — this suite's $1 mock oracle does not
-    // classify the pair as `Liquid`, so `minCollateralForLending` returns 0 and
-    // both the slice's create-time floor check AND `previewIntent`'s mirror of
-    // it (which reuses the SAME helper, so it
-    // cannot drift from `OfferCreateFacet`) skip. The agreement holds: with the
-    // floor inactive, matchIntent succeeds and preview reports Ok.
+    // ═══════════════════════════════════════════════════════════════════════
+    // The preview runs the fill's own checks: what one refuses, the other does
+    // ═══════════════════════════════════════════════════════════════════════
+
+    /// @dev The preview refuses with `code`, the fill reverts, and where the
+    ///      preview carries the step's own error the fill reverts with exactly
+    ///      those bytes. Returns the fill's error.
+    function _refusedAlike(uint256 cp, uint256 fill, LibOfferMatch.IntentError code, string memory why)
+        internal
+        returns (bytes memory err)
+    {
+        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, fill, cp);
+        assertFalse(r.ok, why);
+        assertEq(uint8(r.intentError), uint8(code), why);
+        vm.prank(solver);
+        try OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, cp, fill) {
+            fail(string.concat("filled what the preview refused: ", why));
+        } catch (bytes memory e) {
+            err = e;
+        }
+        if (r.refusal.length != 0) assertEq(err, r.refusal, string.concat("the fill's own error: ", why));
+    }
+
+    function _readyPair(string memory name) internal returns (uint256 cp) {
+        _setIntent(MAX_EXPOSURE);
+        _fundIntent(PRINCIPAL);
+        cp = _postBorrower(_newBorrower(name), PRINCIPAL, 2 * PRINCIPAL);
+    }
+
+    function _lock(address account) internal {
+        vm.mockCallRevert(
+            address(diamond),
+            abi.encodeCall(ProtectedAccountFacet.requireCanOpenFor, (account)),
+            abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, account)
+        );
+    }
+
+    /// @notice A lender whose account is locked has no fillable slot, and the
+    ///         preview says so with the account rule's error.
+    function test_previewIntent_lockedLender_agrees() public {
+        uint256 cp = _readyPair("bLockL");
+        _lock(lender);
+        bytes memory err =
+            _refusedAlike(cp, PRINCIPAL, LibOfferMatch.IntentError.LenderCannotOpen, "locked lender");
+        assertEq(err, abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, lender));
+    }
+
+    /// @notice A request whose owner's account is locked opens no loan.
+    function test_previewIntent_lockedBorrower_agrees() public {
+        uint256 cp = _readyPair("bLockB");
+        address b = OfferCancelFacet(address(diamond)).getOffer(cp).creator;
+        _lock(b);
+        bytes memory err =
+            _refusedAlike(cp, PRINCIPAL, LibOfferMatch.IntentError.BorrowerCannotOpen, "locked borrower");
+        assertEq(err, abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, b));
+    }
+
+    /// @notice The holder of the request's token owns its side, so the
+    ///         holder's locked account refuses the fill too.
+    function test_previewIntent_lockedHolder_agrees() public {
+        uint256 cp = _readyPair("bLockH");
+        address h = makeAddr("lockedHolder");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(h); // the lock is kept in the vault
+        LibTestPositionNFT.move(address(diamond), OfferCancelFacet(address(diamond)).getOffer(cp).positionTokenId, h);
+        _lock(h);
+        bytes memory err =
+            _refusedAlike(cp, PRINCIPAL, LibOfferMatch.IntentError.BorrowerCannotOpen, "locked holder");
+        assertEq(err, abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, h));
+    }
+
+    /// @notice VLT-034 — the borrower offer's token went to a wallet without a
+    ///         vault: the principal has nowhere to go, the preview says so, and
+    ///         the fill refuses by name until that wallet has one.
+    function test_previewIntent_holderWithoutVault_agrees() public {
+        uint256 cp = _readyPair("bNoVault");
+        address h = makeAddr("holderWithoutVault");
+        LibTestPositionNFT.move(address(diamond), OfferCancelFacet(address(diamond)).getOffer(cp).positionTokenId, h);
+        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
+        assertFalse(r.ok, "nowhere to pay the principal");
+        assertEq(uint8(r.matchError), uint8(LibOfferMatch.MatchError.PayeeHasNoVault));
+        vm.prank(solver);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.PayeeHasNoVault.selector, h));
+        OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL);
+
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(h);
+        assertTrue(_preview(solver, PRINCIPAL, cp).ok, "open once it has a vault");
+    }
+
+    /// @notice Id zero names no stored request.
+    function test_previewIntent_requestIdZero_agrees() public {
+        _readyPair("bZero");
+        bytes memory err = _refusedAlike(0, PRINCIPAL, LibOfferMatch.IntentError.RequestNotStored, "id zero");
+        assertEq(err, abi.encodeWithSelector(LibCarried.StoredOfferIdZero.selector));
+    }
+
+    /// @notice An id nobody posted reads as an empty request; the slot's own
+    ///         terms refuse it, on both sides alike.
+    function test_previewIntent_requestIdUnknown_agrees() public {
+        _readyPair("bUnknown");
+        bytes memory err =
+            _refusedAlike(9_999_999, PRINCIPAL, LibOfferMatch.IntentError.FullTermRequired, "unknown id");
+        assertEq(err, abi.encodeWithSelector(LibIntentFill.LenderIntentFullTermRequired.selector));
+    }
+
+    /// @notice A wallet that is not current on the Terms opens nothing: the
+    ///         slot's owner is refused as its side is built, the request's
+    ///         owner as the loan is created.
+    function test_previewIntent_staleTerms_agrees() public {
+        uint256 cp = _readyPair("bTerms");
+        address b = OfferCancelFacet(address(diamond)).getOffer(cp).creator;
+        bytes32 hash = keccak256("terms v1");
+        LegalFacet(address(diamond)).announceTos(1, hash, uint64(vm.getBlockTimestamp()));
+        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
+        assertFalse(r.ok, "neither party accepted");
+        // The slot's lender side is built first, and its own error is reported.
+        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.LenderSideRefused));
+        assertEq(bytes4(r.refusal), LibTerms.TermsNotAccepted.selector);
+        vm.prank(solver);
+        vm.expectRevert(r.refusal);
+        OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL);
+        vm.prank(lender);
+        LegalFacet(address(diamond)).acceptTerms(1, hash);
+        vm.prank(b);
+        LegalFacet(address(diamond)).acceptTerms(1, hash);
+        assertTrue(_preview(solver, PRINCIPAL, cp).ok, "both current: fillable");
+    }
+
+    /// @notice Two refusals at once: the paused asset is asked as the lender
+    ///         side is built, the balance only as it is drawn, so both name
+    ///         the pause.
+    function test_previewIntent_pausedAssetBeforeTheBalance_agrees() public {
+        _setIntent(MAX_EXPOSURE);
+        _fundIntent(MIN_FILL);
+        uint256 cp = _postBorrower(_newBorrower("bTwo"), PRINCIPAL, 2 * PRINCIPAL);
+        vm.prank(owner);
+        AdminFacet(address(diamond)).pauseAsset(mockCollateralERC20, LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
+        _refusedAlike(cp, PRINCIPAL, LibOfferMatch.IntentError.LenderSideRefused, "paused before short balance");
+    }
+
+    /// @notice A cancelled request is refused by both, and a clear preview
+    ///         carries no error.
+    function test_previewIntent_requestCancelled_agrees() public {
+        uint256 cp = _readyPair("bCancel");
+        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp);
+        assertTrue(r.ok, "control");
+        assertEq(r.refusal.length, 0, "a clear preview carries no error");
+        address b = OfferCancelFacet(address(diamond)).getOffer(cp).creator;
+        vm.warp(vm.getBlockTimestamp() + 1 hours);
+        vm.prank(b);
+        OfferCancelFacet(address(diamond)).cancelOffer(cp);
+        r = _preview(solver, PRINCIPAL, cp);
+        assertFalse(r.ok, "a cancelled request is refused");
+        vm.prank(solver);
+        vm.expectRevert();
+        OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL);
+    }
+
+    /// @notice A loan over a year: open while the periodic interest feature is
+    ///         off, refused by the cadence rule once it is on. The preview
+    ///         follows the rule both times.
+    function test_previewIntent_overAYear_followsTheCadenceRule() public {
+        ConfigFacet(address(diamond)).setMaxOfferDurationDays(2 * 365);
+        vm.prank(lender);
+        LenderIntentFacet(address(diamond)).setLenderIntent(
+            mockERC20, mockCollateralERC20, 0, MAX_EXPOSURE, MIN_RATE_BPS, MAX_INIT_LTV_BPS, 400, MIN_FILL,
+            false, 0, false, true, LibVaipakam.IntentRateTerms(0, 0, false), type(uint64).max
+        );
+        LibTestTiming.waitOutIntentAge(address(diamond), lender, mockERC20, mockCollateralERC20);
+        _fundIntent(2 * PRINCIPAL);
+        uint256 cp1 = _postBorrowerCustom(_newBorrower("bYear1"), PRINCIPAL, 2 * PRINCIPAL, 400, true, false);
+        uint256 cp2 = _postBorrowerCustom(_newBorrower("bYear2"), PRINCIPAL, 2 * PRINCIPAL, 400, true, false);
+
+        LibOfferMatch.IntentPreviewResult memory r = _preview(solver, PRINCIPAL, cp1);
+        assertTrue(r.ok, "off: a 400-day fill is open");
+        vm.prank(solver);
+        uint256 loanId =
+            OfferMatchIntentFacet(address(diamond)).matchIntent(lender, mockERC20, mockCollateralERC20, 0, cp1, PRINCIPAL);
+        LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(loan.principal, r.matchAmount, "principal as previewed");
+        assertEq(loan.interestRateBps, r.matchRateBps, "rate as previewed");
+        assertEq(loan.collateralAmount, r.reqCollateral, "collateral as previewed");
+        assertEq(loan.durationDays, 400);
+
+        NumeraireConfigFacet(address(diamond)).setPeriodicInterestEnabled(true);
+        _refusedAlike(cp2, PRINCIPAL, LibOfferMatch.IntentError.LenderSideRefused, "on: the cadence rule refuses");
+    }
 
     // ═══════════════════════════════════════════════════════════════════════
     // #625 WI-2c — getRollableIntentLoans registry (roll-discovery surface)
@@ -1947,217 +2207,9 @@ contract LenderIntentMatchTest is SetupTest {
         );
     }
 
-    /// @dev Codex #1818 r3 P2 — a GRANDFATHERED loan (created before the
-    ///      membership map shipped) must not have holders' bits invented.
-    ///      Fabricates the legacy state: strips the born-exact flag and both
-    ///      parties' bits, and models the SELLER as a pre-map acquirer by
-    ///      removing the loan from their lifetime array entirely (the item-25
-    ///      bug's own footprint). The sale must leave that seller unstamped
-    ///      rather than recording false membership, stamp the original
-    ///      borrower WITHOUT a duplicate append, and append the buyer exactly
-    ///      once — and when the pre-map seller later buys the position back,
-    ///      the loan must genuinely enter their index (the refuted blind
-    ///      stamp would have deduped that append against membership that
-    ///      never existed, hiding the loan from their views permanently).
-    function test_directSale_grandfatheredIndexScanRepair() public {
-        _setIntent(MAX_EXPOSURE);
-        _fundIntent(PRINCIPAL);
-        address b = _newBorrower("gfBorrower");
-        uint256 cp = _postBorrower(b, PRINCIPAL, 2 * PRINCIPAL);
-        vm.prank(solver);
-        uint256 loanId = OfferMatchIntentFacet(address(diamond)).matchIntent(
-            lender, mockERC20, mockCollateralERC20, 0, cp, PRINCIPAL
-        );
-
-        // Fabricate the pre-map state. The borrower stays in the array
-        // unstamped (an original party); the lender is stripped from the
-        // array too, modelling a holder who ACQUIRED the position through a
-        // pre-map migration and was therefore never appended.
-        {
-            address[] memory holders = new address[](2);
-            holders[0] = lender;
-            holders[1] = b;
-            TestMutatorFacet(address(diamond)).clearLoanIndexRegimeRaw(
-                loanId, holders
-            );
-            TestMutatorFacet(address(diamond)).removeUserLoanIdRaw(lender, loanId);
-        }
-        assertEq(
-            MetricsFacet(address(diamond)).getUserLoanCount(lender),
-            0,
-            "fixture: pre-map acquirer absent from their own index"
-        );
-
-        LibVaipakam.Loan memory pre =
-            LoanFacet(address(diamond)).getLoanDetails(loanId);
-        address posBuyer = _newBorrower("gfPositionBuyer");
-        vm.prank(posBuyer);
-        uint256 buyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: PRINCIPAL,
-                interestRateBps: pre.interestRateBps,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: pre.collateralAmount,
-                durationDays: pre.durationDays,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: pre.prepayAsset,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: PRINCIPAL,
-                interestRateBpsMax: pre.interestRateBps,
-                collateralAmountMax: pre.collateralAmount,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: true,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-        LibTestTiming.waitOutTermsAge(address(diamond), buyOfferId); // #3443
-        vm.prank(lender);
-        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(
-            loanId, buyOfferId,
-            0,
-            type(uint256).max,
-            type(uint64).max
-        );
-
-        // The pre-map seller's bit stays truthfully FALSE — the refuted
-        // revision stamped it true here, against an array entry that does
-        // not exist.
-        assertFalse(
-            TestMutatorFacet(address(diamond)).getUserLoanIndexedRaw(lender, loanId),
-            "outgoing pre-map acquirer must not be stamped without membership"
-        );
-        // The loan is never promoted out of the legacy regime: its FORMER
-        // pre-map holders stay ambiguous, so migrations keep the scan path.
-        assertFalse(
-            TestMutatorFacet(address(diamond)).getLoanHolderIndexExactRaw(loanId),
-            "a grandfathered loan is not promoted to the exact regime"
-        );
-        // The original borrower is stamped without a duplicate append.
-        assertTrue(
-            TestMutatorFacet(address(diamond)).getUserLoanIndexedRaw(b, loanId),
-            "counterparty stamped by the scan repair"
-        );
-        assertEq(
-            MetricsFacet(address(diamond)).getUserLoanCount(b),
-            1,
-            "original party's membership scan must not duplicate their row"
-        );
-        // The buyer is appended exactly once and stamped.
-        assertEq(
-            MetricsFacet(address(diamond)).getUserLoanCount(posBuyer),
-            1,
-            "buyer appended once by the scan repair"
-        );
-        assertTrue(
-            TestMutatorFacet(address(diamond)).getUserLoanIndexedRaw(posBuyer, loanId),
-            "buyer stamped by the scan repair"
-        );
-
-        // The pre-map seller buys the position back through their own
-        // standing offer: the acquisition must genuinely append.
-        LibVaipakam.Loan memory mid =
-            LoanFacet(address(diamond)).getLoanDetails(loanId);
-        ERC20Mock(mockERC20).mint(lender, 2 * PRINCIPAL);
-        vm.prank(lender);
-        ERC20(mockERC20).approve(address(diamond), 2 * PRINCIPAL);
-        vm.prank(lender);
-        uint256 rebuyOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            LibVaipakam.CreateOfferParams({
-                integrator: address(0),
-                lifecycleFlex: 0,
-                offerType: LibVaipakam.OfferType.Lender,
-                lendingAsset: mockERC20,
-                amount: PRINCIPAL,
-                interestRateBps: mid.interestRateBps,
-                collateralAsset: mockCollateralERC20,
-                collateralAmount: mid.collateralAmount,
-                durationDays: mid.durationDays,
-                assetType: LibVaipakam.AssetType.ERC20,
-                tokenId: 0,
-                quantity: 0,
-                creatorRiskAndTermsConsent: true,
-                prepayAsset: mid.prepayAsset,
-                collateralAssetType: LibVaipakam.AssetType.ERC20,
-                collateralTokenId: 0,
-                collateralQuantity: 0,
-                allowsPartialRepay: false,
-                allowsPrepayListing: false,
-                allowsParallelSale: false,
-                amountMax: PRINCIPAL,
-                interestRateBpsMax: mid.interestRateBps,
-                collateralAmountMax: mid.collateralAmount,
-                periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
-                expiresAt: 0,
-                fillMode: LibVaipakam.FillMode.Partial,
-                refinanceTargetLoanId: 0,
-                useFullTermInterest: true,
-                linkKind: 0,
-                linkMarginBps: 0,
-                rateFarFromAverageAcknowledged: false,
-                minLiquidationLtvBps: 0,
-                maxLiqDiscountBps: 10_000,
-                dueBy: 0
-            }),
-            type(uint64).max
-        );
-        LibTestTiming.waitOutTermsAge(address(diamond), rebuyOfferId); // #3443
-        vm.prank(posBuyer);
-        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(
-            loanId, rebuyOfferId,
-            0,
-            type(uint256).max,
-            type(uint64).max
-        );
-
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(loanId).lender,
-            lender,
-            "reacquisition completed"
-        );
-        assertTrue(
-            TestMutatorFacet(address(diamond)).getUserLoanIndexedRaw(lender, loanId),
-            "reacquirer stamped on genuine membership"
-        );
-        assertEq(
-            MetricsFacet(address(diamond)).getUserLoanCount(lender),
-            1,
-            "reacquisition finally lands the loan in the pre-map acquirer's index"
-        );
-    }
-
-    /// @dev Codex #1818 r4 P2 — the legacy membership repair is BOUNDED. An
-    ///      unbounded scan re-created on the legacy corner exactly the
-    ///      failure item 25 forbids: a buyer with a long-enough lifetime
-    ///      array makes the fill run out of gas, and since the revert rolls
-    ///      the stamp back, every retry repeats the scan — the position is
-    ///      permanently unmigratable. The scan now walks backwards over at
-    ///      most 1,024 entries; an entry buried deeper is treated as absent
-    ///      and re-appended (a cosmetic duplicate row, deliberately chosen
-    ///      over the bricked fill). This test buries the real loan id under
-    ///      1,500 filler entries and proves the sale still completes, the
-    ///      buyer is stamped, and the accepted duplicate appears.
-    function test_directSale_grandfatheredScanIsBounded() public {
+    /// @dev A direct sale to a buyer with a long loan list lists the loan once
+    ///      and costs what it costs any other buyer.
+    function test_directSale_buyerWithALongList_listsTheLoanOnce() public {
         _setIntent(MAX_EXPOSURE);
         _fundIntent(PRINCIPAL);
         address b = _newBorrower("gbBorrower");
@@ -2211,28 +2263,11 @@ contract LenderIntentMatchTest is SetupTest {
             type(uint64).max
         );
 
-        // Fabricate the pathological legacy state: strip the born-exact flag
-        // and the buyer's bit, seed the REAL loan id at the very front of the
-        // buyer's array, then bury it under 1,500 fillers — deeper than the
-        // backward scan window.
-        {
-            address[] memory holders = new address[](3);
-            holders[0] = lender;
-            holders[1] = b;
-            holders[2] = posBuyer;
-            TestMutatorFacet(address(diamond)).clearLoanIndexRegimeRaw(
-                loanId, holders
-            );
-        }
-        TestMutatorFacet(address(diamond)).removeUserLoanIdRaw(posBuyer, loanId);
-        // put the real id at depth > cap: [loanId, 1500 fillers...]
-        TestMutatorFacet(address(diamond)).pushUserLoanIdsRaw(posBuyer, 1, loanId);
-        TestMutatorFacet(address(diamond)).pushUserLoanIdsRaw(posBuyer, 1500, 10_000_000);
-        uint256 preCount = MetricsFacet(address(diamond)).getUserLoanCount(posBuyer);
-        assertEq(preCount, 1501, "fixture: real id buried under 1,500 fillers");
+        TestMutatorFacet(address(diamond)).pushUserLoanIdsRaw(posBuyer, 4_000, 10_000_000);
+        assertEq(MetricsFacet(address(diamond)).getUserLoanCount(posBuyer), 4_000, "fixture: a long list");
 
-        // The fill must complete — bounded scan, no out-of-gas brick.
         LibTestTiming.waitOutTermsAge(address(diamond), buyOfferId); // #3443
+        vm.record();
         vm.prank(lender);
         EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(
             loanId, buyOfferId,
@@ -2240,15 +2275,17 @@ contract LenderIntentMatchTest is SetupTest {
             type(uint256).max,
             type(uint64).max
         );
+        (bytes32[] memory reads,) = vm.accesses(address(diamond));
+        assertLt(reads.length, 4_000, "the sale doesn't read the list through");
 
         assertTrue(
             TestMutatorFacet(address(diamond)).getUserLoanIndexedRaw(posBuyer, loanId),
-            "buyer stamped despite the buried entry"
+            "the buyer's flag is set"
         );
         assertEq(
             MetricsFacet(address(diamond)).getUserLoanCount(posBuyer),
-            1502,
-            "beyond the cap the repair appends: the documented duplicate, not a revert"
+            4_001,
+            "one entry more"
         );
     }
 }

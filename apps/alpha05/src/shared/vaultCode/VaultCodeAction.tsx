@@ -7,7 +7,7 @@ import { useCopy } from '../copy/useCopy';
 import { refusalFromError, StatedRefusal } from '../eligibility/refusal';
 import { WhyLink } from '../help/WhyLink';
 import { answerOrNull } from '../reads/answer';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { sendWrite } from '../tx/send';
 import { askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
@@ -280,16 +280,16 @@ export function measurePin(r: PinReview, logs: readonly Log[], copy: Pick<Copy, 
   const want = (t: number) => (t === 0 ? text('vaultCode.legUnpinned') : format('vaultCode.legPinned', { version: String(t) }));
   if (r.action === 'cancel') {
     const label = text('vaultCode.legCancelled');
-    return rec.kind === 'cancelled' ? [{ status: 'done', label }] : [{ status: 'not-done', label, reason: text('vaultCode.legNone') }];
+    return rec.kind === 'cancelled' ? [{ status: 'done', label }] : [missing(label, text('vaultCode.legNone'))];
   }
   if (target === null) return [{ status: 'unknown', label: text('vaultCode.legNone'), reason: text('vaultCode.unread') }];
   const label = want(target);
-  if (rec.kind === 'lapsed') return [{ status: 'not-done', label, reason: text('vaultCode.legLapsed') }];
+  if (rec.kind === 'lapsed') return [{ status: 'not-done', label, reason: text('vaultCode.legLapsed'), proof: 'stated' }];
   if (rec.kind === 'requested' && rec.target === target) {
     return [{ status: 'done', label: format('vaultCode.legRequested', { at: formatUtc(rec.executableAt) }) }];
   }
   if ((rec.kind === 'pinned' && rec.id === target) || (rec.kind === 'unpinned' && target === 0)) return [{ status: 'done', label }];
-  if (rec.kind === 'none') return [{ status: 'not-done', label, reason: text('vaultCode.legNone') }];
+  if (rec.kind === 'none') return [missing(label, text('vaultCode.legNone'))];
   const other = rec.kind === 'pinned' ? pinWhat(rec.id, copy) : rec.kind === 'unpinned' ? pinWhat(0, copy) : rec.kind === 'requested' ? pinWhat(rec.target, copy) : rec.kind;
-  return [{ status: 'not-done', label, reason: format('vaultCode.legOther', { what: other }) }];
+  return [{ status: 'not-done', label, reason: format('vaultCode.legOther', { what: other }), proof: 'stated' }];
 }

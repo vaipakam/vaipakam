@@ -63,12 +63,10 @@ test('the match band states the switch, offers the pair the protocol confirms, a
   await expect(offered).toContainText(`Lender’s offer #${ask}`);
   await expect(offered).toContainText(`borrower’s request #${bid}`);
   await expect(band.getByTestId('desk-match-terms')).toHaveText('0.05 WETH at 4.75% a year for 14 days; the borrower locks 250 tLIQ.');
-  // #4226: a 14-day term is inside the 30-day first period, so the opening
-  // fee is 0.2% of 0.05 WETH for 14/30 of that period (0.0000466666...
-  // WETH, rounded down in wei), and the matcher's slice is a fixed 20% of
-  // it: 9,333,333,333,333 wei. The figure is shortened for reading, so it
-  // carries "≈".
-  await expect(band.getByTestId('desk-match-share')).toHaveText('At most ≈ 0.000009333 WETH: 20% of the opening fee charged.');
+  // #4226: the opening fee runs by time, 1.2% a year of 0.05 WETH for 14
+  // days, and the matcher's slice is a fixed 20% of it. The figure is
+  // shortened for reading, so it carries "≈".
+  await expect(band.getByTestId('desk-match-share')).toHaveText('At most ≈ 0.000004602 WETH: 20% of the opening fee charged.');
   await expect(band.getByTestId('desk-match-capacity')).toHaveText(
     /^(A match counts one fill against your wallet’s matching capacity\.|No matching-capacity limit is in force on this network\.)$/,
   );
@@ -87,7 +85,7 @@ test('the match band states the switch, offers the pair the protocol confirms, a
   const finish = panel.locator('[data-phase="measured"]');
   await expect(finish).toHaveAttribute('data-verdict', 'done', { timeout: 90_000 });
   await expect(finish).toContainText(/Loan #\d+ opened: 0\.05 WETH at 4\.75% a year/);
-  await expect(finish).toContainText('Your share arrived: ≈ 0.000009333 WETH');
+  await expect(finish).toContainText('Your share arrived: ≈ 0.000004602 WETH');
 
   // The chain holds the request as taken; the band finds nothing to match
   // once the ladder follows, and the finish card stays until it is closed.

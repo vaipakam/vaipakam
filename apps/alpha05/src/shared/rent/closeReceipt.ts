@@ -9,7 +9,6 @@
  */
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { assetAmount } from '../positions/assetAmount';
-import { treasuryShareBps } from '../positions/loanView';
 import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/types';
 import { tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatUtc } from '../ui/format';
@@ -26,7 +25,6 @@ export function closeReceipt(r: CloseReview, meta: TokenMetaMap | null, copy: Pi
   const textRow = (label: CopyKey | string, value: ReceiptText, binding: boolean) => ({ label, value: textValue(value), binding });
   const rentLine = (f: CloseFigures) => figured((x) => format('rentClose.rent', { amount: amt(f.rent, x), days: f.days.toString() }));
   const backLine = (f: CloseFigures) => (f.refund === null ? text('rentClose.backShort') : figured((x) => format('rentClose.back', { amount: amt(f.refund!, x) })));
-  const share = treasuryShareBps(l);
 
   const rows: Receipt['rows'] = [
     textRow(text('rentClose.rowWallet'), text('rentClose.wallet'), true),
@@ -40,11 +38,7 @@ export function closeReceipt(r: CloseReview, meta: TokenMetaMap | null, copy: Pi
     textRow(text('rentClose.rowBackNow'), backLine(r.now), true),
     textRow(format('rentClose.rowBackBy', { time: by }), backLine(r.atBy), true),
     textRow(text('rentClose.rowUse'), figured((x) => format('rentClose.useEnds', { nft: nft(x) })), true),
-    textRow(
-      text('rentClose.rowOwner'),
-      format(share.legacy ? 'rentClose.ownerLegacy' : 'rentClose.owner', { rate: formatBps(BigInt(share.bps)) }),
-      true,
-    ),
+    textRow(text('rentClose.rowOwner'), format('rentClose.owner', { rate: formatBps(BigInt(l.treasuryFeeBps)) }), true),
   ];
 
   const consequences: ReceiptText[] = [

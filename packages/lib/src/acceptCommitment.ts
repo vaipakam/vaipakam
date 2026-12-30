@@ -67,6 +67,9 @@ export const ACCEPT_COMMITMENT_FIELDS = [
   { name: 'maxLiqDiscountBps', type: 'uint16' },
   // #4734 — the offer's due-by date (unix seconds, 0 = none).
   { name: 'dueBy', type: 'uint64' },
+  // The settings version the acceptor read before signing: the accept is
+  // refused once a loosening change has been made since.
+  { name: 'settingsVersion', type: 'uint64' },
 ] as const;
 
 /** EIP-712 types of the accept commitment. */
@@ -97,11 +100,21 @@ const ASSET_ERC721 = 1;
  * `LibAcceptTerms.stake`: a borrower accepting a lender's ERC-20 offer sets
  * aside its collateral (the asset, its id, and the amount — 1 for an
  * ERC-721, the quantity for an ERC-1155), which the loan's collateral lien
- * then holds. A lender acceptor and a rental set aside nothing.
+ * then holds. A lender accepting a rental request sets aside the NFT it rents
+ * out, which stays in its vault. A lender acceptor of an ERC-20 loan and a
+ * renter set aside nothing.
  */
 export function acceptStake(terms: AcceptTermsLike): AcceptStake {
   const big = (v: unknown) => BigInt((v ?? 0) as bigint | number | string);
-  if (Number(terms.offerType) !== OFFER_TYPE_LENDER || Number(terms.assetType) !== ASSET_ERC20) {
+  const lent = Number(terms.assetType);
+  if (Number(terms.offerType) !== OFFER_TYPE_LENDER && lent !== ASSET_ERC20) {
+    return {
+      setAsideAsset: terms.lendingAsset as Address,
+      setAsideTokenId: big(terms.tokenId),
+      setAsideAmount: lent === ASSET_ERC721 ? 1n : big(terms.quantity),
+    };
+  }
+  if (Number(terms.offerType) !== OFFER_TYPE_LENDER || lent !== ASSET_ERC20) {
     return { setAsideAsset: ZERO, setAsideTokenId: 0n, setAsideAmount: 0n };
   }
   const asset = terms.collateralAsset as Address;

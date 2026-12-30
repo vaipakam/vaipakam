@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibLoanCollateral} from "../src/libraries/LibLoanCollateral.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {LibOfferMatch} from "../src/libraries/LibOfferMatch.sol";
@@ -11,6 +12,7 @@ import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferMatchFacet} from "../src/facets/OfferMatchFacet.sol";
+import {OfferMutateFacet} from "../src/facets/OfferMutateFacet.sol";
 import {MatchPreviewFacet} from "../src/facets/MatchPreviewFacet.sol";
 import {PrecloseFacet} from "../src/facets/PrecloseFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
@@ -196,6 +198,61 @@ contract TakeoverOfferTest is SetupTest {
         assertEq(_principalHeld(incoming), principalBefore, "no principal to the incoming borrower");
     }
 
+    // ── A handover keeps the loan's pledge (ERC-20) ──────────────────────
+
+    function _postWithCollateral(uint256 loanId, address who, uint256 amount) internal returns (uint256 offerId) {
+        ERC20Mock(mockCollateralERC20).mint(who, amount);
+        vm.prank(who);
+        IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        (p.collateralAmount, p.collateralAmountMax) = (amount, amount);
+        vm.prank(who);
+        offerId = LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
+        LibTestTiming.backdateTerms(address(diamond), offerId);
+    }
+
+    function test_post_refusesLessCollateralThanTheLoanHolds() public {
+        uint256 loanId = _openLoan();
+        address incoming = makeAddr("incoming");
+        _fund(incoming);
+        LibVaipakam.CreateOfferParams memory p = _params(LibVaipakam.OfferType.Borrower, 30);
+        (p.collateralAmount, p.collateralAmountMax) = (PRINCIPAL * 2 - 1, PRINCIPAL * 2 - 1);
+        vm.prank(incoming);
+        vm.expectPartialRevert(LibLoanCollateral.TakeoverPledgeNotCovered.selector);
+        LibTestOfferPost.poster().createTakeoverOffer(address(diamond), loanId, p, type(uint64).max);
+    }
+
+    /// An offer that covered the loan when it was posted and was lowered since
+    /// is refused at the handover.
+    function test_handover_refusesAnOfferLoweredBelowThePledge() public {
+        uint256 loanId = _openLoan();
+        address incoming = makeAddr("incoming");
+        uint256 offerId = _takeoverOffer(incoming, loanId);
+        vm.prank(incoming);
+        OfferMutateFacet(address(diamond)).setOfferCollateral(
+            offerId, PRINCIPAL * 2 - 1, PRINCIPAL * 2 - 1, type(uint64).max
+        );
+        LibTestTiming.backdateTerms(address(diamond), offerId);
+        _armLeavingBorrower();
+        vm.prank(borrower);
+        vm.expectRevert(
+            abi.encodeWithSelector(LibLoanCollateral.TakeoverPledgeNotCovered.selector, loanId, offerId)
+        );
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(loanId, offerId, type(uint64).max);
+    }
+
+    function test_handover_takesMoreCollateralThanTheLoanHeld() public {
+        uint256 loanId = _openLoan();
+        address incoming = makeAddr("incoming");
+        uint256 offerId = _postWithCollateral(loanId, incoming, PRINCIPAL * 3);
+        _armLeavingBorrower();
+        vm.prank(borrower);
+        PrecloseFacet(address(diamond)).transferObligationViaOffer(loanId, offerId, type(uint64).max);
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        assertEq(l.borrower, incoming, "debt moved");
+        assertEq(l.collateralAmount, PRINCIPAL * 3, "secured by all of it");
+    }
+
     function test_post_emitsTheRecord() public {
         uint256 loanId = _openLoan();
         address incoming = makeAddr("incoming");
@@ -303,7 +360,7 @@ contract TakeoverOfferTest is SetupTest {
         internal
         returns (LibVaultCommitmentTypes.VaultProof memory proof)
     {
-        address vault = OfferCreateFacet(address(diamond)).getUserVault(who);
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(who);
         proof.proof = LibVaultCommitmentTypes.PROOF_SIG;
         proof.nonce = 7;
         proof.deadline = block.timestamp + 1 days;

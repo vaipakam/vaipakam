@@ -33,7 +33,7 @@ library LibTestPayout {
             }
             if (h == 0) continue;
             VM.prank(user);
-            depo.withdrawFromVault(user, uint8(LibVaipakam.AssetType.ERC20), assets[i], 0, h, user);
+            depo.withdrawFromVault(user, uint8(LibVaipakam.AssetType.ERC20), assets[i], 0, h, user, h);
             ++n;
         }
     }

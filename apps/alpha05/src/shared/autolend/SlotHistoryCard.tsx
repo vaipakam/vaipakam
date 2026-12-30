@@ -44,7 +44,7 @@ function RatesLines({ rates }: { rates: SlotRates }) {
       ) : (
         <p className="tier-b">{format('slotHistory.notEnough', { loans: String(rates.minLoans), borrowers: String(rates.minBorrowers) })}</p>
       )}
-      <p className="tier-b">{format('slotHistory.yourMinimum', { rate: formatBps(rates.slotMinimumBps) })}</p>
+      <p className="tier-b">{format(rates.slotMinimumLinked ? 'slotHistory.yourMinimumLinked' : 'slotHistory.yourMinimum', { rate: formatBps(rates.slotMinimumBps) })}</p>
       {left > 0 && <p className="tier-b">{format('slotHistory.leftOut', { count: String(left) })}</p>}
       {rates.truncated && <p className="tier-b">{text('slotHistory.truncated')}</p>}
     </div>
@@ -75,6 +75,7 @@ export function SlotHistoryCard({ intent, chain }: { intent: IntentSummary; chai
     body = <p className="tier-b">{format('slotHistory.failed', { reason })}</p>;
   } else if (read.data === undefined) body = <p className="tier-b">{text('slotHistory.reading')}</p>;
   else if (read.data.kind === 'not-indexed') body = <p className="tier-b">{text('slotHistory.notIndexed')}</p>;
+  else if (read.data.kind === 'basket') body = <p className="tier-b">{text('slotHistory.basket')}</p>;
   else
     body = (
       <>

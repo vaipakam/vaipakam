@@ -186,9 +186,9 @@
         ]
       },
       {
-        "name": "full",
+        "name": "signed",
         "type": "tuple",
-        "internalType": "struct LibSignedOffer.MakerFull",
+        "internalType": "struct LibSignedOffer.MakerSigned",
         "components": [
           {
             "name": "full",
@@ -204,6 +204,43 @@
             "name": "allowDowngrade",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "limits",
+            "type": "tuple",
+            "internalType": "struct LibSignedOffer.MakerLimits",
+            "components": [
+              {
+                "name": "settingsVersion",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "maxPriceMoveBps",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "refCollateralPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "refPrincipalPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lendingAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              },
+              {
+                "name": "collateralAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              }
+            ]
           }
         ]
       }
@@ -404,9 +441,9 @@
         ]
       },
       {
-        "name": "full",
+        "name": "signed",
         "type": "tuple",
-        "internalType": "struct LibSignedOffer.MakerFull",
+        "internalType": "struct LibSignedOffer.MakerSigned",
         "components": [
           {
             "name": "full",
@@ -422,6 +459,43 @@
             "name": "allowDowngrade",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "limits",
+            "type": "tuple",
+            "internalType": "struct LibSignedOffer.MakerLimits",
+            "components": [
+              {
+                "name": "settingsVersion",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "maxPriceMoveBps",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "refCollateralPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "refPrincipalPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lendingAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              },
+              {
+                "name": "collateralAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              }
+            ]
           }
         ]
       }
@@ -622,9 +696,9 @@
         ]
       },
       {
-        "name": "full",
+        "name": "signed",
         "type": "tuple",
-        "internalType": "struct LibSignedOffer.MakerFull",
+        "internalType": "struct LibSignedOffer.MakerSigned",
         "components": [
           {
             "name": "full",
@@ -640,6 +714,43 @@
             "name": "allowDowngrade",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "limits",
+            "type": "tuple",
+            "internalType": "struct LibSignedOffer.MakerLimits",
+            "components": [
+              {
+                "name": "settingsVersion",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "maxPriceMoveBps",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "refCollateralPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "refPrincipalPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lendingAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              },
+              {
+                "name": "collateralAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              }
+            ]
           }
         ]
       }
@@ -884,9 +995,9 @@
         "internalType": "bytes"
       },
       {
-        "name": "full",
+        "name": "signed",
         "type": "tuple",
-        "internalType": "struct LibSignedOffer.MakerFull",
+        "internalType": "struct LibSignedOffer.MakerSigned",
         "components": [
           {
             "name": "full",
@@ -902,6 +1013,43 @@
             "name": "allowDowngrade",
             "type": "bool",
             "internalType": "bool"
+          },
+          {
+            "name": "limits",
+            "type": "tuple",
+            "internalType": "struct LibSignedOffer.MakerLimits",
+            "components": [
+              {
+                "name": "settingsVersion",
+                "type": "uint64",
+                "internalType": "uint64"
+              },
+              {
+                "name": "maxPriceMoveBps",
+                "type": "uint16",
+                "internalType": "uint16"
+              },
+              {
+                "name": "refCollateralPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "refPrincipalPrice1e18",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "lendingAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              },
+              {
+                "name": "collateralAgreed",
+                "type": "uint8",
+                "internalType": "enum LibVaipakam.LiquidityStatus"
+              }
+            ]
           }
         ]
       }

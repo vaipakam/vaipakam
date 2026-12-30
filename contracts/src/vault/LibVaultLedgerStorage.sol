@@ -48,6 +48,34 @@ library LibVaultLedgerStorage {
         ///         names with their amounts and limits (`LibVaultLienTypes.Leg`);
         ///         empty for every other lien.
         mapping(bytes32 key => LibVaultLienTypes.Leg[]) legs;
+        /// @notice #3379 B3 part 2c-3b — per loan this vault's lending balance
+        ///         funded, the row and what it gave (`LibVaultLienTypes.Funded`).
+        mapping(uint256 loanId => LibVaultLienTypes.Funded) funded;
+        /// @notice #3379 B3 part 2c-3b — per lending balance row key, what the
+        ///         loans and the advances it funded still owe it: the sum of
+        ///         each open funding record's `drew - renewed - advanced` and
+        ///         of each `advanceOwed` record's `owed`.
+        mapping(bytes32 key => uint256) owedOut;
+        /// @notice #3379 B3 part 2c-3b — per loan on whose lender position
+        ///         this vault's lending balance funded an advance (#3760), the
+        ///         row and the advance principal still out.
+        mapping(uint256 loanId => LibVaultLienTypes.AdvanceOwed) advanceOwed;
+        /// @notice #4534 — per collateral reserve row key, the owner's refill
+        ///         rule (`LibVaultLienTypes.Refill`).
+        mapping(bytes32 key => LibVaultLienTypes.Refill) refill;
+        /// @notice #4534 — per reserve row key, when it was last refilled
+        ///         (kept by the row, not the rule: a new rule resets nothing).
+        mapping(bytes32 key => uint64) refilledAt;
+        /// @notice #4534 — per asset, the hourly slots of its refill window,
+        ///         counted across every row of this vault.
+        mapping(address asset => LibVaultLienTypes.RefillHour[25]) refillHours;
+        /// @notice #4534 — how many payments this vault has made to its
+        ///         recovery address (an escape or a clawback). Each ends every
+        ///         refill rule signed before it.
+        uint64 recoveryOuts;
+        /// @notice VLT-751 — whether money or an NFT was ever recorded here.
+        ///         Never cleared: a vault emptied again is not new.
+        bool used;
     }
 
     function layout() internal pure returns (Layout storage l) {
@@ -67,10 +95,17 @@ library LibVaultLedgerStorage {
     }
 
     /// @notice #3379 B3 part 2 — the owner's own arrival: a send of an NFT
-    ///         the vault's receive hook accepted as the owner's (§3.7.1).
-    ///         The one write to this record made outside `VaultLedger`, kept
-    ///         here so the figure has one code path.
+    ///         the vault's receive hook accepted as the owner's (§3.7.1), or
+    ///         a Permit2 pull its commitment named. The one write to this
+    ///         record made outside `VaultLedger`, kept here so the figure has
+    ///         one code path.
     function raiseTracked(Layout storage l, address asset, uint256 tokenId, uint256 amount) internal {
         l.tracked[asset][tokenId] += amount;
+        markUsed(l);
+    }
+
+    /// @notice Something was recorded here: the vault is never new again.
+    function markUsed(Layout storage l) internal {
+        if (!l.used) l.used = true;
     }
 }

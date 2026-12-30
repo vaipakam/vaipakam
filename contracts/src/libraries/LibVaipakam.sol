@@ -2,8 +2,10 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibVaultWaiting} from "../vault/LibVaultWaiting.sol";
 import {LibDiamond} from "@diamond-3/libraries/LibDiamond.sol";
 import {LibPriceGuard} from "./LibPriceGuard.sol";
+import {LibOutflowRule} from "./LibOutflowRule.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ISanctionsList, IPlatformSanctionsList} from "../interfaces/ISanctionsList.sol";
@@ -85,12 +87,6 @@ library LibVaipakam {
     uint256 constant MIN_ADMISSION_HEALTH_FACTOR = 120 * 1e16; // 1.2e18
     uint256 constant MAX_ADMISSION_HEALTH_FACTOR = 200 * 1e16; // 2.0e18
     uint256 constant TREASURY_FEE_BPS = 1000; // 10% of interest (#3649 fee levels, owner decision 2026-11-17; was 200 = 2% under the #1352 freeze)
-    /// @dev Pre-freeze 1% yield fee. The FROZEN grandfather fallback for a
-    ///      snapshot-0 (pre-#957) open loan in {effectiveTreasuryFeeBps} — a
-    ///      snapshot-0 loan resolves to this, NOT the live 200-bps default, so
-    ///      the #1352 freeze can never retroactively reprice an already-open
-    ///      loan from 1% → 2% at settlement.
-    uint256 constant LEGACY_TREASURY_FEE_BPS = 100;
     /// @dev Universal 50% ceiling on any effective FEE discount (borrower LIF
     ///      and lender yield fee), redesign §F2/§F3 `min(d_hold + d_tariff,
     ///      5000)`. A per-tier discount is admin-tunable up to
@@ -125,17 +121,9 @@ library LibVaipakam {
     uint256 constant DAYS_PER_YEAR = 365;
     uint256 constant ONE_DAY = 1 days;
 
-    /// @notice T-086 Round-7 (Issue #355) — the floor for any
-    ///         loan's grace duration. Used by the
-    ///         `cfgPrepayListingDutchGraceMarginSec` setter to bound
-    ///         the operator-set Dutch B-cond-3b safe-margin so a
-    ///         misset can't pin `t_safe` outside the grace window
-    ///         (see design doc §18.14). The on-chain saturating guard
-    ///         inside B-cond-3b is the runtime defense-in-depth
-    ///         fallback for legacy loans whose grace is shorter than
-    ///         the configured margin. `1 days` matches the minimum
-    ///         grace floor already enforced by `LibVaipakam.gracePeriod`
-    ///         for short-duration loans.
+    /// @notice The least any loan's grace period may last. Also bounds
+    ///         `cfgPrepayListingDutchGraceMarginSec`, so an NFT sale's fall
+    ///         always fits inside the grace period.
     uint256 constant MIN_LOAN_GRACE_PERIOD = 1 days;
     // Pool-depth floor for classifying an asset as `Liquid` — 1,000,000
     // PAD units (the Predominantly Available Denominator: USD on the
@@ -181,11 +169,10 @@ library LibVaipakam {
     // the sale size its effective liquidity tier is measured at. Defaults
     // and bounds (hundredths of a multiple; the step in bps). Changed only
     // by ADMIN_ROLE, the Timelock after handover.
-    uint16 constant CONCENTRATION_CAUTION_X100_DEFAULT = 500;
-    uint16 constant CONCENTRATION_CAUTION_X100_MIN = 200;
-    uint16 constant CONCENTRATION_CAUTION_X100_MAX = 2000;
-    uint16 constant CONCENTRATION_HIGH_X100_DEFAULT = 1000;
-    uint16 constant CONCENTRATION_HIGH_X100_MAX = 5000;
+    uint16 constant CONCENTRATION_CAUTION_X100_DEFAULT = 200;
+    uint16 constant CONCENTRATION_CAUTION_X100_MIN = 100;
+    uint16 constant CONCENTRATION_CAUTION_X100_MAX = 500;
+    uint16 constant CONCENTRATION_HIGH_X100_DEFAULT = 300;
     uint16 constant CONCENTRATION_STEP_BPS_DEFAULT = 1000;
     uint16 constant CONCENTRATION_STEP_BPS_MIN = 500;
     uint16 constant CONCENTRATION_STEP_BPS_MAX = 2500;
@@ -193,17 +180,34 @@ library LibVaipakam {
     // The most pledged in one asset, as a multiple (hundredths) of the size
     // of the lower of its measured and proven tiers. Always above the
     // platform High threshold, which is itself kept below it.
-    uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 2000;
+    uint16 constant EXPOSURE_LIMIT_X100_DEFAULT = 500;
 
-    /// @notice #4537 — a basket loan's closing line, in basis points of a
-    ///         health factor of 1: below it the one basket liquidation entry
-    ///         closes the loan; at or above it (and below 1) it reduces it.
-    ///         Default 0.90 (owner decision 2026-12-15), bounded 0.80-0.95,
-    ///         changed by ADMIN_ROLE (behind the timelock).
-    uint16 constant BASKET_CLOSING_LINE_BPS_DEFAULT = 9000;
-    uint16 constant BASKET_CLOSING_LINE_BPS_MIN = 8000;
-    uint16 constant BASKET_CLOSING_LINE_BPS_MAX = 9500;
-    uint16 constant EXPOSURE_LIMIT_X100_MAX = 10000;
+    uint16 constant EXPOSURE_LIMIT_X100_MAX = 2000;
+    // ─── The lending limit (PRC-663, PRM-158) ──────────────────────────
+    // The most principal open priced loans may owe in one asset, as a
+    // multiple (hundredths) of the size the exposure limit reads for that
+    // asset. Never above the exposure limit in force.
+    uint16 constant LENDING_LIMIT_X100_DEFAULT = 500;
+    uint16 constant LENDING_LIMIT_X100_MAX = 2000;
+    // ─── How a liquidation closes a loan (PRC-670) ─────────────────────
+    // Below the closing line (a share of a health factor of 1) a loan is
+    // closed whole; at or above it a sale only brings it back to the target.
+    // A loan that owes less than the very small debt, before or after the
+    // sale, is closed whole.
+    uint16 constant CLOSING_LINE_BPS_DEFAULT = 9500;
+    uint16 constant CLOSING_LINE_BPS_MIN = 9200;
+    uint16 constant CLOSING_LINE_BPS_MAX = 9800;
+    // The highest liquidation line over the closing line may not pass this,
+    // so a loan at its closing line still holds more than it owes.
+    uint16 constant CLOSING_LTV_BPS_MAX = 9400;
+    uint16 constant CLOSING_TARGET_BPS_DEFAULT = 10500;
+    uint16 constant CLOSING_TARGET_BPS_MIN = 10200;
+    uint16 constant CLOSING_TARGET_BPS_MAX = 12000;
+    // In whole units of the numeraire.
+    uint32 constant VERY_SMALL_DEBT_DEFAULT = 1_000;
+    uint32 constant VERY_SMALL_DEBT_DEFAULT_ETHEREUM = 5_000;
+    uint32 constant VERY_SMALL_DEBT_MIN = 100;
+    uint32 constant VERY_SMALL_DEBT_MAX = 10_000;
     /// @dev Concentration levels, as `Storage.loanConcentrationAtInit` and
     ///      the views report them.
     uint8 constant CONCENTRATION_NORMAL = 0;
@@ -263,6 +267,7 @@ library LibVaipakam {
     uint256 constant TIER2_SIZE_PAD_DEFAULT = 500_000 * 1e6; // → Tier 2 (60% init-LTV)
     uint256 constant TIER3_SIZE_PAD_DEFAULT = 5_000_000 * 1e6; // → Tier 3 (65% init-LTV)
     uint256 constant MIN_TIER_SIZE_PAD = 1_000 * 1e6; // floor for any size knob (1,000 PAD)
+    uint256 constant MAX_TIER_SIZE_PAD = 100_000_000 * 1e6; // ceiling for any size knob (100,000,000 PAD, #5058)
     // Per-tier init-LTV caps, applied as `min(assetRiskParams.loanInitMaxLtvBps,
     // tierNMaxInitLtvBps)` only while `depthTieredLtvEnabled`.
     uint256 constant TIER1_MAX_INIT_LTV_BPS_DEFAULT = 5000; // 50%
@@ -270,8 +275,18 @@ library LibVaipakam {
     uint256 constant TIER3_MAX_INIT_LTV_BPS_DEFAULT = 6500; // 65%
     // #3547 — the hard ceiling on every tier-LTV setter: no tier default
     // (`setTierMaxInitLtvBps`) and no tier governance ceiling
-    // (`setTierLtvParams`) may exceed 82%, the library Tier-3 ceiling.
-    uint256 constant MAX_TIER_INIT_LTV_BPS_CEIL = 8200; // 82%
+    // (`setTierLtvParams`) may exceed 75%, the library Tier-3 ceiling.
+    uint256 constant MAX_TIER_INIT_LTV_BPS_CEIL = 7500; // 75%
+    // PRC-618 (PRM-084) — how far every cap lies below the liquidation line
+    // of its own tier, and the caps of a loan with no tier below the lowest
+    // line of any tier.
+    uint16 constant CAP_LINE_MARGIN_BPS_DEFAULT = 1000;
+    uint16 constant CAP_LINE_MARGIN_BPS_MIN = 500;
+    uint16 constant CAP_LINE_MARGIN_BPS_MAX = 3000;
+    // PRC-615 (PRM-083) — the least cap of a loan with no tier.
+    uint16 constant LEAST_CAP_BPS_DEFAULT = 2000;
+    uint16 constant LEAST_CAP_BPS_MIN = 1000;
+    uint16 constant LEAST_CAP_BPS_MAX = 4000;
 
     // ── Per-tier LIQUIDATION threshold (PR2 of internal-match work) ────
     // The LTV at which a loan becomes liquidatable, indexed by the
@@ -289,7 +304,7 @@ library LibVaipakam {
     // sells quickly with low slippage, while a THIN asset (tier 1) must be
     // liquidated earlier (lower threshold, wider cushion) to absorb slippage +
     // handling + liquidator bonus without bad debt. The pre-#999 defaults were
-    // inverted (thin tier 1 got 90%), leaving thin collateral liquidatable only
+    // inverted (thin tier 1 got the highest), leaving thin collateral liquidatable only
     // at 90% LTV — the exact bad-debt shape this gradient exists to prevent.
     // Each `Loan` snapshots the EFFECTIVE value at `initiateLoan` onto
     // `Loan.liquidationLtvBpsAtInit`, so tier-degradation mid-loan never
@@ -297,32 +312,26 @@ library LibVaipakam {
     //
     // See docs/DesignsAndPlans/InternalLiquidationLedger.md §0 for the
     // user-locked decision trail. Defaults span a 5% gradient between
-    // tiers, mirroring the 5% gradient on the init-LTV side (50/60/65
-    // ⇒ 80/85/90).
-    uint16 constant DEFAULT_TIER1_LIQUIDATION_LTV_BPS = 8_000; // 80% — thinnest
-    uint16 constant DEFAULT_TIER2_LIQUIDATION_LTV_BPS = 8_500; // 85%
-    uint16 constant DEFAULT_TIER3_LIQUIDATION_LTV_BPS = 9_000; // 90% — deepest
-    // Hard range bounds enforced by `ConfigFacet.setTierLiquidationLtvBps`.
-    // Floor 50% prevents an accidental "always liquidatable" misconfig;
-    // ceiling 95% preserves the ≥5% LTV bad-debt buffer below 100% even
-    // at the most permissive admin setting.
-    uint16 constant MIN_TIER_LIQUIDATION_LTV_BPS = 5_000;      // 50%
-    uint16 constant MAX_TIER_LIQUIDATION_LTV_BPS = 9_500;      // 95%
+    // tiers, mirroring the gradient on the init-LTV side (50/60/65
+    // ⇒ 75/80/85).
+    uint16 constant DEFAULT_TIER1_LIQUIDATION_LTV_BPS = 7_500; // 75% — thinnest
+    uint16 constant DEFAULT_TIER2_LIQUIDATION_LTV_BPS = 8_000; // 80%
+    uint16 constant DEFAULT_TIER3_LIQUIDATION_LTV_BPS = 8_500; // 85% — deepest
+    // Each tier's own range, held by `LoanFiguresFacet.setTierLiquidationLtvBps`.
+    uint16 constant TIER1_LIQUIDATION_LTV_BPS_MIN = 6_500;
+    uint16 constant TIER1_LIQUIDATION_LTV_BPS_MAX = 8_000;
+    uint16 constant TIER2_LIQUIDATION_LTV_BPS_MIN = 7_500;
+    uint16 constant TIER2_LIQUIDATION_LTV_BPS_MAX = 8_500;
+    uint16 constant TIER3_LIQUIDATION_LTV_BPS_MIN = 8_000;
+    uint16 constant TIER3_LIQUIDATION_LTV_BPS_MAX = 8_800;
 
     // ── Internal-liquidation match path (B.2) defaults + hard bounds ───
     // See docs/DesignsAndPlans/InternalLiquidationLedger.md §0.
     //
-    // The view-only matching path runs ahead of external liquidation.
-    // Per-loan trigger is `loan.liquidationLtvBpsAtInit` (snapshotted
-    // per-tier at init); two GLOBAL knobs configure how the priority
-    // window above that trigger behaves:
-    //
-    // - `externalLiquidationPriorityWindowBps` — the LTV band ABOVE
-    //   each loan's per-tier liquidation threshold where ONLY internal
-    //   match liquidation is permitted (external `triggerLiquidation`
-    //   reverts). When LTV crosses
-    //   `loan.liquidationLtvBpsAtInit + externalLiquidationPriorityWindowBps`,
-    //   external opens up. Default 200 BPS = 2% LTV window.
+    // A match happens only when somebody names the loans and sends it
+    // (`triggerInternalMatchLiquidation`); no other close-out waits for one.
+    // A leg is due from `loan.liquidationLtvBpsAtInit` (snapshotted per tier
+    // at init), past its grace end, or in the fallback state. One global knob:
     //
     // - `internalMatchIncentivePerLegBps` — the matcher's fee per leg,
     //   on the debt the leg clears, out of the paying collateral, on top
@@ -333,9 +342,6 @@ library LibVaipakam {
     //   taken for a flagged matcher or a party to a matched loan.
     //
     // Plus a kill-switch (`internalMatchEnabled`, default false).
-    uint16 constant DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 200; // 2%
-    uint16 constant MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 0;       // governance can collapse the window
-    uint16 constant MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS = 500;     // 5% cap — keep bad-debt buffer above 100% LTV
     uint16 constant DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 150;     // 1.5% (#4131, owner 2026-12-01)
     uint16 constant MIN_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 0;           // governance can zero the bot incentive
     uint16 constant MAX_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG = 300;         // 3% per leg ceiling
@@ -351,7 +357,15 @@ library LibVaipakam {
     // whichever comes first.
     uint256 constant TREASURY_CONVERT_USD_THRESHOLD_DEFAULT = 10_000e18; // $10k
     uint32 constant TREASURY_CONVERT_MAX_INTERVAL_DAYS_DEFAULT = 30;     // 30 days
+    // The range each may be set in (#5058); zero still means the default.
+    uint256 constant TREASURY_CONVERT_USD_THRESHOLD_MIN = 100e18;
+    uint256 constant TREASURY_CONVERT_USD_THRESHOLD_MAX = 10_000_000e18;
+    uint32 constant TREASURY_CONVERT_MAX_INTERVAL_DAYS_MIN = 1;
+    uint32 constant TREASURY_CONVERT_MAX_INTERVAL_DAYS_MAX = 365;
     uint8 constant MAX_LIQUIDITY_TIER = 3;
+    /// @notice PRC-661: the least effective tier the first level admits: one
+    ///         of the top two. Fixed in code.
+    uint8 constant FIRST_LEVEL_TIER = 2;
     uint256 constant LTV_SCALE = 10000; // Basis points (e.g., 7500 = 75%)
     uint256 constant RENTAL_BUFFER_BPS = 500; // 5% buffer for NFT rentals
     uint256 constant VOLATILITY_LTV_THRESHOLD_BPS = 11000; // 110% LTV for fallback (1.1x loan value)
@@ -370,13 +384,13 @@ library LibVaipakam {
     // DEFAULT (`TIER{1,2,3}_MAX_INIT_LTV_BPS_DEFAULT`, 50 / 60 / 65%, or
     // the value governance sets) until a fresh peer reading replaces it;
     // a peer reading may move it down or up, but never above the tier's
-    // GOVERNANCE CEILING below (55 / 69 / 82% until `setTierLtvParams`
+    // GOVERNANCE CEILING below (55 / 69 / 75% until `setTierLtvParams`
     // sets others). A reading above the ceiling is clipped to it at the
     // read; a reading below the old box floor is honoured — there is no
     // floor. See {effectiveTierMaxInitLtvBps}.
     uint16 constant TIER1_LTV_CEIL_BPS  = 5500;    // 55%
     uint16 constant TIER2_LTV_CEIL_BPS  = 6900;    // 69%
-    uint16 constant TIER3_LTV_CEIL_BPS  = 8200;    // 82%
+    uint16 constant TIER3_LTV_CEIL_BPS  = 7500;    // 75%
 
     // Per-tier haircut applied to the peer-consensus reading before it
     // is cached. Tier-3 (deepest, highest absolute-dollar exposure)
@@ -451,49 +465,6 @@ library LibVaipakam {
     uint8 constant TIER_MIN_PEER_READINGS = 2;             // ≥ 2 peers agree per asset
     uint8 constant TIER_MIN_ASSET_READINGS = 2;            // ≥ 2 reference assets reporting per tier
 
-    // Partial-liquidation close-factor cap (item 2 of liquidator hardening).
-    // 10_000 BPS = 100% i.e. no cap by default — the keeper picks the
-    // smallest fraction that restores HF >= 1. Governance can tighten
-    // (e.g. to Aave-style 5_000 = 50%) via
-    // `ConfigFacet.setMaxPartialLiquidationCloseFactorBps` if it ever
-    // wants a per-call ceiling — useful for very long-tail collateral
-    // where any single partial above N% slippage is risky. The 10_000
-    // ceiling is also the hard upper bound at the setter: a partial
-    // can never swap more than 100% of remaining collateral, by definition.
-    uint256 constant MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT = 10_000;
-    // #395 graduated partial-liquidation sizing (Approach A). The two HF
-    // thresholds are BPS-of-HF_SCALE; the dust floor is a 1e18-scaled
-    // numeraire value — the scale {RiskFacet._computeNumeraireValues}
-    // returns ($1k == 1_000e18; #2419 — it was whole units before). See the
-    // per-field notes below.
-    //  - Target HF ceiling: a routine partial may not leave the borrower
-    //    above this HF (prevents over-liquidation). Default HF 1.20.
-    //    Bounded (1.05, 1.50] so it always sits strictly above the HF=1.00
-    //    restore floor and never above MIN_HEALTH_FACTOR (1.50).
-    uint256 constant PARTIAL_LIQ_TARGET_HF_CEILING_BPS_DEFAULT = 12_000;
-    uint256 constant MIN_PARTIAL_LIQ_TARGET_HF_CEILING_BPS = 10_500; // HF 1.05
-    uint256 constant MAX_PARTIAL_LIQ_TARGET_HF_CEILING_BPS = 15_000; // HF 1.50
-    //  - Deep-underwater HF: at/below this HF the ceiling is waived (allow
-    //    aggressive delever to the hard close-factor cap). Default HF 0.95.
-    //    Bounded [0.80, 0.99] — always strictly below the HF=1.00 floor.
-    uint256 constant PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS_DEFAULT = 9_500;
-    uint256 constant MIN_PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS = 8_000; // HF 0.80
-    uint256 constant MAX_PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS = 9_900; // HF 0.99
-    //  - Dust floor: gates the dust waiver/prevention. UNITS: a 1e18-scaled
-    //    numeraire value, the scale {RiskFacet._computeNumeraireValues}
-    //    returns (#2419). DEFAULT 0 ⇒ DISABLED (Codex r3 P2): there is no
-    //    universally-correct default because the active numeraire can be
-    //    rotated away from USD, so a hard-coded $1k default would
-    //    mis-classify ordinary loans as dust on a non-USD deployment.
-    //    Governance sets an explicit floor in the deploy's numeraire (fixed
-    //    at deploy since #3272) to switch dust handling on. A nonzero floor is bounded
-    //    to [1, 100_000] numeraire units: the cap so a misconfigured floor
-    //    can't turn every routine partial into a full close, the minimum so
-    //    a value written on the pre-#2419 whole-unit scale (every one of
-    //    which is below 1e18) is refused by name instead of silently
-    //    reading as a floor of a fraction of a cent.
-    uint256 constant MIN_LIQUIDATION_DUST_FLOOR_NUMERAIRE = 1e18;
-    uint256 constant MAX_LIQUIDATION_DUST_FLOOR_NUMERAIRE = 100_000e18;
     // #2760 — the smallest fill a standing lender intent may advertise, valued
     // in the active numeraire (1e18-scaled) by the one shared value rule when
     // the intent is set. A stored 0 reads as the default; the setter bounds a
@@ -530,6 +501,16 @@ library LibVaipakam {
     uint16 constant SALE_FLOOR_CUSHION_BPS_DEFAULT = 11_000;
     uint16 constant SALE_FLOOR_CUSHION_BPS_MIN = 10_500;
     uint16 constant SALE_FLOOR_CUSHION_BPS_MAX = 20_000;
+    // PRM-165 — the three steps of a day's price swing: at most the first
+    // allows every tier to a new loan, at most the second the second tier, at
+    // most the third the first tier, more than that none. A stored 0 reads as
+    // the default; the setter keeps each within the range and above the one
+    // before it.
+    uint16 constant PRICE_SWING_STEP1_BPS_DEFAULT = 1_000;
+    uint16 constant PRICE_SWING_STEP2_BPS_DEFAULT = 1_500;
+    uint16 constant PRICE_SWING_STEP3_BPS_DEFAULT = 2_000;
+    uint16 constant PRICE_SWING_STEP_BPS_MIN = 500;
+    uint16 constant PRICE_SWING_STEP_BPS_MAX = 2_500;
     // #3358 — the maker's price-move guard (owner decision 2026-11-08): the
     // most the collateral/principal rate may move between the guard being
     // recorded and a fill, as the offer's creator chose it. A guard tighter
@@ -601,20 +582,19 @@ library LibVaipakam {
     // Fallback-path split (README §7): lender gets principal + accrued
     // interest + {FALLBACK_LENDER_BONUS_BPS} of principal; treasury gets
     // {FALLBACK_TREASURY_BPS} of principal; borrower gets the remainder.
-    // Both are governance-configurable via {ConfigFacet.setFallbackSplit},
+    // Both are governance-configurable via {FeeLevelsFacet.setFallbackSplit},
     // applied prospectively — each Loan snapshots the effective values at
     // `initiateLoan` so the dual-consent contract at offer creation is
     // never retroactively altered. Stored zero ⇒ use these defaults.
     uint256 constant FALLBACK_LENDER_BONUS_BPS = 300; // 3% lender bonus on fallback path
     uint256 constant FALLBACK_TREASURY_BPS = 200; // 2% treasury cut on fallback path
     // ─── Range Orders Phase 1 constants (docs/RangeOffersDesign.md) ─────
-    // Cancel cooldown: when an offer has zero matches against it
-    // (`amountFilled == 0`), `cancelOffer` reverts until this many seconds
-    // after `Offer.createdAt`. Blunts the cancel-front-run attack on both
-    // the matching path (§9.2 of the design) and the direct accept (#664),
-    // whatever `partialFillEnabled` says. Partial-filled offers can be
-    // cancelled immediately because the lender has already committed value.
-    uint256 constant MIN_OFFER_CANCEL_DELAY = 5 minutes;
+    // Cancel wait: `cancelOffer` refuses an unfilled offer for this many
+    // seconds after `Offer.createdAt`, the time in which it cannot fill yet
+    // ({LibTiming}). It exists so nobody can post and cancel in one
+    // transaction. It is not a protection against a cancel that lands before
+    // a fill: after it, whichever lands first counts.
+    uint256 constant MIN_OFFER_CANCEL_DELAY = 5 seconds;
     // ── #195 — GTT / offer-expiry horizon cap ────────────────────────────
     // Upper bound on `expiresAt - block.timestamp` at `createOffer`. A
     // user posting a multi-decade "1000-year offer" would lock storage
@@ -672,6 +652,11 @@ library LibVaipakam {
     ///      Ceiling 2 hours so a compromised watcher's worst case is
     ///      a 2-hour freeze (admin can short-circuit via `unpause()`).
     uint256 constant AUTO_PAUSE_DURATION_DEFAULT = 1800; // 30 min
+    /// @dev #4498 — how many timed asset pauses the watcher may open per
+    ///      auto-pause cooldown period, and the governed bounds.
+    uint256 constant ASSET_AUTO_PAUSE_CEILING_DEFAULT = 3;
+    uint256 constant ASSET_AUTO_PAUSE_CEILING_MIN = 1;
+    uint256 constant ASSET_AUTO_PAUSE_CEILING_MAX = 10;
     uint256 constant MIN_AUTO_PAUSE_SECONDS = 300; // 5 min
     uint256 constant MAX_AUTO_PAUSE_SECONDS = 7200; // 2 hours
 
@@ -704,10 +689,10 @@ library LibVaipakam {
     ///      `$2 ÷ ($4000 × 1e-3)` conversion produced at typical prices.
     ///      The fee has **no numeraire linkage**: it is a VPFI quantity,
     ///      never a fiat-denominated value, and it is tuned only via
-    ///      `ConfigFacet.setNotificationFee`.
+    ///      `FeeLevelsFacet.setNotificationFee`.
     uint256 constant NOTIFICATION_FEE_DEFAULT = 5e17; // 0.5 VPFI (flat tariff)
     uint256 constant MIN_NOTIFICATION_FEE_FLOOR = 1e17; // 0.1 VPFI
-    uint256 constant MAX_NOTIFICATION_FEE_CEIL = 50 * 1e18; // 50 VPFI
+    uint256 constant MAX_NOTIFICATION_FEE_CEIL = 5 * 1e18; // 5 VPFI
 
     /// @dev T-032 — Phase 1 fixed VPFI/ETH rate. **Dormant since
     ///      Recycling M1 (#1346):** the notification-fee bill path — its
@@ -798,8 +783,8 @@ library LibVaipakam {
     // original `durationDays`. Short loans get a short grace; long loans
     // get a longer one. Both the bucket threshold (`maxDurationDays`)
     // AND the per-bucket grace (`graceSeconds`) are admin-configurable
-    // via {ConfigFacet.setGraceBuckets}, with `gracePeriod()` falling back
-    // to the compile-time default schedule when storage is empty.
+    // via {ConfigFacet.setGraceBuckets}, which stores a new numbered schedule
+    // ({LibGraceSchedule}); number 0 is the schedule in the code.
     //
     // **Schedule shape — fixed 6-slot positional table**:
     // The schedule is exactly 6 slots; admin can edit the values inside
@@ -1090,14 +1075,15 @@ library LibVaipakam {
      *      `IlliquidCustom` (2) — so the riskier leg governs and a vault must
      *      hold at least that level to transact the pair.
      *
-     *      The tiers map to liquidity bands derived on-chain (NO governance
-     *      allow-list — see `docs/DesignsAndPlans/ProgressiveRiskAccessDesign.md`):
-     *        - `BlueChipOnly`  — only blue-chip assets: the numeraire basket
-     *          (WETH + the configured PAA quote assets) OR an asset that earns
-     *          `getEffectiveLiquidityTier == 3` (the O6 numeraire-basket union).
-     *        - `BroadLiquid`   — any liquid (tier ≥ 1) asset. No per-pair step:
-     *          the tier opt-up itself is the consent and the quantitative
-     *          LTV/HF check still applies (design RD-1).
+     *      Which level an asset needs is read on-chain at each use (NO
+     *      governance allow-list) by one host,
+     *      `RiskAccessFacet.assetRiskLevel` (PRC-661):
+     *        - `BlueChipOnly`  — an asset whose effective tier is one of the
+     *          top two, or was before a silence of the keeper alone.
+     *        - `BroadLiquid`   — any other asset with a price and depth at
+     *          the floor size. No per-pair step: the tier opt-up itself is
+     *          the consent and the quantitative LTV/HF check still applies
+     *          (design RD-1).
      *        - `IlliquidCustom`— illiquid / unpriced assets, with explicit
      *          per-pair consent.
      */
@@ -1412,36 +1398,16 @@ library LibVaipakam {
      *      settlement split, `BASIS_POINTS` and other scale constants.
      */
     struct ProtocolConfig {
-        // ── Packed BPS slot (14 × uint16 = 224 bits; 32 bits of headroom) ──
-        uint16 treasuryFeeBps; // 0 ⇒ TREASURY_FEE_BPS (1000)
-        uint16 retiredLoanInitiationFeeBps; // #4226: the first-period rate lives in `lifTermCfg`; never written or read
-        uint16 liquidationHandlingFeeBps; // 0 ⇒ LIQUIDATION_HANDLING_FEE_BPS (200)
+        // Fee settings are not here: every fee, and every reduction of one,
+        // is written and read through `LibFeeLevels` (PLT-130).
+        // ── Packed BPS settings ──
         uint16 maxLiquidationSlippageBps; // 0 ⇒ MAX_LIQUIDATION_SLIPPAGE_BPS (600)
-        uint16 maxLiquidatorIncentiveBps; // 0 ⇒ MAX_LIQUIDATOR_INCENTIVE_BPS (300)
         uint16 volatilityLtvThresholdBps; // 0 ⇒ VOLATILITY_LTV_THRESHOLD_BPS (11000)
         uint16 rentalBufferBps; // 0 ⇒ RENTAL_BUFFER_BPS (500)
-        uint16 vpfiTier1DiscountBps; // 0 ⇒ VPFI_TIER1_DISCOUNT_BPS (1000)
-        uint16 vpfiTier2DiscountBps; // 0 ⇒ VPFI_TIER2_DISCOUNT_BPS (1500)
-        uint16 vpfiTier3DiscountBps; // 0 ⇒ VPFI_TIER3_DISCOUNT_BPS (2000)
-        uint16 vpfiTier4DiscountBps; // 0 ⇒ VPFI_TIER4_DISCOUNT_BPS (2400)
-        // Fallback-path split, governance-configurable. Prospective
-        // semantics: `Loan.fallbackLenderBonusBpsAtInit` / `...TreasuryBpsAtInit`
-        // are snapshotted at `initiateLoan`, so governance changes via
-        // `setFallbackSplit` never retroactively alter dual-consent offers.
-        uint16 fallbackLenderBonusBps; // 0 ⇒ FALLBACK_LENDER_BONUS_BPS (300)
-        uint16 fallbackTreasuryBps; // 0 ⇒ FALLBACK_TREASURY_BPS (200)
         // Retired by #4226: the matcher's slice now lives in
         // `feeShareCfg.matcherBps`, beside its set mark. Nothing reads or
         // writes this slot; it keeps its place in the inline struct.
         uint16 retiredLifMatcherFeeBps;
-        // Partial-liquidation close-factor cap (Phase 2 liquidator
-        // hardening, item 2). Governance ceiling on the swap fraction
-        // an off-chain keeper can pass to `RiskFacet.triggerPartialLiquidation`.
-        // 0 ⇒ MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT (10_000 =
-        // no cap, keeper picks the smallest fraction that restores HF≥1).
-        // Setter clamps the configured value to ≤ 10_000 — by definition
-        // a partial can't swap more than 100% of remaining collateral.
-        uint16 maxPartialLiquidationCloseFactorBps; // 0 ⇒ MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT (10_000)
         // Auto-pause window (Phase 1 follow-up). Duration in seconds
         // for an off-chain anomaly-watcher's `autoPause()` to freeze
         // the protocol while humans investigate. 0 ⇒
@@ -1477,29 +1443,6 @@ library LibVaipakam {
         // borrower offer's collateral is canonically ranged, nothing reads
         // it and nothing writes it. Position kept.
         bool retiredRangeCollateralEnabled;
-        // ── VPFI discount tier thresholds (18-dec VPFI; 0 ⇒ default) ──
-        uint256 vpfiTier1Min; // 0 ⇒ VPFI_TIER1_MIN (100e18)
-        uint256 vpfiTier2Min; // 0 ⇒ VPFI_TIER2_MIN (1_000e18)
-        uint256 vpfiTier3Min; // 0 ⇒ VPFI_TIER3_MIN (5_000e18)
-        uint256 vpfiTier4Threshold; // 0 ⇒ VPFI_TIER4_THRESHOLD (20_000e18)
-        // ── T-032 / Recycling M1 (#1346) — Notification fee config ─────────
-        // Flat per-loan-side notification tariff, denominated directly in
-        // **native VPFI wei** (1e18 scaled) — a quantity, NOT a numeraire
-        // figure. Billed from the user's vault at the moment the off-chain
-        // hf-watcher fires the FIRST notification on a PaidPush-tier
-        // subscription for that loan-side, moving the VPFI into Diamond
-        // custody where it credits the recycle bucket
-        // (`RecycleSource.NotificationFee`) — the first live non-forfeit
-        // absorption class (governor §4.1 Layer 0). Zero (default) means
-        // use the library constant `NOTIFICATION_FEE_DEFAULT` (0.5 VPFI);
-        // set via `ConfigFacet.setNotificationFee`. Bounded
-        // `[MIN_NOTIFICATION_FEE_FLOOR, MAX_NOTIFICATION_FEE_CEIL]` at the
-        // setter so a misfire can't lock users out OR drain their vaults.
-        // There is NO numeraire linkage and NO oracle conversion — the
-        // stored value IS the VPFI amount billed, never a fiat-denominated
-        // value; the §14.2 conversion class the old
-        // `VPFI_PER_ETH_FIXED_PHASE1`-peg path used is forbidden at launch.
-        uint256 notificationFee; // 0 ⇒ NOTIFICATION_FEE_DEFAULT (5e17 = 0.5 VPFI)
         // ── T-034 / b1 — Periodic Interest Payment config ─────────────
         // See docs/DesignsAndPlans/PeriodicInterestPaymentDesign.md §6.
         //
@@ -1583,8 +1526,9 @@ library LibVaipakam {
         // whatever governance has rotated PAD to via T-048 otherwise;
         // see {effectivePadSymbol}). 0 ⇒ FLOOR_SIZE_PAD_DEFAULT /
         // TIER{1,2,3}_SIZE_PAD_DEFAULT (5k / 50k / 500k / 5M). Setter
-        // enforces `floor ≤ tier1 ≤ tier2 ≤ tier3` and each ≥
-        // MIN_TIER_SIZE_PAD. (`floorSizePad` becomes the `Liquid`/`Illiquid`
+        // enforces `floor < tier1 < tier2 < tier3` and each from
+        // MIN_TIER_SIZE_PAD to MAX_TIER_SIZE_PAD. (`floorSizePad` becomes the
+        // `Liquid`/`Illiquid`
         // threshold once the §4.4-step-3-proper slippage rework lands;
         // until then `MIN_LIQUIDITY_PAD` is that threshold.)
         uint64 floorSizePad; // 0 ⇒ 5_000e6
@@ -1616,18 +1560,16 @@ library LibVaipakam {
         uint16 tier3LiqDiscountBps; // 0 ⇒ 500
         // Per-tier LIQUIDATION threshold (PR2 of internal-match work):
         // the LTV at which a loan becomes liquidatable, indexed by the
-        // collateral asset's liquidity tier (deepest-first). Each `0 ⇒
-        // DEFAULT_TIER{N}_LIQUIDATION_LTV_BPS` library constant (9000 /
-        // 8500 / 8000). Setter (`setTierLiquidationLtvBps`) bounds each
-        // value inside `[MIN_TIER_LIQUIDATION_LTV_BPS,
-        // MAX_TIER_LIQUIDATION_LTV_BPS]` and enforces the cross-tier
-        // monotonic invariant `T1 ≥ T2 ≥ T3` (deeper liquidity tier
-        // tolerates higher pre-liquidation LTV). Snapshotted to each
-        // loan at `initiateLoan` onto `Loan.liquidationLtvBpsAtInit`,
-        // so subsequent admin tunes never re-gate existing loans.
-        uint16 tier1LiquidationLtvBps; // 0 ⇒ 9000
-        uint16 tier2LiquidationLtvBps; // 0 ⇒ 8500
-        uint16 tier3LiquidationLtvBps; // 0 ⇒ 8000
+        // loan's figure tier. Each `0 ⇒ DEFAULT_TIER{N}_LIQUIDATION_LTV_BPS`
+        // library constant (7500 / 8000 / 8500). The setter
+        // (`LoanFiguresFacet.setTierLiquidationLtvBps`) holds each value to
+        // its tier's own range and to `T1 ≤ T2 ≤ T3` (a deeper tier
+        // tolerates a higher loan-to-value). Snapshotted to each loan at
+        // `initiateLoan` onto `Loan.liquidationLtvBpsAtInit`, so later
+        // changes never re-gate existing loans.
+        uint16 tier1LiquidationLtvBps; // 0 ⇒ 7500
+        uint16 tier2LiquidationLtvBps; // 0 ⇒ 8000
+        uint16 tier3LiquidationLtvBps; // 0 ⇒ 8500
         // ── Internal-liquidation match path (B.2) governance globals ──
         // See docs/DesignsAndPlans/InternalLiquidationLedger.md §0.
         //
@@ -1641,20 +1583,6 @@ library LibVaipakam {
         // `ConfigFacet.setInternalMatchEnabled(bool)` once that
         // chain's matcher-bot infra is live.
         bool internalMatchEnabled;
-        // GLOBAL — LTV window above each loan's per-tier liquidation
-        // threshold where external `triggerLiquidation` reverts so
-        // internal matchers get a clean priority slot. `0` ⇒
-        // DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS (200 = 2%
-        // LTV window). Setter range
-        // `[MIN_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS,
-        //   MAX_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS]` (0 – 5%).
-        uint16 externalLiquidationPriorityWindowBps;
-        // GLOBAL — the matcher's fee per leg, on the debt cleared, out of
-        // the paying collateral. Stored as the RATE PLUS ONE (#4131): `0`
-        // ⇒ never set, reads as DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG
-        // (1.5%); `1` ⇒ a fee of exactly zero; cap 3% (stored 301). Read it
-        // only through `cfgInternalMatchIncentivePerLegBps`.
-        uint16 internalMatchIncentivePerLegBps;
         // ── Treasury-conversion (T-600) eligibility thresholds ─────────
         // The convert *target allocation* itself is the fully
         // governance-configurable `s.treasuryConvertTargets` list (see
@@ -1731,11 +1659,6 @@ library LibVaipakam {
         // layer (that's governed separately by the oracle-admin config + the
         // multi-venue quorum, not an optional peer dependency).
         bool peerLtvReadsPaused;
-        // NOTE: #395 graduated partial-liquidation sizing knobs are NOT here —
-        // appending to `ProtocolConfig` (embedded before live `Storage` fields
-        // like `swapAdapters`) would shift every
-        // subsequent top-level slot. They live at the append-only TAIL of
-        // `Storage` instead (search `partialLiqTargetHfCeilingBps`).
     }
 
     /// @notice #393 v1 — a lender's STANDING INTENT: set-and-forget lending
@@ -1956,7 +1879,8 @@ library LibVaipakam {
     ///                        lender; consolidation leaves a locked lender
     ///                        side where it is, so this does not move).
     /// @param interestPaid    Interest booked as paid over the advance's life.
-    /// @param shortfall       What the loan's end left unpaid, stated at close.
+    /// @param shortfall       What the loan's end left unpaid, stated at close
+    ///                        and lowered by a payment that arrives later.
     /// @param finalBooked     The whole final lender claim the advance has been
     ///                        booked against so far (0 = none yet), so a later
     ///                        change to that claim books only its difference.
@@ -1971,26 +1895,9 @@ library LibVaipakam {
     ///                        other than `custody` (a holder's own repayment
     ///                        while the slot owner is flagged), listed by
     ///                        vault in `advanceHolds`; their sum.
-    /// @param inKindRateNum   Collateral units per `inKindRateDen` principal
-    ///                        units: the rate an in-kind end of the loan is
-    ///                        split at. A fallback's own stored rate, or, for
-    ///                        a default that delivers collateral directly, the
-    ///                        rate read when the default wrote its claim.
-    ///                        `inKindRateDen` 0: no price (the advance takes
-    ///                        the whole slice).
-    /// @param inKindRateDen   See `inKindRateNum`.
-    /// @param inKindRateRead  The rate was read at a direct in-kind default
-    ///                        (not copied from a fallback), so a release of a
-    ///                        parked leg later splits at that same rate.
-    /// @param endWaits        #3396 — the loan's end for its lender side was
-    ///                        written while open-loan payments still waited,
-    ///                        parked in their payers' vaults: 0 = no, 1 = a
-    ///                        cash final claim, booked already, whose close
-    ///                        waits, 2 or 3 = an in-kind claim to split (as
-    ///                        the in-kind step, or after the retry). The
-    ///                        advance stays open (and is paid first from each
-    ///                        parked payment as it arrives); the last release
-    ///                        books what waited and closes it
+    /// @param shortfallInterest The interest part of `shortfall`, so money
+    ///                        that arrives after the loan's end pays a closed
+    ///                        advance in the same order as an open one
     ///                        (`LenderSideFacet`). Appended at the tail.
     struct Advance {
         address slotOwner;
@@ -2015,10 +1922,7 @@ library LibVaipakam {
         uint256 inKindSetAside;
         uint256 inKindInterest;
         uint256 heldElsewhere;
-        uint256 inKindRateNum;
-        uint256 inKindRateDen;
-        bool inKindRateRead;
-        uint8 endWaits;
+        uint256 shortfallInterest;
     }
 
     /// @notice #3760 — cash set aside for an advance's slot owner in one
@@ -2047,10 +1951,6 @@ library LibVaipakam {
         uint16 minFeeBps;
         uint16 maxFeeBps;
         uint8 maxSources;
-        /// @dev #4150 — the platform's part of a flash fee, in bps of the
-        ///      fee, 0 (the default: the lender keeps the whole fee) up to
-        ///      the yield fee rate in force. Appended in the same slot.
-        uint16 platformShareBps;
         /// @dev #4150 — true once {FlashLoanFacet.setFlashFeeBounds} has run.
         ///      The stored bounds are read as they are (0/0 is a real
         ///      setting, the free path), so this flag, not a zero, says
@@ -2070,6 +1970,9 @@ library LibVaipakam {
         bool on;
         uint16 feeBps;
         uint64 setAt;
+        /// @dev The platform's part of a fee in force when the consent was
+        ///      given: a record for the lender, read by no draw.
+        uint16 platformShareBps;
     }
 
     /// @notice The advances on one loan that have closed and been followed
@@ -2178,6 +2081,13 @@ library LibVaipakam {
         // the higher of `minRateBps` and the linked rate. Appended.
         uint8 linkKind;
         int16 linkMarginBps;
+        // The standing of the lent asset and of the collateral, liquid or
+        // not, read when the slot was last set: what its owner agreed to. A
+        // fill is refused once either differs ({LibOpeningAssets}). A basket
+        // slot's collateral is its assets, each held liquid by the basket
+        // rule, and is recorded Liquid. Appended.
+        LiquidityStatus lendingLiquidity;
+        LiquidityStatus collateralLiquidity;
     }
 
     /// @notice #3626 — how many standing intents one owner may hold on one
@@ -2764,10 +2674,9 @@ library LibVaipakam {
         // bool here. The master "pause all keepers" switch remains on
         // `keeperAccessEnabled[user]` (per-user, Storage-level).
         // Fallback-path settlement split, snapshotted at `initiateLoan` from
-        // the then-current {ProtocolConfig.fallbackLenderBonusBps} /
-        // `fallbackTreasuryBps`. {LibFallback.computeFallbackEntitlements}
+        // the split in force ({LibFeeLevels.fallbackSplit}). {LibFallback.computeFallbackEntitlements}
         // reads from here — not from live config — so any subsequent
-        // governance change via {ConfigFacet.setFallbackSplit} applies
+        // governance change via {FeeLevelsFacet.setFallbackSplit} applies
         // prospectively only to loans initiated after the change. Zero
         // on a pre-upgrade loan falls through to the compile-time defaults
         // in `LibFallback` (backfill-safe).
@@ -2948,7 +2857,7 @@ library LibVaipakam {
         // liquidation / repay reset `startTime`/`durationDays` to re-anchor
         // interest on the reduced principal — but those fields ALSO define the
         // maturity (`startTime + durationDays*1 days`) and the grace bucket
-        // (`gracePeriod(durationDays)`), so the reset silently pulled the
+        // (its grace), so the reset silently pulled the
         // default deadline earlier and collapsed grace. These two fields hold
         // the accrual clock instead: a partial sets `interestAccrualStart = now`
         // while the term tuple stays immutable, so maturity + grace are
@@ -2963,70 +2872,21 @@ library LibVaipakam {
         // ({LibLoanClock.minimumInterestSeconds}). The slot stays so the
         // layout is append-only; declared in storage-layout/renames.json.
         uint16 retiredInterestRemainingDays;
-        // #957 (#921 item 6) — fee BPS SNAPSHOTTED at init from the live
-        // governance knobs (`cfgTreasuryFeeBps` / `cfgLoanInitiationFeeBps`),
-        // so a loan's economics are fixed at origination (the snapshot is
-        // taken when the accept tx executes; a retune between signing and
-        // inclusion still applies — only post-origination retunes are
-        // neutralised). Every
-        // settlement / close-out treasury split for THIS loan reads
-        // `treasuryFeeBpsAtInit` (via `effectiveTreasuryFeeBps`) — NOT the
-        // live knob — so a mid-loan governance retune never changes an
-        // open loan's economics after it is originated.
-        // `loanInitiationFeeBpsAtInit` records the LIST LIF rate schedule the
-        // loan was originated under — the governance knob in force at accept,
-        // NOT the effective per-borrower charge. Since #1352 a consenting
-        // tier-holding borrower pays a HoldOnly-discounted LIF
-        // (`list × (1 − d_borrower)`, d capped at 50%), so the actual
-        // lending-asset amount withdrawn can be LOWER than this recorded rate
-        // implies (e.g. a tier-4 borrower on the 20 bps default pays ~10 bps).
-        // This field is deliberately the LIST-RATE anchor, not the effective
-        // haircut: it fixes the fee SCHEDULE at origination (so a later retune
-        // can't rewrite it) while the per-borrower discount is a separate,
-        // off-chain-derivable reduction (from the borrower's consent + tier).
-        // A consumer wanting the amount actually charged must apply the
-        // borrower's effective discount, not read this rate as the fee paid.
-        // It is a per-loan economics RECEIPT (exposed via `getLoanDetails` for
-        // the frontend / indexer / audit), with no post-init on-chain reader —
-        // hence there is no `effectiveLoanInitiationFeeBps` resolver, unlike
-        // the treasury field every settlement split reads. The RESOLVED value
-        // is stored (never 0, since `cfg*` map a 0 config to the default), so
-        // `0` unambiguously means a pre-#957 loan ⇒ `effectiveTreasuryFeeBps`
-        // falls back to `LEGACY_TREASURY_FEE_BPS` (100 = 1%), the FROZEN
-        // pre-#957 rate — NOT the live knob. That distinction is the whole
-        // point of the field. The live knob is `cfgTreasuryFeeBps()`, which
-        // returns the governance override in `protocolCfg.treasuryFeeBps`
-        // when set and otherwise `TREASURY_FEE_BPS` (1000 since #3649; 200 under the rev-8 freeze
-        // default, #1352) — so resolving a grandfathered loan against it
-        // would reprice it at repay from 1% to WHATEVER IS LIVE THEN, in
-        // EITHER DIRECTION. `setTreasuryFeeBps` bounds the override only from
-        // above (`> MAX_FEE_BPS` reverts), so the live knob is any value in
-        // 1..5000: 2% on an untuned deploy, up to 50% after a retune, and
-        // BELOW the frozen 1% for an override of 1..99. Neither direction is
-        // bounded at 2×.
+        // #957 (#921 item 6) / PLT-133 — the platform's share of this loan's
+        // interest, in basis points. Recorded when the loan opens, from the
+        // figure in force; every split of this loan's interest reads it
+        // ({LibEntitlement.splitTreasury}), never the setting, so a change of
+        // the setting never touches an open loan. The one later write is a
+        // sale of the loan, which may lower it ({LibLoanFees.lowerAtSale}).
+        // The borrower pays the same interest at any figure: the share moves
+        // value only between the lender side and the platform.
         //
-        // WHO IT MOVES VALUE BETWEEN. Every settlement divides a fixed
-        // amount through `LibEntitlement.splitTreasury` —
-        //   `treasuryShare = interest × bps / BPS;
-        //    lenderShare  = interest − treasuryShare`
-        // so the borrower's outlay is identical at any rate and the value
-        // moves between LENDER and treasury. Above the frozen rate the
-        // lender is paid less than the receipt they signed; below it the
-        // treasury is. The collateral-sale close-outs (prepay and parallel
-        // listings, swap-to-repay intents) read the same split through
-        // `LibCollateralSettlement.saleLegs` since #2740; before that the
-        // sale legs added the treasury cut on top of the lender's whole
-        // interest, so on those paths the rate moved value from the
-        // BORROWER's sale remainder instead.
-        //
-        // The downward direction is the easier to miss, because an
-        // under-paid treasury complains to nobody.
-        // This comment
-        // previously said the fallback was "the live knob", which described
-        // exactly the change CLAUDE.md warns must never be made. Both fees are bounded by `MAX_FEE_BPS`
-        // (5000) so `uint16` holds them; they pack into one slot. Append-only
-        // tail fields — zero on every existing loan.
-        uint16 treasuryFeeBpsAtInit;
+        // `loanInitiationFeeBpsAtInit` records the opening fee's RATE for the
+        // agreed term, rounded up to a whole basis point, before the hold
+        // discount and any invited reduction. It is a receipt (read through
+        // `getLoanDetails`), with no on-chain reader after the loan opens; a
+        // consumer wanting the amount charged must not read it from here.
+        uint16 treasuryFeeBps;
         uint16 loanInitiationFeeBpsAtInit;
         // #910 / #3351 — the discounted liquidation's tier and discount,
         // STAMPED at origination for liquid collateral and never re-read.
@@ -3057,14 +2917,27 @@ library LibVaipakam {
         // its rate is partly a copy of the reference, so figures built from
         // the platform's own loans leave it out. Set once at origination.
         bool rateFromLink;
-        // #3534 — the two close-out settings that move money on a forced
-        // sale, STAMPED at origination so a later retune never re-prices an
-        // open loan: the treasury's liquidation handling fee and the protocol
-        // cap on the liquidator's incentive. Read only through
-        // {effectiveLiquidationHandlingFeeBps} / {effectiveMaxLiquidatorIncentiveBps}.
-        // Append-only tail fields.
-        uint16 liquidationHandlingFeeBpsAtInit;
-        uint16 maxLiquidatorIncentiveBpsAtInit;
+        // #3534 — the settings that move money on a forced sale, recorded
+        // when the loan opens so a later change never re-prices an open
+        // loan: the treasury's handling fee, and the caller's reward (the
+        // base the realized slippage is taken from, the most, and the
+        // collateral asset's own limit, 0 for none; a basket keeps the
+        // lowest limit of its assets). A sale of the loan may only lower
+        // them ({LibLoanFees.lowerAtSale}).
+        uint16 liquidationHandlingFeeBps;
+        uint16 rewardMostBps;
+        uint16 rewardBaseBps;
+        uint16 rewardAssetCapBps;
+        // The fee of each leg of an internal match that this loan's
+        // collateral pays, recorded when the loan opens. Stored as the rate
+        // PLUS ONE, so a fee of zero and a loan that records none stay apart.
+        // Read only through {LibLoanFees.matchFeeBps}.
+        uint16 matchFeeBpsPlusOne;
+        // The number of the grace schedule in force when the loan opened.
+        // Every date of this loan is looked up in that schedule for its whole
+        // life: its own end, a missed interest payment's, and any new term it
+        // is given later ({LibGraceSchedule}). Written once, at the opening.
+        uint32 graceSchedule;
     }
 
     /**
@@ -3074,10 +2947,13 @@ library LibVaipakam {
     /// @dev #4736 — a holder's allowance that anyone run one side's
     ///      collection after repayment. It names the holder and the token's
     ///      transfer count when granted, so it lapses once the token moves
-    ///      (a move away and back raises the count too).
+    ///      (a move away and back raises the count too). It names the TOKEN as
+    ///      well: a sale gives the side a new token whose count starts again,
+    ///      so an allowance never carries over to the token that replaced it.
     struct ClaimRunConsent {
         address holder;
         uint96 transferCount;
+        uint256 tokenId;
     }
 
     struct ClaimInfo {
@@ -3109,8 +2985,10 @@ library LibVaipakam {
      *      ({LibFallbackCustody.isLegacy}).
      *      lenderCollateral / treasuryCollateral / borrowerCollateral are
      *      denominated in the collateral asset; lenderPrincipalDue /
-     *      treasuryPrincipalDue are denominated in the principal asset and
-     *      drive the retry-proceeds split if the retry swap succeeds.
+     *      treasuryPrincipalDue are denominated in the principal asset: what
+     *      the two collateral slices were sized for, the lender's with the 3%
+     *      premium that only the split in kind pays. A sale at the claim pays
+     *      the loan's own debt at that moment instead.
      */
     struct FallbackSnapshot {
         uint256 lenderCollateral;
@@ -3119,7 +2997,6 @@ library LibVaipakam {
         uint256 lenderPrincipalDue;
         uint256 treasuryPrincipalDue;
         bool active;
-        bool retryAttempted;
         /// @dev #3819 — the fallback bonus part of `lenderPrincipalDue`
         ///      (principal asset), written at entry and reduced only by what an
         ///      internal match pays of it. A match pays the due's frozen
@@ -3131,14 +3008,6 @@ library LibVaipakam {
         ///      lower this field in the same step, or the match reads interest
         ///      as bonus.
         uint256 lenderBonusDue;
-        // #3760 — the collateral-per-principal rate the fallback priced its
-        // split at (`rateNum / rateDen`, LibFallback.Rate), recorded only when
-        // an advance is open on the loan, so the advance's in-kind share after
-        // the one retry uses the fallback's own rate. `rateDen == 0`: the
-        // fallback had no price (the advance then takes the whole lender
-        // slice, LenderCashOutDesign §6.6). Appended.
-        uint256 rateNum;
-        uint256 rateDen;
     }
 
     /**
@@ -3231,11 +3100,10 @@ library LibVaipakam {
 
     struct RiskParams {
         uint256 loanInitMaxLtvBps; // Max LTV in basis points
-        uint256 liqBonusBps; // Liquidation Bonus in basis points
         // RETIRED (#2696, owner decision 2026-10-25): the per-asset reserve
         // factor was stored and range-checked but never read by any fee
         // path; the interest treasury cut is the per-loan
-        // `treasuryFeeBpsAtInit`. Nothing writes this slot any more. It
+        // `treasuryFeeBps`. Nothing writes this slot any more. It
         // keeps its position so the mapping value's layout is unchanged.
         uint256 retiredReserveFactorBps;
         uint256 minPartialBps; // Min partial repay % (e.g., 100 for 1%)
@@ -3263,18 +3131,10 @@ library LibVaipakam {
     }
 
     /// @notice One row of the duration-tiered grace-period table.
-    /// @dev Buckets are stored as a sorted array in
-    ///      `Storage.graceBuckets`, with `maxDurationDays` strictly
-    ///      ascending across the array. `gracePeriod(durationDays)`
-    ///      returns the `graceSeconds` of the first bucket whose
-    ///      `maxDurationDays > durationDays`. The LAST bucket is the
-    ///      catch-all and is identified by `maxDurationDays == 0` —
-    ///      its `graceSeconds` applies to every duration above the
-    ///      penultimate bucket's threshold. This shape matches the
-    ///      compile-time default schedule in `gracePeriod()` exactly,
-    ///      so a fresh deploy with empty storage and a storage-driven
-    ///      deploy produce identical lookups for the original 5
-    ///      buckets, plus the new `≥ 365 days → 30 days` row.
+    /// @dev A schedule's rows are kept in order, `maxDurationDays` strictly
+    ///      rising. A term reads the first row whose `maxDurationDays` is
+    ///      above it; the last row has `maxDurationDays == 0` and covers every
+    ///      longer term ({LibGraceSchedule.period}).
     struct GraceBucket {
         uint256 maxDurationDays;
         uint256 graceSeconds;
@@ -3317,13 +3177,14 @@ library LibVaipakam {
      *      site so MetricsFacet can report rolling 24h/7d windows and a true
      *      lifetime cumulative total. Packed into a single slot:
      *      `timestamp` fits any reasonable future block time in uint64, and
-     *      `numeraireValue` in uint192 accommodates active-numeraire amounts
-     *      scaled to 1e18 up to ~6.28e39 — vastly beyond any single fee. The
+     *      `numeraireValue` in uint184 accommodates active-numeraire amounts
+     *      scaled to 1e18 up to ~2.45e37 — vastly beyond any single fee. The
      *      protocol is currency-agnostic: amounts are quoted in whatever
      *      numeraire governance has configured (USD by post-deploy default).
      *      `numeraireValue` is the shared valuation rule's (#2419, rounded
-     *      down); it is 0 when the rule cannot value the asset at the time of
-     *      accrual (no or untrusted price, unreadable decimals), and a value
+     *      down). When the rule cannot value the asset at the time of accrual
+     *      (no or untrusted price, unreadable decimals) `unvalued` is set and
+     *      the value is 0, so a reader can say "at least"; a value
      *      beyond the field's width is stored at its maximum. The underlying asset-denominated accrual
      *      is reflected in `treasuryBalances[asset]` only when the configured
      *      treasury is the Diamond itself; external-treasury deployments
@@ -3333,7 +3194,8 @@ library LibVaipakam {
      */
     struct FeeEvent {
         uint64 timestamp;
-        uint192 numeraireValue;
+        uint184 numeraireValue;
+        bool unvalued;
     }
 
     /// @notice Which side of a loan a {RewardEntry} represents.
@@ -3905,12 +3767,49 @@ library LibVaipakam {
     ///         oracle price that hour, scaled to 1e18, and the price version
     ///         it was read at, on the guard that read it. The calm test reads
     ///         "now" at the same version, so a settings change alone never
-    ///         reads as a price move. `price1e18 == 0`: no checkpoint.
+    ///         reads as a price move. `price1e18 == 0`: no checkpoint. Rows
+    ///         are reused hour after hour, so `hour` says which UTC hour
+    ///         (`timestamp / 1 hours`) this one is of.
     struct HourlyPriceCheckpoint {
         uint128 price1e18;
         uint64 guardEpoch;
         uint64 registryEpoch;
         address guard;
+        uint64 hour;
+    }
+
+    /// @notice PRC-664 — the UTC day being recorded for one asset, its prices
+    ///         scaled to 1e18. The lowest and highest include the last price
+    ///         recorded before the day. The guard and the version are those of
+    ///         the last price, to see a change of the price source.
+    struct PriceDay {
+        uint128 low;
+        uint128 high;
+        uint128 last;
+        uint64 registryEpoch;
+        uint32 day; // `timestamp / 1 days`; 0 = no price recorded yet
+        uint24 hoursSeen; // one bit per UTC hour of the day with a price
+        address guard;
+        uint64 guardEpoch;
+    }
+
+    /// @notice PRC-664 — the lowest and highest price of a day before the
+    ///         platform's own record, scaled to 1e18, from the price source's
+    ///         own past answers. Kept so that a later answer of that day can
+    ///         widen it.
+    struct FilledPriceDay {
+        uint128 low;
+        uint128 high;
+    }
+
+    /// @notice PRM-165 — governance's three steps for a day's price swing, in
+    ///         bps. A field reads 0 as its default
+    ///         ({PRICE_SWING_STEP1_BPS_DEFAULT} and siblings); written only by
+    ///         `PriceRecordFacet.setPriceSwingSteps`.
+    struct PriceSwingSteps {
+        uint16 step1Bps;
+        uint16 step2Bps;
+        uint16 step3Bps;
     }
 
     /// @notice #3359 — governance's forced-sale floor settings. Every field
@@ -3937,15 +3836,24 @@ library LibVaipakam {
         uint256 refPrincipalPrice1e18;
     }
 
-    /// @dev #4226 — the opening fee's three settings, in one slot. While
-    ///      `set` is false every field reads as its default
-    ///      ({LIF_FIRST_PERIOD_BPS_DEFAULT}, {LIF_FIRST_PERIOD_DAYS_DEFAULT},
-    ///      {LIF_YEARLY_BPS_DEFAULT}); once the setter has run, the stored
-    ///      values are the settings, zero included.
-    struct LifTermConfig {
-        uint16 firstPeriodBps;
-        uint16 firstPeriodDays;
-        uint16 yearlyBps;
+    /// @dev One fee's stored state, in one slot: the packed figure that applies
+    ///      (`level`, a default while `set` is false), and a rise that waits
+    ///      (`waiting`) with the time it applies from (`effectiveAt`, 0 when
+    ///      nothing waits). Written and read only by {LibFeeLevels}, which
+    ///      states how each fee's figures are packed.
+    struct FeeLevel {
+        uint96 level;
+        uint96 waiting;
+        uint56 effectiveAt;
+        bool set;
+    }
+
+    /// @dev {FeeLevel} for the VPFI discount table, whose eight figures fill a
+    ///      word: the four discounts and the four VPFI amounts they ask for.
+    struct FeeTable {
+        uint256 level;
+        uint256 waiting;
+        uint64 effectiveAt;
         bool set;
     }
 
@@ -3977,6 +3885,9 @@ library LibVaipakam {
     struct LoanIntegratorRecord {
         address integrator;
         uint64 openedAt;
+        /// @dev The entry's {IntegratorEntry.registration} as the loan
+        ///      opened: its outcome counts on that registration only.
+        uint32 registration;
     }
 
     /// @dev #3682 / #3720 — one registered integrator, keyed by its id (the
@@ -3996,6 +3907,10 @@ library LibVaipakam {
         uint32 loansBrought;
         uint32 loansWarned;
         uint32 loansEarlyDefaulted;
+        /// @dev The number this registration was given, never given twice. An
+        ///      integrator removed and registered again starts a new record
+        ///      with a new number.
+        uint32 registration;
         string name;
         address[] declared;
     }
@@ -4014,14 +3929,15 @@ library LibVaipakam {
         bool matcherSet;
     }
 
-    /// @dev #3722 — the referral settings. A rate counts only once set
-    ///      (`ratesSet`), so 0 is a settable rate; before that the defaults
-    ///      apply. `periodDays` 0 ⇒ {REFERRAL_PERIOD_DAYS_DEFAULT}.
+    /// @dev #3722 — the inviter's slice and the period. The slice counts only
+    ///      once set (`shareSet`), so 0 is a settable rate; before that its
+    ///      default applies. `periodDays` 0 ⇒ {REFERRAL_PERIOD_DAYS_DEFAULT}.
+    ///      What an invited borrower pays less is a fee figure and lives in
+    ///      {LibFeeLevels}.
     struct ReferralConfig {
-        uint16 cutBps;
         uint16 shareBps;
         uint16 periodDays;
-        bool ratesSet;
+        bool shareSet;
     }
 
     /// @dev #3722 — one wallet's referral: the inviter it bound and the end
@@ -4122,6 +4038,21 @@ library LibVaipakam {
         ///      `LibConfidenceTier` (and cleared when a step is earned).
         uint40[4] stepLapsedAt;
         uint32[4] stepRunFrom;
+        /// @dev PRC-661: the tier the asset had at its last recorded keeper
+        ///      reading, or none when a failing reading or a hold stood
+        ///      then, and when that reading was. What an account's level may
+        ///      keep through a silence that begins there.
+        uint8 recordedTier;
+        uint40 recordedAt;
+        /// @dev PRC-661: the tier kept for the level since the first new
+        ///      reading after a silence that cost it (zero = none), and when
+        ///      that reading was. Written only by `LibConfidenceTier`.
+        uint8 keptTier;
+        uint40 keptBackAt;
+        /// @dev Row 60b: `leadPool`'s twin for a purchase of the asset: the
+        ///      pool that cleared the highest size bought in the last
+        ///      recorded keeper reading, walked first for the next one.
+        address purchaseLeadPool;
     }
 
     /// @notice #4399 — the state of an asset's pledged total beside the
@@ -4150,6 +4081,71 @@ library LibVaipakam {
         uint8 lossHours;
         uint32 confidenceAgeSec;
         uint32 readingWindowSec;
+    }
+
+    /// @notice #3978 — the listed grounds a per-asset pause may name. A
+    ///         pause names exactly one; `None` is never accepted.
+    ///         `HostileTokenCode`: the token's own code takes, freezes or
+    ///         blocks what vaults hold, or breaks a close-out.
+    ///         `WrongReading`: a reading the platform uses for the asset
+    ///         (its price, its liquidity reading or a limit taken from an
+    ///         outside reading) is shown wrong or manipulated.
+    ///         `PosingAsAnother`: the token presents another token's name
+    ///         or symbol and is not that token's contract on this network.
+    ///         Append-only: a new ground goes at the end.
+    enum AssetPauseGround {
+        None,
+        HostileTokenCode,
+        WrongReading,
+        PosingAsAnother
+    }
+
+    /// @notice #4498 — the listed signals a watcher's timed pause of one
+    ///         asset may state; it states exactly one and `None` is never
+    ///         accepted. `PricesDisagree`: the asset's price sources disagree.
+    ///         `WithdrawalsTooFast`: withdrawals in the asset run at the speed
+    ///         limit's capacity. A signal is what was seen, not a ground
+    ///         ({AssetPauseGround}): the watcher doesn't judge why.
+    ///         Append-only.
+    enum AssetPauseSignal {
+        None,
+        PricesDisagree,
+        WithdrawalsTooFast
+    }
+
+    /// @dev #3978 / #4498 — both pauses of one asset. The standing pause:
+    ///      `ground`, `pausedAt` (when the asset was first paused; zero =
+    ///      none stands) and `notice` (keccak-256 of its public notice
+    ///      exactly as committed to the pause log; zero while a notice is to
+    ///      follow, never for `WrongReading`). The watcher's window: `signal`,
+    ///      `windowUntil` (past = none) and `lastWindowEnd` (the stated end of
+    ///      the last window that stopped a live asset, from which its
+    ///      cooldown runs). `count` moves with every pause of either kind,
+    ///      repeats included, and never goes back. Everything but the notice
+    ///      is one slot. Written and read only by `LibAssetPause`.
+    struct AssetPauseRecord {
+        AssetPauseGround ground;
+        AssetPauseSignal signal;
+        uint40 pausedAt;
+        uint40 windowUntil;
+        uint40 lastWindowEnd;
+        uint64 count;
+        bytes32 notice;
+    }
+
+    /// @notice #3978 / #4498 — an asset's two pauses side by side
+    ///         (`AdminFacet.getAssetPause`). `standing` with its ground, the
+    ///         time the asset was first paused and the notice (zero while it
+    ///         is to follow); the watcher's open window with its signal and
+    ///         end (zero when none is open); and `count`, which a lift names.
+    struct AssetPauseView {
+        bool standing;
+        AssetPauseGround ground;
+        uint64 pausedAt;
+        bytes32 notice;
+        AssetPauseSignal signal;
+        uint64 windowUntil;
+        uint64 count;
     }
 
     struct Storage {
@@ -4291,21 +4287,7 @@ library LibVaipakam {
         // true by VPFITokenFacet.setCanonicalVPFIChain(true) exactly once
         // during the canonical deploy.
         bool isCanonicalVpfiChain;
-        // ── Borrower VPFI Discount (Phase 1) ────────────────────────────
-        // VPFI price anchor for the consumptive fee-discount utility, stored
-        // as wei-per-VPFI so the 0.001 ETH reference is `1e15`. Set via
-        // VPFIDiscountFacet.setVPFIDiscountRate (ADMIN_ROLE). Zero means the
-        // admin has not configured the rate yet and the discount path is
-        // disabled (quoting returns canQuote=false). #687-A removed the issuer
-        // fixed-rate ETH → VPFI sale that previously shared this anchor.
-        uint256 vpfiDiscountWeiPerVpfi;
-        // Chain-local ERC-20 address whose Chainlink USD feed is used to
-        // convert the discounted fee from USD into ETH during the
-        // discount-eligibility calculation. In practice this is the
-        // canonical WETH on the active network. Zero means the ETH oracle
-        // is not configured and the discount path falls back silently to
-        // the normal lender-paid fee.
-        address vpfiDiscountEthPriceAsset;
+        // ── VPFI hold discounts ─────────────────────────────────────────
         // Platform-level opt-in to use vaulted VPFI for protocol fee
         // discounts. One common consent governs both the borrower Loan
         // Initiation Fee discount and the lender Yield Fee discount. Per
@@ -4503,21 +4485,10 @@ library LibVaipakam {
         ///      broadcast here".
         mapping(uint256 => bool) knownGlobalSet;
         address retiredSequencerUptimeFeed; // #3272: retired; the price guard holds it
-        // ─── Per-Asset Pause (governance-controlled reserve pause) ──────
-        // Governance can pause a specific asset without flipping the
-        // protocol-wide pause. Creation paths (createOffer, acceptOffer,
-        // refinance, preclose-offset) consult this map via
-        // {LibFacet.requireAssetNotPaused}, and the steps that let backing
-        // leave an open loan or open a new term on it via
-        // {LibFacet.requireLoanAssetsNotPaused} (#3887); a top-up or a
-        // pay-down does not consult it; exit paths (repay,
-        // liquidate, triggerDefault, claim, withdraw, stake) always
-        // remain callable so users can close out existing exposure on
-        // an asset that is being wound down. Toggled via
-        // {AdminFacet.pauseAsset} / {AdminFacet.unpauseAsset}.
-        /// @dev `assetPaused[asset] == true` ⇒ new exposure through this
-        ///      asset is blocked. Defaults to false for every asset.
-        mapping(address => bool) assetPaused;
+        /// @dev RETIRED (#3978): the per-asset pause lives in `assetPause`,
+        ///      one record for the standing pause and the watcher's window.
+        ///      Keeps its slot; never written or read.
+        mapping(address => bool) retiredAssetPaused;
         // ─── Per-user reverse indexes for on-chain enumeration ──────────
         // bot / indexer / frontend friendly: lets callers page through
         // every loan and offer a user has touched without scanning event
@@ -4807,15 +4778,11 @@ library LibVaipakam {
         // stored. The slots keep their place and are no longer written or read.
         RetiredMatchOverride retiredMatchOverride;
         // ── T-044 — admin-configurable loan-default grace schedule ─────
-        // Empty array (length == 0) means "use the compile-time default
-        // schedule embedded in `gracePeriod()`" — zero-config-friendly.
-        // Populated array overrides the defaults; entries must be sorted
-        // ascending on `maxDurationDays`, with the final entry's
-        // `maxDurationDays == 0` marking the catch-all bucket. Validated
-        // by {ConfigFacet.setGraceBuckets} against
-        // GRACE_BUCKETS_MAX_LEN / GRACE_BUCKET_DAYS_MIN/MAX /
-        // GRACE_SECONDS_MIN/MAX before any write.
-        GraceBucket[] graceBuckets;
+        // Every schedule ever set, by its number, never rewritten. Number 0
+        // is the one in the code and has no rows here. Written and read only
+        // through {LibGraceSchedule}; checked by {ConfigFacet.setGraceBuckets}
+        // against {graceSlotBounds} before a write.
+        mapping(uint32 => GraceBucket[]) graceSchedules;
         // ── Stuck-token recovery (T-054 PR-3) ──────────────────────
         // Per-user replay-protection nonce for the EIP-712 recovery
         // acknowledgment. Incremented on every successful
@@ -4918,7 +4885,7 @@ library LibVaipakam {
         // refresh function then falls back to library defaults.
         //
         // Governance setter: `OracleAdminFacet.setPeerProtocolAddresses`
-        // under `ORACLE_ADMIN_ROLE`. Addresses verified against each
+        // by the Diamond's owner. Addresses verified against each
         // peer's official docs at the deploy step + audit.
         //
         // `aaveV3PoolDataProvider` — Aave V3's public data-provider
@@ -4967,45 +4934,18 @@ library LibVaipakam {
         mapping(uint8 => address[]) tierReferenceAssets;
         // Phase 7 of AutonomousLtvAndOracleFallback.md — per-tier
         // governance ceiling and haircut (#3547 retired the floor),
-        // configurable via `ConfigFacet.setTierLtvParams` (ADMIN_ROLE,
+        // configurable via `LoanFiguresFacet.setTierLtvParams` (ADMIN_ROLE,
         // atomic for all three tiers, ceilings non-decreasing by tier).
         // Zero entries fall through to the library constants
         // (`TIER1/2/3_LTV_CEIL_BPS` / `_HAIRCUT_BPS`).
         // A fresh deploy never touches this mapping ⇒ library defaults
         // apply everywhere until governance overrides.
         mapping(uint8 => TierLtvParams) tierLtvParams;
-        // ─── EC-003 Phase 2 — asset-pair index of matchable loans ──────
-        //
-        // Mirrors the offer-side `assetPairActiveOfferIds` /
-        // `assetPairActiveOfferIdsPos` pattern: a per-(principalAsset,
-        // collateralAsset) array of loan IDs in the matchable set,
-        // with a 1-based position map for O(1) swap-and-pop removal.
-        //
-        // Invariant: an entry exists iff the loan's status is in the
-        // matchable set `{Active, FallbackPending}`. Loans push on
-        // `initiateLoan`; terminal transitions (Active/FallbackPending
-        // → Repaid/Defaulted/Settled/InternalMatched) remove via
-        // swap-and-pop. Active ↔ FallbackPending edges keep the loan
-        // in the index — both are matchable.
-        //
-        // Lookup for "does loan L have an opposing counterparty?" is
-        // a read of `assetPairActiveLoanIds[L.collateralAsset][L.principalAsset]`
-        // — the OPPOSING-direction key. The list size is the loose
-        // upper bound on the on-chain auto-dispatch scan cost; the
-        // per-iteration cost is the candidate's oracle-priceable
-        // check. Total complexity: O(K) where K = candidates in
-        // that exact asset pair — not O(N) over `activeLoanIdsList`.
-        //
-        // Foundation for the Phase 3 auto-dispatch in
-        // `triggerLiquidation` / `triggerDefault` /
-        // `claimAsLenderWithRetry`.
-        mapping(address => mapping(address => uint256[])) assetPairActiveLoanIds;
-        mapping(address => mapping(address => mapping(uint256 => uint256))) assetPairActiveLoanIdsPos;
         // ── Treasury conversion (T-600) — config + runtime state ───────
         // The fully governance-configurable target allocation for
         // `convertTreasuryAsset`: an ordered list of `(asset, bps)`
         // entries whose BPS sum to exactly 10000. Set atomically via
-        // `ConfigFacet.setTreasuryConvertTargets` (ADMIN_ROLE → Timelock
+        // `TreasuryFacet.setTreasuryConvertTargets` (ADMIN_ROLE → Timelock
         // → governance) — that one setter expresses add / remove /
         // reweight, and validates the sum-to-10000 invariant on every
         // write. Empty ⇒ `convertTreasuryAsset` reverts until governance
@@ -5122,18 +5062,15 @@ library LibVaipakam {
 
         // ─── T-086 Round-7 (Issue #355) — grace-period auto-list ───
         //
-        // The auto-list-at-floor path is a permissionless keeper-driven
-        // primitive that fires while a loan is in its grace window and
-        // either reposts a fresh fixed-price-at-floor listing (Case A —
-        // no live listing) or rotates an aspirationally-priced /
-        // stale-leg / late-decaying listing down to the protocol floor
-        // (Case B). See design doc §18.
+        // The controls of the permissionless sale of an overdue loan's NFT
+        // ({LibNftSale}, #3334; its own record is `nftSales`). See
+        // docs/DesignsAndPlans/NFTCollateralSaleAndAuction.md, section 18.
 
         // `prepayListingAutoListOptedOut[loanId]` — borrower-controlled
-        // sticky opt-out from the auto-list-at-floor path. Set
+        // sticky opt-out from the grace-period sale. Set
         // AUTOMATICALLY by `cancelPrepayListing` when invoked during
         // the grace window AND the cancel actually unwound a live
-        // listing (per §18.7); cleared explicitly by the borrower via
+        // listing; cleared explicitly by the borrower via
         // `clearAutoListOptOut(loanId)`. Reset to `false` on every
         // terminal-loan path (repay / default / refinance / preclose /
         // executorFinalizePrepaySale per round-12 round-3 follow-up).
@@ -5142,7 +5079,7 @@ library LibVaipakam {
         mapping(uint256 => bool) prepayListingAutoListOptedOut;
 
         // `prepayListingAutoListNonce[loanId]` — per-loan monotonically
-        // increasing counter that the auto-list-at-floor salt mixes in
+        // increasing counter that the salt of the sale's orders mixes in
         // to defeat the same-block-cancel-and-relist salt collision
         // surface (Codex round-1 P2 on PR #356). `uint64` is room for
         // 18 quintillion relists per loan — overflow is structurally
@@ -5150,32 +5087,16 @@ library LibVaipakam {
         // alongside `prepayListingAutoListOptedOut`.
         mapping(uint256 => uint64) prepayListingAutoListNonce;
 
-        // `cfgPrepayListingAutoListConduitKey` — the default Seaport
-        // conduit key the permissionless `autoListAtFloorOnGrace` path
-        // posts under for Case A (no existing listing) fresh posts.
-        // Case B (rotation) inherits the conduit / conduit-key from
-        // the existing listing's `OrderContext`. The keeper has no
-        // borrower-specific conduit preference, so the value is set
-        // once by governance to the protocol-blessed default (e.g.
-        // OpenSea's canonical conduit on the deployed chain).
-        // `bytes32(0)` while unset; the auto-list facet refuses to
-        // post Case A until governance has explicitly configured it
-        // (one-time post-deploy step).
+        // `cfgPrepayListingAutoListConduitKey` — the Seaport conduit key an NFT
+        // sale's own orders are posted under (`autoListAtFloorOnGrace`,
+        // #3334). `bytes32(0)` until governance sets it: a sale then runs
+        // without a marketplace order.
         bytes32 cfgPrepayListingAutoListConduitKey;
 
-        // `cfgPrepayListingDutchGraceMarginSec` — the Dutch B-cond-3b
-        // "decays to floor too late" safe-margin (`t_safe =
-        // gracePeriodEnd - safeMargin`). Default 3600 seconds = 1 hour
-        // (§18.5 B-cond-3b). Bounded at set time by
-        // `<= MIN_LOAN_GRACE_PERIOD - 60` so a misset can't pin
-        // `t_safe` outside the grace window. The on-chain saturating
-        // guard in B-cond-3b (`safeMargin = graceDuration >
-        // cfgPrepayListingDutchGraceMarginSec ?
-        // cfgPrepayListingDutchGraceMarginSec : graceDuration / 2`)
-        // is the runtime defense-in-depth fallback for legacy loans
-        // whose grace is shorter than the configured margin. Stored
-        // as `uint256` for slot-packing simplicity even though only
-        // the low 32 bits are used.
+        // `cfgPrepayListingDutchGraceMarginSec` — how long before the end of
+        // the grace period an NFT sale (#3334) reaches its end price. Zero
+        // means one hour; at most `MIN_LOAN_GRACE_PERIOD - 60`. A grace
+        // period no longer than this uses half of itself ({LibNftSale}).
         uint256 cfgPrepayListingDutchGraceMarginSec;
 
         // ─── T-086 Round-8 (#358) — borrow-OR-sell offer-keyed mappings ──
@@ -5431,8 +5352,8 @@ library LibVaipakam {
         //
         // Used ONLY on mirror chains (`!isCanonicalVpfiChain`).
         // Written by the CCIP `TierUpdated` inbound handler in
-        // Sub 2; read by `LibVPFIDiscount.tryApply` /
-        // `tryApplyYieldFee` in Sub 1.C. Empty on Base (the rollup
+        // Sub 2; read by the hold-tier
+        // resolvers in `LibVPFIDiscount`. Empty on Base (the rollup
         // pass writes `userTierPushNonce` etc instead).
         mapping(address => CachedTier) userTierCache;
         // Highest `tierTableVersion` seen across all inbound
@@ -5867,21 +5788,17 @@ library LibVaipakam {
         // release.
         mapping(uint256 => address) lenderProceedsEncumberedAsset;
         // #396 v0.5 — signed off-chain offer book. APPEND-ONLY.
-        // `signedOfferFilled`: order hash (the EIP-712 digest from
-        // `LibSignedOffer.digest`) → cumulative principal already filled
-        // against that signed offer. The remaining-fillable is
-        // `amount(Max) − signedOfferFilled[hash]`; an AON offer closes on
-        // first fill (set to `amount`), a partial-fillable one decrements
-        // toward the dust floor. `cancelSignedOffer` sets it to `amount` so
-        // the offer becomes unfillable. This is the off-chain-offer analog
-        // of `Offer.amountFilled` and the sole replay/double-fill guard for
-        // a non-stored offer.
+        // `signedOfferFilled`: order hash (`LibSignedOffer.hashStruct`) →
+        // the principal lent under that signed offer so far, the off-chain
+        // offer's analog of `Offer.amountFilled`. What a match may still fill
+        // is `amount(Max) − signedOfferFilled[hash]`. Whether the order is
+        // over is `signedOfferEnded`, never read from this figure.
         mapping(bytes32 => uint256) signedOfferFilled;
         // #396 v0.5 — per-signer batch-cancel nonce. A signer mass-
         // invalidates a cohort of their live signed offers by burning the
         // nonce they all carry (`invalidateNonce`); every fill checks this
         // before honouring the signature. Granular single-offer cancel is
-        // `signedOfferFilled` (by order hash); this is the coarse bulk lever.
+        // `signedOfferEnded` (by order hash); this is the coarse bulk lever.
         mapping(address => mapping(uint256 => bool)) signedOfferNonceUsed;
         // #3851: retired. A signed-offer or collection accept now names its
         // real taker in the fill value (`LibCarried.Fill.taker`). The slot keeps
@@ -5937,34 +5854,11 @@ library LibVaipakam {
         /// @dev Keyed by adapter ADDRESS (robust to `swapAdapters` reordering /
         ///      removal). `true` ⇒ {LibSwap} / the claim retry loop skip this
         ///      adapter, so governance can pause a compromised or illiquid venue
-        ///      (0x / 1inch / UniV3 / Balancer) WITHOUT `removeSwapAdapter`
+        ///      (0x / 1inch / UniV3) WITHOUT `removeSwapAdapter`
         ///      shifting every other adapter's index. Declared at the struct TAIL
         ///      so in-place storage upgrades don't shift existing slots. Default
         ///      `false` = active. Set via `AdminFacet.setSwapAdapterDisabled`.
         mapping(address => bool) swapAdapterDisabled;
-        // ─── #395 — graduated partial-liquidation sizing (APPEND-ONLY tail) ──
-        // Declared at the `Storage` tail (NOT inside `ProtocolConfig`, which is
-        // embedded before live fields) so an in-place upgrade never shifts
-        // existing slots — same discipline as `swapAdapterDisabled` above.
-        // Consumed by `RiskFacet._assertPartialSizing`; each `0 ⇒ library
-        // default`; values range-clamped at `AdminFacet.setPartialLiquidationSizing`.
-        /// @dev Upper HF (BPS of HF_SCALE; 12_000 = HF 1.20) a *routine* partial
-        ///      may leave the borrower at — caps over-liquidation. Waived when
-        ///      deep-underwater or the PRE-partial position is dust.
-        uint16 partialLiqTargetHfCeilingBps; // 0 ⇒ default (12_000)
-        /// @dev HF (BPS of HF_SCALE; 9_500 = HF 0.95) at/below which the ceiling
-        ///      is waived so a keeper may delever aggressively to restore solvency.
-        uint16 partialLiqDeepUnderwaterHfBps; // 0 ⇒ default (9_500)
-        /// @dev Dust floor as a 1e18-scaled numeraire value, the scale
-        ///      {RiskFacet._computeNumeraireValues} returns (#2419; whole
-        ///      units before it). 0 ⇒ dust handling DISABLED
-        ///      (Codex r3 P2 — no USD-scaled default that would misfire on a
-        ///      rotated numeraire). When governance sets it (> 0), it both
-        ///      WAIVES the over-liquidation ceiling for a PRE-partial dust
-        ///      position (keyed on entry size, not the manufacturable residual)
-        ///      AND PREVENTS a routine partial from leaving a fresh dust
-        ///      position out of a non-dust loan (forces full liquidation).
-        uint256 liquidationDustFloorNumeraire; // 0 ⇒ DISABLED
         // ─── #400 — pluggable quote-time rate model (APPEND-ONLY tail) ──────
         /// @dev The active {IRateModel}. `address(0)` ⇒ the IDENTITY model —
         ///      the user-supplied offer rate stands unchanged (today's
@@ -7831,38 +7725,12 @@ library LibVaipakam {
         ///         enforcing a stale projection there would refuse their own
         ///         deliberate act.
         mapping(uint256 => uint256) saleListingBoundsExpiry;
-        /// @notice O(1) membership map over `userLoanIds` (#1503 item 25,
-        ///         Codex #1818 r1 P2): true when `loanId` is already present in
-        ///         `userLoanIds[user]`, so a position migration can append the
-        ///         acquired loan to the buyer's index WITHOUT the linear
-        ///         lifetime-array scan the consolidation path uses — item 25
-        ///         names that scan as the thing a high-volume buyer could turn
-        ///         into an out-of-gas seller-burning revert.
-        ///
-        ///         Populated at loan creation for both original parties going
-        ///         forward. Loans created BEFORE this field shipped have their
-        ///         parties in the array but not the map — and holders who
-        ///         acquired a position through a pre-map migration in NEITHER
-        ///         (that absence is the item-25 bug itself), so no O(1) fact
-        ///         separates "in the array, unstamped" from "absent". The
-        ///         migration writer resolves that per LOAN via
-        ///         `loanHolderIndexExact` below rather than by assuming
-        ///         anything about individual holders (Codex #1818 r3 P2).
+        /// @notice Whether a loan is in `userLoanIds[user]`. Written with the
+        ///         list, by {LibUserLoans} only, so an addition asks this flag
+        ///         and never walks the list.
         mapping(address => mapping(uint256 => bool)) userLoanIndexed;
-        /// @notice Per-loan regime marker for `userLoanIndexed` (Codex #1818
-        ///         r3 P2): true when the loan was CREATED under map-aware
-        ///         code, i.e. every party who ever touches it is stamped at
-        ///         touch, so a false bit truly means "not in the array". Set
-        ///         at creation only and never afterwards — repairing a
-        ///         grandfathered loan cannot earn the flag, because its
-        ///         FORMER pre-map holders stay ambiguous (an original party
-        ///         is in the array unstamped; a pre-map acquirer is in
-        ///         neither), and promoting the loan would hand their
-        ///         reacquisition to the bare-push path. While false,
-        ///         migration writers must neither trust nor blindly set any
-        ///         holder's bit; `LibLoan._indexLoanForHolder` establishes
-        ///         membership by a scan that each user pays at most once.
-        mapping(uint256 => bool) loanHolderIndexExact;
+        /// @dev RETIRED: every listed loan has its flag. Do not reuse.
+        mapping(uint256 => bool) retiredLoanHolderIndexExact;
         /// @dev #1434 P1-b — APPENDED AT THE TAIL (same in-place-upgrade
         ///      rule as every counter above). The PAID half of the
         ///      delivered-fresh bound, and the counterpart of
@@ -8762,8 +8630,8 @@ library LibVaipakam {
         /// @dev #2419 — the treasury fee ledger (README §13 analytics): one
         ///      timestamped entry per treasury-fee accrual, valued in the
         ///      active numeraire at accrual time by the one shared rule
-        ///      (1e18-scaled, rounded down; 0 when the rule cannot value the
-        ///      fee). Appended only by `LibFacet.recordTreasuryAccrual`;
+        ///      (1e18-scaled, rounded down; marked unvalued when the rule
+        ///      cannot value the fee). Appended only by `LibFacet.recordTreasuryAccrual`;
         ///      read by MetricsFacet for the 24h/7d revenue windows and
         ///      `getRevenueStats(days_)`, capped per query by
         ///      MAX_FEE_EVENTS_ITER. A ledger holds one unit throughout, so it
@@ -9154,11 +9022,11 @@ library LibVaipakam {
         ///      Written only by `SaleFloorFacet.setSaleFloorConfig`. Appended
         ///      — append-only.
         SaleFloorConfig saleFloorCfg;
-        /// @dev #3359 / #3437 — per asset and UTC hour (`timestamp / 1
-        ///      hours`), the asset's checkpoint that hour
-        ///      ({HourlyPriceCheckpoint}; a zero price = none). Written only
-        ///      by `SaleFloorFacet.checkpointHourlyPrices` (first caller in
-        ///      the hour wins), read by the calm test ({LibPairCalm}).
+        /// @dev #3359 / #3437 — per asset, its checkpoints of the last
+        ///      `LibPairCalm.HOURS_KEPT` UTC hours, the one of hour `h` at
+        ///      `h % HOURS_KEPT` ({HourlyPriceCheckpoint}). Written only by
+        ///      `PriceRecordFacet.checkpointHourlyPrices` (first caller in the
+        ///      hour wins), read only through `LibPairCalm.checkpoint`.
         mapping(address => mapping(uint256 => HourlyPriceCheckpoint)) hourlyPriceCheckpoint;
         /// @dev #3361 — every queued payout id, across all accounts: the same
         ///      ids as the union of `pendingPayoutIds`, kept as one set so a
@@ -9335,11 +9203,6 @@ library LibVaipakam {
         ///      any pending top-up. Written only by `LibReadyBalance`.
         ///      Appended — append-only.
         mapping(address => mapping(address => ReadyAsset)) readyAsset;
-        /// @dev #3649 / #4226 — the opening fee's settings (first-period
-        ///      rate, first-period days, yearly rate). Written only by
-        ///      `FeeLevelsFacet.setLoanInitiationFee`; read only through
-        ///      `LibInitiationFee`.
-        LifTermConfig lifTermCfg;
         /// @dev #3669 — per loan, the lender side's settlement leg a token
         ///      refused to deliver, left in the payer's own vault under a lien
         ///      for the lender side. Written only by `SettlementLegFacet`
@@ -9662,8 +9525,8 @@ library LibVaipakam {
         /// @dev #3790 K2 — per loan, its lender position holder's sale
         ///      instruction ({SaleInstruction}). Written only by
         ///      `LenderCashOutFacet.setSaleInstruction` /
-        ///      `clearSaleInstruction`; deleted by any slot sale or takeover
-        ///      of the loan (`InstantTakeoverFacet`).
+        ///      `clearSaleInstruction`; deleted when the lender position
+        ///      moves to a buyer (`LibLoan.migrateLenderPosition`).
         mapping(uint256 => SaleInstruction) saleInstruction;
         /// @dev #3748 — flash lending's governed settings. Appended.
         FlashLendingConfig flashCfg;
@@ -9674,19 +9537,14 @@ library LibVaipakam {
         /// @dev #3748 — each lender's flash consent per lending asset
         ///      (`FlashConsent`). Appended.
         mapping(address => mapping(address => FlashConsent)) flashConsent;
-        /// @dev #3206 — per account, the withdrawal limit's 24-hour meter and
-        ///      pending reservation ({OutflowMeter}). Written only by
-        ///      `LibOutflowLimiter`. Appended — append-only.
-        mapping(address => OutflowMeter) outflowMeter;
-        /// @dev #3206 — per account, per asset, the room one vault has
-        ///      ({OutflowBucket}). Written only by `LibOutflowLimiter`.
-        mapping(address => mapping(address => OutflowBucket)) outflowVaultRoom;
+        /// @dev #3206 / #4230 — per account, the platform's line of the
+        ///      withdrawal limit: its 24-hour meter with the pending
+        ///      reservation, its room per asset and its NFT count
+        ///      ({LibOutflowRule.Line}). Written only by `LibOutflowLimiter`.
+        mapping(address => LibOutflowRule.Line) outflowLine;
         /// @dev #3206 — per asset, the room all vaults together have.
         ///      Written only by `LibOutflowLimiter`.
-        mapping(address => OutflowBucket) outflowPlatformRoom;
-        /// @dev #3206 — per account, the vault's NFT count (one per token id
-        ///      sent to a wallet). Written only by `LibOutflowLimiter`.
-        mapping(address => OutflowBucket) outflowNftRoom;
+        mapping(address => LibOutflowRule.Bucket) outflowPlatformRoom;
         /// @dev #4325 — keeper addresses governance has stopped for every
         ///      account (VLT-420). A stopped address passes no delegated
         ///      keeper check, no `KEEPER_ROLE` gate and no adapter keeper
@@ -9724,7 +9582,8 @@ library LibVaipakam {
         ///      lender share), left in the payer's own vault under a lien for
         ///      the lender side and released into the held store by its own
         ///      call. A later payment by the same payer in the same asset adds
-        ///      to the record. Written only by `SettlementLegFacet`. Appended
+        ///      to the record. Written only by `SettlementLegFacet`, and ended
+        ///      by `LenderSideFacet.bookHeldRelease` as it books it. Appended
         ///      — append-only.
         mapping(uint256 => mapping(address => ParkedLeg)) parkedHeldLeg;
         /// @dev #3396 — per loan, how many {parkedHeldLeg} records are open.
@@ -9734,12 +9593,6 @@ library LibVaipakam {
         ///      added by `LenderAdvanceFacet` when a new advance replaces a
         ///      closed one in `advances`. Appended — append-only.
         mapping(uint256 => AdvancePast) advancePast;
-        /// @dev #4211 — the every-account withdrawal delay, in seconds, that
-        ///      governance set (0 = never set: the default, 24 hours). Read
-        ///      only through `LibWithdrawalDelay`, written only by
-        ///      `VaultOutflowFacet.setWithdrawalDelay` within 12 to 72 hours.
-        ///      Appended.
-        uint32 withdrawalDelaySec;
         /// @dev #3934 (K3) — per slot, keyed like `lenderIntent`, the owner's
         ///      "lend again what comes back" setting: 0 = unset, which follows
         ///      the default (on for a slot with no end date), 1 = on, 2 = off.
@@ -9854,10 +9707,6 @@ library LibVaipakam {
         /// @dev #4537 — the basket switch. Off stops only new basket offers,
         ///      slots and loans. Written only by `AdminFacet.setBasketsEnabled`.
         bool basketsEnabled;
-        /// @dev #4537 — the basket closing line, basis points of a health
-        ///      factor of 1; zero reads as {BASKET_CLOSING_LINE_BPS_DEFAULT}.
-        ///      Written only by `BasketLiquidationFacet.setBasketClosingLine`.
-        uint16 basketClosingLineBps;
         /// @dev #4537 A2 — the weakest-leg share, basis points; zero reads
         ///      as {BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT}. Written only by
         ///      `BasketFacet.setBasketWeakestLegShare`.
@@ -9890,6 +9739,14 @@ library LibVaipakam {
         ///      borrower claim (`ClaimFacet.claimAsBorrower`) releases it.
         ///      Written only by `BasketInKindFacet`.
         mapping(uint256 => mapping(uint256 => uint256)) basketRestHeld;
+        /// @dev #4534 steps 1-2 — the shared top-up switch (VLT-159). Off by
+        ///      default; gates turning a borrowing's shared top-up on and
+        ///      every move, never turning one off.
+        bool cfgSharedTopUpEnabled;
+        /// @dev #4534 step 3b — the reserve refill switch (VLT-168). Off by
+        ///      default; gates recording a refill rule and every refill,
+        ///      never the owner ending a rule.
+        bool cfgReserveRefillEnabled;
         /// @dev #4829 (VLT-179, PRM-133) — the lowest liquidity tier an asset
         ///      may have to be named in a basket, 1 (thinnest) to 3 (deepest);
         ///      zero reads as {BASKET_LOWEST_TIER_DEFAULT}. Written only by
@@ -9907,6 +9764,343 @@ library LibVaipakam {
         ///      use or return them: loan id to the lien. Written only by
         ///      `LibEncumbrance.setRentLien`.
         mapping(uint256 => RentLien) rentLien;
+        /// @dev #3640 — per loan, its last sale ({LastSale}), kept after the
+        ///      loan has ended. Written only by `LastSaleFacet`.
+        mapping(uint256 => LastSale) lastSales;
+        /// @dev #3640 — per loan, the principal it opened with, recorded the
+        ///      first time the principal is lowered; 0 while it never was.
+        ///      Read through {LibInterestLedger.openedPrincipal}; written only
+        ///      by {LibInterestLedger.reducePrincipal}.
+        mapping(uint256 => uint256) openedPrincipal;
+        /// @dev Per offer, the seller's lock generation
+        ///      (`LibProtectedAccount.lockGeneration`) when its collateral sale
+        ///      listing was posted: a lock ends the listing. Written only by
+        ///      {LibOfferListing.open}.
+        mapping(uint96 => uint256) offerListingLockGeneration;
+        /// @dev #4973 — signer, then nonce, to whether a signed safety step
+        ///      used it or its signer cancelled it. Written only by
+        ///      `SafetyStepFacet`.
+        mapping(address => mapping(uint256 => bool)) safetyStepNonceUsed;
+        /// @dev #4192 — per loan and side (true = the lender's), that side's
+        ///      agreement to new terms ({LoanConsent}). Written only by
+        ///      `LoanChangeFacet`; read through {LibLoanConsent.standing}.
+        mapping(uint256 => mapping(bool => LoanConsent)) loanConsents;
+        /// @dev Past sellers' interest a token refused to deliver to their
+        ///      vault: loan, seller, asset, then the owner of the vault it
+        ///      waits in under a parked leg's lien. Written only by
+        ///      `SellerClaimFacet`.
+        mapping(uint256 => mapping(address => mapping(address => mapping(address => uint256)))) sellerShareParked;
+        /// @dev The sum of `sellerShareParked` over the vaults a seller's
+        ///      share waits in: loan, seller, asset. Written with it.
+        mapping(uint256 => mapping(address => mapping(address => uint256))) sellerShareParkedTotal;
+        /// @dev Per loan and collateral asset, the rate an end in kind is
+        ///      divided at between the holder and anyone else owed a part of
+        ///      the lender's side. Written, read and cleared only through
+        ///      `LibInKindRate`.
+        mapping(uint256 => mapping(address => InKindRate)) inKindRates;
+        /// @dev Per loan, the borrower side's money that waits in a vault other
+        ///      than the stored borrower's, one row per holding vault, each
+        ///      under a parked leg's lien there. Written only by
+        ///      `ClaimPartsFacet`.
+        mapping(uint256 => HeldShare[]) borrowerSharesElsewhere;
+        /// @dev Whether a rental loan's lent NFT has gone back to its lender
+        ///      side. Written only by `ClaimPartsFacet`.
+        mapping(uint256 => bool) rentalAssetReturned;
+        /// @dev #4230 — per account and change of the owner's own withdrawal
+        ///      settings or trusted addresses, when the platform's line of
+        ///      the withdrawal limit counts it. Written only by `LibOwnLimits`.
+        ///      Appended — append-only.
+        mapping(address => mapping(bytes32 => OwnLimitStamp)) ownLimitStamp;
+        /// @dev Per account and ERC-20, what the owner added from their own
+        ///      wallet lately. Written only by {LibOwnAdditions}. Appended.
+        mapping(address => mapping(address => OwnAdditions)) ownAdditions;
+        /// @dev Per ERC-20, the room all vaults share in the token's own
+        ///      units, where the settings name one. Written only by
+        ///      {LibOutflowLimiter}. Appended.
+        mapping(address => LibOutflowRule.Bucket) outflowPlatformUnitRoom;
+        /// @dev Per owner, the platform's part of the settings version and of
+        ///      a new vault's state. Written only by {LibSettingsVersion}.
+        ///      Appended.
+        mapping(address => SettingsRecord) settingsRecord;
+        /// @dev Per fee (`LibFeeLevels.Fee`), its figure in force and a rise
+        ///      that waits. Written only by {LibFeeLevels}. Appended.
+        mapping(uint256 => FeeLevel) feeLevels;
+        /// @dev Per ERC-20, its own limit on the caller's reward for a forced
+        ///      sale, 0 for none. Written only by {LibFeeLevels}. Appended.
+        mapping(address => FeeLevel) assetRewardCap;
+        /// @dev The VPFI discount table. Written only by {LibFeeLevels}.
+        ///      Appended.
+        FeeTable discountTable;
+        /// @dev Per offer position token, which assets {offerTokenHeld} holds
+        ///      something of, so what waits for its holder can be read without
+        ///      the events: a cancelled offer's record is deleted. Written
+        ///      only with it, by {LibEncumbrance}; at most one row per asset
+        ///      of the offer's escrow. Appended.
+        mapping(uint256 => OfferHeldAsset[]) offerTokenHeldAssets;
+        /// @dev PRC-664 — per asset, the day being recorded ({PriceDay}).
+        ///      Written only by `PriceRecordFacet`. Appended.
+        mapping(address => PriceDay) priceDay;
+        /// @dev PRC-664 — per asset, its finished days, 16 bits each in a ring
+        ///      of 96. Written only by `PriceRecordFacet`, read only through
+        ///      {LibPriceDays}, which says what an entry means. Appended.
+        mapping(address => uint256[6]) finishedPriceDays;
+        /// @dev PRM-165 — the swing steps ({PriceSwingSteps}). Appended.
+        PriceSwingSteps priceSwingSteps;
+        /// @dev The settings of {LoanFiguresFacet}, its one writer. Appended.
+        LoanFigureSettings loanFigureSettings;
+        /// @dev PRC-663 — per ERC-20, the principal open priced loans owe in
+        ///      it. Written only by {LibMarketLedger}. Appended.
+        mapping(address => uint256) pricedPrincipalOwed;
+        /// @dev Per loan, its tier (PRC-662) and how a liquidation closes it
+        ///      (PRC-670), as recorded when it opened. Written only by
+        ///      {LibCollateralStamp}. Appended.
+        mapping(uint256 => LoanOpeningRecord) loanOpeningRecord;
+        /// @dev Per signed order hash, whether it was taken by a direct accept
+        ///      or cancelled. Written only through {LibSignedOffer}. Appended.
+        mapping(bytes32 => bool) signedOfferEnded;
+        /// @dev The grace schedule a loan opened now records, and the highest
+        ///      number ever given to one ({LibGraceSchedule}). Appended.
+        uint32 graceScheduleCurrent;
+        uint32 graceScheduleHighest;
+        /// @dev The highest number given to an integrator registration.
+        ///      Written only by `IntegratorFacet.setIntegrator`. Appended.
+        uint32 integratorRegistrations;
+        /// @dev Per loan, the rate warnings it opened with (0 when none).
+        ///      Written only by `LoanOpenRecordFacet`. Appended.
+        mapping(uint256 => uint8) loanOpeningRateWarnings;
+        /// @dev How many entries of `feeLedger` could not be valued when they
+        ///      accrued, so are not in `feeLedgerTotal`. Written only by
+        ///      `LibFacet.recordTreasuryAccrual`. Appended.
+        uint256 feeLedgerUnvalued;
+        /// @dev Per wallet, the Terms versions it accepted, ascending and each
+        ///      once: the index of `tosAcceptedVersion`. Written only by
+        ///      `LegalFacet.acceptTerms`. Appended.
+        mapping(address => uint32[]) tosAcceptedVersionList;
+        /// @dev Per loan, which parts of its final recovery the open seller
+        ///      claims were already divided against. Written only by
+        ///      `LenderRecoveryFacet`. Appended.
+        mapping(uint256 => FinalDivision) finalDivision;
+        /// @dev PRC-664: per asset and UTC day, the prices of a day that was
+        ///      filled from the price source's own past answers. Written only
+        ///      by `PriceRecordFacet`. Appended.
+        mapping(address => mapping(uint256 => FilledPriceDay)) filledPriceDay;
+        /// @dev #3334 — per loan, the sale of its NFT collateral in the grace
+        ///      period. Written only by `NFTPrepayAutoListFacet` (the start,
+        ///      its order) and `NFTPrepayListingAtomicFacet` (a bid's order).
+        ///      Appended.
+        mapping(uint256 => NftSale) nftSales;
+        /// @dev #3334 — whether NFT collateral may be sold in the grace period
+        ///      by anyone. Off by default; the platform's admin sets it on
+        ///      `GraceNftSaleFacet`. Appended.
+        bool cfgNftSaleEnabled;
+        /// @dev Units of an NFT lot whose lien ended while its token still held
+        ///      it in the vault's ended listing locker, by vault and listing key
+        ///      (`LibListingEscrow.key`). They are the owner's own but cannot be
+        ///      paid yet, so they are not in the depository ledger until the
+        ///      lot comes home (`VaultDepositoryFacet`, the one writer that
+        ///      settles them).
+        mapping(address => mapping(bytes32 => uint256)) releasedLotAway;
+        /// @dev #3978 / #4498 — both pauses of each asset, the standing one
+        ///      and the watcher's window, and the count a lift names. Written
+        ///      and read only by `LibAssetPause`.
+        mapping(address => AssetPauseRecord) assetPause;
+        /// @dev #4498 — how many timed asset pauses may open per period (0 =
+        ///      {ASSET_AUTO_PAUSE_CEILING_DEFAULT}), and the current period's
+        ///      start and count. The period is the auto-pause cooldown.
+        ///      Written only by `LibAssetPause`.
+        uint64 assetAutoPausePeriodStart;
+        uint8 assetAutoPausesInPeriod;
+        uint8 assetAutoPauseCeiling;
+        /// @dev #3864 — how many times this network was switched to Closing,
+        ///      repeats included. A reopening names it
+        ///      (`LegalFacet.reopenNetworkIfClosingCount`), so one decided
+        ///      for an earlier closing can't lift a later one. Written only
+        ///      by `LegalFacet.setNetworkClosing`.
+        uint64 networkClosingCount;
+        /// @dev #3824 rule 4 — per feature switch and subject (a sale venue,
+        ///      else zero), how often it was stopped and whether it ever ran.
+        ///      Written only by `LibFeatureSwitch`.
+        mapping(FeatureSwitch => mapping(address => FeatureStopRecord)) featureStops;
+    }
+
+    /// @notice The settings of the loan figures. Zero reads as the default
+    ///         of each ({cfgCapLineMarginBps} and its neighbours).
+    struct LoanFigureSettings {
+        uint16 capLineMarginBps; // PRM-084
+        uint16 leastCapBps; // PRM-083
+        uint16 lendingLimitX100; // PRM-158
+        uint16 closingLineBps; // PRM-170
+        uint16 closingTargetBps; // PRM-171
+        uint32 verySmallDebt; // PRM-172, whole units of the numeraire
+    }
+
+    /// @notice What a priced loan records at its opening beside the figures on
+    ///         its own row.
+    struct LoanOpeningRecord {
+        uint8 tier; // PRC-662, 0 for none
+        uint16 closingLineBps; // PRM-170 then
+        uint16 closingTargetBps; // PRM-171 then
+    }
+
+    /// @notice One asset held for an offer's position token
+    ///         (`Storage.offerTokenHeldAssets`).
+    /// @param asset   The token held.
+    /// @param kind    0 ERC-20, 1 ERC-721, 2 ERC-1155 ({AssetType}'s order).
+    /// @param tokenId The NFT's id, 0 for an ERC-20.
+    struct OfferHeldAsset {
+        address asset;
+        uint8 kind;
+        uint256 tokenId;
+    }
+
+    /// @notice #3334 — the sale of an overdue loan's NFT collateral at a price
+    ///         that falls by itself. Written once per loan and term: starting
+    ///         it again, a new order or a new holder never moves the price. It
+    ///         counts as never started once the loan's term has begun again
+    ///         ({LibNftSale}).
+    struct NftSale {
+        /// @dev When the sale started; 0 when none ever did.
+        uint64 startedAt;
+        /// @dev Seconds until the price reaches its end, a pause and an outage
+        ///      not counted. From there it stays until the grace period ends.
+        uint32 saleFor;
+        /// @dev How often the price halves in the first third
+        ///      ({LibLastSale.shapeOf}).
+        uint8 halvings;
+        /// @dev The loan's `startTime` at the start.
+        uint64 loanStart;
+        /// @dev What the slow part of the price is a multiple of, set at the
+        ///      start ({LibLastSale.shapeOf}).
+        uint256 slowFrom;
+        /// @dev The marketplace order that sells for this sale, posted by
+        ///      anyone. A forced close, not a step the borrower side chose.
+        ///      It counts only while it is the loan's recorded listing.
+        bytes32 orderHash;
+        /// @dev Where the price ended when that order was made.
+        uint256 endPrice;
+    }
+
+    /// @notice #4230 — the platform's own date for one change that loosens an
+    ///         account's withdrawal limit: the value it learned of (or a
+    ///         destination's generation), from when it counts, and the vault's
+    ///         epoch when it learned of it.
+    struct OwnLimitStamp {
+        uint128 value;
+        uint64 from;
+        uint64 epoch;
+    }
+
+    /// @notice VLT-751, VLT-752 — the platform's part of an owner's settings
+    ///         version, and what it knows of a new vault.
+    /// @param loosened     How many changes that loosen the vault applied.
+    /// @param used         Whether the owner ever held a position or an offer,
+    ///                     posted one, or set Auto-lend.
+    /// @param firstChoices The first choices taken, a bit each.
+    /// @param waiting      Changes that apply by time alone: the time in the
+    ///                     top 64 bits, a key of the change below.
+    struct SettingsRecord {
+        uint64 loosened;
+        bool used;
+        uint8 firstChoices;
+        uint256[] waiting;
+    }
+
+    /// @notice #4192 — one side's agreement to new terms for an open loan.
+    /// @param rateBps     The rate from the change on.
+    /// @param addedDays   Whole days the due date moves later.
+    /// @param until       The last moment it counts; 0 = no agreement.
+    /// @param countsFrom  When it starts to count.
+    /// @param rateFarFromAverageAcknowledged This side confirmed a rate outside
+    ///                    the warning band.
+    /// @param maxPayment  The borrower's side: the most that may leave its
+    ///                    vault at the change.
+    /// @param loanMark    Both position tokens as they stood
+    ///                    ({LibLoanConsent.loanMark}).
+    /// @param accountMark The side's account as it stood
+    ///                    ({LibLoanConsent.accountMark}).
+    struct LoanConsent {
+        uint32 rateBps;
+        uint32 addedDays;
+        uint64 until;
+        uint64 countsFrom;
+        bool rateFarFromAverageAcknowledged;
+        uint256 maxPayment;
+        bytes32 loanMark;
+        bytes32 accountMark;
+    }
+
+    /// @notice Money of a loan's borrower side that waits in `vaultOwner`'s
+    ///         vault (`Storage.borrowerSharesElsewhere`).
+    /// @param vaultOwner Whose vault holds it.
+    /// @param asset      The ERC-20 held.
+    /// @param amount     What that vault received, all of it under a lien.
+    struct HeldShare {
+        address vaultOwner;
+        address asset;
+        uint256 amount;
+    }
+
+    /// @notice The rate a loan's end in one collateral asset is divided at
+    ///         (`LibInKindRate`).
+    /// @param num      Collateral units per `den` lending-asset units.
+    /// @param den      See `num`; both 0 when the loan ended without a rate.
+    /// @param recorded Whether this end has written its record, the one that
+    ///                 states "no rate" included.
+    struct InKindRate {
+        uint256 num;
+        uint256 den;
+        bool recorded;
+    }
+
+    /// @notice #3640 — the last sale of an overdue loan whose collateral or
+    ///         lending asset has a price source that ended. It stands for as
+    ///         long as the guard's record of that silence does: a sale whose
+    ///         record is gone, or whose loan's term has begun again since,
+    ///         counts as never started ({LibLastSale}).
+    struct LastSale {
+        /// @dev The asset whose source has ended.
+        address asset;
+        /// @dev When the sale started; 0 when none ever did.
+        uint64 startedAt;
+        /// @dev Its length in seconds, a pause and an outage not counted.
+        uint32 saleFor;
+        /// @dev The silent source, as the guard's record named it.
+        address source;
+        /// @dev When that record was made: together with `source` it says
+        ///      which record the sale rests on.
+        uint64 recordedAt;
+        /// @dev How often the price halves in the first third of the sale
+        ///      ({LibLastSale.shapeOf}).
+        uint8 halvings;
+        /// @dev Nobody bought, and the collateral went to the lender's side
+        ///      whole.
+        bool endedInKind;
+        /// @dev The loan's `startTime` at the start.
+        uint64 loanStart;
+        /// @dev What the slow part of the price is a multiple of, set at the
+        ///      start ({LibLastSale.shapeOf}).
+        uint256 slowFrom;
+    }
+
+    /// @notice The feature switches a stop is fast and a start is slow for
+    ///         (`LibFeatureSwitch`). Append only: the Timelock's queued
+    ///         restarts name a member by its number.
+    enum FeatureSwitch {
+        Keepers,
+        SwapVenue,
+        AggregatorAdapters,
+        PeerLtvReads,
+        AutoExtend,
+        AutoRefinance
+    }
+
+    /// @notice One switch's stops.
+    struct FeatureStopRecord {
+        /// @dev How often it was stopped, repeats included. A restart names it.
+        uint64 stops;
+        /// @dev Whether it was running when some stop came. Only such a
+        ///      feature can be restarted.
+        bool ranBefore;
     }
 
     /// @notice #4132 — the ends of one auction step's list of bids, in
@@ -10015,22 +10209,20 @@ library LibVaipakam {
         ///      (AUC-056b). The places still kept are `loansToFill -
         ///      loansOpened - bidsSkipped`.
         uint16 loansToFill;
-        /// @dev The settle's place in the close's order (AUC-060): the step
-        ///      it is on (from the lowest rate up to the clearing step) and
-        ///      the next bid on it in joining order (0 = move to the next
-        ///      step). `settleDone` once every filled bid has had its turn.
-        uint16 settleStep;
-        uint64 settleNext;
-        bool settleDone;
         /// @dev Filled bids the settle skipped (AUC-063): each gives up the
-        ///      place the borrowing kept for its loan.
+        ///      place the borrowing kept for its loan. Every filled bid has
+        ///      had its turn once `loansOpened + bidsSkipped` is
+        ///      `loansToFill` ({LibRateAuction.settled}).
         uint16 bidsSkipped;
+        /// @dev The risk-access level the pair asked for at the open, the
+        ///      most a bid is asked for ({RiskAccessFacet.requireActorAtOpenedLevel}).
+        uint8 openedLevel;
         /// @dev #4475 — the borrower's bound on what every loan of the
         ///      auction stamps at its opening, stated at the open and carried
         ///      on the borrower's side of each: the lowest liquidation line
         ///      and the largest liquidation discount accepted
-        ///      ({LibCollateralStamp.Bound}). Fixed for the auction.
-        ///      Appended.
+        ///      ({LibCollateralStamp.Bound}). The borrower may widen
+        ///      either afterwards and never narrow one.
         uint16 minLiquidationLtvBps;
         uint16 maxLiqDiscountBps;
     }
@@ -10061,28 +10253,38 @@ library LibVaipakam {
     /// @notice #3344 — a protected account's Ready settings. See
     ///         `docs/DesignsAndPlans/ReadyBalanceDesign.md`.
     /// @dev    `idle` is the idle period in seconds (0 = no expiry). A
-    ///         lengthening or switch-off waits the delay as `pendingIdle`
-    ///         from `pendingIdleAt`, bound to `pendingEpoch`.
+    ///         lengthening or switch-off waits as `pendingIdle`, asked at
+    ///         `pendingIdleAskedAt` (0 = none) with the wait
+    ///         `pendingIdleWait`, in the epoch `pendingEpoch`; when it comes
+    ///         to count is `LibProtectedAccount.countsFrom`'s to say.
+    ///         `lapsedBefore` keeps what an earlier period ended ended: an
+    ///         amount last touched before it no longer counts, whatever the
+    ///         period is now (only a time the owner named keeps it).
+    ///         `lapsedIdle` is that earlier period, for the time of the end.
     struct ReadyAccount {
         uint32 idle;
         uint32 pendingIdle;
-        uint64 pendingIdleAt;
+        uint64 pendingIdleAskedAt;
+        uint32 pendingIdleWait;
         uint64 pendingEpoch;
-        bool pendingIdleSet;
+        uint64 lapsedBefore;
+        uint32 lapsedIdle;
     }
 
     /// @notice #3344 — one asset's Ready amount and pending top-up.
-    /// @dev    `amount` counts while `epoch` is the vault's current protection
-    ///         epoch and, with an idle period set, until
-    ///         `max(touched + idle, extendedUntil)`. `pending` counts from
-    ///         `pendingAt` while `pendingEpoch` is current and, with an idle
-    ///         period, until `pendingAt + idle`.
+    /// @dev    The record counts while `epoch` is the vault's current
+    ///         protection epoch. `amount` counts, with an idle period set,
+    ///         before `max(touched + idle, extendedUntil)`. `pending` was
+    ///         asked at `pendingAskedAt` with the wait `pendingWait`; when it
+    ///         comes to count is `LibProtectedAccount.countsFrom`'s to say,
+    ///         and from then the two are one amount, last touched at that
+    ///         time. The one reading is `LibReadyBalance`'s.
     struct ReadyAsset {
         uint256 amount;
         uint256 pending;
         uint64 epoch;
-        uint64 pendingAt;
-        uint64 pendingEpoch;
+        uint64 pendingAskedAt;
+        uint32 pendingWait;
         uint64 touched;
         uint64 extendedUntil;
     }
@@ -10124,6 +10326,17 @@ library LibVaipakam {
         ///      held payment, and it repays no principal (`purpose` None,
         ///      `principalPart` zero).
         bool inKind;
+        /// @dev #3379 B3 part 2c-3b — for an open-loan record, the lender
+        ///      position token its latest payment was made to (zero for a
+        ///      terminal one). Every sale and takeover mints a new token, so
+        ///      this tells one purchase of the loan from the next, also by
+        ///      the same lender, where a wallet address cannot.
+        uint256 positionTokenId;
+        /// @dev #3379 B3 part 2c-3b — the part of `principalPart` parked
+        ///      under `positionTokenId`: what a release states back to the
+        ///      vault that funded that position. What an earlier position
+        ///      was owed is not in it.
+        uint256 positionPrincipal;
     }
 
     /// @notice #3268 — what a lender leg pays for. Part 3 of the vault work
@@ -10153,6 +10366,17 @@ library LibVaipakam {
     }
 
 
+    /// @notice Which parts of a loan's final recovery were divided between
+    ///         the holder and its open seller claims. Each part is divided
+    ///         once, when it has reached the lender side.
+    /// @param row    The lender claim row (a row that was never written, or
+    ///               is not in an ERC-20, counts as divided at nothing).
+    /// @param slices A basket's lender slices.
+    struct FinalDivision {
+        bool row;
+        bool slices;
+    }
+
     /// @notice #3681, Borrowing A — a borrowing's standing instructions,
     ///         set by its owner (or the owner's protected-account manager).
     ///         They apply to every loan that counts in the borrowing and
@@ -10174,6 +10398,23 @@ library LibVaipakam {
     struct LoanRunState {
         uint64 lastTopUpAt;
         uint64 lastReduceAt;
+        /// @dev #4534 — when part of the loan's collateral last moved into
+        ///      another loan under a shared top-up (VLT-159). A loan that gave
+        ///      collateral is not drawn into in the same run.
+        uint64 lastSharedOutAt;
+    }
+
+    /// @notice #4534 steps 1-2 — a borrowing's shared top-up (VLT-159): while
+    ///         `on`, a loan of the borrowing below its top-up trigger whose
+    ///         collateral reserve is short draws the shortfall from the
+    ///         borrowing's other loans, down to `keepHf` on each.
+    /// @param on     The owner turned the shared top-up on.
+    /// @param keepHf The owner's keep level: no source loan's health factor
+    ///               falls below it (1e18). At least the top-up target plus
+    ///               the governed margin.
+    struct SharedTopUp {
+        bool on;
+        uint64 keepHf;
     }
 
     /// @notice Borrowing A (BorrowingDesign §4) — one loan's membership.
@@ -10222,7 +10463,8 @@ library LibVaipakam {
     ///                        than the governed cap.
     /// @param extendCapsPending   A raise of the renewal limits waiting out
     ///                            the owner's protected delay (switching
-    ///                            them on, or a higher highest rate).
+    ///                            them on, a higher highest rate or fee limit,
+    ///                            or a later last date).
     /// @param extendCapsPendingAt When `extendCapsPending` takes effect
     ///                            (0 = none).
     struct Borrowing {
@@ -10248,6 +10490,17 @@ library LibVaipakam {
         ///      opened for (0 = none). Until its end time the borrowing keeps
         ///      a place for each of its loans not yet opened (AUC-056b).
         uint256 rateAuctionId;
+        /// @dev #4534 — the shared top-up in force (VLT-159), written only by
+        ///      `SharedTopUpFacet`.
+        SharedTopUp sharedLive;
+        /// @dev #4534 — a loosening of the shared top-up waiting out the
+        ///      owner's protected delay until `sharedPendingAt` (0 = none).
+        SharedTopUp sharedPending;
+        uint64 sharedPendingAt;
+        /// @dev #4534 — the owner's lock generation
+        ///      (`LibProtectedAccount.lockGeneration`) when the shared top-up
+        ///      was last set. Any later lock ends both settings for good.
+        uint256 sharedLockGeneration;
         /// @dev #4537 A4 — on a basket borrowing (zero `collateralAsset`),
         ///      the one leg asset its collateral reserve holds and its top-up
         ///      adds to; zero until the owner names it
@@ -10333,7 +10586,6 @@ library LibVaipakam {
         uint64 pendingUnlockAt;
         /// @dev #3205: retired with `retiredProtectNfts`.
         uint64 retiredPendingNftOffAt;
-        uint64 pendingCosignOffAt;
         uint64 cooldownUntil;
         uint64 lockedAt;
         address lockedBy;
@@ -10344,15 +10596,29 @@ library LibVaipakam {
         ///      (rows cancelled, pending changes voided, NFTs held) were last
         ///      applied. Appended.
         uint64 lockCountApplied;
-        /// @dev Codex #3489 r9 — the vault lock count when the pending co-sign
-        ///      switch-off was requested. A later lock, applied or not, voids
-        ///      it. Appended.
-        uint64 cosignOffLockGen;
         /// @dev Codex #3489 r14 — the vault's signers-emptied count when the
         ///      co-sign requirement was switched on. Once the last signer is
         ///      removed the count moves on and the requirement no longer
         ///      binds, applied or not. Appended.
         uint64 cosignSignerGen;
+        /// @dev A co-sign switch-off that waits ({LibVaultWaiting}). Its epoch
+        ///      is the vault's lock count when it was asked, so a later lock
+        ///      ends it whether or not the platform applied that lock.
+        LibVaultWaiting.Waiting cosignOff;
+        /// @dev The last raise and the last lowering of `delaySeconds`, so
+        ///      that a changed delay never moves what had waited before it
+        ///      (`LibProtectedAccount.countsFrom`). One lowering is enough: it
+        ///      waits the old delay itself, so whatever was asked before it
+        ///      has waited by then.
+        DelayChange lastRaise;
+        DelayChange lastLowering;
+    }
+
+    /// @notice A change of a protected account's delay: when it came into
+    ///         force (0 = none yet) and the delay until then.
+    struct DelayChange {
+        uint64 at;
+        uint32 before;
     }
 
     /// @notice Protected account mode — a pending change to one signer.
@@ -10402,7 +10668,7 @@ library LibVaipakam {
         ///      the manager). Appended — a mapping value may grow.
         uint64 destGen;
         /// @dev #3206 — why the withdrawal limit held the row
-        ///      (`LibOutflowLimiter.REASON_*`; 0 = the limit did not, only
+        ///      (`LibOutflowRule.REASON_*`; 0 = the limit did not, only
         ///      the protected delay). Appended — a mapping value may grow.
         uint8 limitReason;
         /// @dev #3206 — the row's value when queued, in whole units of the
@@ -10410,29 +10676,35 @@ library LibVaipakam {
         ///      pending reservation until it is released or cancelled. A
         ///      part release takes its share off. Appended.
         uint128 limitValue;
+        /// @dev When the row was made. `releaseAt` is the time worked out
+        ///      then; a raise of the account's delay since makes it later,
+        ///      so read it through `LibProtectedAccount.releaseTime` (VLT-510).
+        ///      Appended.
+        uint64 askedAt;
+        /// @dev The longest further wait of this row after its release time,
+        ///      in seconds, as the withdrawal limit's settings had it when
+        ///      the row was made. No later change of the setting moves it.
+        ///      Read through `LibProtectedAccount.releaseDates`. Appended.
+        uint64 lastWait;
+        /// @dev How much of `amount` is the owner's own recent addition, in
+        ///      the token's units ({LibOwnAdditions}): it draws nothing from
+        ///      all vaults' room. A part release takes it first. Appended.
+        uint256 ownPart;
+        /// @dev The least of `amount` that has to reach the recipient, as its
+        ///      owner stated it when asking. A part release has to bring the
+        ///      same share of its part and takes that share off. Nothing else
+        ///      moves it: an owner who wants another figure cancels the row
+        ///      and asks again. Appended.
+        uint256 leastArrives;
     }
 
-    /// @notice #3206 — one account's withdrawal meter. `sums` holds 25
-    ///         hourly totals of what was paid to a wallet, in whole units of
-    ///         the unit of account rounded up, as saturating 32-bit fields,
-    ///         eight to a word; the total for hour `h` sits at position
-    ///         `h % 25`. `hour` is the last hour written, so every position
-    ///         for an hour since then is cleared before it is read.
-    ///         `reserved` is the sum of the account's queued rows'
-    ///         `limitValue`. `tag` is the unit of account the sums are in.
-    struct OutflowMeter {
-        uint256[4] sums;
-        uint64 hour;
-        uint128 reserved;
-        bytes32 tag;
-    }
-
-    /// @notice #3206 — a room, kept as what was drawn: the room now is the
-    ///         capacity less what was drawn, after the refill since `last`.
-    ///         An unwritten room is full.
-    struct OutflowBucket {
-        uint128 drawn;
-        uint64 last;
+    /// @notice What a vault's owner added of one ERC-20 from their own wallet
+    ///         in each of the last 24 hours, in the token's units
+    ///         ({LibOwnAdditions}): one word per hour, the hour in the top 48
+    ///         bits. `lastHour` is the last hour written.
+    struct OwnAdditions {
+        uint64 lastHour;
+        uint256[24] byHour;
     }
 
     /// @notice Protected account mode — a position-NFT transfer held back
@@ -11904,7 +12176,7 @@ library LibVaipakam {
     ///      (T-600). `convertTreasuryAsset` splits the input balance
     ///      across the configured list pro-rata to `bps`; the BPS of
     ///      all entries sum to exactly 10000. Fully governance-set —
-    ///      `ConfigFacet.setTreasuryConvertTargets` replaces the whole
+    ///      `TreasuryFacet.setTreasuryConvertTargets` replaces the whole
     ///      list atomically, so add / remove / reweight is one call and
     ///      the sum invariant is never transiently broken.
     struct TreasuryConvertTarget {
@@ -11952,7 +12224,7 @@ library LibVaipakam {
     ///      the read accessors fall through to the library constants
     ///      (`TIER1/2/3_LTV_CEIL_BPS` / `_HAIRCUT_BPS`). Governance
     ///      overrides every tier's ceiling and haircut at once via
-    ///      `ConfigFacet.setTierLtvParams` (atomic, ADMIN_ROLE).
+    ///      `LoanFiguresFacet.setTierLtvParams` (atomic, ADMIN_ROLE).
     ///
     ///      #3547 — `retiredFloorBps` was the lower edge of the tier's
     ///      safety box, below which a peer reading was rejected. The
@@ -12015,9 +12287,8 @@ library LibVaipakam {
     // NOTE: `RISK_PARAMS_LIQ_THRESHOLD_BPS_MIN` retired in PR2 of the
     //   internal-match work — the per-asset `RiskParams.liqThresholdBps`
     //   it gated no longer exists. Liquidation threshold is now
-    //   per-tier; bounds live on `MIN_TIER_LIQUIDATION_LTV_BPS` /
-    //   `MAX_TIER_LIQUIDATION_LTV_BPS` and are enforced by
-    //   `ConfigFacet.setTierLiquidationLtvBps`.
+    //   per-tier; each tier's range is enforced by
+    //   `LoanFiguresFacet.setTierLiquidationLtvBps`.
 
 
     /// @dev Bounds for {ProfileFacet.updateKYCThresholds}. The
@@ -12174,24 +12445,6 @@ library LibVaipakam {
     // {ConfigFacet} can tune the value at runtime. Keep these in sync
     // with the `ProtocolConfig` struct layout above.
 
-    function cfgTreasuryFeeBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.treasuryFeeBps;
-        return v == 0 ? TREASURY_FEE_BPS : uint256(v);
-    }
-
-    /// @dev #4226 — the opening fee's first-period rate in force (the rate a
-    ///      loan of the first period's full length pays). Kept as the one
-    ///      read of the "base rate" for the views and the Full tariff's C*.
-    function cfgLoanInitiationFeeBps() internal view returns (uint256) {
-        LifTermConfig storage c = storageSlot().lifTermCfg;
-        return c.set ? uint256(c.firstPeriodBps) : LIF_FIRST_PERIOD_BPS_DEFAULT;
-    }
-
-    function cfgLiquidationHandlingFeeBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.liquidationHandlingFeeBps;
-        return v == 0 ? LIQUIDATION_HANDLING_FEE_BPS : uint256(v);
-    }
-
     function cfgMaxLiquidationSlippageBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxLiquidationSlippageBps;
         return v == 0 ? MAX_LIQUIDATION_SLIPPAGE_BPS : uint256(v);
@@ -12205,11 +12458,6 @@ library LibVaipakam {
     function cfgMaxSwapToRepaySlippageBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxSwapToRepaySlippageBps;
         return v == 0 ? MAX_SWAP_TO_REPAY_SLIPPAGE_BPS : uint256(v);
-    }
-
-    function cfgMaxLiquidatorIncentiveBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.maxLiquidatorIncentiveBps;
-        return v == 0 ? MAX_LIQUIDATOR_INCENTIVE_BPS : uint256(v);
     }
 
     function cfgVolatilityLtvThresholdBps() internal view returns (uint256) {
@@ -12312,20 +12560,6 @@ library LibVaipakam {
         return atCreate == 0 ? cfgRentalBufferBps() : uint256(atCreate);
     }
 
-    /// @dev Fallback-path split, with zero-is-default fall-through to the
-    ///      compile-time constants. Callers at `initiateLoan` read these
-    ///      once to snapshot onto the `Loan`; settlement (`LibFallback`)
-    ///      reads from the loan's snapshot fields, not from here.
-    function cfgFallbackLenderBonusBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.fallbackLenderBonusBps;
-        return v == 0 ? FALLBACK_LENDER_BONUS_BPS : uint256(v);
-    }
-
-    function cfgFallbackTreasuryBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.fallbackTreasuryBps;
-        return v == 0 ? FALLBACK_TREASURY_BPS : uint256(v);
-    }
-
     /// @dev #4226 — the matcher's slice of the initiation fee charged, in
     ///      basis points, default resolved. Set through
     ///      `FeeLevelsFacet.setLifMatcherFeeBps`; zero is a rate.
@@ -12345,56 +12579,6 @@ library LibVaipakam {
     function cfgBasketWeakestLegShareBps() internal view returns (uint256) {
         uint16 v = storageSlot().basketWeakestLegShareBps;
         return v == 0 ? uint256(BASKET_WEAKEST_LEG_SHARE_BPS_DEFAULT) : uint256(v);
-    }
-
-    /// @dev Phase 2 liquidator hardening (item 2) — close-factor ceiling
-    ///      for `RiskFacet.triggerPartialLiquidation`. Governance-tunable
-    ///      via `ConfigFacet.setMaxPartialLiquidationCloseFactorBps`;
-    ///      falls back to MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT
-    ///      (10_000 = 100%, no cap) when unset. Setter caps the configured
-    ///      value at 10_000 — a partial fraction above 100% has no
-    ///      semantic meaning (would swap more than the loan's remaining
-    ///      collateral). Read once at the partial-liquidation entry point
-    ///      to enforce `fractionBps ≤ cap`.
-    /// @dev #4537 — the basket closing line as a 1e18 health factor
-    ///      (0.90 by default); zero in storage reads as the default.
-    function cfgBasketClosingLineHf() internal view returns (uint256) {
-        uint16 v = storageSlot().basketClosingLineBps;
-        return (v == 0 ? uint256(BASKET_CLOSING_LINE_BPS_DEFAULT) : uint256(v)) * HF_SCALE / BASIS_POINTS;
-    }
-
-    function cfgMaxPartialLiquidationCloseFactorBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.maxPartialLiquidationCloseFactorBps;
-        return v == 0 ? MAX_PARTIAL_LIQUIDATION_CLOSE_FACTOR_BPS_DEFAULT : uint256(v);
-    }
-
-    /// @dev #395 — graduated partial-liquidation sizing (Approach A). All
-    ///      three read `protocolCfg` with a `0 ⇒ library default` fallback;
-    ///      `RiskFacet._assertPartialSizing` consumes them. Values are
-    ///      range-clamped at the setter, so reads are trusted unconditionally.
-    function cfgPartialLiqTargetHfCeilingBps() internal view returns (uint256) {
-        uint16 v = storageSlot().partialLiqTargetHfCeilingBps;
-        return v == 0 ? PARTIAL_LIQ_TARGET_HF_CEILING_BPS_DEFAULT : uint256(v);
-    }
-
-    function cfgPartialLiqDeepUnderwaterHfBps() internal view returns (uint256) {
-        uint16 v = storageSlot().partialLiqDeepUnderwaterHfBps;
-        return v == 0 ? PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS_DEFAULT : uint256(v);
-    }
-
-    /// @dev 0 ⇒ dust handling DISABLED (no default substitution) — see the
-    ///      storage-field note. Governance opts in with a floor in the active
-    ///      numeraire; `RiskFacet._assertPartialSizing` skips both the dust
-    ///      waiver and the dust-prevention check while this is 0.
-    ///      A stored value below {MIN_LIQUIDATION_DUST_FLOOR_NUMERAIRE} reads
-    ///      as 0 (#2419): the setter never writes one, so such a value can
-    ///      only be a floor written on the earlier whole-unit scale, and it
-    ///      is reported and applied as what it now is, no floor, rather than
-    ///      as a floor of a fraction of a cent. The reader and the getter
-    ///      both go through here, so they cannot disagree.
-    function cfgLiquidationDustFloorNumeraire() internal view returns (uint256) {
-        uint256 v = storageSlot().liquidationDustFloorNumeraire;
-        return v < MIN_LIQUIDATION_DUST_FLOOR_NUMERAIRE ? 0 : v;
     }
 
     /// @dev #400 — active quote-time rate model; `address(0)` ⇒ identity
@@ -12467,8 +12651,11 @@ library LibVaipakam {
     ///      admission check, preview and init snapshot, so the knob never
     ///      leaks into the tiered regime and no path holds a new loan to a
     ///      fixed default.
-    function admissionHealthFactorFloor() internal view returns (uint256) {
-        return cfgDepthTieredLtvEnabled() ? HF_LIQUIDATION_THRESHOLD : minHealthFactor();
+    ///      A loan with no tier (PRC-662) has the higher floor also with the
+    ///      caps on (PRC-615).
+    /// @param tier The loan's tier, 0 for none.
+    function admissionHealthFactorFloor(uint8 tier) internal view returns (uint256) {
+        return tier != 0 && cfgDepthTieredLtvEnabled() ? HF_LIQUIDATION_THRESHOLD : minHealthFactor();
     }
 
     /// @dev #394 Lever A (Codex #647 P1) — the admission HF floor a SPECIFIC
@@ -12523,64 +12710,6 @@ library LibVaipakam {
         return storageSlot().assetRiskParams[asset].loanInitMaxLtvBps != 0;
     }
 
-    /// @dev #957 (#921 item 6) — the treasury-fee BPS a SPECIFIC open loan was
-    ///      originated under, read from its `treasuryFeeBpsAtInit` snapshot.
-    ///      Every settlement / close-out treasury split for that loan uses
-    ///      this (NOT the live `cfgTreasuryFeeBps()`), so a mid-loan
-    ///      governance retune never changes the economics of a loan already
-    ///      originated. `0` (pre-#957 loan) ⇒ the FROZEN legacy default
-    ///      `LEGACY_TREASURY_FEE_BPS` (100 = 1%), NOT the live knob — the
-    ///      #1352 rev-8 fee freeze bumped the live DEFAULT to 200 (2%), and
-    ///      falling back to the live knob would retroactively reprice every
-    ///      pre-#957 open loan at repay, in EITHER DIRECTION: `setTreasuryFeeBps`
-    ///      bounds the override only from above, so the live knob is any
-    ///      value in 1..`MAX_FEE_BPS`, and an override below 100 would
-    ///      reprice a grandfathered loan DOWNWARD. Every caller splits a
-    ///      fixed amount (`LibEntitlement.splitTreasury`, the sizing read in
-    ///      `LibVPFIDiscount`, and since #2740 the collateral-sale legs in
-    ///      `LibCollateralSettlement.saleLegs`), so the borrower's outlay is
-    ///      fixed and the value moves between LENDER and treasury;
-    ///      `RiskPreviewFacet` only compares. This line
-    ///      "1% → 2%" until #1349, which
-    ///      named only the untuned-deploy case; {RiskPreviewFacet}'s
-    ///      inherited-fee gate has always reasoned about the sub-legacy
-    ///      knob, so the two files disagreed. Freezing the fallback
-    ///      at 100 grandfathers those loans (the grandfather resolver of
-    ///      redesign §"Fee-default migration"; new loans stamp
-    ///      `cfgTreasuryFeeBps()` at origination via
-    ///      `LoanFacet._snapshotFeeBps:936` — the CONFIGURED rate, which is
-    ///      200 only on an untuned deploy). This said "the live 200" until
-    ///      #1349, four lines below the sentence explaining that the knob
-    ///      is any value in 1..`MAX_FEE_BPS` — the same docblock asserting
-    ///      both that the rate is variable and that new loans stamp a
-    ///      constant.
-    function effectiveTreasuryFeeBps(
-        Loan storage loan
-    ) internal view returns (uint256) {
-        uint16 atInit = loan.treasuryFeeBpsAtInit;
-        return atInit == 0 ? LEGACY_TREASURY_FEE_BPS : uint256(atInit);
-    }
-
-    /// @dev #3534 — the liquidation handling fee `loan` originated under, from
-    ///      its `liquidationHandlingFeeBpsAtInit` stamp. Every origination
-    ///      stamps it (the live setting never reads as zero), so a zero stamp
-    ///      means a record written without origination; it reads the protocol
-    ///      default, never the live setting, so no retune reaches an open loan.
-    function effectiveLiquidationHandlingFeeBps(Loan storage loan) internal view returns (uint256) {
-        uint16 atInit = loan.liquidationHandlingFeeBpsAtInit;
-        return atInit == 0 ? LIQUIDATION_HANDLING_FEE_BPS : uint256(atInit);
-    }
-
-    /// @dev #3534 — the protocol cap on the liquidator's incentive `loan`
-    ///      originated under, from its `maxLiquidatorIncentiveBpsAtInit`
-    ///      stamp; a zero stamp reads the protocol default, as above. The
-    ///      collateral's own ceiling (`assetRiskParams.liqBonusBps`) still
-    ///      lowers it where set.
-    function effectiveMaxLiquidatorIncentiveBps(Loan storage loan) internal view returns (uint256) {
-        uint16 atInit = loan.maxLiquidatorIncentiveBpsAtInit;
-        return atInit == 0 ? MAX_LIQUIDATOR_INCENTIVE_BPS : uint256(atInit);
-    }
-
     /// @dev Phase 1 follow-up — auto-pause duration (seconds) used by
     ///      `LibPausable.autoPause`. Governance-tunable via
     ///      `ConfigFacet.setAutoPauseDurationSeconds` within
@@ -12600,18 +12729,6 @@ library LibVaipakam {
     function cfgMaxOfferDurationDays() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.maxOfferDurationDays;
         return v == 0 ? MAX_OFFER_DURATION_DAYS_DEFAULT : uint256(v);
-    }
-
-    /// @dev T-032 / Recycling M1 (#1346) — Notification tariff in **native
-    ///      VPFI wei** (1e18 scaled), a flat quantity. Governance-tunable
-    ///      via `ConfigFacet.setNotificationFee` within
-    ///      [MIN_NOTIFICATION_FEE_FLOOR, MAX_NOTIFICATION_FEE_CEIL].
-    ///      Falls back to `NOTIFICATION_FEE_DEFAULT` (0.5 VPFI) when unset.
-    ///      No numeraire/oracle conversion — `LibNotificationFee.bill`
-    ///      reads this value as the VPFI amount to bill directly.
-    function cfgNotificationFee() internal view returns (uint256) {
-        uint256 v = storageSlot().protocolCfg.notificationFee;
-        return v == 0 ? NOTIFICATION_FEE_DEFAULT : v;
     }
 
     // ─── Depth-tiered LTV (Piece B) — config accessors ────────────────
@@ -12639,25 +12756,6 @@ library LibVaipakam {
     ///      subsequent top-level slot).
     function cfgRiskAccessGateEnabled() internal view returns (bool) {
         return storageSlot().riskAccessGateEnabled;
-    }
-
-    /// @dev #671 (O6) — membership test for the configured PAA quote-asset
-    ///      basket (the numeraire set the depth oracle measures every other
-    ///      asset against). A member is blue-chip BY CONSTRUCTION — you cannot
-    ///      use a non-deep asset as the measuring stick — so the risk gate
-    ///      treats the basket as tier-3-equivalent even though a numeraire
-    ///      can't route-quote against itself. WETH is handled separately in
-    ///      `LibRiskAccess._isBlueChip` (it is the implicit single-element PAA
-    ///      fallback when `paaAssets` is empty), so this checks only the
-    ///      explicitly-configured array.
-    function isPaaAsset(address asset) internal view returns (bool) {
-        if (asset == address(0)) return false;
-        address[] storage paa = storageSlot().paaAssets;
-        uint256 n = paa.length;
-        for (uint256 i; i < n; ++i) {
-            if (paa[i] == asset) return true;
-        }
-        return false;
     }
 
     /// @dev Slippage bound (bps) a simulated fixed-size swap must clear
@@ -12760,42 +12858,29 @@ library LibVaipakam {
         );
     }
 
-    /// @dev Tier-1 LIQUIDATION threshold (bps). `0 ⇒ DEFAULT_TIER1_LIQUIDATION_LTV_BPS` (8000 = 80%).
+    /// @dev Tier-1 LIQUIDATION threshold (bps). `0 ⇒ DEFAULT_TIER1_LIQUIDATION_LTV_BPS` (7500 = 75%).
     function cfgTier1LiquidationLtvBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.tier1LiquidationLtvBps;
         return v == 0 ? uint256(DEFAULT_TIER1_LIQUIDATION_LTV_BPS) : uint256(v);
     }
 
-    /// @dev Tier-2 LIQUIDATION threshold (bps). `0 ⇒ DEFAULT_TIER2_LIQUIDATION_LTV_BPS` (8500 = 85%).
+    /// @dev Tier-2 LIQUIDATION threshold (bps). `0 ⇒ DEFAULT_TIER2_LIQUIDATION_LTV_BPS` (8000 = 80%).
     function cfgTier2LiquidationLtvBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.tier2LiquidationLtvBps;
         return v == 0 ? uint256(DEFAULT_TIER2_LIQUIDATION_LTV_BPS) : uint256(v);
     }
 
-    /// @dev Tier-3 LIQUIDATION threshold (bps). `0 ⇒ DEFAULT_TIER3_LIQUIDATION_LTV_BPS` (9000 = 90%).
+    /// @dev Tier-3 LIQUIDATION threshold (bps). `0 ⇒ DEFAULT_TIER3_LIQUIDATION_LTV_BPS` (8500 = 85%).
     function cfgTier3LiquidationLtvBps() internal view returns (uint256) {
         uint16 v = storageSlot().protocolCfg.tier3LiquidationLtvBps;
         return v == 0 ? uint256(DEFAULT_TIER3_LIQUIDATION_LTV_BPS) : uint256(v);
     }
 
-    /// @dev Per-tier liquidation threshold (bps) by liquidity tier. Tier 0
-    ///      covers two distinct cases: (1) a genuinely ILLIQUID loan never
-    ///      enters the HF path (it reverts `IlliquidLoanNoRiskMath` in
-    ///      `RiskFacet`), so tier 0 there is a never-reached fail-safe the
-    ///      gating site should already have rejected; and (2) a LIQUID-but-thin
-    ///      asset (post-#1007: clears the $5k floor but not the $50k Tier-1
-    ///      probe) legitimately sits at tier 0 and `LibRiskMath` uses this
-    ///      threshold as its REAL HF bound. Either way tier 0 returns Tier-1
-    ///      (the most conservative, 80% — post-#999 flip).
+    /// @dev Per-tier liquidation threshold (bps) by figure tier. A priced
+    ///      loan with no tier (0) takes the lowest line, tier 1's (#999: the
+    ///      thinnest collateral never gets a deeper tier's line). An illiquid
+    ///      loan never reaches this: it reverts `IlliquidLoanNoRiskMath`.
     function cfgTierLiquidationLtvBps(uint8 tier) internal view returns (uint256) {
-        // #999 (S1) — tier 0 is the "untierable" / thinnest bucket (an asset that
-        // can't clear the $5k floor, or post-#1007 the $50k tier-1 probe). It must
-        // get the MOST CONSERVATIVE (lowest) threshold. Pre-#999 this aliased to
-        // Tier 3, which was correct only while Tier 3 was the low end (80%) under
-        // the inverted gradient; after the flip Tier 3 is the HIGHEST (90%), so
-        // tier 0 now aliases to Tier 1 (the new conservative low, 80%). Leaving it
-        // on Tier 3 would hand the thinnest collateral a 90% threshold — the exact
-        // bad-debt shape #999 removes.
         if (tier == 0) return cfgTier1LiquidationLtvBps();
         if (tier == 1) return cfgTier1LiquidationLtvBps();
         if (tier == 2) return cfgTier2LiquidationLtvBps();
@@ -12836,6 +12921,20 @@ library LibVaipakam {
         if (c.cushionBps == 0) c.cushionBps = SALE_FLOOR_CUSHION_BPS_DEFAULT;
     }
 
+    /// @dev The one relation between the forced-sale floors and the slippage
+    ///      cap, on the values in force, asked by both setters that can break
+    ///      it: no tier's floor is wider than the cap. The floors do not
+    ///      loosen with depth, so the thinnest tier's is the widest.
+    function requireSaleFloorWithinCap() internal view {
+        uint256 widest = cfgSaleFloor().tier1Bps;
+        uint256 cap = cfgMaxLiquidationSlippageBps();
+        if (widest > cap) {
+            revert IVaipakamErrors.ParameterOutOfRange(
+                bytes32("saleFloorTier1Bps"), widest, SALE_FLOOR_TIER_BPS_MIN, cap
+            );
+        }
+    }
+
     /// @notice #3242 — the cap on one wallet's open offers in effect: the
     ///         configured value, or the default while it is unset.
     function cfgMaxOpenOffersPerWallet() internal view returns (uint256) {
@@ -12871,8 +12970,8 @@ library LibVaipakam {
     /// @dev #1566 slice 2 — the AddCollateral top-up a FallbackPending loan
     ///      carries in the borrower's vault BEYOND its fallback custody: the
     ///      loan's active collateral lien minus the custody row
-    ///      (`fallbackVaultCustody`). Fallback entry re-liens the custody it
-    ///      returns to that vault, so the lien is `custody + top-up` and the
+    ///      (`fallbackVaultCustody`). Fallback entry takes the custody under
+    ///      the loan's lien, so the lien is `custody + top-up` and the
     ///      top-up is the excess. The one home of that subtraction, so the
     ///      "topped-up" figure cannot be derived two ways: every consumer
     ///      that needs the top-up amount reads it here. 0 when the loan is not FallbackPending, the lien is
@@ -12886,9 +12985,8 @@ library LibVaipakam {
         Encumbrance storage lien = s.loanCollateralLien[loanId];
         if (lien.released) return 0;
         uint256 custody = s.fallbackVaultCustody[loanId];
-        // Saturating: only mid-flow (a retry restore between its custody
-        // credit and its lien increment) can the lien fall short of the row,
-        // and nothing reads the top-up there.
+        // Saturating: the lien covers the row at every step; a shortfall
+        // reads as no top-up rather than a revert.
         return lien.amount > custody ? lien.amount - custody : 0;
     }
 
@@ -12919,41 +13017,22 @@ library LibVaipakam {
         // available to match: part of it is committed to the auction (in the
         // borrower's vault until the fill takes it, owed to the order) and the rest is the pledge that
         // backs the borrower's claim once the auction settles. Answering 0
-        // keeps such a loan out of every internal match — the candidate scan,
-        // the auto-dispatch and the explicit legs (which force-cancel a live
-        // intent first, so they read the post-cancel value) — through the one
-        // helper they all share, instead of each path re-deriving it.
+        // keeps such a loan out of every internal match; the match cancels a
+        // live intent first where a close-out is due, and reads this after.
         if (s.intentCommits[loanId].orderHash != bytes32(0)) return 0;
+        return matchableOnceIntentEnds(loanId);
+    }
+
+    /// @dev What {internalMatchableCollateral} answers for the loan with no
+    ///      limit-order repayment open: the figure a match finds after it has
+    ///      cancelled one that is due to be cancelled.
+    function matchableOnceIntentEnds(uint256 loanId) internal view returns (uint256) {
+        Storage storage s = storageSlot();
         Loan storage loan = s.loans[loanId];
         if (loan.status == LoanStatus.FallbackPending) {
             return s.fallbackVaultCustody[loanId];
         }
         return LibLoanCollateral.amount(loan);
-    }
-
-    /// @dev Internal-liquidation match path (B.2) — global LTV
-    ///      window above each loan's per-tier liquidation threshold
-    ///      where external `triggerLiquidation` is gated to give
-    ///      internal matchers a clean priority slot. `0` ⇒ default
-    ///      200 BPS (2% LTV).
-    function cfgExternalLiquidationPriorityWindowBps() internal view returns (uint256) {
-        uint16 v = storageSlot().protocolCfg.externalLiquidationPriorityWindowBps;
-        return v == 0
-            ? uint256(DEFAULT_EXTERNAL_LIQUIDATION_PRIORITY_WINDOW_BPS)
-            : uint256(v);
-    }
-
-    /// @dev Internal-liquidation match path (B.2) — the matcher's fee per
-    ///      leg in BPS, the real rate (0 is a fee of zero). Stored as the
-    ///      rate plus one; a stored `0` was never set and reads as the
-    ///      default 150 BPS (#4131).
-    function cfgInternalMatchIncentivePerLegBps() internal view returns (uint256) {
-        // #4131 — stored as the rate plus one: 0 = never set (the default),
-        // 1 = a fee of exactly zero.
-        uint16 v = storageSlot().protocolCfg.internalMatchIncentivePerLegBps;
-        return v == 0
-            ? uint256(DEFAULT_INTERNAL_MATCH_INCENTIVE_BPS_PER_LEG)
-            : uint256(v) - 1;
     }
 
     /// @dev T-600 — per-token numeraire-value (1e18) accumulation
@@ -13027,104 +13106,6 @@ library LibVaipakam {
     ///      and that change is one to refuse in the guard's review window.
     function assertPaaHasNonWethQuote() internal view {
         if (!paaHasNonWethQuote()) revert IVaipakamErrors.PaaNeedsNonWethQuote();
-    }
-
-    /// @dev Returns the four tier thresholds (T1 min, T2 min, T3 min, T4 min-exclusive).
-    function cfgVpfiTierThresholds()
-        internal
-        view
-        returns (uint256 t1, uint256 t2, uint256 t3, uint256 t4Excl)
-    {
-        ProtocolConfig storage c = storageSlot().protocolCfg;
-        t1 = c.vpfiTier1Min == 0 ? VPFI_TIER1_MIN : c.vpfiTier1Min;
-        t2 = c.vpfiTier2Min == 0 ? VPFI_TIER2_MIN : c.vpfiTier2Min;
-        t3 = c.vpfiTier3Min == 0 ? VPFI_TIER3_MIN : c.vpfiTier3Min;
-        t4Excl = c.vpfiTier4Threshold == 0
-            ? VPFI_TIER4_THRESHOLD
-            : c.vpfiTier4Threshold;
-    }
-
-    /// @dev Discount BPS for a tier index 1..4. Tier 0 is always zero.
-    function cfgVpfiTierDiscountBps(
-        uint8 tier
-    ) internal view returns (uint256) {
-        if (tier == 0) return 0;
-        ProtocolConfig storage c = storageSlot().protocolCfg;
-        if (tier == 4)
-            return
-                c.vpfiTier4DiscountBps == 0
-                    ? VPFI_TIER4_DISCOUNT_BPS
-                    : uint256(c.vpfiTier4DiscountBps);
-        if (tier == 3)
-            return
-                c.vpfiTier3DiscountBps == 0
-                    ? VPFI_TIER3_DISCOUNT_BPS
-                    : uint256(c.vpfiTier3DiscountBps);
-        if (tier == 2)
-            return
-                c.vpfiTier2DiscountBps == 0
-                    ? VPFI_TIER2_DISCOUNT_BPS
-                    : uint256(c.vpfiTier2DiscountBps);
-        if (tier == 1)
-            return
-                c.vpfiTier1DiscountBps == 0
-                    ? VPFI_TIER1_DISCOUNT_BPS
-                    : uint256(c.vpfiTier1DiscountBps);
-        return 0;
-    }
-
-    /// @dev Duration-tiered grace period used by DefaultedFacet, RepayFacet,
-    ///      RiskFacet. T-044 made the schedule admin-configurable; when
-    ///      `Storage.graceBuckets` is empty (the post-deploy default) this
-    ///      function falls back to the original compile-time schedule
-    ///      below, extended with a new ≥ 365 days bucket per T-044's spec.
-    ///
-    ///      Default schedule (used when `graceBuckets.length == 0`):
-    ///        durationDays < 7    → 1 hour
-    ///        durationDays < 30   → 1 day
-    ///        durationDays < 90   → 3 days
-    ///        durationDays < 180  → 1 week
-    ///        durationDays < 365  → 2 weeks
-    ///        durationDays >= 365 → 30 days   (T-044 — new bucket)
-    ///
-    ///      Configured-array semantics: walk buckets in storage order; the
-    ///      first bucket whose `maxDurationDays > durationDays` wins. The
-    ///      final bucket carries `maxDurationDays == 0` as the catch-all
-    ///      marker. Setter validation (see ConfigFacet.setGraceBuckets)
-    ///      guarantees the array is sorted, monotonic, and fully bounded.
-    ///
-    ///      Note: this used to be `pure`. T-044 changed it to `view`
-    ///      because it now reads `s.graceBuckets`. Every existing caller
-    ///      is `view` or `nonpayable` — no signature impact downstream.
-    /// @param durationDays Loan duration in days.
-    /// @return grace Grace period in seconds.
-    function gracePeriod(
-        uint256 durationDays
-    ) internal view returns (uint256 grace) {
-        GraceBucket[] storage buckets = storageSlot().graceBuckets;
-        uint256 len = buckets.length;
-        if (len == 0) {
-            // Compile-time default schedule (T-044 extended).
-            if (durationDays < 7) return 1 hours;
-            if (durationDays < 30) return 1 days;
-            if (durationDays < 90) return 3 days;
-            if (durationDays < 180) return 1 weeks;
-            if (durationDays < 365) return 2 weeks;
-            return 30 days;
-        }
-        // Storage-driven path. Last entry's maxDurationDays == 0 marks
-        // the catch-all; any bucket whose threshold strictly exceeds
-        // durationDays wins, walked in array order.
-        for (uint256 i = 0; i < len; i++) {
-            uint256 maxD = buckets[i].maxDurationDays;
-            if (maxD == 0) return buckets[i].graceSeconds;
-            if (durationDays < maxD) return buckets[i].graceSeconds;
-        }
-        // Defensive fallback — setter validation prevents reaching here
-        // (every valid array ends in a maxDurationDays == 0 catch-all),
-        // but if storage is somehow malformed return the last entry's
-        // grace rather than reverting.
-        return buckets[len - 1].graceSeconds;
     }
 
     /// @notice T-086 Round-7 (Issue #355) — canonical "is loan in its
@@ -13262,20 +13243,6 @@ library LibVaipakam {
         if (cadence == PeriodicInterestCadence.Annual)
             return PERIODIC_INTERVAL_ANNUAL_DAYS;
         return 0; // None
-    }
-
-    /// @notice External view exposing the current grace-bucket schedule.
-    ///         Returns an empty array when storage is unconfigured (the
-    ///         compile-time defaults in `gracePeriod()` are in force).
-    /// @dev Read by the admin console's GraceBucketsCard via
-    ///      ConfigFacet.getGraceBuckets — kept here as a library helper
-    ///      so callers don't have to know storage layout.
-    function getGraceBucketsConfigured()
-        internal
-        view
-        returns (GraceBucket[] memory)
-    {
-        return storageSlot().graceBuckets;
     }
 
     /// @notice Per-slot policy bounds for the fixed 6-slot grace schedule
@@ -13578,7 +13545,7 @@ library LibVaipakam {
     ///
     ///      Reads the governance override from `s.tierLtvParams[tier]`
     ///      when set (non-zero ceil = "configured" indicator); otherwise
-    ///      the library constants (55 / 69 / 82%). Bounded by
+    ///      the library constants (55 / 69 / 75%). Bounded by
     ///      `MAX_TIER_INIT_LTV_BPS_CEIL` at the setter.
     function tierLtvCeilBps(uint8 tier) internal view returns (uint16) {
         if (tier == 0 || tier > MAX_LIQUIDITY_TIER) return 0;
@@ -13621,7 +13588,7 @@ library LibVaipakam {
     ///      #3547 (owner decision 2026-11-11) — two numbers per tier:
     ///      - the DEFAULT, `cfgTierMaxInitLtvBps(tier)` (50 / 60 / 65% until
     ///        `setTierMaxInitLtvBps` sets others), and
-    ///      - the GOVERNANCE CEILING, {tierLtvCeilBps} (55 / 69 / 82% until
+    ///      - the GOVERNANCE CEILING, {tierLtvCeilBps} (55 / 69 / 75% until
     ///        `setTierLtvParams` sets others).
     ///      A USABLE peer reading replaces the default, lower or higher; the
     ///      result is then never above the ceiling:
@@ -13635,25 +13602,120 @@ library LibVaipakam {
     ///      governance lowers binds the next loan with no refresh (#2736),
     ///      and one it raises admits a stored reading up to the new ceiling.
     ///      A reading below the old box floor is honoured: peers lowering
-    ///      what they lend against lowers ours. A paused or stale reading
-    ///      falls back to the default, never to an older peer value.
-    ///      Tier 0 always returns 0 (asset not classified: the caller
-    ///      rejects before reaching this).
+    ///      what they lend against lowers ours. A stale reading falls back to
+    ///      the default, never to an older peer value.
+    ///
+    ///      While peer reads are PAUSED the last reading, whatever its age,
+    ///      only holds the value down: min(default, last reading). So the
+    ///      pause wallet can never raise a limit by pausing. The reading is
+    ///      dropped when the pause ends (`LibFeatureSwitch`).
+    ///      The result also lies below the tier's liquidation line by at least
+    ///      the margin (PRC-618). The setters refuse a figure that would break
+    ///      that; a peer reading is cut here.
+    ///      Tier 0 is a loan with no tier (PRC-615): {_noTierInitLtvBps}.
     function effectiveTierMaxInitLtvBps(uint8 tier) internal view returns (uint16) {
-        if (tier == 0 || tier > MAX_LIQUIDITY_TIER) return 0;
+        if (tier > MAX_LIQUIDITY_TIER) return 0;
+        if (tier == 0) return _noTierInitLtvBps();
         Storage storage s = storageSlot();
         uint256 value = cfgTierMaxInitLtvBps(tier);
-        if (!s.protocolCfg.peerLtvReadsPaused) {
-            TierLtvCacheEntry storage entry = s.tierLtvCache[tier];
-            if (
-                entry.lastRefreshedAt > 0 &&
-                block.timestamp - uint256(entry.lastRefreshedAt) <= TIER_LTV_CACHE_HARD_TTL
-            ) {
+        TierLtvCacheEntry storage entry = s.tierLtvCache[tier];
+        if (entry.lastRefreshedAt > 0) {
+            if (s.protocolCfg.peerLtvReadsPaused) {
+                if (entry.ltvBps < value) value = entry.ltvBps;
+            } else if (block.timestamp - uint256(entry.lastRefreshedAt) <= TIER_LTV_CACHE_HARD_TTL) {
                 value = entry.ltvBps;
             }
         }
         uint256 ceil = tierLtvCeilBps(tier);
-        return uint16(value < ceil ? value : ceil);
+        if (ceil < value) value = ceil;
+        return uint16(_belowLine(value, tier));
+    }
+
+    /// @dev The cap of a loan with no tier (PRC-615): the lowest cap that
+    ///      applies to any tier less the step, never below the least cap and
+    ///      never above that lowest cap; below the lowest line by the margin.
+    function _noTierInitLtvBps() private view returns (uint16) {
+        uint256 lowest = lowestTierInitLtvBps();
+        return uint16(_belowLine(steppedDownCapBps(lowest), 0));
+    }
+
+    /// @dev The lowest cap that applies to any tier now.
+    function lowestTierInitLtvBps() internal view returns (uint256 lowest) {
+        lowest = effectiveTierMaxInitLtvBps(1);
+        for (uint8 t = 2; t <= MAX_LIQUIDITY_TIER; ++t) {
+            uint256 cap = effectiveTierMaxInitLtvBps(t);
+            if (cap < lowest) lowest = cap;
+        }
+    }
+
+    /// @dev `cap` less the step [PRM-077], never below the least cap
+    ///      [PRM-083] and never above `cap` (PRC-615, PRC-632).
+    function steppedDownCapBps(uint256 cap) internal view returns (uint256 stepped) {
+        uint256 step = cfgConcentrationStepBps();
+        stepped = cap > step ? cap - step : 0;
+        uint256 least = cfgLeastCapBps();
+        if (stepped < least) stepped = least;
+        if (stepped > cap) stepped = cap;
+    }
+
+    /// @dev `cap`, cut to `tier`'s liquidation line less the margin (PRC-618).
+    ///      Tier 0 has the lowest line of any tier.
+    function _belowLine(uint256 cap, uint8 tier) private view returns (uint256) {
+        uint256 most = cfgTierLiquidationLtvBps(tier) - cfgCapLineMarginBps();
+        return cap < most ? cap : most;
+    }
+
+    /// @dev PRM-077 — the step taken off a cap, in basis points.
+    function cfgConcentrationStepBps() internal view returns (uint16 v) {
+        v = storageSlot().concentrationCfg.lowestTierStepBps;
+        if (v == 0) v = CONCENTRATION_STEP_BPS_DEFAULT;
+    }
+
+    /// @dev PRM-084 — the least distance between a cap and its tier's line.
+    function cfgCapLineMarginBps() internal view returns (uint256) {
+        uint16 v = storageSlot().loanFigureSettings.capLineMarginBps;
+        return v == 0 ? uint256(CAP_LINE_MARGIN_BPS_DEFAULT) : uint256(v);
+    }
+
+    /// @dev PRM-083 — the least cap of a loan with no tier.
+    function cfgLeastCapBps() internal view returns (uint256) {
+        uint16 v = storageSlot().loanFigureSettings.leastCapBps;
+        return v == 0 ? uint256(LEAST_CAP_BPS_DEFAULT) : uint256(v);
+    }
+
+    /// @dev PRM-158 — the lending limit, hundredths of a multiple. Never
+    ///      above the exposure limit in force (PRM-066).
+    function cfgLendingLimitX100() internal view returns (uint16 v) {
+        v = storageSlot().loanFigureSettings.lendingLimitX100;
+        if (v == 0) v = LENDING_LIMIT_X100_DEFAULT;
+        uint16 exposure = cfgExposureLimitX100();
+        if (v > exposure) v = exposure;
+    }
+
+    /// @dev PRM-066 — the exposure limit, hundredths of a multiple.
+    function cfgExposureLimitX100() internal view returns (uint16 v) {
+        v = storageSlot().exposureLimitX100;
+        if (v == 0) v = EXPOSURE_LIMIT_X100_DEFAULT;
+    }
+
+    /// @dev PRM-170 — the closing line, basis points of a health factor of 1.
+    function cfgClosingLineBps() internal view returns (uint16 v) {
+        v = storageSlot().loanFigureSettings.closingLineBps;
+        if (v == 0) v = CLOSING_LINE_BPS_DEFAULT;
+    }
+
+    /// @dev PRM-171 — the health a part sale brings a loan back to, basis
+    ///      points of a health factor of 1.
+    function cfgClosingTargetBps() internal view returns (uint16 v) {
+        v = storageSlot().loanFigureSettings.closingTargetBps;
+        if (v == 0) v = CLOSING_TARGET_BPS_DEFAULT;
+    }
+
+    /// @dev PRM-172 — the very small debt, 1e18 numeraire.
+    function cfgVerySmallDebt() internal view returns (uint256) {
+        uint256 v = storageSlot().loanFigureSettings.verySmallDebt;
+        if (v == 0) v = block.chainid == 1 ? VERY_SMALL_DEBT_DEFAULT_ETHEREUM : VERY_SMALL_DEBT_DEFAULT;
+        return v * 1e18;
     }
 
     // ─── FlashLoanLiquidationPath.md — per-tier discount accessors ─────
@@ -13729,6 +13791,10 @@ library LibVaipakam {
         delete s.tierReferenceAssets[tier];
         for (uint256 i = 0; i < assets.length; ++i) {
             require(assets[i] != address(0), "zero asset in reference list");
+            // Each asset is one voice in the tier's minimum and median.
+            for (uint256 j = 0; j < i; ++j) {
+                if (assets[j] == assets[i]) revert IVaipakamErrors.DuplicateTierReferenceAsset(tier, assets[i]);
+            }
             s.tierReferenceAssets[tier].push(assets[i]);
         }
         emit TierReferenceAssetsSet(tier, assets);
@@ -14548,6 +14614,10 @@ library LibVaipakam {
     //  (HF gate disabled, zero auction window, zero buffer, etc.).
     // ─────────────────────────────────────────────────────────────
     uint256 internal constant DEFAULT_INTENT_MIN_COMMIT_HF = 1.2e18;
+    // The range it may be set in (#5058). At 1.0 an order may be placed until
+    // the loan is liquidatable, never past it.
+    uint256 internal constant INTENT_MIN_COMMIT_HF_MIN = 1e18;
+    uint256 internal constant INTENT_MIN_COMMIT_HF_MAX = 2e18;
     uint16 internal constant DEFAULT_INTENT_MIN_OUTPUT_BUFFER_BPS = 200;
     uint32 internal constant DEFAULT_INTENT_MIN_AUCTION_SECONDS = 60;
     uint32 internal constant DEFAULT_INTENT_MAX_AUCTION_SECONDS = 600;
@@ -14639,34 +14709,5 @@ library LibVaipakam {
     function cfgMirrorTierMaxAgeSecEffective() internal view returns (uint32) {
         uint32 v = storageSlot().cfgMirrorTierMaxAgeSec;
         return v == 0 ? DEFAULT_MIRROR_TIER_MAX_AGE_SEC : v;
-    }
-
-    /**
-     * @notice T-090 v1.1 (#389) — `IntentPending` guard helper.
-     *         Reverts `IntentPending(loanId)` when an intent-based
-     *         swap-to-repay commit is live for the loan. Wired at
-     *         the top of every voluntary-close / collateral-mutating
-     *         entry point that touches `loan.borrower`'s vault, per
-     *         design §5.8.
-     *
-     *         Lender-protection entry points (HF-liquidation,
-     *         time-default, periodic-shortfall) call
-     *         `SwapToRepayIntentFacet.forceCancelIntentFor(loanId,
-     *         reason)` instead — it force-cancels the intent when the
-     *         trigger the caller names holds now (HF below threshold,
-     *         past grace, or a periodic shortfall due, #2732) AND
-     *         reverts `IntentPending` otherwise.
-     *
-     * @dev    Internal one-liner so each call site stays a
-     *         single-line edit. Uses the cheap inline reads on
-     *         `storageSlot().intentCommits[loanId]` (single SLOAD on
-     *         the first struct slot — `orderHash` is the first field
-     *         + is set non-zero on commit + cleared on every cancel
-     *         / fill / force-cancel path).
-     */
-    function assertNoLiveIntentCommit(uint256 loanId) internal view {
-        if (storageSlot().intentCommits[loanId].orderHash != bytes32(0)) {
-            revert IVaipakamErrors.IntentPending(loanId);
-        }
     }
 }

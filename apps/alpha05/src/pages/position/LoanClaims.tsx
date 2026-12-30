@@ -3,7 +3,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { LoanClaim, useLoanClaimHeld } from '../../shared/claims/LoanClaim';
 import { ClaimChoice, ManagedClaimStart } from '../../shared/claims/ClaimWithdraw';
 import type { ClaimMode } from '../../shared/claims/claimWithdraw';
-import { sideShown, slicesOnly, type ClaimSide } from '../../shared/claims/loanClaim';
+import { collectsRest, sideShown, type ClaimSide } from '../../shared/claims/loanClaim';
 import { useCopy } from '../../shared/copy/useCopy';
 import { claimVerdict } from '../../shared/eligibility/claim';
 import type { LoanView } from '../../shared/positions/loanView';
@@ -70,11 +70,7 @@ export function LoanClaims({ loanId, view: v, own, chain, meta, frozen }: LoanCl
 
   const sides = (['lender', 'borrower'] as const).filter((s) => {
     const holder = v.holders[s];
-    // #4537 C4: a lender holder with basket shares a token refused still
-    // collects them after the loan has settled, through the retry.
-    const claim = v.claims[s];
-    const shown = sideShown(s, Number(v.loan.status)) || (claim !== null && slicesOnly(s, claim));
-    if (!shown || holder === null) return false;
+    if (!sideShown(s, Number(v.loan.status)) || holder === null) return false;
     if (holder.toLowerCase() === own.account.toLowerCase()) return true;
     // A holder whose manager could not be read is said unread, never dropped:
     // the reader may be the one who collects for it.
@@ -118,13 +114,13 @@ function SideRow({
   const nowMs = useNow();
   if (reading) return <p className="tier-b">{text('loanClaim.readingManager')}</p>;
   const verdict = claimVerdict(
-    { side, status: Number(v.loan.status), loanAssetType: Number(v.loan.assetType), paused: v.paused, holder: v.holders[side], manager, claim: v.claims[side], frozen },
+    { side, status: Number(v.loan.status), paused: v.paused, holder: v.holders[side], manager, claim: v.claims[side], frozen },
     own.account,
     copy,
     nowMs,
   );
   const claim = v.claims[side];
-  const label = claim !== null && slicesOnly(side, claim) ? 'loanClaim.actionSlices' : side === 'lender' ? 'loanClaim.actionLender' : 'loanClaim.actionBorrower';
+  const label = claim !== null && collectsRest(claim) ? 'loanClaim.actionRest' : side === 'lender' ? 'loanClaim.actionLender' : 'loanClaim.actionBorrower';
   const managed = managedBy(v.holders[side], manager, own.account);
   if (verdict.state === 'open' && managed !== null)
     return <ManagedClaimStart testId={`loan-claim-open-${side}`} label={format('loanClaim.forManaged', { address: shortAddress(managed) })} onStart={() => onOpen('keep')} />;

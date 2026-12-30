@@ -3,14 +3,14 @@
 pragma solidity ^0.8.29;
 
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibInterestLedger} from "../libraries/LibInterestLedger.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
 import {LibScanPage} from "../libraries/LibScanPage.sol";
 import {LibCloseoutFreeze} from "../libraries/LibCloseoutFreeze.sol";
 import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
-import {RiskFacet} from "./RiskFacet.sol";
+import {LibCollateralFigures} from "../libraries/LibCollateralFigures.sol";
+import {IClaimPartsHost, ClaimPart, ClaimPartView} from "../interfaces/IClaimPartsHost.sol";
 // #1306 follow-up — previewInteractionRewards moved to the read-only lens.
 import {InteractionRewardsLensFacet} from "./InteractionRewardsLensFacet.sol";
 
@@ -19,12 +19,12 @@ import {InteractionRewardsLensFacet} from "./InteractionRewardsLensFacet.sol";
  * @author Vaipakam Developer Team
  * @notice Per-user dashboard surface — bundles every read the
  *         frontend Dashboard makes on first paint into one scalar
- *         snapshot call + three paginated list calls.
+ *         snapshot call, two paged counts and three paginated lists.
  *         AnalyticalGettersDesign.md §3.1, decisions D1–D4.
  *
  *         Replaces the ~13 RPC calls (or ~18 on indexer-fallback)
- *         the legacy multi-hook approach issues with **3 reads on the
- *         happy path**: 1 scalar + 1 loans-page + 1 offers-page.
+ *         the legacy multi-hook approach issues with a scalar
+ *         read, a loans page and an offers page.
  *
  *         Below-fold tabs (filled offers, claimables history) lazy
  *         fetch on tab-click via the same paginated endpoints with
@@ -33,8 +33,8 @@ import {InteractionRewardsLensFacet} from "./InteractionRewardsLensFacet.sol";
  * @dev Carved out of {MetricsFacet} to keep that contract under the
  *      EIP-170 24576-byte runtime ceiling — same precedent as
  *      `OfferMatchFacet` / `OfferCancelFacet`. Same Diamond, same
- *      storage; selectors land identically. All four entry points
- *      are pure `view`.
+ *      storage; selectors land identically. Every entry point
+ *      is a `view`.
  *
  *      Pagination: `limit` is hard-capped at 100 server-side per D2;
  *      the frontend's default is 20. The contract enforces the cap
@@ -49,8 +49,9 @@ import {InteractionRewardsLensFacet} from "./InteractionRewardsLensFacet.sol";
  *      what {LibMetricsTypes.deriveOfferState} calls open (or accepted).
  *      Each (#2930) reads at most `maxScan` rows per call from a
  *      caller-held cursor ({LibScanPage}), so a call's cost is bounded by
- *      the rows it reads, not by the user's history. The snapshot counts
- *      walk the whole inventory and index (O(user's history)).
+ *      the rows it reads, not by the user's history. The counts page the
+ *      same way ({countUserDashboardPositions}, {countUserDashboardOffers});
+ *      the snapshot walks no list at all.
  */
 contract MetricsDashboardFacet {
     /// @notice Pagination cap (D2). Callers asking a paginated lister to
@@ -94,29 +95,36 @@ contract MetricsDashboardFacet {
     /// @param vpfiTier                  Discount tier (0–4) derived
     ///        from `vaultVpfiBalance` against the configured tier
     ///        thresholds.
-    /// @param interactionRewardsPending Cross-chain finalized VPFI
-    ///        claimable from {InteractionRewardsFacet}.
     /// @param vpfiDiscountConsented     `s.vpfiDiscountConsent[user]`
     ///        — whether vaulted VPFI may be spent on protocol-fee
     ///        discounts.
-    /// @param lenderLoanCount           Active loans where user is lender.
-    /// @param borrowerLoanCount         Active loans where user is borrower.
-    /// @param activeOfferCount          Open (un-accepted) offers user created.
-    /// @param filledOfferCount          Accepted offers user created
-    ///        (used to drive the "Filled" tab pager).
-    /// @param lenderClaimableCount      Pending lender claims for user.
-    /// @param borrowerClaimableCount    Pending borrower claims for user.
+    /// @param nextClaimRewards          VPFI the user's next reward claim
+    ///        pays, at least ({InteractionRewardsLensFacet
+    ///        .previewInteractionRewards}). Never the whole pending reward
+    ///        by itself: read it with the two flags below.
+    /// @param rewardsKnown              The reward read answered. While it is
+    ///        false, `nextClaimRewards` is 0 because it is not known.
+    /// @param rewardsNextStepOnly       The user has more reward entries than
+    ///        one claim reads, so further claims can pay more.
     struct DashboardScalars {
         uint256 vaultVpfiBalance;
         uint8 vpfiTier;
-        uint256 interactionRewardsPending;
         bool vpfiDiscountConsented;
-        uint32 lenderLoanCount;
-        uint32 borrowerLoanCount;
-        uint32 activeOfferCount;
-        uint32 filledOfferCount;
-        uint32 lenderClaimableCount;
-        uint32 borrowerClaimableCount;
+        uint256 nextClaimRewards;
+        bool rewardsKnown;
+        bool rewardsNextStepOnly;
+    }
+
+    /// @notice What one page of the positions a user holds counts to.
+    /// @param lenderLoans    Active loans held as lender.
+    /// @param borrowerLoans  Active loans held as borrower.
+    /// @param lenderClaims   Lender sides with a claim pending.
+    /// @param borrowerClaims Borrower sides with a claim pending.
+    struct PositionCounts {
+        uint32 lenderLoans;
+        uint32 borrowerLoans;
+        uint32 lenderClaims;
+        uint32 borrowerClaims;
     }
 
     /// @notice Loan + computed risk for a paginated dashboard row.
@@ -124,12 +132,17 @@ contract MetricsDashboardFacet {
     ///        projection (omits rental/periodic/snapshot fields to keep
     ///        the viaIR array-coder shallow — consumers needing those
     ///        call the single-struct getLoanDetails view).
-    /// @param ltvBps        Current LTV in basis points; 0 if illiquid.
-    /// @param healthFactor  Current HF (1e18 scale); 0 if illiquid.
+    /// @param ltvBps        Current LTV in basis points, when `ltvKnown`.
+    /// @param healthFactor  Current HF (1e18 scale), when `healthKnown`.
+    /// @param ltvKnown      The LTV could be read. While false, `ltvBps` is 0
+    ///        and says nothing about the loan.
+    /// @param healthKnown   The health factor could be read, likewise.
     struct LoanWithRisk {
         LibMetricsTypes.LoanSummary loan;
         uint256 ltvBps;
         uint256 healthFactor;
+        bool ltvKnown;
+        bool healthKnown;
     }
 
     /// @notice {LoanWithRisk} extended with a side tag for the
@@ -139,14 +152,19 @@ contract MetricsDashboardFacet {
     ///         a separate per-side fetch.
     /// @param loan          Lean flat {LibMetricsTypes.LoanSummary}
     ///        projection (see {LoanWithRisk}).
-    /// @param ltvBps        Current LTV in basis points; 0 if illiquid.
-    /// @param healthFactor  Current HF (1e18 scale); 0 if illiquid.
+    /// @param ltvBps        Current LTV in basis points, when `ltvKnown`.
+    /// @param healthFactor  Current HF (1e18 scale), when `healthKnown`.
+    /// @param ltvKnown      The LTV could be read. While false, `ltvBps` is 0
+    ///        and says nothing about the loan.
+    /// @param healthKnown   The health factor could be read, likewise.
     /// @param borrowerSide  `true` when the queried user is the
     ///        borrower of this loan; `false` when they're the lender.
     struct LoanWithRiskAndSide {
         LibMetricsTypes.LoanSummary loan;
         uint256 ltvBps;
         uint256 healthFactor;
+        bool ltvKnown;
+        bool healthKnown;
         bool borrowerSide;
     }
 
@@ -165,26 +183,85 @@ contract MetricsDashboardFacet {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
-        // Reward + vault scalars — pulled via cross-facet view so
-        // each subsystem stays the source of truth for its own
-        // calculations.
-        try InteractionRewardsLensFacet(address(this)).previewInteractionRewards(user) returns (
-            uint256 pending,
-            uint256 /* finalizedThroughDay */,
-            uint256 /* userStartDay */
-        ) {
-            snap.interactionRewardsPending = pending;
-        } catch {}
-
         snap.vaultVpfiBalance = LibVPFIDiscount.shownVpfiBalance(user);
-        snap.vpfiTier = _tierFor(snap.vaultVpfiBalance);
+        snap.vpfiTier = LibVPFIDiscount.tierOf(snap.vaultVpfiBalance);
         snap.vpfiDiscountConsented = s.vpfiDiscountConsent[user];
 
-        // Per-side counts — the same lists the paginated companions
-        // walk, so the count + page reads stay consistent.
-        (snap.lenderLoanCount, snap.borrowerLoanCount) = _countActiveLoansBySide(user);
-        (snap.activeOfferCount, snap.filledOfferCount) = _countOffersBySide(user);
-        (snap.lenderClaimableCount, snap.borrowerClaimableCount) = _countClaimables(user);
+        InteractionRewardsLensFacet lens = InteractionRewardsLensFacet(address(this));
+        try lens.previewInteractionRewards(user) returns (uint256 atLeast, uint256, uint256) {
+            try lens.getRewardClaimWindow(user) returns (uint256 from, uint256 to, uint256 total, uint64) {
+                snap.nextClaimRewards = atLeast;
+                snap.rewardsKnown = true;
+                snap.rewardsNextStepOnly = to - from < total;
+            } catch {}
+        } catch {}
+    }
+
+    // ─── Paged counts ────────────────────────────────────────────────────
+
+    /**
+     * @notice Counts one page of the positions `user` holds: active loans and
+     *         pending claims, by side, in one walk. A caller adds the pages up,
+     *         read at one block, until the cursor reaches the inventory's
+     *         length; before that the sum is "at least".
+     * @dev    The tests are the lists' own ({getUserDashboardLoans},
+     *         {getUserDashboardClaimables}); a claim counts once per side,
+     *         however many parts it owes. Cursor rule: {getUserDashboardLoans}.
+     * @param  user       The wallet whose positions are counted.
+     * @param  cursor     Position in its token inventory to start from.
+     * @param  maxScan    Most tokens this call reads (≤ {MAX_PAGE_LIMIT}).
+     * @return counts     What this page holds.
+     * @return nextCursor Position to resume from.
+     */
+    function countUserDashboardPositions(address user, uint256 cursor, uint32 maxScan)
+        external
+        view
+        returns (PositionCounts memory counts, uint256 nextCursor)
+    {
+        if (maxScan > MAX_PAGE_LIMIT) revert LimitTooLarge(maxScan, MAX_PAGE_LIMIT);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256 i;
+        (i, nextCursor) = LibScanPage.window(LibPositionNFT.balanceOf(user), cursor, maxScan);
+        for (; i < nextCursor; ++i) {
+            (uint256 lid, bool borrowerSide) = _heldLoanAt(s, user, i);
+            if (lid == 0) continue;
+            if (LibMetricsHooks._isActive(s.loans[lid].status)) {
+                if (borrowerSide) ++counts.borrowerLoans;
+                else ++counts.lenderLoans;
+            }
+            if (_claimPending(s, lid, borrowerSide)) {
+                if (borrowerSide) ++counts.borrowerClaims;
+                else ++counts.lenderClaims;
+            }
+        }
+    }
+
+    /**
+     * @notice Counts one page of the offers `user` created: open, and filled.
+     * @dev    The state rule and the cursor are {getUserDashboardOffers}'s;
+     *         pages add up as in {countUserDashboardPositions}.
+     * @param  user       The offer creator.
+     * @param  cursor     Position in the user's offer index to start from.
+     * @param  maxScan    Most index rows this call reads (≤ {MAX_PAGE_LIMIT}).
+     * @return open       Offers open now, in this page.
+     * @return filled     Offers accepted, in this page.
+     * @return nextCursor Position to resume from.
+     */
+    function countUserDashboardOffers(address user, uint256 cursor, uint32 maxScan)
+        external
+        view
+        returns (uint32 open, uint32 filled, uint256 nextCursor)
+    {
+        if (maxScan > MAX_PAGE_LIMIT) revert LimitTooLarge(maxScan, MAX_PAGE_LIMIT);
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        uint256[] storage userOffers = s.userOfferIds[user];
+        uint256 i;
+        (i, nextCursor) = LibScanPage.window(userOffers.length, cursor, maxScan);
+        for (; i < nextCursor; ++i) {
+            LibMetricsTypes.OfferState st = LibMetricsTypes.deriveOfferState(s, userOffers[i]);
+            if (st == LibMetricsTypes.OfferState.Accepted) ++filled;
+            else if (st == LibMetricsTypes.OfferState.Open) ++open;
+        }
     }
 
     // ─── Paginated companions ────────────────────────────────────────────
@@ -237,20 +314,8 @@ contract MetricsDashboardFacet {
             // let a borrower miss the cure window.
             if (!LibMetricsHooks._isActive(l.status)) continue;
             buf[written].loan = LibMetricsTypes.toLoanSummary(l);
-            // Best-effort risk read; reverts cleanly to 0 for illiquid
-            // (no oracle feed). Mirrors AddCollateralFacet pattern.
-            (bool okLtv, bytes memory retLtv) = address(this).staticcall(
-                abi.encodeWithSelector(RiskFacet.calculateLTV.selector, l.id)
-            );
-            if (okLtv && retLtv.length > 0) {
-                buf[written].ltvBps = abi.decode(retLtv, (uint256));
-            }
-            (bool okHf, bytes memory retHf) = address(this).staticcall(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, l.id)
-            );
-            if (okHf && retHf.length > 0) {
-                buf[written].healthFactor = abi.decode(retHf, (uint256));
-            }
+            (buf[written].ltvKnown, buf[written].ltvBps, buf[written].healthKnown, buf[written].healthFactor) =
+                _riskOf(l);
             written += 1;
         }
 
@@ -320,20 +385,8 @@ contract MetricsDashboardFacet {
             if (!LibMetricsHooks._isActive(l.status)) continue;
             buf[written].loan = LibMetricsTypes.toLoanSummary(l);
             buf[written].borrowerSide = isBorrower;
-            // Best-effort risk read; silent-degrade-to-0 mirrors
-            // {getUserDashboardLoans}.
-            (bool okLtv, bytes memory retLtv) = address(this).staticcall(
-                abi.encodeWithSelector(RiskFacet.calculateLTV.selector, l.id)
-            );
-            if (okLtv && retLtv.length > 0) {
-                buf[written].ltvBps = abi.decode(retLtv, (uint256));
-            }
-            (bool okHf, bytes memory retHf) = address(this).staticcall(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, l.id)
-            );
-            if (okHf && retHf.length > 0) {
-                buf[written].healthFactor = abi.decode(retHf, (uint256));
-            }
+            (buf[written].ltvKnown, buf[written].ltvBps, buf[written].healthKnown, buf[written].healthFactor) =
+                _riskOf(l);
             written += 1;
         }
 
@@ -416,8 +469,14 @@ contract MetricsDashboardFacet {
      *                      to start from.
      * @param  maxScan      Most index rows this call reads
      *                      (≤ {MAX_PAGE_LIMIT}).
-     * @return loanIds      Loan IDs the claims attach to.
-     * @return claims       Aligned page of {LibVaipakam.ClaimInfo}.
+     * @return loanIds      The loan of each part, aligned with `parts`: a loan
+     *                      that owes several parts repeats.
+     * @return parts        What is owed, one row per part
+     *                      ({IClaimPartsHost.getClaimParts}): its token, its
+     *                      amount and whose vault it waits in. The side's own
+     *                      claim (`claimAsLender` / `claimAsBorrower`) collects
+     *                      every part of the loan. A row with amount 0 owes
+     *                      nothing: the claim only closes the position.
      * @return nextCursor   Position to resume from; the inventory's (or
      *                      index's) length once the scan has reached the end.
      */
@@ -431,7 +490,7 @@ contract MetricsDashboardFacet {
         view
         returns (
             uint256[] memory loanIds,
-            LibVaipakam.ClaimInfo[] memory claims,
+            ClaimPartView[] memory parts,
             uint256 nextCursor
         )
     {
@@ -443,48 +502,28 @@ contract MetricsDashboardFacet {
         (uint256 i, uint256 end) = LibScanPage.window(LibPositionNFT.balanceOf(user), cursor, maxScan);
 
         uint256[] memory idBuf = new uint256[](end - i);
-        LibVaipakam.ClaimInfo[] memory claimBuf = new LibVaipakam.ClaimInfo[](end - i);
-        uint256 written;
-
+        ClaimPartView[][] memory owed = new ClaimPartView[][](end - i);
+        uint256 sides;
+        uint256 total;
         for (; i < end; ++i) {
             (uint256 lid, bool heldBorrowerSide) = _heldLoanAt(s, user, i);
             if (lid == 0 || heldBorrowerSide != borrowerSide) continue;
-            LibVaipakam.ClaimInfo storage ci = borrowerSide
-                ? s.borrowerClaims[lid]
-                : s.lenderClaims[lid];
-            // #941 — list exactly what the claim call would pay: the shared
-            // {LibCloseoutFreeze.lenderClaimPending} / {borrowerClaimPending}
-            // rules, which count an NFT return (a row with amount 0), held
-            // lender funds and a recorded zero-amount close-out, and only on a
-            // status the claim accepts.
-            if (
-                borrowerSide
-                    ? !LibCloseoutFreeze.borrowerClaimPending(s, lid)
-                    : !LibCloseoutFreeze.lenderClaimPending(s, lid)
-            ) continue;
-            // #954 (§2.3) — a full swap-to-repay that consumed ALL collateral
-            // freezes ONLY a principal surplus, leaving the collateral
-            // `borrowerClaims` slot empty. When the collateral lane has nothing
-            // to pay, the surplus row takes the entry, so a delisted self-holder
-            // still sees the funds. When the collateral lane IS open, it takes
-            // the row and the surplus stays discoverable via
-            // `ClaimViewFacet.getBorrowerSurplusClaim`.
-            LibVaipakam.ClaimInfo storage emitCi =
-                (borrowerSide && !LibCloseoutFreeze.collateralLaneOpen(ci))
-                    ? s.borrowerSurplusClaims[lid]
-                    : ci;
-            idBuf[written] = lid;
-            claimBuf[written] = emitCi;
-            // #1209 — a lender row lists what the holder is paid: the row
-            // less the part the terminal split moves to past sellers.
-            if (!borrowerSide) claimBuf[written].amount = LibInterestLedger.holderClaimAmount(s, lid);
-            written += 1;
+            // #941 — list exactly what the claim call would pay.
+            if (!_claimPending(s, lid, borrowerSide)) continue;
+            idBuf[sides] = lid;
+            owed[sides] = _partsOwed(s, lid, borrowerSide);
+            total += owed[sides].length;
+            ++sides;
         }
 
-        loanIds = LibScanPage.trim(idBuf, written);
-        claims = new LibVaipakam.ClaimInfo[](written);
-        for (uint256 j = 0; j < written; j++) {
-            claims[j] = claimBuf[j];
+        loanIds = new uint256[](total);
+        parts = new ClaimPartView[](total);
+        uint256 n;
+        for (uint256 j; j < sides; ++j) {
+            for (uint256 k; k < owed[j].length; ++k) {
+                loanIds[n] = idBuf[j];
+                parts[n++] = owed[j][k];
+            }
         }
         nextCursor = end;
     }
@@ -601,27 +640,11 @@ contract MetricsDashboardFacet {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         pending = new bool[](n);
         for (uint256 i = 0; i < n; i++) {
-            pending[i] = borrowerSide[i]
-                ? LibCloseoutFreeze.borrowerClaimPending(s, loanIds[i])
-                : LibCloseoutFreeze.lenderClaimPending(s, loanIds[i]);
+            pending[i] = _claimPending(s, loanIds[i], borrowerSide[i]);
         }
     }
 
     // ─── Internal helpers ────────────────────────────────────────────────
-
-    /// @dev Resolves a user's discount tier (0–4) from their vault
-    ///      VPFI balance. Mirrors the inline check in
-    ///      `LibVPFIDiscount` — kept local rather than a library
-    ///      helper to keep the read path on this facet self-contained.
-    function _tierFor(uint256 balance) internal view returns (uint8) {
-        (uint256 t1, uint256 t2, uint256 t3, uint256 t4Excl) =
-            LibVaipakam.cfgVpfiTierThresholds();
-        if (balance < t1) return 0;
-        if (balance < t2) return 1;
-        if (balance < t3) return 2;
-        if (balance < t4Excl) return 3;
-        return 4;
-    }
 
     /// @dev #3214 — the loan whose position token `user` holds at `index`
     ///      of its inventory, and whether it is the borrower side; loan 0 for
@@ -638,67 +661,43 @@ contract MetricsDashboardFacet {
         if (loanId != 0) borrowerSide = s.loans[loanId].borrowerTokenId == tokenId;
     }
 
-    function _countActiveLoansBySide(address user)
-        internal
+    /// @dev Whether that side's claim call would pay or close something.
+    function _claimPending(LibVaipakam.Storage storage s, uint256 loanId, bool borrowerSide)
+        private
         view
-        returns (uint32 lenderCount, uint32 borrowerCount)
+        returns (bool)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // #3214 — the positions the user holds, as the paginated views walk.
-        uint256 total = LibPositionNFT.balanceOf(user);
-        for (uint256 i = 0; i < total; i++) {
-            (uint256 lid, bool borrowerSide) = _heldLoanAt(s, user, i);
-            // #940 — Active OR FallbackPending.
-            if (lid == 0 || !LibMetricsHooks._isActive(s.loans[lid].status)) continue;
-            if (borrowerSide) borrowerCount += 1;
-            else lenderCount += 1;
-        }
+        return borrowerSide
+            ? LibCloseoutFreeze.borrowerClaimPending(s, loanId)
+            : LibCloseoutFreeze.lenderClaimPending(s, loanId);
     }
 
-    function _countOffersBySide(address user)
-        internal
+    /// @dev A pending side's parts. One that owes nothing any more keeps one
+    ///      row at amount 0, so the position it still closes is not lost from
+    ///      the list.
+    function _partsOwed(LibVaipakam.Storage storage s, uint256 loanId, bool borrowerSide)
+        private
         view
-        returns (uint32 activeCount, uint32 filledCount)
+        returns (ClaimPartView[] memory parts)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // Walk the user's lifetime offer index — covers both active
-        // (accepted=false) and filled (accepted=true) in one pass.
-        // O(user's offer count) instead of O(protocol-wide active +
-        // protocol-wide lifetime).
-        uint256[] storage userOffers = s.userOfferIds[user];
-        uint256 total = userOffers.length;
-        for (uint256 i = 0; i < total; i++) {
-            // #3214 — the one offer-state rule, as the paginated view uses.
-            LibMetricsTypes.OfferState st = LibMetricsTypes.deriveOfferState(s, userOffers[i]);
-            if (st == LibMetricsTypes.OfferState.Accepted) filledCount += 1;
-            else if (st == LibMetricsTypes.OfferState.Open) activeCount += 1;
-        }
+        parts = IClaimPartsHost(address(this)).getClaimParts(loanId, !borrowerSide);
+        if (parts.length != 0) return parts;
+        LibVaipakam.ClaimInfo storage row = borrowerSide ? s.borrowerClaims[loanId] : s.lenderClaims[loanId];
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        parts = new ClaimPartView[](1);
+        parts[0].part = borrowerSide ? ClaimPart.BorrowerRow : ClaimPart.LenderRow;
+        parts[0].asset = row.asset;
+        parts[0].vaultOwner = borrowerSide ? loan.borrower : loan.lender;
     }
 
-    function _countClaimables(address user)
-        internal
+    /// @dev A row's risk figures and whether each is known, for both loan
+    ///      lists. A price that cannot be read leaves the row in the list.
+    function _riskOf(LibVaipakam.Loan storage loan)
+        private
         view
-        returns (uint32 lenderCount, uint32 borrowerCount)
+        returns (bool ltvKnown, uint256 ltv, bool healthKnown, uint256 health)
     {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // #3214 — the positions the user holds: a claim pays the holder.
-        // #941 — the same rules the claimables page uses: one count per held
-        // loan side the claim call would pay (an NFT return, held lender
-        // funds, the borrower's collateral or surplus lane).
-        uint256 total = LibPositionNFT.balanceOf(user);
-        for (uint256 i = 0; i < total; i++) {
-            (uint256 lid, bool borrowerSide) = _heldLoanAt(s, user, i);
-            if (lid == 0) continue;
-            if (borrowerSide) {
-                if (LibCloseoutFreeze.borrowerClaimPending(s, lid)) borrowerCount += 1;
-            } else if (LibCloseoutFreeze.lenderClaimPending(s, lid)) {
-                lenderCount += 1;
-            }
-        }
+        (ltvKnown, ltv) = LibCollateralFigures.ltvBps(loan);
+        (healthKnown, health) = LibCollateralFigures.healthFactor(loan);
     }
-
-    // _walkOffers / _walkOffersFromList helpers were removed when
-    // getUserDashboardOffers switched to walking userOfferIds[user]
-    // directly — single-pass over the per-user index covers both
-    // open and filled chip states.
 }

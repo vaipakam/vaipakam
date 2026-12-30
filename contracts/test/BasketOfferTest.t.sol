@@ -5,6 +5,7 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {BasketFacet} from "../src/facets/BasketFacet.sol";
 import {BasketOfferFacet} from "../src/facets/BasketOfferFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -207,6 +208,17 @@ contract BasketOfferTest is SetupTest {
         );
     }
 
+    /// @dev A basket loan is priced on both sides: a lending asset that is not
+    ///      liquid now is refused on either side's offer, whatever its price.
+    function test_illiquidLendingAssetRefused() public {
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(BasketFacet.BasketLendingAssetNotLiquid.selector, mockERC20));
+        BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Lender), _lenderLegs(), type(uint64).max
+        );
+    }
+
     function test_illiquidLegRefused() public {
         mockOracleLiquidity(legB, LibVaipakam.LiquidityStatus.Illiquid);
         vm.prank(lender);
@@ -254,5 +266,25 @@ contract BasketOfferTest is SetupTest {
         vm.prank(borrower);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
         assertEq(LibTestBasketLien.offerLegs(address(diamond), borrower, offerId).length, 0, "the cancel ends the lien");
+    }
+
+    /// @notice PLT-129 — closing a basket offer in a pause moves no leg; anyone
+    ///         clears it afterwards, and every leg is the borrower's again.
+    function test_closeInPause_basketOffer_isClearedByAnyone() public {
+        vm.startPrank(borrower);
+        IERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
+        IERC20(legB).approve(address(diamond), type(uint256).max);
+        uint256 offerId = BasketOfferFacet(address(diamond)).createBasketOffer(
+            _params(LibVaipakam.OfferType.Borrower), _borrowerLegs(), type(uint64).max
+        );
+        vm.stopPrank();
+        AdminFacet(address(diamond)).pause();
+        vm.prank(borrower);
+        OfferCancelFacet(address(diamond)).closeOfferInPause(offerId);
+        assertEq(LibTestBasketLien.offerLegs(address(diamond), borrower, offerId).length, 2, "both legs still set aside");
+        AdminFacet(address(diamond)).unpause();
+        vm.prank(makeAddr("basketCleaner"));
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        assertEq(LibTestBasketLien.offerLegs(address(diamond), borrower, offerId).length, 0, "the clearing ends the lien");
     }
 }

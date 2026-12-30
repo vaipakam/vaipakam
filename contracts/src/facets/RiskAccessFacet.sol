@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {OracleFacet} from "./OracleFacet.sol";
+import {ConfidenceTierFacet} from "./ConfidenceTierFacet.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibRateAuction} from "../libraries/LibRateAuction.sol";
 import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {LibAccessControl, DiamondAccessControl} from
@@ -531,6 +537,38 @@ contract RiskAccessFacet is DiamondAccessControl {
         );
     }
 
+    /**
+     * @notice PRC-661: the lowest level that admits `asset` as it stands now.
+     *         The first admits an asset whose effective tier is one of the
+     *         top two; also one that lost such a tier through a silence of
+     *         the keeper alone, for the time
+     *         {ConfidenceTierFacet.getKeptTier} gives and only while the
+     *         asset's market passes that tier's test now. The second admits
+     *         every other asset that has a price and passes the depth test at
+     *         the floor size (PRC-500); the third the rest.
+     * @dev    The one runtime copy of the rule: every gate, the instant
+     *         market, the advance and the flash loan self-call it
+     *         ({LibRiskAccess._assetRequiredLevel}). An asset whose price is
+     *         distrusted reads the third level: what is not known is never
+     *         read as admitted. It gives a level only; the figures of a loan
+     *         read the effective tier (PRC-526).
+     */
+    function assetRiskLevel(address asset) external view returns (LibVaipakam.RiskAccessLevel) {
+        if (asset == address(0)) return LibVaipakam.RiskAccessLevel.IlliquidCustom;
+        OracleFacet oracle = OracleFacet(address(this));
+        if (oracle.getEffectiveLiquidityTier(asset) >= LibVaipakam.FIRST_LEVEL_TIER) {
+            return LibVaipakam.RiskAccessLevel.BlueChipOnly;
+        }
+        (uint8 kept,) = ConfidenceTierFacet(address(this)).getKeptTier(asset);
+        if (kept >= LibVaipakam.FIRST_LEVEL_TIER && oracle.getLiquidityTier(asset) >= kept) {
+            return LibVaipakam.RiskAccessLevel.BlueChipOnly;
+        }
+        (LibVaipakam.LiquidityStatus status,) = oracle.liquidityAnswer(asset);
+        return status == LibVaipakam.LiquidityStatus.Liquid
+            ? LibVaipakam.RiskAccessLevel.BroadLiquid
+            : LibVaipakam.RiskAccessLevel.IlliquidCustom;
+    }
+
     /// @notice Reverts with the gate's refusal when `actor` may not take a
     ///         position on the pair `p` now: its effective risk tier, its
     ///         per-pair consent and its strict mode, read live.
@@ -544,6 +582,65 @@ contract RiskAccessFacet is DiamondAccessControl {
     ///         held to the standing it recorded when it committed, not its
     ///         live one (#4132 AUC-065): the one place that exception lives.
     function requireActorMayTransact(address actor, LibRiskAccess.PairId calldata p) external view {
+        _requireActorMayTransact(actor, p);
+    }
+
+    /// @notice Require that `actor` may take over the lender position of live
+    ///         loan `loanId`: the lending asset with each asset its collateral
+    ///         is made of, asked one pair at a time, so a basket's position
+    ///         never reaches a party who may not enter one of its pairs
+    ///         (#4537). Both lender-sale routes ask it of the buyer; the
+    ///         exiting seller is exempt. Does nothing while the gate is off.
+    /// @param actor  The incoming lender.
+    /// @param loanId The loan whose position is bought.
+    function requireActorMayTakePosition(address actor, uint256 loanId) external view {
+        if (!LibVaipakam.cfgRiskAccessGateEnabled()) return;
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        bool basket = LibLoanCollateral.isBasket(loan);
+        LibRiskAccess.PairId memory pair = LibRiskAccess.PairId({
+            lendAsset: loan.principalAsset,
+            lendType: loan.assetType,
+            lendTokenId: loan.tokenId,
+            collAsset: address(0),
+            collType: basket ? LibVaipakam.AssetType.ERC20 : LibLoanCollateral.assetType(loan),
+            collTokenId: basket ? 0 : LibLoanCollateral.tokenId(loan),
+            prepayAsset: loan.prepayAsset
+        });
+        address[] memory assets = LibLoanCollateral.assets(loan);
+        for (uint256 i; i < assets.length; ++i) {
+            pair.collAsset = assets[i];
+            _requireActorMayTransact(actor, pair);
+        }
+    }
+
+    /// @notice The gate a bid in a rate auction passes (#4132): `actor` must
+    ///         be admitted to the pair `p` at the level it asked for when the
+    ///         auction opened (`openedAt`), or at the level it asks for now
+    ///         where that is lower. So a market reading that makes the pair
+    ///         riskier after the open never refuses a bid; what the pair asks
+    ///         for when a loan opens is tested then.
+    /// @dev    A view, so anyone may ask it; it reverts or returns nothing.
+    function requireActorAtOpenedLevel(address actor, LibRiskAccess.PairId calldata p, uint8 openedAt)
+        external
+        view
+    {
+        LibVaipakam.RiskAccessLevel level = LibRiskAccess._pairRequiredLevel(p);
+        if (uint8(level) > openedAt) level = LibVaipakam.RiskAccessLevel(openedAt);
+        LibRiskAccess.assertActorAtLevel(LibVaipakam.storageSlot(), actor, p, level);
+    }
+
+    /// @notice The pair's level now against a standing recorded when a party
+    ///         of a rate auction committed ({LibRateAuction.requireCommittedStanding}),
+    ///         for the auction's preview. A view; it reverts or returns nothing.
+    function requireCommittedStanding(address actor, uint8 standing, LibRiskAccess.PairId calldata p)
+        external
+        view
+    {
+        LibRateAuction.requireCommittedStanding(actor, standing, p);
+    }
+
+    /// @dev The one gate both entries above ask, per pair.
+    function _requireActorMayTransact(address actor, LibRiskAccess.PairId memory p) private view {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         (bool committed, uint8 standing) = LibRateAuction.committedParty(s, actor);
         if (committed) LibRateAuction.requireCommittedStanding(actor, standing, p);
@@ -572,41 +669,22 @@ contract RiskAccessFacet is DiamondAccessControl {
         }
     }
 
+    /// @dev The caller's own choice of a level. A replaced account takes
+    ///      none: its level went back to the first one with the replacement
+    ///      (VLT-412), and it opens nothing any more.
     function _applyTier(address vault, uint8 level) private {
         if (level > uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom)) {
             revert InvalidRiskLevel(level);
         }
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        LibVaipakam.RiskAccessLevel newLevel =
-            LibVaipakam.RiskAccessLevel(level);
-        // Compare against the currently EFFECTIVE tier, NOT the raw stored one
-        // (Codex #727 r1 P1): re-submitting an already-stored-but-locked high
-        // tier (during its cooldown, or after a terms bump re-locked it) would
-        // otherwise clear the cooldown via the "same level" branch.
-        LibVaipakam.RiskAccessLevel effCur =
-            LibRiskAccess.effectiveTier(s, vault);
-        // #1522 — every tier write moves the mutation nonce, so a checked
-        // call planned against pre-write reads can never land on top of it.
-        // unchecked: 2^64 writes is unreachable.
-        unchecked {
-            ++s.riskTierMutation[vault];
-        }
-        s.userRiskAccess[vault] = newLevel;
-        // Re-stamp the version anchor to the live terms so the new tier is fresh.
-        s.riskTierVersionAt[vault] = s.currentRiskTermsVersion;
-        if (uint8(newLevel) > uint8(effCur)) {
-            // RAISING risk: arm the cooldown, and keep the PRIOR effective tier
-            // available meanwhile so the vault never transiently drops below the
-            // access it already held (Codex #727 r4 P2).
-            s.riskTierSettled[vault] = effCur;
-            s.riskTierUnlockAt[vault] =
-                uint64(block.timestamp) + s.riskAccessUnlockCooldown;
-        } else {
-            // Tightening / same: immediate, and the settled floor tracks it.
-            s.riskTierSettled[vault] = newLevel;
-            s.riskTierUnlockAt[vault] = uint64(block.timestamp);
-        }
-        emit VaultRiskTierSet(vault, level, uint8(effCur), s.riskTierUnlockAt[vault]);
+        if (s.protectedAccount[vault].retired) revert LibProtectedAccount.AccountRetired(vault);
+        // VLT-751 — a new vault's owner chooses a level once with no wait:
+        // never while the account is locked, nor in a pause. Both setters are
+        // the owner's own call.
+        bool first = level > uint8(LibRiskAccess.effectiveTier(s, vault)) && !LibPausable.paused()
+            && !LibProtectedAccount.core(vault).locked
+            && LibSettingsVersion.takeFirstChoice(vault, LibSettingsVersion.CHOICE_RISK_LEVEL);
+        LibRiskAccess.writeTier(s, vault, LibVaipakam.RiskAccessLevel(level), first);
     }
 
     function _applyIlliquidConsent(
@@ -624,6 +702,10 @@ contract RiskAccessFacet is DiamondAccessControl {
             s.illiquidPairVersionAt[vault][pk] = s.currentRiskTermsVersion;
             usableFrom = uint64(block.timestamp) + s.riskAccessUnlockCooldown;
             s.pairConsentUnlockAt[vault][pk] = usableFrom;
+            // VLT-752 — it loosens the vault when it applies.
+            LibSettingsVersion.loosensAt(vault, uint192(uint256(pk)), usableFrom);
+        } else {
+            LibSettingsVersion.withdrawn(vault, uint192(uint256(pk)));
         }
         emit IlliquidPairConsentSet(vault, pk, consent, p.lendAsset, p.collAsset, usableFrom);
     }

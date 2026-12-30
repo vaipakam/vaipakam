@@ -17,6 +17,12 @@ const market = { lending: WETH as Hex, collateral: LIQ as Hex, durationDays: 30 
 function order(patch: Partial<SignedOrderWire> = {}): SignedOrderWire {
   return {
     offerType: '0',
+    settingsVersion: '0',
+    maxPriceMoveBps: '0',
+    refCollateralPrice1e18: '0',
+    refPrincipalPrice1e18: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     lendingAsset: WETH,
     amount: '100000000000000000',
     amountMax: '100000000000000000',

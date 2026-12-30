@@ -24,7 +24,7 @@ One read, `LibProtectedAccount.positionExit(account)`, hosted on
 | No holder lock | Free | Unchanged. |
 | Protected mode on, vault not locked, not retired, holder lock on | UnderDelay | Everything that comes back lands in the account's own vault, where every wallet payout waits the delay and the owner or any signer can cancel it. |
 | Retired account | Held | The old wallet has lost every right over it. |
-| Protected vault locked | Held | A lock usually means a key is suspected. |
+| Protected vault locked | Held, whatever the holder lock says | A lock usually means a key is suspected. |
 | Holder lock without protected mode | Held | No payout delay would cover the proceeds, so the lock's promise needs the unlock delay. |
 
 `Held` refuses as before (`PositionNftsLocked`; the sale verdict names

@@ -7,8 +7,9 @@
  * is kept with the failure stated, so a failed read never shrinks the list
  * into a confident "nothing here".
  */
+import { isSingle } from './offerCollateral';
 import type { PublicClient } from 'viem';
-import { roleTerms, type StoredOffer } from './acceptTerms';
+import { roleTerms, type SingleOffer, type StoredOffer } from './acceptTerms';
 import { gateBlock, notTakeable, offerFit, rankFor, type AcceptRole, type GateBlock, type NotTakeable, type OfferFit } from './model';
 import {
   readAcceptGate,
@@ -37,7 +38,7 @@ export const MATCH_PAGE = 20;
 export type Ltv = { kind: 'bps'; bps: bigint } | { kind: 'illiquid' } | { kind: 'not-worked-out'; reason: string };
 
 export interface MatchRow {
-  offer: StoredOffer;
+  offer: SingleOffer;
   state: OfferState;
   /** Null without a wallet: the preview is a question about an acceptor. */
   preview: AcceptPreview | null;
@@ -89,7 +90,7 @@ export async function readMatches(
       (e): Ltv => ({ kind: 'not-worked-out', reason: message(e) }),
     ),
   ]);
-  const skipped = { own: 0, 'other-side': 0, 'not-erc20': 0, 'position-sale': 0 };
+  const skipped = { own: 0, 'other-side': 0, 'not-erc20': 0, basket: 0, collection: 0, 'collateral-unread': 0, 'position-sale': 0 };
   const rows: MatchRow[] = [];
   const unread: UnreadRow[] = [];
   await Promise.all(
@@ -102,8 +103,8 @@ export async function readMatches(
         return;
       }
       const fit = offerFit(offer, account ?? '0x0000000000000000000000000000000000000000', role);
-      if (fit !== 'fits') {
-        skipped[fit] += 1;
+      if (fit !== 'fits' || !isSingle(offer)) {
+        skipped[fit === 'fits' ? 'collateral-unread' : fit] += 1;
         return;
       }
       try {

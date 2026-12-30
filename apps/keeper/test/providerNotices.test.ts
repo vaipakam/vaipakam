@@ -1,6 +1,6 @@
 /** #4921 — what an operator is told about a network's providers, and the machine's record of them. */
 import { describe, expect, it, vi } from 'vitest';
-import { CONFIRM_TEST_MS, createAutoPauseProviderWatch, createAutoPauseTick } from '../host/autoPauseHost';
+import { CONFIRM_TEST_MS, createAutoPauseProviderWatch, createAutoPausePasses } from '../host/autoPauseHost';
 import { createHostTick } from '../host/hostTick';
 import { createProviderWatch, readServing } from '../host/providerWatch';
 import { NOTICE_REPEAT_MS, OUTAGE_NOTICE_MS, parseNoticeMemory, providerNotices, servingText, type NoticeMemory } from '../src/providerNotices';
@@ -154,7 +154,10 @@ describe('the machine\'s provider watch', () => {
 
   it('of the auto-pause watcher runs with no database', async () => {
     const providerWatch = vi.fn(() => new Promise<void>(() => {}));
-    await createAutoPauseTick({ vars: () => ({ AUTO_PAUSE_PRIVATE_KEY: `0x${'11'.repeat(32)}` }), log: () => {}, providerWatch })();
+    const passes = createAutoPausePasses({ vars: () => ({ AUTO_PAUSE_PRIVATE_KEY: `0x${'11'.repeat(32)}` }), log: () => {}, providerWatch });
+    await passes.autoPause();
+    await passes.autoPauseAssets();
+    await passes.autoPauseVaults();
     expect(providerWatch).toHaveBeenCalledTimes(1);
   });
 

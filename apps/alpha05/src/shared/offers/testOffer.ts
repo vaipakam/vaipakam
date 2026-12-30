@@ -1,4 +1,4 @@
-import { FILL_PARTIAL, ZERO_ADDRESS, OFFER_LENDER, type StoredOffer } from './acceptTerms';
+import { FILL_PARTIAL, ZERO_ADDRESS, OFFER_LENDER, type SingleOffer } from './acceptTerms';
 
 type Hex = `0x${string}`;
 
@@ -8,12 +8,13 @@ export const WETH: Hex = '0x4200000000000000000000000000000000000006';
 export const TLIQ: Hex = '0x3333333333333333333333333333333333333333';
 
 /** A stored lender offer for unit tests, overridable field by field. */
-export function offer(over: Partial<StoredOffer> = {}): StoredOffer {
+export function offer(over: Partial<SingleOffer> = {}): SingleOffer {
   return {
     id: 7n,
     creator: LENDER,
     offerType: OFFER_LENDER,
     assetType: 0,
+    collateralKind: 'single',
     collateralAssetType: 0,
     lendingAsset: WETH,
     collateralAsset: TLIQ,
@@ -42,6 +43,7 @@ export function offer(over: Partial<StoredOffer> = {}): StoredOffer {
     periodicInterestCadence: 0,
     fillMode: FILL_PARTIAL,
     lifecycleFlex: 0,
+    createdAt: 0n,
     expiresAt: 0n,
     accepted: false,
     creatorFull: false,

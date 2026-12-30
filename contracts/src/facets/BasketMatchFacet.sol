@@ -70,11 +70,13 @@ contract BasketMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
      * @notice Whether {matchBasketOffers} would match the two offers now, and
      *         on what terms.
      * @dev    The entry gates first, in the entry's order (`Paused`,
-     *         `Sanctioned`, `MatcherDisabled`), then the match checks on the
-     *         stored offers, then the solver's capacity. Two offers that are
+     *         `Sanctioned` when the opening screen refuses the solver or
+     *         cannot be read, `MatcherDisabled`), then the match checks on
+     *         the stored offers, the cadence rule for each leg
+     *         (`CadenceNotAdmitted`), then the solver's capacity. Two offers that are
      *         not both baskets read as `WrongOfferType`. NOT previewed: the
      *         checks loan creation runs after these (the stored-offer
-     *         refusals, the cadence, the makers' price-move guards, each
+     *         refusals, the makers' price-move guards, each
      *         holder's risk access per leg, and the basket opening rule:
      *         each leg's price, exposure limit and line bound and the opening
      *         health factor). An `Ok` here can still revert on one of them.
@@ -109,7 +111,7 @@ contract BasketMatchFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
             result.errorCode = LibOfferMatch.MatchError.WrongOfferType;
             return result;
         }
-        (result,) = LibBasketMatch.preview(
+        result = LibBasketMatch.previewFill(
             s.offers[lenderOfferId], LibLoanCollateral.legs(s.offers[lenderOfferId]), s.offers[borrowerOfferId]
         );
         if (result.errorCode == LibOfferMatch.MatchError.Ok && !LibServiceCapacity.fillCovered(s, matcher, initiator)) {

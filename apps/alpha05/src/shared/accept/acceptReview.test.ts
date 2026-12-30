@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { encodeErrorResult, type Abi } from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { OFFER_BORROWER } from '../offers/acceptTerms';
 import { ACCEPT_ERRORS, termsWaitSec } from '../offers/reads';
 import { BORROWER, offer } from '../offers/testOffer';
-import { acceptStampBound, changedBetween, promptCount, resolveTermAt, reviewBlockers, type AcceptReview } from './acceptReview';
+import { acceptStampBound, changedBetween, makesVaultFor, promptCount, resolveTermAt, reviewBlockers, type AcceptReview } from './acceptReview';
 import { acceptReceipt } from './receipt';
+import { basketLiquidationLtv } from './saleReceipt';
 import type { SaleFacts } from './saleFacts';
 
 type Hex = `0x${string}`;
@@ -20,6 +23,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     role: 'borrower',
     source: { kind: 'stored', offerId: 7n },
     offer: offer(),
+    counterparty: { holder: (over.offer ?? offer()).creator, creator: (over.offer ?? offer()).creator },
     signed: null,
     riskPreviewed: true,
     riskPair: null,
@@ -35,12 +39,13 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     },
     linkedLoanId: 0n,
     sale: null,
+    basket: null,
     riskTermsHash: `0x${'ab'.repeat(32)}` as Hex,
     lendingClass: 'liquid',
     collateralClass: 'liquid',
     stampBasis: { lendingClass: 'liquid', collateralClass: 'liquid', stamp: null },
     graceSeconds: 86_400n,
-    lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n },
+    lif: { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n },
     protocolShareBps: null,
     vault: '0x0000000000000000000000000000000000000000',
     funds: { balance: 10_000n * 10n ** 18n, allowance: 0n },
@@ -56,6 +61,7 @@ function review(over: Partial<AcceptReview> = {}): AcceptReview {
     openLimitBps: null,
     lateFee: null,
     refinanceCover: null,
+    offerListing: 'none',
     readAt: 1,
     ...over,
   } as AcceptReview;
@@ -81,6 +87,44 @@ describe('reviewBlockers', () => {
   });
 });
 
+describe('a borrow request whose holder has no vault', () => {
+  const none = (over: Partial<AcceptReview> = {}) => review({ role: 'lender', protocolShareBps: 1_000n, preview: { ...review().preview, error: 'PayeeHasNoVault' }, ...over });
+  it('is taken with their vault made first, and the review says whose', () => {
+    const holder = '0x00000000000000000000000000000000000000ee' as Hex;
+    const r = none({ counterparty: { holder, creator: BORROWER } });
+    expect(makesVaultFor(r)).toBe(holder);
+    expect(reviewBlockers(r, null, copy)).toEqual([]);
+    expect(acceptReceipt(r, null, copy).rows.some((x) => x.label === 'lendAccept.rowTheirVault')).toBe(true);
+  });
+  it('is refused where the holder is not known, and nothing is added where no vault is missing', () => {
+    const r = none({ counterparty: { holder: null, creator: BORROWER } });
+    expect(makesVaultFor(r)).toBeNull();
+    expect(reviewBlockers(r, null, copy)).toEqual(['accept.err.PayeeHasNoVault']);
+    expect(makesVaultFor(review({ role: 'lender' }))).toBeNull();
+    expect(acceptReceipt(review({ role: 'lender', protocolShareBps: 1_000n }), null, copy).rows.some((x) => x.label === 'lendAccept.rowTheirVault')).toBe(false);
+  });
+});
+
+describe('a sale listing of the collateral posted on the offer', () => {
+  const NFT = { ...review().offer, allowsParallelSale: true, collateralAssetType: 1, parallelSaleOrderHash: `0x${'ab'.repeat(32)}` as const };
+  const row = (r: AcceptReview) => acceptReceipt(r, null, copy).rows.find((x) => x.label === 'accept.rowParallelSale')?.value;
+  it('states it live only by the protocol’s word, on both sides’ receipts', () => {
+    for (const over of [{}, { role: 'lender' as const, protocolShareBps: 1_000n }]) {
+      const at = (offerListing: AcceptReview['offerListing'], offer = NFT) => row(review({ ...over, offer, offerListing }));
+      expect(at('live')).toMatchObject({ text: 'accept.parallelLive' });
+      expect(at('ended')).toMatchObject({ text: 'accept.parallelEnded' });
+      expect(at('unread')).toMatchObject({ text: 'accept.parallelUnread' });
+      expect(at('none')).toMatchObject({ text: 'accept.parallelYes' });
+      expect(at('live', { ...NFT, allowsParallelSale: false })).toMatchObject({ text: 'accept.parallelNo' });
+      expect(at('none', { ...NFT, collateralAssetType: 0 })).toMatchObject({ text: 'accept.parallelNotNft' });
+    }
+  });
+  it('asks for a fresh review when it ends or starts in between', () => {
+    expect(changedBetween(review({ offerListing: 'live' }), review({ offerListing: 'live' }), copy)).toBeNull();
+    expect(changedBetween(review({ offerListing: 'live' }), review({ offerListing: 'ended' }), copy)).toBe('accept.changedOffer');
+  });
+});
+
 describe('terms too new to fill (#3443)', () => {
   const fresh = (termsAge: AcceptReview['termsAge'], role: AcceptReview['role'] = 'borrower') =>
     review({ role, termsAge, preview: { ...review().preview, error: 'TermsTooFresh' } });
@@ -88,28 +132,28 @@ describe('terms too new to fill (#3443)', () => {
   const tell = {
     text: (k: string) => k,
     format: (k: string, v: Record<string, string>) => {
-      said.push(`${v.min}|${v.left}`);
+      said.push(String(v.left));
       return k;
     },
   } as unknown as Parameters<typeof reviewBlockers>[2];
 
   it('says how long the terms must stand and how long was left at the read block', () => {
     said.length = 0;
-    expect(reviewBlockers(fresh({ setAt: 1_000n, minAgeSec: 60n, chainNow: 1_012n }), null, tell)).toEqual(['accept.termsWait']);
-    expect(said).toEqual(['1 min|48 s']);
-    expect(reviewBlockers(fresh({ setAt: 1_000n, minAgeSec: 5n, chainNow: 1_002n }, 'lender'), null, copy)).toEqual(['lendAccept.termsWait']);
+    expect(reviewBlockers(fresh({ readyAt: 1060n, chainNow: 1_012n }), null, tell)).toEqual(['accept.termsWait']);
+    expect(said).toEqual(['48 s']);
+    expect(reviewBlockers(fresh({ readyAt: 1005n, chainNow: 1_002n }, 'lender'), null, copy)).toEqual(['lendAccept.termsWait']);
   });
 
   it('falls back to the plain refusal when the age is unread, or when nothing was left at that block', () => {
     expect(reviewBlockers(fresh(null), null, copy)).toEqual(['accept.err.TermsTooFresh']);
-    expect(reviewBlockers(fresh({ setAt: 1_000n, minAgeSec: 5n, chainNow: 1_005n }), null, copy)).toEqual(['accept.err.TermsTooFresh']);
-    expect(reviewBlockers(fresh({ setAt: 0n, minAgeSec: 5n, chainNow: 1_005n }), null, copy)).toEqual(['accept.err.TermsTooFresh']);
+    expect(reviewBlockers(fresh({ readyAt: 1005n, chainNow: 1_005n }), null, copy)).toEqual(['accept.err.TermsTooFresh']);
+    expect(reviewBlockers(fresh({ readyAt: 0n, chainNow: 1_005n }), null, copy)).toEqual(['accept.err.TermsTooFresh']);
   });
 
   it('counts the wait from when the terms were set, never below zero', () => {
-    expect(termsWaitSec({ setAt: 100n, minAgeSec: 5n, chainNow: 101n })).toBe(4n);
-    expect(termsWaitSec({ setAt: 100n, minAgeSec: 5n, chainNow: 200n })).toBe(0n);
-    expect(termsWaitSec({ setAt: 0n, minAgeSec: 5n, chainNow: 1n })).toBe(0n);
+    expect(termsWaitSec({ readyAt: 105n, chainNow: 101n })).toBe(4n);
+    expect(termsWaitSec({ readyAt: 105n, chainNow: 200n })).toBe(0n);
+    expect(termsWaitSec({ readyAt: 0n, chainNow: 1n })).toBe(0n);
   });
 });
 
@@ -156,6 +200,28 @@ describe('changedBetween', () => {
   it("treats a change in the lender's own block as a change", () => {
     expect(changedBetween(review(), review({ creatorGate: 1 }), copy)).toBe('accept.changedClass');
     expect(changedBetween(review(), review(), copy)).toBeNull();
+  });
+  it('names a new holder of the offer as what moved', () => {
+    const moved = review({ counterparty: { holder: BORROWER, creator: offer().creator } });
+    expect(changedBetween(review(), moved, copy)).toBe('counterparty.changed');
+  });
+});
+
+describe('who the reader deals with', () => {
+  const said = { ...copy, format: (k: string, v: Record<string, string>) => `${k} ${v.holder ?? ''} ${v.creator ?? ''}` } as unknown as typeof copy;
+  const named = (r: AcceptReview, label: string) => acceptReceipt(r, null, said).rows.find((x) => x.label === label)?.value;
+  const creator = offer().creator;
+  it('names the offer’s holder as the lender, and the poster as the vault it is funded from', () => {
+    expect(named(review(), 'accept.rowLender')).toEqual({ kind: 'text', text: creator });
+    expect(named(review({ counterparty: { holder: BORROWER, creator } }), 'accept.rowLender')).toEqual({ kind: 'text', text: `counterparty.moved ${BORROWER} ${creator}` });
+  });
+  it('names the holder of a borrow request as the borrower', () => {
+    const o = offer({ offerType: OFFER_BORROWER, creator: BORROWER });
+    const r = review({ role: 'lender', offer: o, protocolShareBps: 200n, counterparty: { holder: creator, creator: BORROWER } });
+    expect(named(r, 'lendAccept.rowBorrower')).toMatchObject({ text: `counterparty.moved ${creator} ${BORROWER}` });
+  });
+  it('says a holder that could not be read is unread, never the poster', () => {
+    expect(named(review({ counterparty: { holder: null, creator } }), 'accept.rowLender')).toEqual({ kind: 'text', text: `counterparty.unread  ${creator}` });
   });
 });
 
@@ -208,7 +274,7 @@ describe('signed-offer refusals (#3552)', () => {
   it('read as the code this build cannot name, since previewAccept never reports them', () => {
     const signed = ACCEPT_ERRORS.filter((n) => n.startsWith('SignedOffer'));
     // 18 since W9's #4810 taker stages and #4734 added their refusals; every one still reads unrecognised.
-    expect(signed).toHaveLength(18);
+    expect(signed).toHaveLength(20);
     for (const error of signed) {
       const preview = { ...review().preview, error };
       expect(reviewBlockers(review({ preview }), null, copy)).toEqual(['accept.err.Unrecognised']);
@@ -263,6 +329,15 @@ describe('sale routes on token collateral', () => {
   });
 });
 
+const LEG_A = '0x00000000000000000000000000000000000000a1' as const;
+const BASKET: SaleFacts['collateral'] = {
+  kind: 'basket',
+  legs: [
+    { asset: LEG_A, amount: 5n, value: 7n * 10n ** 18n, openingCapBps: 7000 },
+    { asset: '0x00000000000000000000000000000000000000a2', amount: 6n, value: null, openingCapBps: 5000 },
+  ],
+};
+
 /** A lender funding a borrow request: the wallet pays the principal. */
 function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
   return {
@@ -274,9 +349,9 @@ function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
     principal: 2n * 10n ** 18n,
     loanRateBps: 800n,
     durationDays: 30n,
-    collateralAsset: '0x00000000000000000000000000000000000000b2',
-    collateralAmount: 10n ** 18n,
+    collateral: { kind: 'single', asset: '0x00000000000000000000000000000000000000b2', amount: 10n ** 18n },
     treasuryFeeBps: 150n,
+    mostTreasuryFeeBps: 150n,
     liquidationLtvBps: 8000n,
     owedNow: 2n * 10n ** 18n,
     risk: { ltvBps: 5000n, healthFactor: 17n * 10n ** 17n },
@@ -287,6 +362,7 @@ function saleFacts(over: Partial<SaleFacts> = {}): SaleFacts {
     graceSeconds: 7n * 86_400n,
     pauseCredit: 0n,
     sellerEarnedNow: 0n,
+    sellerPaidAtSale: 0n,
     heldNow: 0n,
     advance: null,
     bounds: null,
@@ -320,6 +396,47 @@ describe('a lender funding a borrow request', () => {
     expect(reviewBlockers(lenderReview({ linkedLoanId: 9n }), null, copy)).toEqual(['saleTake.blockUnread']);
     expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ active: false }) }), null, copy)).toEqual(['saleTake.blockNotRunning']);
     expect(reviewBlockers(lenderReview({ linkedLoanId: 9n, sale: saleFacts() }), null, copy)).toEqual([]);
+  });
+
+  it('shows each asset of a basket loan with its own value, and no single collateral', () => {
+    const { rows } = acceptReceipt(lenderReview({ linkedLoanId: 9n, sale: saleFacts({ collateral: BASKET }) }), null, copy);
+    const labels = rows.map((x) => x.label);
+    // What the buyer signs: the least of each asset, and its opening limit.
+    expect(rows.filter((x) => x.label.startsWith('saleTake.rowCollateralLeast')).map((x) => x.binding)).toEqual([true, true]);
+    expect(rows.filter((x) => x.label.startsWith('saleTake.rowOpeningLimit')).map((x) => x.binding)).toEqual([true, true]);
+    expect(labels).not.toContain('saleTake.rowCollateral');
+    expect(labels).not.toContain('numeraire.rowCollateral');
+    expect(rows.filter((x) => x.value.kind === 'amount' && x.value.asset === LEG_A)).toMatchObject([{ value: { amount: 5n } }]);
+    expect(rows.filter((x) => x.label.startsWith('saleTake.rowCollateralValueOf')).map((x) => x.value.kind)).toEqual(['text', 'unknown']);
+  });
+
+  const basketReview = (over: Partial<AcceptReview> = {}) =>
+    lenderReview({
+      linkedLoanId: 9n,
+      sale: saleFacts({ collateral: BASKET }),
+      basket: { classes: [{ asset: LEG_A, cls: 'liquid' }, { asset: '0x00000000000000000000000000000000000000a2', cls: 'liquid' }], refusal: null },
+      ...over,
+    });
+
+  it('sells a basket loan only where the protocol would, and names its refusal', () => {
+    expect(reviewBlockers(basketReview(), null, copy)).toEqual([]);
+    const refusal = encodeErrorResult({ abi: DIAMOND_ABI_VIEM as Abi, errorName: 'AssetPaused', args: [LEG_A] });
+    const refused = basketReview({ basket: { ...basketReview().basket!, refusal } });
+    expect(reviewBlockers(refused, null, copy)).toHaveLength(1);
+    expect(changedBetween(basketReview(), refused, copy)).toBe('accept.changedPreview');
+    // One asset whose price the protocol distrusts holds the purchase.
+    const distrusted = basketReview({ basket: { refusal: null, classes: [{ asset: LEG_A, cls: 'liquid' }, { asset: '0x00000000000000000000000000000000000000a2', cls: 'distrusted' }] } });
+    expect(reviewBlockers(distrusted, null, copy)).toHaveLength(1);
+  });
+
+  it('states what the buyer of a basket loan signs, and nothing of it for one collateral', () => {
+    expect(acceptReceipt(basketReview(), null, copy).consequences).toEqual(expect.arrayContaining(['saleTake.loseBasketBound', 'saleTake.loseBasketSold']));
+    expect(acceptReceipt(lenderReview({ linkedLoanId: 9n, sale: saleFacts() }), null, copy).consequences).not.toContain('saleTake.loseBasketBound');
+  });
+
+  it('reads the ratio a basket can be liquidated at from its own health factor', () => {
+    // Debt 50 over 100 of assets, covered 85: liquidation starts at 85%.
+    expect(basketLiquidationLtv({ ltvBps: 5000n, healthFactor: 17n * 10n ** 17n })).toBe(8500n);
   });
 
   it('states the running loan a sale sells, and who is paid ahead of the buyer', () => {

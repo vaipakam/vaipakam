@@ -4,7 +4,7 @@ import type { SupportedChain } from '../../chain/chains';
 import { useCopy } from '../copy/useCopy';
 import { WhyLink } from '../help/WhyLink';
 import { escapeRecovery, ownWithdrawRoute, readWithdrawExit, type WithdrawExit } from '../protection/ownWithdrawal';
-import { readProtection, type Protection } from '../protection/payout';
+import { payoutRoute, readProtection, type Protection } from '../protection/payout';
 import { answerOrNull } from '../reads/answer';
 import { useOwnRead } from '../reads/useOwnRead';
 import { formatSpan, formatUtc } from '../ui/format';
@@ -42,12 +42,12 @@ export async function readEscapeFacts(c: PublicClient, diamond: Hex, account: He
     read<bigint>(PAYOUT, 'escapeOpensAt'),
     readProtection(c, diamond, account, block.number),
   ]);
-  const exit = await readWithdrawExit(c, diamond, account, { paused, escapeOpen }, block.number);
+  const exit = await readWithdrawExit(c, diamond, account, null, { paused, escapeOpen }, block.number);
   return { paused, escapeOpen, opensAt: opensAt === null ? null : Number(opensAt), protection, exit, chainNow: Number(block.timestamp), readAt: Date.now() };
 }
 
 /** Which sentence the notice states; null when the protocol is not paused. */
-export type EscapeState = 'unread' | 'routeUnread' | 'noRoute' | 'opensAt' | 'opening' | 'openPlain' | 'openRecovery' | 'openProtected' | 'openModeUnread' | 'openRecoveryUnread';
+export type EscapeState = 'unread' | 'routeUnread' | 'noRoute' | 'opensAt' | 'opening' | 'openPlain' | 'openRecovery' | 'openProtected' | 'openLocked' | 'openModeUnread' | 'openRecoveryUnread';
 
 export function escapeState(f: EscapeFacts | null, now: number | null): EscapeState | null {
   if (f === null) return 'unread';
@@ -56,22 +56,29 @@ export function escapeState(f: EscapeFacts | null, now: number | null): EscapeSt
   if (f.escapeOpen === null) return 'routeUnread';
   if (f.escapeOpen) {
     if (f.protection === null) return 'openModeUnread';
-    if (f.exit.recovery === 'unread') return 'openRecoveryUnread';
     const route = ownWithdrawRoute(f.protection, ZERO, f.exit);
-    return route === 'recovery' ? 'openRecovery' : route === 'closed' ? 'openProtected' : 'openPlain';
+    if (route === 'held') return 'openLocked';
+    if (f.exit.recovery === 'unread') return 'openRecoveryUnread';
+    return route === 'recovery' ? 'openRecovery' : route === 'queued' ? 'openProtected' : 'openPlain';
   }
   if (f.opensAt === null) return 'routeUnread';
   if (f.opensAt === 0) return 'noRoute';
   return now !== null && now >= f.opensAt ? 'opening' : 'opensAt';
 }
 
+/** Whether a withdrawal can still join the account's payout queue before the
+ *  escape route opens: a protected, unlocked account's can. */
+export const canQueue = (f: EscapeFacts | null): boolean =>
+  f !== null && f.paused === true && f.escapeOpen === false && f.protection !== null && payoutRoute(f.protection, ZERO, ZERO) === 'queued';
+
 /**
  * ACC-30 / ACC-31 — the Vault page's pause notice. While the protocol is
- * paused, withdrawals are closed; once the pause has run its escape period,
- * its escape route opens: a withdrawal then pays the account's recovery
- * address at once when one is in force; without one, a wallet without
- * protected mode withdraws straight to itself, and a protected account can
- * start no withdrawal, though payouts it queued before keep releasing.
+ * paused, no withdrawal is paid, though a protected account's can still join
+ * its payout queue; once the pause has run its escape period, its escape
+ * route opens: a withdrawal then pays the account's recovery address at once
+ * when one is in force; without one, a wallet without protected mode
+ * withdraws straight to itself, and a protected account's waits its delay in
+ * the queue. A locked account withdraws nothing.
  * The notice states which applies, and before the route opens, when it
  * opens, from the protocol's own `escapeOpensAt` and the chain's clock. An
  * automatic pause, or a protocol not yet launched, schedules no route, and
@@ -98,6 +105,11 @@ export function EscapeNotice({ chain, account }: { chain: SupportedChain; accoun
     <section className="home-section" aria-labelledby="vault-escape" data-testid="vault-escape" data-state={state}>
       <h2 id="vault-escape">{text('vaultEscape.title')}</h2>
       <p className="tier-a">{sentence}</p>
+      {canQueue(f) && (
+        <p className="tier-a" data-testid="vault-escape-queue">
+          {text('vaultEscape.stillQueues')}
+        </p>
+      )}
       <p className="tier-b">{text('vaultEscape.stillOpen')}</p>
       <WhyLink summaryKey="vaultEscape.whySummary" detailKey="vaultEscape.why" />
     </section>

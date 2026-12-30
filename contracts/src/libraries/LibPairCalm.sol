@@ -31,6 +31,10 @@ import {IPriceGuard} from "../interfaces/IPriceGuard.sol";
  *         price", never as a figure.
  */
 library LibPairCalm {
+    /// @notice How many hours of checkpoints are kept per asset: this hour,
+    ///         the two the calm test reads, and one to spare.
+    uint256 internal constant HOURS_KEPT = 4;
+
     /// @notice Whether the pair is calm against the last two hourly
     ///         checkpoints.
     /// @dev    Calm: within the bound of both. NoCheckpoint: either asset
@@ -89,7 +93,6 @@ library LibPairCalm {
         uint256 pNow,
         uint256 boundBps
     ) internal view returns (Calm) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         uint256 hour = block.timestamp / 1 hours;
         // Within the first two hours of the clock there is no earlier hour to
         // have a checkpoint (never on a live chain, but never a panic either).
@@ -97,8 +100,8 @@ library LibPairCalm {
         IPriceGuard g = LibPriceGuard.guard();
         (uint64 ge, uint64 re) = g.priceVersion();
         for (uint256 back = 1; back <= 2; ++back) {
-            LibVaipakam.HourlyPriceCheckpoint memory c = s.hourlyPriceCheckpoint[collateralAsset][hour - back];
-            LibVaipakam.HourlyPriceCheckpoint memory p = s.hourlyPriceCheckpoint[principalAsset][hour - back];
+            LibVaipakam.HourlyPriceCheckpoint memory c = checkpoint(collateralAsset, hour - back);
+            LibVaipakam.HourlyPriceCheckpoint memory p = checkpoint(principalAsset, hour - back);
             if (c.price1e18 == 0 || p.price1e18 == 0) return Calm.NoCheckpoint;
             (bool okC, uint256 cAt) = _priceAtCheckpoint(g, ge, re, collateralAsset, c, cNow);
             (bool okP, uint256 pAt) = _priceAtCheckpoint(g, ge, re, principalAsset, p, pNow);
@@ -123,10 +126,19 @@ library LibPairCalm {
     ) private view returns (bool ok, uint256 p) {
         if (c.guard != address(g)) return (false, 0);
         if (c.guardEpoch == ge && c.registryEpoch == re) return (true, current);
+        return priceAtVersion(g, asset, c.guardEpoch, c.registryEpoch);
+    }
+
+    /// @dev `asset`'s price now, 1e18-scaled, at version (`ge`, `re`) of guard
+    ///      `g`. False when the guard refuses the read (a retired version
+    ///      included) or answers zero.
+    function priceAtVersion(IPriceGuard g, address asset, uint64 ge, uint64 re)
+        internal
+        view
+        returns (bool ok, uint256 p)
+    {
         LibPriceGuard.requireReadGas(0);
-        try g.getAssetPriceAt{gas: LibPriceGuard.GUARD_READ_GAS}(asset, c.guardEpoch, c.registryEpoch) returns (
-            uint256 price, uint8 dec
-        ) {
+        try g.getAssetPriceAt{gas: LibPriceGuard.GUARD_READ_GAS}(asset, ge, re) returns (uint256 price, uint8 dec) {
             if (price == 0) return (false, 0);
             p = dec <= 18 ? price * 10 ** (18 - dec) : price / 10 ** (dec - 18);
             ok = p != 0;
@@ -134,5 +146,17 @@ library LibPairCalm {
             LibPriceRead.passOnOutOfGas(reason);
             return (false, 0);
         }
+    }
+
+    /// @notice `asset`'s checkpoint of UTC hour `hour` (`timestamp / 1
+    ///         hours`); all zero when none was recorded or it is no longer
+    ///         kept. The one read of the stored rows.
+    function checkpoint(address asset, uint256 hour)
+        internal
+        view
+        returns (LibVaipakam.HourlyPriceCheckpoint memory c)
+    {
+        c = LibVaipakam.storageSlot().hourlyPriceCheckpoint[asset][hour % HOURS_KEPT];
+        if (c.hour != hour) delete c;
     }
 }

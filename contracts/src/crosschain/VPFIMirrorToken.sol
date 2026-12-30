@@ -3,8 +3,6 @@ pragma solidity ^0.8.29;
 
 import {Initializable} from "@openzeppelin/contracts/proxy/utils/Initializable.sol";
 import {UUPSUpgradeable} from "@openzeppelin/contracts/proxy/utils/UUPSUpgradeable.sol";
-import {OwnableUpgradeable} from "@openzeppelin/contracts-upgradeable/access/OwnableUpgradeable.sol";
-import {Ownable2StepUpgradeable} from "@openzeppelin/contracts-upgradeable/access/Ownable2StepUpgradeable.sol";
 import {ERC20Upgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/ERC20Upgradeable.sol";
 import {ERC20PausableUpgradeable} from "@openzeppelin/contracts-upgradeable/token/ERC20/extensions/ERC20PausableUpgradeable.sol";
 
@@ -49,7 +47,6 @@ contract VPFIMirrorToken is
     Initializable,
     ERC20Upgradeable,
     ERC20PausableUpgradeable,
-    Ownable2StepUpgradeable,
     GuardianPausable,
     UUPSUpgradeable
 {
@@ -148,19 +145,9 @@ contract VPFIMirrorToken is
     }
 
     // ─── Emergency pause ────────────────────────────────────────────────────
+    // `pause`, `unpause` and `unpauseIfPauseCount` are {GuardianPausable}'s.
 
-    /// @notice Freeze every transfer, mint and burn. Guardian or owner —
-    ///         the fast detect-to-freeze lever.
-    function pause() external onlyGuardianOrOwner {
-        _pause();
-    }
-
-    /// @notice Resume. Owner-only — recovery travels the governance path.
-    function unpause() external onlyOwner {
-        _unpause();
-    }
-
-    // ─── UUPS / MRO resolution ──────────────────────────────────────────────
+    // ─── Upgrade ──────────────────────────────────────────────
 
     /// @inheritdoc UUPSUpgradeable
     function _authorizeUpgrade(
@@ -174,21 +161,5 @@ contract VPFIMirrorToken is
         uint256 value
     ) internal override(ERC20Upgradeable, ERC20PausableUpgradeable) {
         super._update(from, to, value);
-    }
-
-    /// @dev `transferOwnership` is defined by both {OwnableUpgradeable}
-    ///      (reached via {GuardianPausable}) and {Ownable2StepUpgradeable};
-    ///      resolve to the two-step variant.
-    function transferOwnership(
-        address newOwner
-    ) public override(OwnableUpgradeable, Ownable2StepUpgradeable) onlyOwner {
-        Ownable2StepUpgradeable.transferOwnership(newOwner);
-    }
-
-    /// @dev MRO resolution for the internal counterpart.
-    function _transferOwnership(
-        address newOwner
-    ) internal override(OwnableUpgradeable, Ownable2StepUpgradeable) {
-        Ownable2StepUpgradeable._transferOwnership(newOwner);
     }
 }

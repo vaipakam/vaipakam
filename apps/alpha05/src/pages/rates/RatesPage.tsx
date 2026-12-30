@@ -5,6 +5,7 @@ import { getSupportedChain, SUPPORTED_CHAINS, type SupportedChain } from '../../
 import { useCopy, type CopyKey } from '../../shared/copy/useCopy';
 import { parsePasted, suggestedAssets } from '../../shared/offers/assets';
 import {
+  CURVE_STALE_MS,
   CURVE_TERMS,
   DEFAULT_HISTORY_RANGE,
   HISTORY_RANGES,
@@ -41,9 +42,6 @@ type Format = ReturnType<typeof useCopy>['format'];
 type Text = ReturnType<typeof useCopy>['text'];
 
 const OTHER = 'other';
-
-/** The index caches the curve for five minutes; asking sooner gains nothing. */
-const CURVE_STALE_MS = 5 * 60_000;
 
 /** One read's answer as the view needs it: a failure is stated, never an empty curve. */
 export interface ReadState<T> {

@@ -55,7 +55,6 @@ test('with no snapshot the Console reads the chain, names every switch and state
   for (const sw of ['fullTariff', 'serviceCapacity', 'keeperReward', 'internalMatch', 'prepayListing', 'riskAccessGate', 'horizon']) {
     await expect(switches.locator(`[data-switch="${sw}"]`)).toHaveAttribute('data-state', /^(on|off)$/);
   }
-  await expect(switches.locator('[data-switch="discountPriceSource"]')).toHaveAttribute('data-state', 'inSettings');
   for (const dark of ['discountedLiquidation', 'cutoverArming']) {
     await expect(switches.locator(`[data-switch="${dark}"]`)).toHaveAttribute('data-state', 'notRead');
   }

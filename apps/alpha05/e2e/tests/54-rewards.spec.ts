@@ -201,13 +201,13 @@ test('the tier card states the tier the protocol applies, names the holding rule
   const rows = page.getByTestId('rewards-tier-row');
   await expect(rows).toHaveCount(5, { timeout: 60_000 });
   await expect(rows.nth(0)).toContainText(`Below 100 ${symbol}`);
-  await expect(rows.nth(0)).toContainText('0.2%');
+  await expect(rows.nth(0)).toContainText('0.935%');
   await expect(rows.nth(1)).toContainText(`100 ${symbol} up to, not including, 1,000 ${symbol}`);
-  await expect(rows.nth(1)).toContainText('0.18%');
+  await expect(rows.nth(1)).toContainText('0.841%');
   await expect(rows.nth(3)).toContainText(`5,000 ${symbol} up to and including 20,000 ${symbol}`);
   await expect(rows.nth(4)).toContainText(`Above 20,000 ${symbol}`);
   await expect(rows.nth(4)).toContainText('24%');
-  await expect(rows.nth(4)).toContainText('0.152%');
+  await expect(rows.nth(4)).toContainText('0.71');
   await expect(rows.nth(4)).toContainText('7.6%');
   await fitsWidth(page);
 
@@ -251,7 +251,7 @@ test('the tier card states the tier the protocol applies, names the holding rule
 
   // A dip to 50 and back the same day: the average stays in tier 1, but the
   // look-back over the holding holds the tier at the lowest one held.
-  await sc.diamondWrite('borrower', 'withdrawVPFIFromVault', [parseEther('150')]);
+  await sc.diamondWrite('borrower', 'withdrawVPFIFromVault', [parseEther('150'), sc.address('borrower'), parseEther('150')]);
   await sc.write('borrower', token, erc20Abi, 'approve', [sc.diamond, parseEther('150')]);
   await sc.diamondWrite('borrower', 'depositVPFIToVault', [parseEther('150')]);
   expect(await sc.read<{ heldBy: number }>('explainTier', [me])).toMatchObject({ heldBy: 4, rawTier: 1, lookbackTier: 0 });

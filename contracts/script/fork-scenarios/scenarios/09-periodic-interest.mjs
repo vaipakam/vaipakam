@@ -15,7 +15,7 @@
  * contract path, not an interface gap.
  */
 import { ADMIN, DIAMOND, ERC20, MOCKS, TREASURY, VENUE_ROUTE, borrower, chainNow, lender, outsider, parseUnits, pub, tx } from '../lib/chain.mjs';
-import { ABIS, approveDiamond, delta, expectPosition, mint, offerParams, openLoan, txValidUntil, createOfferArgs, positionOf, read, snapshot, vaultAddressFor, STATUS, bothNfts, NFT_STATUS, perSecondInterest } from '../lib/flow.mjs';
+import { ABIS, approveDiamond, delta, expectPosition, mint, offerParams, openLoan, txValidUntil, simulateCreateOffer, positionOf, read, snapshot, vaultAddressFor, STATUS, bothNfts, NFT_STATUS, perSecondInterest } from '../lib/flow.mjs';
 import { f18 } from '../lib/chain.mjs';
 import { sendAs, warpDays } from '../lib/impersonate.mjs';
 import { simulate } from '../lib/errors.mjs';
@@ -62,16 +62,13 @@ async function runPeriodic(initial) {
   // scenario turns it off first so the row asserts regardless of the
   // deployment's own setting (the `finally` in run() restores it).
   await sendAs(ADMIN, { address: DIAMOND, abi: ABIS.numeraireConfig, functionName: 'setPeriodicInterestEnabled', args: [false] });
-  const dark = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-    await createOfferArgs(lender, await offerParams({ amount: parseUnits('100000', 18), collateralAmount: parseUnits('125', 18), durationDays: 90n, periodicInterestCadence: MONTHLY })),
-    lender.address);
+  const dark = await simulateCreateOffer(lender, await offerParams({ amount: parseUnits('100000', 18), collateralAmount: parseUnits('125', 18), durationDays: 90n, periodicInterestCadence: MONTHLY }));
   expectRefusal('A9.2', 'while dark, an offer carrying a cadence is refused outright rather than silently downgraded to None', dark, 'PeriodicInterestDisabled');
 
   // The cap is governance-set (default 365) but bounded by a CODE ceiling of
   // 4,385 days, so a term one day past the ceiling exceeds every valid
   // setting — the probe cannot be defeated by a legitimate retune.
-  const tooLong = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-    await createOfferArgs(lender, await offerParams({ durationDays: 4386n })), lender.address);
+  const tooLong = await simulateCreateOffer(lender, await offerParams({ durationDays: 4386n }));
   expectRefusal('A9.3', 'offer terms are capped — a term past the setter\'s ceiling is refused, naming the live cap', tooLong, 'OfferDurationExceedsCap');
 
   // ------------------------------------------- armed on the fork only
@@ -82,14 +79,10 @@ async function runPeriodic(initial) {
     `getPeriodicInterestEnabled=${armedNow} minPrincipalForFinerCadence=${f18(threshold)} (numeraire units)`);
 
   // Admission filters, each named by the chain.
-  const shortTerm = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-    await createOfferArgs(lender, await offerParams({ amount: parseUnits('100000', 18), collateralAmount: parseUnits('125', 18), durationDays: 20n, periodicInterestCadence: MONTHLY })),
-    lender.address);
+  const shortTerm = await simulateCreateOffer(lender, await offerParams({ amount: parseUnits('100000', 18), collateralAmount: parseUnits('125', 18), durationDays: 20n, periodicInterestCadence: MONTHLY }));
   expectRefusal('A9.5', 'a monthly cadence on a term shorter than one interval is refused', shortTerm, 'CadenceNotAllowed');
 
-  const small = await simulate(DIAMOND, ABIS.offerCreate, 'createOffer',
-    await createOfferArgs(lender, await offerParams({ amount: parseUnits('10', 18), collateralAmount: parseUnits('0.0125', 18), durationDays: 90n, periodicInterestCadence: MONTHLY })),
-    lender.address);
+  const small = await simulateCreateOffer(lender, await offerParams({ amount: parseUnits('10', 18), collateralAmount: parseUnits('0.0125', 18), durationDays: 90n, periodicInterestCadence: MONTHLY }));
   // The threshold is in NUMERAIRE units, so the 10-token principal is valued
   // at the live oracle price (token and feed decimals from the chain, not a
   // $1 assumption): refused exactly when that value is below the threshold.
@@ -101,13 +94,14 @@ async function runPeriodic(initial) {
     `value=${f18(smallValue)} threshold=${f18(threshold)} -> ${small.ok ? 'admitted' : small.name}`);
 
   // ---------------------------------------- a periodic loan, settled
-  // A 20,000-token principal with 25 collateral, small enough for the
-  // collateral's exposure limit. Admission needs its live numeraire value to
+  // A 2,000-token principal with 2.5 collateral, twice: small enough that both
+  // loans' collateral stays below the exposure limit and the High concentration
+  // level even while the collateral has no proven liquidity tier. Admission needs its live numeraire value to
   // reach the finer-cadence threshold; where the deployment's own threshold is
   // higher, the fork's admin lowers it to that value (on the FORK only, as
   // the switch above), within the setter's own bounds.
-  const PRINCIPAL = parseUnits('20000', 18);
-  const PLEDGE = parseUnits('25', 18);
+  const PRINCIPAL = parseUnits('2000', 18);
+  const PLEDGE = parseUnits('2.5', 18);
   const [pPrice, pFeedDec] = await read(ABIS.oracle, 'getAssetPrice', [lending]);
   const principalValue = (PRINCIPAL * pPrice) / 10n ** BigInt(pFeedDec);
   if (principalValue < threshold) {
@@ -180,12 +174,12 @@ async function runPeriodic(initial) {
   const toTreasury = afterAuto['lending.treasury'] - beforeAuto['lending.treasury'];
   const toLender = afterAuto['lending.lenderEOA'] - beforeAuto['lending.lenderEOA'] + (afterAuto['lending.lenderVault'] - beforeAuto['lending.lenderVault']);
   const toBorrower = afterAuto['lending.borrowerVault'] - beforeAuto['lending.borrowerVault'];
-  const [handlingFeeBps] = await read(ABIS.config, 'getLiquidationConfig');
-  const settlerBps = await dynamicIncentiveBps(MOCKS.liquidToken, lending, sold, proceeds);
+  const handlingFeeBps = BigInt(autoLoan.liquidationHandlingFeeBps);
+  const settlerBps = await dynamicIncentiveBps(autoLoan, MOCKS.liquidToken, lending, sold, proceeds);
   // The shortfall is the whole debt and all of it is interest, so the
   // treasury's stamped share of interest applies to it as to any interest paid.
   const w = forcedCloseWaterfall({
-    proceeds, incentiveBps: settlerBps, handlingBps: handlingFeeBps, treasuryFeeBps: autoPos.treasuryFeeBpsAtInit,
+    proceeds, incentiveBps: settlerBps, handlingBps: handlingFeeBps, treasuryFeeBps: autoPos.treasuryFeeBps,
     principal: 0n, interest: shortfallDue, fee: 0n,
   });
   // The collateral leg too: exactly `sold` goes from the borrower's vault to
@@ -271,7 +265,7 @@ async function runPeriodic(initial) {
     // settled by a sale (that sale paid a handling charge, not the interest
     // fee), so it is recorded rather than asserted.
     observe('A9.16b', 'the treasury\'s share at the close of an auto-settled loan, against the stamped fee on the interest charged at the close',
-      `treasury=${f18(toTreasuryOnClose)} stampedFeeOnRemainingInterest=${f18((interestDue * BigInt(settled.treasuryFeeBpsAtInit)) / 10_000n)} (${settled.treasuryFeeBpsAtInit}bps of ${f18(interestDue)})`);
+      `treasury=${f18(toTreasuryOnClose)} stampedFeeOnRemainingInterest=${f18((interestDue * BigInt(settled.treasuryFeeBps)) / 10_000n)} (${settled.treasuryFeeBps}bps of ${f18(interestDue)})`);
     await expectPosition('A9.16c', 'the close changes the position to Repaid, on the loan and both position NFTs; the settled-interest record and the rest stand as they were',
       loanId, closePos, { status: STATUS.Repaid, ...bothNfts(NFT_STATUS.LoanRepaid) });
   }
@@ -305,7 +299,7 @@ async function runPeriodic(initial) {
   const accrualStart = BigInt(secondLoan.interestAccrualStart || secondLoan.startTime);
   // #3169 — interest accrued to the second.
   const payInterest = perSecondInterest(secondLoan.principal, secondLoan.interestRateBps, payAt - accrualStart);
-  const payCut = (payInterest * BigInt(secondLoan.treasuryFeeBpsAtInit)) / 10_000n;
+  const payCut = (payInterest * BigInt(secondLoan.treasuryFeeBps)) / 10_000n;
   expectLedger('A9.13', 'the voluntary period payment costs exactly the interest accrued to now plus the minimum principal reduction, to the lender\'s vault, the treasury fee on the interest only',
     beforePay, afterPayBal, {
       'lending.borrowerEOA': -(payInterest + part),

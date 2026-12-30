@@ -116,14 +116,16 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             expected: 0,
             reason: OutflowReason.LIQUIDATION,
             inKind: false,
-            failed: address(0)
+            failed: address(0),
+            raised: 0,
+            assured: 0
         });
         (uint256 hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         uint256 hfStart = hfPrev;
         for (uint256 k; k < p.legs.length && out.proceeds < p.need; ++k) {
             LibBasketSale.LegPlan memory lp = p.legs[k];
             if (lp.pledged == 0) continue;
-            out.proceeds += LibBasketLegSale.sellPlanned(j, loan, lp, p.need - out.proceeds, q.quotes[k], q.calls[k]);
+            out.proceeds += LibBasketLegSale.sellPlanned(j, loan, lp, p.need, q.quotes[k], q.calls[k]);
             // The per-leg check, at the largest reward the plan reserved, so
             // the health read is the least the sale could leave.
             uint256 hf = LibBasketSale.periodicHealthAfter(
@@ -195,14 +197,16 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
             expected: 0,
             reason: OutflowReason.HOLDER_SALE,
             inKind: false,
-            failed: address(0)
+            failed: address(0),
+            raised: 0,
+            assured: 0
         });
         uint256 hfPrev;
         if (!closes) (hfPrev,,) = IBasketHealth(address(this)).basketHealthFactor(loanId);
         for (uint256 k; k < p.legs.length && proceeds < need; ++k) {
             LibBasketSale.LegPlan memory lp = p.legs[k];
             if (lp.pledged == 0) continue;
-            proceeds += LibBasketLegSale.sellPlanned(j, loan, lp, need - proceeds, q.quotes[k], q.calls[k]);
+            proceeds += LibBasketLegSale.sellPlanned(j, loan, lp, need, q.quotes[k], q.calls[k]);
             if (closes) continue;
             uint256 hf = LibBasketSale.holderHealthAfter(loan, LibBasketSale.storedAmounts(loan), proceeds);
             if (hf < hfPrev) revert BasketLegLowersHealth(loanId, lp.asset, hfPrev, hf);
@@ -223,11 +227,9 @@ contract BasketOpenSaleFacet is IVaipakamErrors, IBasketSaleEvents {
         BasketSaleFacet.BasketSaleOutcome memory out
     ) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256 rewardBps = LibVaipakam.isRecipientBarred(j.keeper)
-            ? 0
-            : LibBasketSale.rewardBps(p.bonusCapBps, out.proceeds, j.expected);
+        uint256 rewardBps = LibBasketLegSale.callerRewardBps(j, p.bonusCapBps, out.proceeds);
         LibForcedSaleSplit.Split memory sp = LibForcedSaleSplit.split(
-            p.debt, out.proceeds, rewardBps, LibVaipakam.effectiveLiquidationHandlingFeeBps(loan)
+            p.debt, out.proceeds, rewardBps, loan.liquidationHandlingFeeBps
         );
         out.keeperBonus = sp.bonus;
         out.handlingFee = sp.fee;

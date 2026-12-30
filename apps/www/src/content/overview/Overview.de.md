@@ -129,7 +129,7 @@ verfolgt für jeden Kredit den **Health Factor** (eine einzelne Zahl,
 die den Sicherheitenwert mit der Schuld vergleicht). Sinkt er unter
 1,0, kann jeder — ja, jeder, einschließlich eines vorbeikommenden
 Bots — **Liquidieren** auslösen. Das Protokoll routet die Sicherheit
-durch bis zu vier DEX-Aggregatoren (0x, 1inch, Uniswap, Balancer),
+durch bis zu drei DEX-Aggregatoren (0x, 1inch, Uniswap),
 nimmt die beste Ausführung, zahlt Ihnen, was Ihnen zusteht, gibt
 dem Liquidator einen kleinen Bonus, und gibt jeden Rest an den
 Kreditnehmer zurück.
@@ -230,7 +230,8 @@ Zwei Gebühren, beide klein:
   pro Tag der Laufzeit des Kredits berechnet wird, vom Kreditnehmer bei der
   Erstellung gezahlt: `{liveValue:loanInitiationFeeBps}` % über die ersten
   `{liveValue:lifFirstPeriodDays}` Tage, tageweise, danach `{liveValue:lifYearlyBps}` % pro Jahr,
-  tageweise, für jeden weiteren Tag. Beim 30-Tage-Kredit über
+  tageweise, für jeden weiteren Tag, und nie mehr als
+  `{liveValue:lifYearlyLimitBps}` % für jedes Jahr der Laufzeit, tageweise. Beim 30-Tage-Kredit über
   1.000 USDC oben sind das `{liveValue:exampleInitiationFee}` USDC.
 
 Beide Gebühren können um **bis zu `{liveValue:tier4DiscountBps}` %

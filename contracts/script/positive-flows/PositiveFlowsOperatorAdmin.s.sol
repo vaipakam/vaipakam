@@ -10,13 +10,14 @@ import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {RepayFacet} from "../../src/facets/RepayFacet.sol";
-import {ConfigFacet} from "../../src/facets/ConfigFacet.sol";
 import {FeeLevelsFacet} from "../../src/facets/FeeLevelsFacet.sol";
 import {ClaimFacet} from "../../src/facets/ClaimFacet.sol";
 import {AdminFacet} from "../../src/facets/AdminFacet.sol";
 import {TreasuryFacet} from "../../src/facets/TreasuryFacet.sol";
 import {VPFITokenFacet} from "../../src/facets/VPFITokenFacet.sol";
 import {IVaipakamErrors} from "../../src/interfaces/IVaipakamErrors.sol";
+import {LibFeeLevels} from "../../src/libraries/LibFeeLevels.sol";
+import {LibInitiationFee} from "../../src/libraries/LibInitiationFee.sol";
 import {LibPausable} from "../../src/libraries/LibPausable.sol";
 import {OfferPostCommit} from "../lib/OfferPostCommit.sol";
 
@@ -47,6 +48,10 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     string private constant OFFER = "offer";
     /// @dev PF-324's second offer, filled at the new fee.
     string private constant OFFER_AT_NEW_FEE = "offerAtNewFee";
+    /// @dev PF-324: the settings found and set, and what the first loan paid.
+    string private constant FEE_FOUND = "feeFound";
+    string private constant FEE_CUT = "feeCut";
+    string private constant FEE_PAID = "feePaid";
 
     /// @dev Settings to put back. Each is recorded before the step changes
     ///      it, with the value that identifies it.
@@ -56,8 +61,10 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
     string private constant ASSET_PAUSE = "assetPause";
     /// @dev The global pause (value unused): put back means not paused.
     string private constant GLOBAL_PAUSE = "globalPause";
-    /// @dev The initiation fee in bps before PF-324 changed it.
-    string private constant INITIATION_FEE = "initiationFeeBps";
+    /// @dev The opening fee's four settings before PF-324 changed the yearly
+    ///      limit, in one word (`LibFeeLevels.pack4`): put back means all four
+    ///      in force again, or announced (a rise waits).
+    string private constant INITIATION_FEE = "initiationFeeSettings";
 
     function moduleName() public pure override returns (string memory) {
         return "PositiveFlowsOperatorAdmin";
@@ -97,7 +104,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
             return _treasuryAccrual(_kept(OFFER));
         }
         if (index == 4) {
-            if (step == 0) return _keep(OFFER, _postRoundTripOffer());
+            if (step == 0) return _postAtFoundFee();
             if (step == 1) return _changeFeeKnob(_kept(OFFER));
             return _nextLoanPaysNewFee(_kept(OFFER_AT_NEW_FEE));
         }
@@ -111,8 +118,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         if (_eq(name, ASSET_PAUSE)) return AdminFacet(diamond).isAssetPaused(address(uint160(value)));
         if (_eq(name, GLOBAL_PAUSE)) return AdminFacet(diamond).paused();
         if (_eq(name, INITIATION_FEE)) {
-            (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
-            return lifBps != value;
+            return !_openingFeeIsOrWillBe(value);
         }
         return super._stillToRestore(name, value);
     }
@@ -128,9 +134,13 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
             return;
         }
         if (_eq(name, ASSET_PAUSE)) {
-            Signers.start(adminSigner);
-            AdminFacet(diamond).unpauseAsset(address(uint160(value)));
-            vm.stopBroadcast();
+            // #3978: a lift of an asset no longer paused is refused, so
+            // the unwind lifts only a pause still in force.
+            if (AdminFacet(diamond).isAssetPaused(address(uint160(value)))) {
+                Signers.start(adminSigner);
+                AdminFacet(diamond).unpauseAsset(address(uint160(value)), keccak256("PF-323 positive flow: lift"));
+                vm.stopBroadcast();
+            }
             return;
         }
         if (_eq(name, GLOBAL_PAUSE)) {
@@ -140,7 +150,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
             return;
         }
         if (_eq(name, INITIATION_FEE)) {
-            _setFirstPeriodBps(value);
+            _restoreOpeningFee(value);
             return;
         }
         super._restore(name, value);
@@ -233,7 +243,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
         // unpause it.
         _toRestore(ASSET_PAUSE, uint256(uint160(address(usdc))));
         Signers.start(adminSigner);
-        AdminFacet(diamond).pauseAsset(address(usdc));
+        AdminFacet(diamond).pauseAsset(address(usdc), LibVaipakam.AssetPauseGround.HostileTokenCode, bytes32(0));
         vm.stopBroadcast();
         require(
             AdminFacet(diamond).isAssetPaused(address(usdc)),
@@ -253,7 +263,7 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
 
         // Step 3: admin unpauses; create succeeds.
         Signers.start(adminSigner);
-        AdminFacet(diamond).unpauseAsset(address(usdc));
+        AdminFacet(diamond).unpauseAsset(address(usdc), keccak256("PF-323 positive flow: lift"));
         vm.stopBroadcast();
         require(
             !AdminFacet(diamond).isAssetPaused(address(usdc)),
@@ -445,111 +455,186 @@ contract PositiveFlowsOperatorAdmin is PositiveFlowsStaged {
 
     // ─── PF-324: Admin config knob inside its bounds ───────────────────────
 
-    /// @dev The knob is the opening fee's first-period rate
-    ///      (`FeeLevelsFacet.setLoanInitiationFee`, #4226), chosen because its
-    ///      effect on the next loan can be measured exactly: the round-trip
-    ///      loan's term is the default first period ({DURATION_DAYS} = 30
-    ///      days), so it pays the first-period rate whole. The other two
-    ///      settings are passed back unchanged.
-    ///      The scenario shows the three things PF-324 asks of a knob:
-    ///        1. A value above the cap is refused (`InvalidFeeBps`).
-    ///        2. A value inside the cap lands and the getter reports it.
-    ///        3. The next loan pays the new fee, and the old value comes
-    ///           back the same way.
+    /// @dev The knob is the opening fee's yearly limit
+    ///      (`FeeLevelsFacet.setLoanInitiationFee`, #4536), chosen because its
+    ///      effect on the next loan can be measured exactly: the cut is chosen
+    ///      so that the limit, not the first-period rate, decides the fee of
+    ///      the round-trip loan ({DURATION_DAYS} = 30 days). Where no cut does,
+    ///      or an announced change of the fee is waiting, the scenario is
+    ///      skipped before it changes anything ({_postAtFoundFee}). The other
+    ///      three settings are passed back unchanged.
+    ///      The scenario shows what PF-324 asks of a knob:
+    ///        1. A value above the cap is refused (`FeeOutOfRange`).
+    ///        2. A cut inside the cap applies at once and the getter reports it.
+    ///        3. The next loan pays the new, lower fee, and the old value comes back
+    ///           the way a rise does: at once before the network ever opened,
+    ///           announced with its date after that.
     ///      The range master flags are not used here: they gated nothing
     ///      and were retired in #2812 (ranged offers are always on), so
     ///      they could not show a knob affecting a flow.
-    /// @dev The first-period rate's bound (`FeeLevelsFacet`'s private
-    ///      `MAX_FIRST_PERIOD_BPS`, 0.5%), read from `getLoanInitiationFee`.
-    function _feeCapBps() internal view returns (uint256 cap) {
-        (,,, cap,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
+    /// @dev The opening fee's whole view: in force, waiting, and from when.
+    function _openingFeeView() internal view returns (FeeLevelsFacet.FeeLevelView memory) {
+        return FeeLevelsFacet(diamond).getFeeLevels()[uint256(LibFeeLevels.Fee.OpeningFee)];
     }
 
-    /// @dev Set the first-period rate, keeping the first period and the
-    ///      yearly rate in force.
-    function _setFirstPeriodBps(uint256 bps) internal {
-        (, uint256 n, uint256 y,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
+    /// @dev Set all four settings of the opening fee.
+    function _setOpeningFee(uint256[] memory f) internal {
         Signers.start(adminSigner);
-        FeeLevelsFacet(diamond).setLoanInitiationFee(uint16(bps), uint16(n), uint16(y));
+        FeeLevelsFacet(diamond).setLoanInitiationFee(uint16(f[0]), uint16(f[1]), uint16(f[2]), uint16(f[3]));
         vm.stopBroadcast();
+    }
+
+    function _packed(uint256[] memory f) private pure returns (uint256) {
+        return LibFeeLevels.pack4(f[0], f[1], f[2], f[3]);
+    }
+
+    /// @dev Whether the opening fee is the recorded `fee` in every setting,
+    ///      or an announced change to exactly it is waiting for its date.
+    function _openingFeeIsOrWillBe(uint256 fee) internal view returns (bool) {
+        FeeLevelsFacet.FeeLevelView memory v = _openingFeeView();
+        return v.effectiveAt == 0 ? _packed(v.inForce) == fee : _packed(v.waiting) == fee;
+    }
+
+    /// @dev Puts back the opening fee PF-324 found. A setting replaces any
+    ///      announced one, so this writes only over the scenario's own cut:
+    ///      the other three settings unchanged and nothing announced. Where
+    ///      somebody else changed the fee meanwhile, that change stays and is
+    ///      reported, and `finish()` keeps refusing until it is looked at.
+    function _restoreOpeningFee(uint256 fee) internal {
+        FeeLevelsFacet.FeeLevelView memory v = _openingFeeView();
+        uint256[] memory found = LibFeeLevels.parts(LibFeeLevels.Fee.OpeningFee, fee);
+        if (
+            v.effectiveAt != 0 || v.inForce[0] != found[0] || v.inForce[1] != found[1] || v.inForce[2] != found[2]
+                || v.inForce[3] > found[3]
+        ) {
+            return console.log("NOT put back: the opening fee was changed by something else since this run's cut");
+        }
+        _setOpeningFee(found);
+        v = _openingFeeView();
+        if (v.effectiveAt == 0) return console.log("The opening fee is back, in force now");
+        console.log("The opening fee's return is announced; until then the lower fee applies. In force from (unix):",
+            v.effectiveAt);
+    }
+
+    /// @dev What a loan of the round trip pays under settings `f`, by the
+    ///      fee's one rule. Whole: on a direct accept the accepting borrower
+    ///      is the matcher, and a party to the loan is paid no matcher's
+    ///      share. The round-trip borrower holds no VPFI, so no discount
+    ///      applies.
+    function _roundTripFee(uint256[] memory f) internal pure returns (uint256) {
+        return LibInitiationFee.feeWith(LOAN_AMOUNT, DURATION_DAYS, f[0], f[1], f[2], f[3]);
+    }
+
+    /// @dev The yearly limit the scenario cuts to: 10 bps less than now where
+    ///      the limit decides the round trip's fee, else 10 bps under the limit
+    ///      at which it starts to. 0 when no value inside the setter's range
+    ///      lowers that fee.
+    function _limitThatLowersTheFee(FeeLevelsFacet.FeeLevelView memory v) internal pure returns (uint256 limit) {
+        uint256[] memory f = v.inForce;
+        // The term's rate without the limit, as a yearly rate in bps, rounded down.
+        (uint256 num, uint256 den) =
+            LibInitiationFee.rateFraction(DURATION_DAYS, f[0], f[1], f[2], type(uint64).max);
+        uint256 binds = (num * LibVaipakam.LIF_YEAR_DAYS) / (den * DURATION_DAYS);
+        limit = binds < f[3] ? binds : f[3];
+        if (limit < v.min[3] + 10) return 0;
+        limit -= 10;
+        if (_roundTripFee(_withLimit(f, limit)) >= _roundTripFee(f)) return 0;
+    }
+
+    /// @dev `f` with the yearly limit `limit`, as a new list.
+    function _withLimit(uint256[] memory f, uint256 limit) private pure returns (uint256[] memory g) {
+        g = new uint256[](4);
+        (g[0], g[1], g[2], g[3]) = (f[0], f[1], f[2], limit);
+    }
+
+    /// @dev Step 0: decides, before anything is changed, whether the scenario
+    ///      can run here, and posts the offer the first loan fills.
+    ///        - An announced change of the fee would be dropped by any other
+    ///          setting of it, date and all, so while one waits (an earlier
+    ///          run's own return included) the scenario is skipped.
+    ///        - Where no cut in range lowers this loan's fee, there is no
+    ///          effect to show, so it is skipped too.
+    function _postAtFoundFee() internal {
+        FeeLevelsFacet.FeeLevelView memory v = _openingFeeView();
+        if (v.effectiveAt != 0) {
+            return _skip(string.concat(
+                "an announced change of the opening fee waits until ", vm.toString(uint256(v.effectiveAt)),
+                "; another setting would drop it"
+            ));
+        }
+        if (_limitThatLowersTheFee(v) == 0) {
+            return _skip("no yearly limit in range lowers this loan's opening fee at the settings in force");
+        }
+        _keep(FEE_FOUND, _packed(v.inForce));
+        _keep(OFFER, _postRoundTripOffer());
     }
 
     /// @dev Steps 1 and 2: the loan at the configured fee, the refusal above
     ///      the cap, and the new fee landing. Posts the offer the third step
     ///      fills at the new fee.
     function _changeFeeKnob(uint256 offerId) internal {
-        (uint256 originalLifBps, uint256 n, uint256 y,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
-        console.log("Loan initiation fee bps pre:", originalLifBps);
+        FeeLevelsFacet.FeeLevelView memory v = _openingFeeView();
         require(
-            _fillRoundTrip(offerId) == _roundTripFee(originalLifBps),
-            "PF-324: the first loan should pay the configured initiation fee"
+            v.effectiveAt == 0 && _packed(v.inForce) == _kept(FEE_FOUND),
+            "PF-324: the opening fee was changed or announced since the scenario began; nothing was set"
         );
+        uint256[] memory f = v.inForce;
+        console.log("Opening fee's yearly limit bps pre:", f[3]);
+        uint256 paid = _fillRoundTrip(offerId);
+        _requireQuoted(paid);
+        require(paid == _roundTripFee(f), "PF-324: the first loan should pay the configured initiation fee");
 
         // Step 1: above the bound is refused, with the values named.
-        uint256 cap = _feeCapBps();
+        uint256 cap = v.max[3];
         _requireRefused(
             admin,
             abi.encodeWithSelector(
-                FeeLevelsFacet.setLoanInitiationFee.selector, uint16(cap + 1), uint16(n), uint16(y)
+                FeeLevelsFacet.setLoanInitiationFee.selector, uint16(f[0]), uint16(f[1]), uint16(f[2]), uint16(cap + 1)
             ),
-            abi.encodeWithSelector(FeeLevelsFacet.InvalidLoanInitiationFee.selector, cap + 1, n, y),
-            "PF-324: a first-period rate above its bound should be refused with InvalidLoanInitiationFee"
+            abi.encodeWithSelector(
+                FeeLevelsFacet.FeeOutOfRange.selector, LibFeeLevels.Fee.OpeningFee, 3, cap + 1, v.min[3], cap
+            ),
+            "PF-324: a yearly limit above its bound should be refused with FeeOutOfRange"
         );
-        console.log("Initiation fee above the bound refused with InvalidLoanInitiationFee");
+        console.log("Yearly limit above the bound refused with FeeOutOfRange");
 
-        // Step 2: a different value inside the cap lands and is visible.
-        // Step down instead of up when the current fee is near the cap. The
-        // original is recorded first, so an abandoned run puts it back.
-        uint256 newLifBps = originalLifBps + 10 <= cap ? originalLifBps + 10 : originalLifBps - 10;
-        _toRestore(INITIATION_FEE, originalLifBps);
-        _setFirstPeriodBps(newLifBps);
-        (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
-        require(lifBps == newLifBps, "PF-324: the getter should report the new initiation fee");
-        require(
-            ConfigFacet(diamond).getLoanInitiationFeeBps() == newLifBps,
-            "PF-324: the single-field getter should agree"
-        );
+        // Step 2: a lower value applies at once, on an open network too. All
+        // four settings are recorded first, so an abandoned run puts them back.
+        uint256[] memory cut = _withLimit(f, _limitThatLowersTheFee(v));
+        _toRestore(INITIATION_FEE, _packed(f));
+        _setOpeningFee(cut);
+        v = _openingFeeView();
+        require(v.effectiveAt == 0 && _packed(v.inForce) == _packed(cut),
+            "PF-324: the getter should report the new yearly limit, in force");
+        _keep(FEE_PAID, paid);
+        _keep(FEE_CUT, _packed(cut));
         _keep(OFFER_AT_NEW_FEE, _postRoundTripOffer());
     }
 
-    /// @dev Step 3: the next loan pays the new fee, and the original comes
-    ///      back. The original is the value recorded to put back.
+    /// @dev Step 3: the next loan pays the new, lower fee, and the settings
+    ///      found come back. That is a rise: on a network that has opened it is
+    ///      announced and applies from its date without another step. Where
+    ///      the settings were on their defaults, they are stored as explicit
+    ///      values equal to those defaults from then on.
     function _nextLoanPaysNewFee(uint256 offerId) internal {
-        (, uint256 lifBps) = ConfigFacet(diamond).getFeesConfig();
-        require(
-            _fillRoundTrip(offerId) == _roundTripFee(lifBps),
-            "PF-324: the next loan should pay the new initiation fee"
-        );
-        console.log("The next loan paid the new initiation fee at bps:", lifBps);
+        uint256[] memory cut = LibFeeLevels.parts(LibFeeLevels.Fee.OpeningFee, _kept(FEE_CUT));
+        require(_packed(_openingFeeView().inForce) == _kept(FEE_CUT),
+            "PF-324: the opening fee was changed by something else since the cut");
+        uint256 paid = _fillRoundTrip(offerId);
+        _requireQuoted(paid);
+        require(paid == _roundTripFee(cut), "PF-324: the next loan should pay the new initiation fee");
+        require(paid < _kept(FEE_PAID), "PF-324: the cut should lower what the next loan pays");
+        console.log("The next loan paid less, at the new yearly limit bps:", cut[3]);
+        console.log("  fee before / after:", _kept(FEE_PAID), paid);
 
-        // Restores the effective value read before the change. Where the
-        // settings were on their defaults, they are now stored as explicit
-        // values equal to those defaults (#4226: once set, the stored values
-        // are the settings).
-        uint256 originalLifBps = _restoreValueOf(INITIATION_FEE);
-        _setFirstPeriodBps(originalLifBps);
-        (, lifBps) = ConfigFacet(diamond).getFeesConfig();
-        require(lifBps == originalLifBps, "PF-324: the original initiation fee should be restored");
+        uint256 found = _restoreValueOf(INITIATION_FEE);
+        _restoreOpeningFee(found);
+        require(_openingFeeIsOrWillBe(found), "PF-324: the settings found should be back, or announced");
     }
 
-    /// @dev What `_fillRoundTrip` measures as the fee: the initiation fee on
-    ///      LOAN_AMOUNT for the round trip's term at first-period rate `lifBps`, whole:
-    ///      on a direct accept the accepting borrower is the matcher, and a
-    ///      party to the loan is paid no matcher's share. The fee is read from the
-    ///      Diamond's own quote (#4226, the rate by day), which must be the
-    ///      first-period rate scaled by the term for a term inside the first
-    ///      period. The round-trip borrower holds no VPFI, so no discount
-    ///      applies.
-    function _roundTripFee(uint256 lifBps) internal view returns (uint256) {
-        (uint256 gross, uint256 rateBpsDown,) =
-            FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
-        (, uint256 firstPeriodDays,,,,,) = FeeLevelsFacet(diamond).getLoanInitiationFee();
-        if (DURATION_DAYS <= firstPeriodDays) {
-            require(
-                rateBpsDown == (lifBps * DURATION_DAYS) / firstPeriodDays,
-                "PF-324: the round trip's term should pay the first-period rate by day"
-            );
-        }
-        return gross;
+    /// @dev The Diamond's own quote for the round trip is what it charged.
+    function _requireQuoted(uint256 paid) private view {
+        (uint256 gross,,) = FeeLevelsFacet(diamond).quoteLoanInitiationFee(LOAN_AMOUNT, DURATION_DAYS);
+        require(gross == paid, "PF-324: the loan should pay what the Diamond quotes");
     }
 }

@@ -264,7 +264,7 @@ prefix cover the realistic consumer needs.
 |---|---|---|
 | `state-change/loan-mutation` | Any storage mutation on `s.loans[loanId]` | `OfferAccepted`, `LoanInitiated`, `LoanInitiatedDetails`, `LoanRepaid`, `PartialRepaid`, `LoanFallbackPending`, `LoanDefaulted`, `LoanLiquidated`, `LoanSettled`, `LoanSold`, `LoanObligationTransferred`, `CollateralAdded` |
 | `state-change/offer-mutation` | Storage mutation on `s.offers[offerId]` | `OfferCreated`, `OfferCreatedDetails`, `OfferCancelled`, `OfferCanceledDetails`, `OfferMatched`, `OfferClosed` |
-| `state-change/vault-mutation` | Storage mutation on user-vault state (VPFI balance, vault proxy lifecycle) | `VPFIPurchasedWithETH`, `VPFIDepositedToVault`, `VPFIWithdrawnFromVault`, `VaultDeployed`, `VaultUpgraded` |
+| `state-change/vault-mutation` | Storage mutation on user-vault state (VPFI balance, vault proxy lifecycle) | `VPFIPurchasedWithETH`, `VPFIDepositedToVault`, `VaultDeployed`, `VaultUpgraded` |
 | `state-change/nft-mutation` | Position-NFT lifecycle (mint / Transfer / status / burn) | `Transfer` (ERC-721), `NFTStatusUpdate`, `NFTMinted`, `NFTBurned` |
 | `state-change/treasury-mutation` | Treasury balance mutations | `TreasuryFeeAccrued`, `TreasuryClaimed` |
 | `state-change/claim-mutation` | Lender / borrower claim flag flips | `LenderFundsClaimed`, `BorrowerFundsClaimed` |
@@ -785,7 +785,7 @@ forwarded to treasury / VPFI buy receiver.
 **Decision:** **Extend** with newVaultBalance. ~6.8 k gas.
 User-facing hot path.
 
-### 3.19 `VPFIDepositedToVault(address indexed user, uint256 amount)` + `VPFIWithdrawnFromVault(address indexed user, uint256 amount)`
+### 3.19 `VPFIDepositedToVault(address indexed user, uint256 amount)`
 
 **Storage mutations:** vault balance changes.
 

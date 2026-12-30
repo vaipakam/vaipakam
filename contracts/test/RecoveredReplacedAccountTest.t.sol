@@ -1,11 +1,20 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {PartialWithdrawalFacet} from "../src/facets/PartialWithdrawalFacet.sol";
+import {LibHolderStepGuard} from "../src/libraries/LibHolderStepGuard.sol";
+import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
+import {VaultCommitments} from "../src/vault/VaultCommitments.sol";
+import {VaultReplacement} from "../src/vault/VaultReplacement.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibTestProtection as P} from "./helpers/LibTestProtection.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {PositionNFT} from "../src/PositionNFT.sol";
 import {VaipakamVaultImplementation} from "../src/VaipakamVaultImplementation.sol";
+import {VaultProtection} from "../src/vault/VaultProtection.sol";
+import {VaultOwnLimits} from "../src/vault/VaultOwnLimits.sol";
+import {LibProtectedAccount} from "../src/libraries/LibProtectedAccount.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {VaultRecovery} from "../src/vault/VaultRecovery.sol";
 import {VaultProtectionBase} from "../src/vault/VaultProtectionBase.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
@@ -17,10 +26,15 @@ import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {AddCollateralFacet} from "../src/facets/AddCollateralFacet.sol";
 import {RecoveryClawbackFacet} from "../src/facets/RecoveryClawbackFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
+import {RiskAccessFacet} from "../src/facets/RiskAccessFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {StandingInstructionFacet} from "../src/facets/StandingInstructionFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
+import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
+import {OwnRecordProbeFacet} from "./mocks/OwnRecordProbeFacet.sol";
+import {ArtifactDeploy} from "../script/lib/ArtifactDeploy.sol";
+import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -141,14 +155,15 @@ contract RecoveredReplacedAccountTest is SetupTest {
     function _replace(address account) internal {
         P.propose(address(diamond), account, account, nominee);
         vm.warp(block.timestamp + DELAY);
-        P.finalizeReplacement(address(diamond), account);
+        P.completeReplacement(address(diamond), account);
     }
 
     function _clawback(address account, address key) internal {
         VaipakamVaultImplementation v = P.vaultOf(address(diamond), account);
+        address named = P.namedRecovery(v);
         vm.prank(key);
         v.protect(
-            abi.encodeCall(VaultRecovery.clawback, (_assets(), P.direct(key)))
+            abi.encodeCall(VaultRecovery.clawback, (named, _assets(), P.direct(key)))
         );
     }
 
@@ -161,7 +176,7 @@ contract RecoveredReplacedAccountTest is SetupTest {
         VaipakamVaultImplementation v = P.vaultOf(address(diamond), account);
         vm.prank(nominee);
         vm.expectRevert(VaultProtectionBase.RecoveredAccount.selector);
-        v.protect(abi.encodeCall(VaultRecovery.requestPositionMove, (P.direct(nominee))));
+        v.protect(abi.encodeCall(VaultReplacement.requestPositionMove, (P.direct(nominee))));
 
         uint256[] memory ids = new uint256[](1);
         ids[0] = tokenId;
@@ -243,6 +258,53 @@ contract RecoveredReplacedAccountTest is SetupTest {
         _lenderCase(false);
     }
 
+    /// @dev The lender holds 100 as Ready, a payment then took 40 of it, and
+    ///      the loan is repaid and collected while its Ready counts as zero:
+    ///      the arrival is never refused, and it all becomes the lender's own.
+    function _settleWithReady(bool moved) internal {
+        uint256 loanId = _openLoan();
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
+        address probe = ArtifactDeploy.deploy(type(OwnRecordProbeFacet).name);
+        cuts[0] = IDiamondCut.FacetCut({
+            facetAddress: probe,
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: OwnRecordProbeFacet(probe).selectors()
+        });
+        IDiamondCut(address(diamond)).diamondCut(cuts, address(0), "");
+        OwnRecordProbeFacet books = OwnRecordProbeFacet(address(diamond));
+
+        P.enable(address(diamond), lender, DELAY);
+        vm.startPrank(lender);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        ReadyBalanceFacet(address(diamond)).depositToReady(mockERC20, 100 ether);
+        vm.stopPrank();
+        uint256 own = books.probeOwn(lender, mockERC20);
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(lender, mockERC20), 100 ether);
+        books.probeFee(lender, mockERC20, own - 60 ether);
+
+        if (moved) _replace(lender);
+        else P.lock(address(diamond), lender, lender);
+
+        vm.warp(block.timestamp + 10 days);
+        vm.startPrank(borrower);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        vm.prank(moved ? nominee : lender);
+        ClaimFacet(address(diamond)).claimAsLender(loanId);
+
+        assertGt(books.probeOwn(lender, mockERC20), PRINCIPAL + 60 ether, "the repayment is the lender's own");
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(lender, mockERC20), 0, "and none of it is Ready");
+    }
+
+    function test_aLockedLenderIsRepaid_whateverItsReadyRecordSays() public {
+        _settleWithReady(false);
+    }
+
+    function test_aMovedLenderIsRepaid_whateverItsReadyRecordSays() public {
+        _settleWithReady(true);
+    }
+
     // ─── Borrower side ──────────────────────────────────────────────────
 
     function _borrowerCase(bool replaceFirst) internal {
@@ -299,6 +361,106 @@ contract RecoveredReplacedAccountTest is SetupTest {
         _borrowerCase(false);
     }
 
+    // ─── A replaced account opens nothing ───────────────────────────────
+
+    /// @dev Outside entries, so a refusal inside a helper's own calls is read
+    ///      as one refusal of the whole step.
+    function xOffer(address creator) external returns (uint256) {
+        return _offer(creator);
+    }
+
+    function xFill(address by, uint256 pk, uint256 offerId) external returns (uint256) {
+        return _signAndAcceptOffer(by, pk, offerId);
+    }
+
+    function _expectAccountRetired(bytes memory data, string memory what) internal {
+        _expectRefused(data, abi.encodeWithSelector(LibProtectedAccount.AccountRetired.selector, lender), what);
+    }
+
+    function _expectRefused(bytes memory data, bytes memory why, string memory what) internal {
+        (bool ok, bytes memory ret) = address(this).call(data);
+        assertFalse(ok, what);
+        assertEq(ret, why, what);
+    }
+
+    /// After its owner wallet is replaced the account opens no offer, its open
+    /// offer is filled by nobody, it takes no deposit and no destination, and
+    /// the new wallet cancels the offer: what it held is free in the vault.
+    function test_aReplacedAccountOpensNothing_andItsOfferIsNeverFilled() public {
+        uint256 loanId = _openLoan();
+        uint256 spare = _offer(lender);
+        _protect(lender);
+        _replace(lender);
+
+        // Its vault takes the commitment from the present owner wallet alone.
+        _expectRefused(
+            abi.encodeCall(this.xOffer, (lender)),
+            abi.encodeWithSelector(VaultCommitments.CommitmentNotOwner.selector, lender),
+            "a new offer by the replaced wallet"
+        );
+        _expectAccountRetired(abi.encodeCall(this.xFill, (borrower, borrowerPk, spare)), "a fill of its open offer");
+
+        // No deposit, by the wallet it was.
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.NotAccountManager.selector, lender, lender));
+        VaultDepositoryFacet(address(diamond)).depositToVault(0, mockERC20, 0, 1 ether);
+
+        // No destination, by either wallet.
+        VaipakamVaultImplementation v = P.vaultOf(address(diamond), lender);
+        address[2] memory wallets = [lender, nominee];
+        for (uint256 i; i < 2; ++i) {
+            vm.prank(wallets[i]);
+            vm.expectRevert(VaultProtectionBase.RetiredAccount.selector);
+            v.protect(abi.encodeCall(VaultOwnLimits.addAllowlisted, (anyone, P.direct(wallets[i]))));
+        }
+
+        // Only the new wallet cancels its offer.
+        address[2] memory others = [lender, anyone];
+        for (uint256 i; i < 2; ++i) {
+            vm.prank(others[i]);
+            vm.expectRevert();
+            OfferCancelFacet(address(diamond)).cancelOffer(spare);
+        }
+        uint256 vaultBefore = _bal(mockERC20, address(v));
+        uint256 heldBefore = VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, mockERC20, 0);
+        vm.prank(nominee);
+        OfferCancelFacet(address(diamond)).cancelOffer(spare);
+        assertEq(_bal(mockERC20, address(v)), vaultBefore, "the cancel pays nobody");
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(lender, mockERC20, 0) - heldBefore,
+            PRINCIPAL,
+            "what the offer held is the account's again"
+        );
+        assertEq(uint256(_loan(loanId).status), uint256(LibVaipakam.LoanStatus.Active), "its loan runs on");
+    }
+
+    /// VLT-412: a completed replacement puts the account's asset-access level
+    /// back to the first one, whether the raise had waited or not, and the
+    /// replaced wallet cannot raise it again.
+    function test_aReplacementPutsTheRiskLevelBackToTheFirst() public {
+        _openLoan();
+        RiskAccessFacet risk = RiskAccessFacet(address(diamond));
+        uint8 highest = uint8(LibVaipakam.RiskAccessLevel.IlliquidCustom);
+        vm.prank(lender);
+        risk.setVaultRiskTier(highest);
+        _protect(lender);
+        assertEq(risk.getEffectiveRiskTier(lender), highest, "the raise is in effect");
+        uint64 nonce = risk.getRiskTierMutationNonce(lender);
+
+        P.propose(address(diamond), lender, lender, nominee);
+        vm.warp(block.timestamp + DELAY);
+        vm.expectEmit(true, false, false, true, address(diamond));
+        emit RiskAccessFacet.VaultRiskTierSet(lender, 0, highest, uint64(block.timestamp));
+        P.completeReplacement(address(diamond), lender);
+
+        assertEq(risk.getEffectiveRiskTier(lender), 0, "back to the first level");
+        assertEq(risk.getRiskTierMutationNonce(lender), nonce + 1, "a planned change is void");
+        vm.prank(lender);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.AccountRetired.selector, lender));
+        risk.setVaultRiskTier(highest);
+        assertEq(risk.getEffectiveRiskTier(nominee), 0, "the new wallet's own level is its own");
+    }
+
     // ─── Dead standing instructions ─────────────────────────────────────
 
     /// @dev #3246 part 2 — a recovered account's unused loan reserve is not
@@ -319,6 +481,17 @@ contract RecoveredReplacedAccountTest is SetupTest {
         StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 3 ether);
 
         _clawback(borrower, borrower);
+        // While the loan is open the reserve serves it: no stranger releases it.
+        vm.prank(anyone);
+        vm.expectRevert();
+        StandingInstructionFacet(address(diamond)).withdrawBorrowingReserve(borrower, b, 0, 3 ether);
+        deal(mockERC20, anyone, 2_000 ether);
+        vm.startPrank(anyone);
+        ERC20(mockERC20).approve(address(diamond), type(uint256).max);
+        RepayFacet(address(diamond)).repayLoan(loanId);
+        vm.stopPrank();
+        deal(mockERC20, anyone, 0);
+
         uint256 recBefore = _bal(mockERC20, rec);
         uint256 walletBefore = _bal(mockERC20, borrower);
         vm.prank(anyone);
@@ -343,18 +516,41 @@ contract RecoveredReplacedAccountTest is SetupTest {
 
         vm.prank(anyone);
         vm.expectRevert();
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 5 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 5 ether, lender, 5 ether);
 
         _clawback(lender, lender);
         uint256 recBefore = _bal(mockERC20, rec);
         uint256 walletBefore = _bal(mockERC20, lender);
         vm.prank(anyone);
-        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 5 ether);
+        LendingBalanceFacet(address(diamond)).withdrawLendingBalance(lender, mockERC20, 5 ether, lender, 5 ether);
         assertEq(_bal(mockERC20, anyone), 0, "nothing to the caller");
         assertEq(_bal(mockERC20, lender), walletBefore, "held, not paid to the wallet");
         assertEq(LendingBalanceFacet(address(diamond)).getLendingBalance(lender, mockERC20), 0, "left the balance");
         _sweep(lender);
         assertEq(_bal(mockERC20, rec) - recBefore, 5 ether, "the balance reaches the recovery address");
         assertEq(_bal(mockERC20, lender), walletBefore, "nothing to the account's wallet");
+    }
+
+    /// @dev A replaced account that was recovered: no step on its position is
+    ///      open to its new wallet, neither a sale of collateral to repay nor
+    ///      a release in part.
+    /// @custom:spec VLT-422 extra
+    /// @custom:spec VLT-455 extra
+    function test_aReplacedAndRecoveredAccount_opensNoHolderStep() public {
+        uint256 loanId = _openLoan();
+        _protect(borrower);
+        _replace(borrower);
+        vm.warp(block.timestamp + DELAY);
+        VaultOutflowFacet f = VaultOutflowFacet(address(diamond));
+        (uint8 code,) = f.holderStepBlockerFor(loanId, borrower, nominee);
+        assertEq(code, LibHolderStepGuard.OPEN, "open to the new wallet");
+
+        _clawback(borrower, nominee);
+        (code,) = f.holderStepBlockerFor(loanId, borrower, nominee);
+        assertEq(code, LibHolderStepGuard.LOCKED, "closed by the recovery");
+        assertEq(PartialWithdrawalFacet(address(diamond)).calculateMaxWithdrawable(loanId), 0, "no release in part");
+        vm.prank(nominee);
+        vm.expectRevert(abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, borrower));
+        PartialWithdrawalFacet(address(diamond)).partialWithdrawCollateral(loanId, 1 ether);
     }
 }

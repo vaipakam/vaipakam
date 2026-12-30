@@ -66,7 +66,7 @@ describe('borrow now, the opening stamp on collateral with no market price (Code
 });
 
 describe('borrow now, each loan all in (#4444)', () => {
-  const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n };
+  const LIF = { firstPeriodBps: 20n, firstPeriodDays: 30n, yearlyBps: 50n, yearlyLimitBps: 300n };
   const plan = {
     fills: [
       { source: { kind: 0, offerId: 1n }, amount: 600_000_000n, rateBps: 400n, collateral: 1n },

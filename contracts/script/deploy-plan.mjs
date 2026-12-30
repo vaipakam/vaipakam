@@ -118,7 +118,8 @@ const CHAIN_ROLE_SWITCHES = new Set(['setIsCanonicalRewardChain', 'setCanonicalV
 
 /**
  * The Diamond's on/off switches an admin sets: every facet function that
- * takes one bool and checks ADMIN_ROLE, in its header or its body. A
+ * takes one bool and checks ADMIN_ROLE, in its header or its body, or hands
+ * the bool to `LibFeatureSwitch.set`, which checks the role for it. A
  * wallet's own on/off choices check no role, so they are not in it. Nor are
  * the two that say which chain is the canonical one: the file states that
  * once, as each chain's role, and the readback compares both with it
@@ -130,7 +131,7 @@ export function governedSwitches(root = CONTRACTS_DIR) {
   for (const f of readdirSync(dir).filter((x) => x.endsWith('.sol'))) {
     const text = readFileSync(join(dir, f), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '');
     for (const [fn, name] of text.matchAll(/\bfunction\s+(\w+)\s*\(\s*bool(?:\s+\w+)?\s*\)(?:(?!\bfunction\b)[\s\S])*/g)) {
-      if (!CHAIN_ROLE_SWITCHES.has(name) && /\b(external|public)\b/.test(fn) && /\bADMIN_ROLE\b/.test(fn)) out.add(`${name}(bool)`);
+      if (!CHAIN_ROLE_SWITCHES.has(name) && /\b(external|public)\b/.test(fn) && /\bADMIN_ROLE\b|\bLibFeatureSwitch\.set\(/.test(fn)) out.add(`${name}(bool)`);
     }
   }
   return out;
@@ -432,8 +433,13 @@ export function validate(d, { flags, terms, getters, switches, launch = keeperLa
     for (const f of list ?? []) if (!flags.has(f)) p.push(`keeper.armed.${s}: ${f} is not a flag the keeper reads (apps/keeper/src/env.ts)`);
     if ((list ?? []).length && !(list ?? []).includes('KEEPER_ENABLED')) p.push(`keeper.armed.${s}: KEEPER_ENABLED is needed for any pass to run`);
     for (const f of list ?? []) {
-      const parent = launch.parents.get(f);
-      if (parent && !list.includes(parent)) p.push(`keeper.armed.${s}: ${f} arms a step of a pass that ${parent} gates, so it does nothing without ${parent}`);
+      // A step in a pass with no flag of its own runs with the keeper; one in
+      // several passes does something as soon as one of them is on.
+      const parents = [...(launch.parents.get(f)?.values() ?? [])];
+      if (parents.length && parents.every((x) => x && !list.includes(x))) {
+        const gates = [...new Set(parents)].join(' or ');
+        p.push(`keeper.armed.${s}: ${f} arms a step of a pass that ${gates} gates, so it does nothing without ${gates}`);
+      }
       const oneOf = launch.needsOneOf?.get(f);
       if (oneOf && !oneOf.some((x) => list.includes(x))) p.push(`keeper.armed.${s}: ${f} writes nothing without one of ${oneOf.join(', ')}`);
     }

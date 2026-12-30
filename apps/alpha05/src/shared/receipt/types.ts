@@ -68,6 +68,15 @@ export interface ReceiptSection {
   body: readonly ReceiptText[];
 }
 
+/** #4102 — one part of a step that sets several things at once, with its own
+ *  rows and what follows from them. What holds for every part stays on the
+ *  receipt itself. */
+export interface ReceiptGroup {
+  title: string;
+  rows: readonly ReceiptRow[];
+  consequences: readonly ReceiptText[];
+}
+
 /** #4531 — a loan's loan-to-value before and after the step, beside its
  *  opening limit and liquidation line, in basis points: the figures the bar
  *  draws. The rows state the same figures in words. */
@@ -84,6 +93,8 @@ export interface ReceiptRisk {
 export interface Receipt {
   title: string;
   rows: readonly ReceiptRow[];
+  /** #4102 — the parts a step sets one by one, shown after the rows. */
+  groups?: readonly ReceiptGroup[];
   /** Every "You can lose" and every stated unknown, tier A, always shown. */
   consequences: readonly ReceiptText[];
   /** #3661 — on a review that opens a loan or a rental: the one line that

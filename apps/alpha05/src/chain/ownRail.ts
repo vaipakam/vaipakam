@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react';
 import { createPublicClient, custom, http, type EIP1193Provider, type PublicClient } from 'viem';
 import { useAccount } from 'wagmi';
 import { getSupportedChain } from './chains';
+import { namingClient } from '../shared/tx/settingsVersion';
 import { PASSKEY_CONNECTOR_ID } from './passkey/id';
 import { RPC_PROXY_MAX_BATCH } from '@vaipakam/lib/rpcProxyPolicy';
 
@@ -117,14 +118,14 @@ export function useOwnStateClient(): OwnStateClient | null {
       if (cancelled) return;
       const sources: OwnStateSource[] = [];
       if (provider) {
-        sources.push({ via: 'wallet', client: createPublicClient({ transport: custom(provider, { retryCount: 0 }), batch: { multicall: true } }) });
+        sources.push({ via: 'wallet', client: namingClient(createPublicClient({ transport: custom(provider, { retryCount: 0 }), batch: { multicall: true } })) });
       }
       for (const e of chain.rpcEndpoints) {
         // The proxy's route is batched within the proxy's cap and not retried
         // (a refusal will not change in a second; the public endpoint behind
         // it is the retry). A public endpoint keeps viem's defaults.
         const transport = e.viaProxy ? http(e.url, { batch: { batchSize: RPC_PROXY_MAX_BATCH }, retryCount: 0 }) : http(e.url, { batch: true });
-        sources.push({ via: e.viaProxy ? 'proxy' : 'public', client: createPublicClient({ transport, batch: { multicall: true } }) });
+        sources.push({ via: e.viaProxy ? 'proxy' : 'public', client: namingClient(createPublicClient({ transport, batch: { multicall: true } })) });
       }
       setBuilt({
         identity,

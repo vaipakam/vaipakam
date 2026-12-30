@@ -21,7 +21,7 @@ import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import { askThrough } from '../tx/simulate';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 
 type Hex = `0x${string}`;
 type Copy = Pick<CopyAccess, 'text' | 'format'>;
@@ -191,11 +191,11 @@ export function finishedInKind(logs: readonly Log[], diamond: Hex, loanId: bigin
   const legs = parseEventLogs({ abi: SETTLEMENT_LEG, logs: own, eventName: 'SettlementLegParked', strict: false }) as unknown as Parsed[];
   const lenderLeg = legs.find((e) => BigInt(e.args.loanId as bigint) === loanId);
   const treasuryPart = BigInt(hit.args.treasuryPart as bigint);
-  // The finish parks at most one treasury share, in the collateral asset,
+  // The finish parks at most one treasury share of this loan, in the collateral asset,
   // and only when the treasury received none of it.
   const shares = parseEventLogs({ abi: TREASURY_PARK, logs: own, eventName: 'TreasuryShareParked', strict: false }) as unknown as Parsed[];
   const share =
-    treasuryPart === 0n ? shares.find((e) => String(e.args.asset).toLowerCase() === collateralAsset.toLowerCase()) : undefined;
+    treasuryPart === 0n ? shares.find((e) => BigInt(e.args.loanId as bigint) === loanId && String(e.args.asset).toLowerCase() === collateralAsset.toLowerCase()) : undefined;
   return {
     lenderPart: BigInt(hit.args.lenderPart as bigint),
     treasuryPart,
@@ -220,13 +220,13 @@ export function measureFinish(
   const { text, format } = copy;
   const done = finishedInKind(logs, diamond, r.loanId, collateralAsset);
   const label = format('fallbackEnd.legFinished', { id: r.loanId.toString() });
-  if (done === null) return [{ status: 'not-done', label, reason: text('fallbackEnd.notFinished') }];
+  if (done === null) return [missing(label, text('fallbackEnd.notFinished'))];
   const lender: LegOutcome =
     done.lenderParked !== null
       ? {
           status: 'not-done',
           label: format('fallbackEnd.legLenderParked', { amount: amount(done.lenderParked) }),
-          reason: text('fallbackEnd.lenderParkedWhy'),
+          reason: text('fallbackEnd.lenderParkedWhy'), proof: 'stated',
         }
       : { status: 'done', label: format('fallbackEnd.legLender', { amount: amount(done.lenderPart) }) };
   const treasury: LegOutcome =
@@ -234,7 +234,7 @@ export function measureFinish(
       ? {
           status: 'not-done',
           label: format('fallbackEnd.legTreasuryParked', { amount: amount(done.treasuryParked) }),
-          reason: text('fallbackEnd.treasuryParkedWhy'),
+          reason: text('fallbackEnd.treasuryParkedWhy'), proof: 'stated',
         }
       : { status: 'done', label: format('fallbackEnd.legTreasury', { amount: amount(done.treasuryPart) }) };
   return [{ status: 'done', label }, lender, { status: 'done', label: format('fallbackEnd.legBorrower', { amount: amount(done.borrowerPart) }) }, treasury];

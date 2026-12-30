@@ -76,7 +76,7 @@ The Storage struct lives at slot `keccak256(abi.encode(uint256(keccak256("vaipak
    forge test --fork-url $MAINNET_RPC
    ```
 4. `forge inspect` — diff the storage layout vs. the deployed tag.
-5. Queue the cut via governance timelock (`DEFAULT_ADMIN_ROLE` → `DiamondCutFacet.diamondCut` is not paused-gated, but the convention is `pause()` → cut → verify → `unpause()` for non-trivial cuts).
+5. Queue the cut via governance timelock (`DEFAULT_ADMIN_ROLE` → `DiamondCutFacet.diamondCut` is not paused-gated, but the convention is `pause()` → cut → verify → unpause for non-trivial cuts; after handover the unpause names its pause, `unpauseIfPauseEpoch(pauseEpoch)`). A cut always waits the standard wait: it is not on the restart list and never will be.
 6. After execution: re-verify `facets()` and run the smoke test scripts from `DeploymentRunbook.md` §5.
 
 ### Reward plumbing facets (covered)

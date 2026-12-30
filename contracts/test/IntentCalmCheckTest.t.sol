@@ -182,7 +182,10 @@ contract IntentCalmCheckTest is SetupTest {
         TestMutatorFacet(address(diamond)).setTakeoverOfferLoanRaw(cp, 7);
         LibOfferMatch.IntentPreviewResult memory r = _preview(cp);
         assertFalse(r.ok, "the preview refuses a takeover offer");
-        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.TakeoverOffer));
+        assertEq(uint8(r.intentError), uint8(LibOfferMatch.IntentError.RequestNotMatchable));
+        assertEq(
+            r.refusal, abi.encodeWithSelector(IVaipakamErrors.TakeoverOfferNotFillable.selector, cp), "the fill's error"
+        );
         vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.TakeoverOfferNotFillable.selector, cp));
         _fill(cp);
     }

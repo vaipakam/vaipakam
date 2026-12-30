@@ -1,10 +1,11 @@
+import { readFileSync } from 'node:fs';
 /**
  * UX3-009 — the take-back-extra-collateral rules. What the page may say
  * about the live ceiling, and when a typed amount may be sent, are pure
  * functions pinned here; the reads behind the ceiling are driven with a
  * fake client so each failure shape lands where it should.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ContractFunctionExecutionError,
   ContractFunctionRevertedError,
@@ -14,6 +15,7 @@ import {
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import {
   classifyMaxWithdrawable,
+  ORDER_STEP,
   swapToRepayOrderState,
   withdrawPreflightBlock,
   withdrawCaveats,
@@ -128,12 +130,12 @@ describe('readMaxWithdrawable', () => {
       ...base,
       publicClient: client({
         calculateMaxWithdrawable: 42n,
-        checkLiquidity: 0,
+        liquidityAnswer: [0, '0x0000000000000000000000000000000000000000'],
         getVPFIToken: VPFI,
         paused: false,
       }),
     });
-    expect(r).toEqual({ max: 42n, illiquid: false, isVpfi: false, paused: false });
+    expect(r).toEqual({ refusal: undefined, max: 42n, illiquid: false, isVpfi: false, paused: false });
   });
 
   it('recognises VPFI collateral', async () => {
@@ -142,7 +144,7 @@ describe('readMaxWithdrawable', () => {
       collateralAsset: VPFI.toUpperCase().replace('0X', '0x'),
       publicClient: client({
         calculateMaxWithdrawable: 1n,
-        checkLiquidity: 0,
+        liquidityAnswer: [0, '0x0000000000000000000000000000000000000000'],
         getVPFIToken: VPFI,
       }),
     });
@@ -154,7 +156,7 @@ describe('readMaxWithdrawable', () => {
       ...base,
       publicClient: client({
         calculateMaxWithdrawable: 0n,
-        checkLiquidity: 1,
+        liquidityAnswer: [1, '0x0000000000000000000000000000000000000000'],
         getVPFIToken: VPFI,
       }),
     });
@@ -166,7 +168,7 @@ describe('readMaxWithdrawable', () => {
       ...base,
       publicClient: client({
         calculateMaxWithdrawable: 0n,
-        checkLiquidity: () => {
+        liquidityAnswer: () => {
           throw new Error('rpc down');
         },
         getVPFIToken: () => {
@@ -177,6 +179,53 @@ describe('readMaxWithdrawable', () => {
     expect(r).toEqual({ max: 0n, illiquid: undefined, isVpfi: undefined });
   });
 
+  // The smallest withdrawal is asked of the contract only for a zero
+  // ceiling, so the reason it names is the one shown.
+  const refusedWith = (errorName: 'ProtectedVaultLocked' | 'HealthFactorTooLow', args: readonly unknown[]) => {
+    const simulateContract = vi.fn(async () => {
+      throw new ContractFunctionExecutionError(
+        new ContractFunctionRevertedError({
+          abi: DIAMOND_ABI_VIEM,
+          functionName: 'partialWithdrawCollateral',
+          data: encodeErrorResult({ abi: DIAMOND_ABI_VIEM, errorName, args } as never),
+        }),
+        { abi: DIAMOND_ABI_VIEM, functionName: 'partialWithdrawCollateral', args: [9n, 1n] },
+      );
+    });
+    return simulateContract;
+  };
+  const HOLDER = '0x00000000000000000000000000000000000000aa' as const;
+  const readAs = (max: bigint, simulateContract: unknown) =>
+    readMaxWithdrawable({
+      ...base,
+      holder: HOLDER,
+      publicClient: {
+        ...client({
+          calculateMaxWithdrawable: max,
+          liquidityAnswer: [0, '0x0000000000000000000000000000000000000000'],
+          getVPFIToken: VPFI,
+        }),
+        simulateContract,
+      } as never,
+    });
+
+  it('names a locked account as the reason for a zero ceiling, never the loan\u2019s health', async () => {
+    const r = await readAs(0n, refusedWith('ProtectedVaultLocked', [HOLDER]));
+    const state = classifyMaxWithdrawable({ data: r, isError: false, liveActive: true });
+    expect(state).toEqual({ kind: 'none-refused', why: expect.stringMatching(/locked/i) });
+  });
+
+  it('keeps the health reason where health is what the contract names', async () => {
+    const r = await readAs(0n, refusedWith('HealthFactorTooLow', []));
+    expect(classifyMaxWithdrawable({ data: r, isError: false, liveActive: true })).toEqual({ kind: 'none-needed' });
+  });
+
+  it('asks for no reason while something can be taken back', async () => {
+    const simulate = refusedWith('ProtectedVaultLocked', [HOLDER]);
+    await readAs(5n, simulate);
+    expect(simulate).not.toHaveBeenCalled();
+  });
+
   it('fails the whole answer when the ceiling itself cannot be read', async () => {
     await expect(
       readMaxWithdrawable({
@@ -185,7 +234,7 @@ describe('readMaxWithdrawable', () => {
           calculateMaxWithdrawable: () => {
             throw new Error('rpc down');
           },
-          checkLiquidity: 0,
+          liquidityAnswer: [0, '0x0000000000000000000000000000000000000000'],
           getVPFIToken: VPFI,
         }),
       }),
@@ -193,52 +242,36 @@ describe('readMaxWithdrawable', () => {
   });
 });
 
-/** The contract's own "no order stored" revert, decoded the way viem
- *  surfaces it from a real read. */
-const noCommitRevert = () =>
-  new ContractFunctionExecutionError(
-    new ContractFunctionRevertedError({
-      abi: DIAMOND_ABI_VIEM,
-      functionName: 'getIntentCommit',
-      data: encodeErrorResult({
-        abi: DIAMOND_ABI_VIEM,
-        errorName: 'IntentNoCommit',
-        args: [1n],
-      }),
-    }),
-    { abi: DIAMOND_ABI_VIEM, functionName: 'getIntentCommit', args: [1n] },
-  );
-
 describe('swapToRepayOrderState', () => {
-  const read = (getIntentCommit: unknown) =>
+  const read = (orderStopsStep: unknown) =>
     swapToRepayOrderState({
-      publicClient: client({ getIntentCommit }),
+      publicClient: client({ orderStopsStep }),
       diamondAddress: DIAMOND,
       loanId: 1n,
+      step: ORDER_STEP.collateralWithdrawn,
+      by: DIAMOND,
     });
-  it('is live when the loan has a stored order', async () => {
-    expect(await read({ maker: DIAMOND })).toBe('live');
+  it('is the contract’s own answer for the step', async () => {
+    expect(await read(true)).toBe('live');
+    expect(await read(false)).toBe('none');
   });
-  it('is none only on the contract’s IntentNoCommit revert', async () => {
-    expect(
-      await read(() => {
-        throw noCommitRevert();
-      }),
-    ).toBe('none');
+  it('is unknown on any failure, never read as "no order" (#2389 r1)', async () => {
+    for (const err of [revert(), new Error('rpc down')]) {
+      expect(
+        await read(() => {
+          throw err;
+        }),
+      ).toBe('unknown');
+    }
   });
-  it('is unknown on any other revert — never read as "no order" (#2389 r1)', async () => {
-    expect(
-      await read(() => {
-        throw revert();
-      }),
-    ).toBe('unknown');
-  });
-  it('is unknown on a transport failure (#2389 r1)', async () => {
-    expect(
-      await read(() => {
-        throw new Error('rpc down');
-      }),
-    ).toBe('unknown');
+  it('names the steps by their place in the contract’s list', () => {
+    const src = readFileSync(
+      new URL('../../../../contracts/src/libraries/LibLiveOrder.sol', import.meta.url),
+      'utf8',
+    );
+    const steps = /enum OrderEnd \{([^}]*)\}/.exec(src)![1]!.split(',').map((x) => x.trim());
+    expect(steps[ORDER_STEP.collateralWithdrawn]).toBe('CollateralWithdrawn');
+    expect(steps[ORDER_STEP.offsetUsed]).toBe('OffsetUsed');
   });
 });
 

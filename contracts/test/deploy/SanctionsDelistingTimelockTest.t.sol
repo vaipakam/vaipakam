@@ -2,6 +2,7 @@
 pragma solidity ^0.8.29;
 
 import {Test} from "forge-std/Test.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {SanctionsList} from "../../src/compliance/SanctionsList.sol";
 import {SanctionsDelistingTimelock} from "../../src/compliance/SanctionsDelistingTimelock.sol";
 import {
@@ -12,6 +13,7 @@ import {
 } from "../../src/compliance/SanctionsClearanceAttestor.sol";
 import {ICrossChainMessenger, ICrossChainMessageRecipient} from "../../src/crosschain/ICrossChainMessenger.sol";
 import {ISanctionsList} from "../../src/interfaces/ISanctionsList.sol";
+import {LibChangeLapse} from "../../src/libraries/LibChangeLapse.sol";
 import {MockSanctionsList} from "../mocks/MockSanctionsList.sol";
 import {MockTimestampedSanctionsOracle} from "../mocks/MockTimestampedSanctionsOracle.sol";
 
@@ -186,7 +188,7 @@ contract SanctionsDelistingTimelockTest is Test {
     /// @dev Send a clearance request, paying the fee, and return its id.
     function _request(SanctionsDelistingTimelock tl, uint256 id) internal returns (uint64 requestId) {
         tl.requestClearance{value: fee}(id);
-        (requestId,,,,) = tl.clearanceOf(id);
+        (requestId,,,,,) = tl.clearanceOf(id);
     }
 
     function _state(SanctionsDelistingTimelock tl, uint256 id)
@@ -194,7 +196,7 @@ contract SanctionsDelistingTimelockTest is Test {
         view
         returns (SanctionsDelistingTimelock.ClearanceState state)
     {
-        (,,,, state) = tl.clearanceOf(id);
+        (,,,, state,) = tl.clearanceOf(id);
     }
 
     function _propose(SanctionsDelistingTimelock tl, address[] memory accts) internal returns (uint256 id) {
@@ -309,6 +311,144 @@ contract SanctionsDelistingTimelockTest is Test {
         assertEq(list.pendingDelistings(), 0);
     }
 
+    /// Whatever the list declares, one UTC day carries no more than the cap,
+    /// over all proposers, and a withdrawal gives nothing back.
+    function test_Propose_WithinTheDaysCap_WhateverTheListDeclares() public {
+        SanctionsList list = new SanctionsList(admin, address(redstone));
+        SanctionsDelistingTimelock tl = new SanctionsDelistingTimelock(admin, list);
+        address bot2 = makeAddr("bot2");
+        vm.startPrank(admin);
+        list.setRemover(safe, true);
+        tl.setProposer(bot, true);
+        tl.setProposer(bot2, true);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.DailyProposalCapOutOfRange.selector, 9));
+        tl.setDailyProposalCap(9);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.DailyProposalCapOutOfRange.selector, 1001));
+        tl.setDailyProposalCap(1001);
+        tl.setDailyProposalCap(10);
+        vm.stopPrank();
+        address[] memory many = new address[](12);
+        for (uint256 i; i < 12; ++i) {
+            many[i] = address(uint160(0x1000 + i));
+        }
+        vm.prank(safe);
+        list.applyUpdate(0, many, _none(), H1, D1, 0, 1000);
+
+        address[] memory seven = _slice(many, 0, 7);
+        vm.prank(bot);
+        tl.propose(seven, H1, D1);
+        assertEq(tl.proposalsLeftToday(), 3);
+        vm.prank(bot);
+        tl.cancel(1);
+        assertEq(tl.proposalsLeftToday(), 3, "a withdrawal gives nothing back");
+        address[] memory four = _slice(many, 7, 4);
+        vm.prank(bot2);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.DailyProposalCapExceeded.selector, 4, 3));
+        tl.propose(four, H1, D1);
+
+        vm.warp((T0 / 1 days + 1) * 1 days);
+        assertEq(tl.proposalsLeftToday(), 10);
+        vm.prank(bot2);
+        tl.propose(four, H1, D1);
+        assertEq(tl.proposalsLeftToday(), 6);
+    }
+
+    function _slice(address[] memory from, uint256 at, uint256 n) internal pure returns (address[] memory r) {
+        r = new address[](n);
+        for (uint256 i; i < n; ++i) {
+            r[i] = from[at + i];
+        }
+    }
+
+    /// Who may refuse a key's proposals may stop the key; only the owner
+    /// appoints it again, and nothing it had proposed revives.
+    function test_StopProposer_BySafeOrOwner_VoidsForGood() public {
+        (, SanctionsDelistingTimelock tl) = _local();
+        uint256 id = _propose(tl, _arr(a));
+        for (uint256 i; i < 2; ++i) {
+            address who = i == 0 ? stranger : bot;
+            vm.prank(who);
+            vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.NotVetoer.selector, who));
+            tl.stopProposer(bot);
+        }
+        vm.expectEmit(address(tl));
+        emit SanctionsDelistingTimelock.AuthorityLapsed(bot, 1);
+        vm.expectEmit(address(tl));
+        emit SanctionsDelistingTimelock.ProposerSet(bot, false);
+        vm.expectEmit(address(tl));
+        emit SanctionsDelistingTimelock.ProposerStopped(bot, safe);
+        vm.prank(safe);
+        tl.stopProposer(bot);
+        assertFalse(tl.holdsAuthority(id));
+        vm.prank(safe);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.NotProposer.selector, bot));
+        tl.stopProposer(bot);
+        // The Safe cannot give it back.
+        vm.prank(safe);
+        vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, safe));
+        tl.setProposer(bot, true);
+        vm.prank(admin);
+        tl.setProposer(bot, true);
+        vm.warp(T0 + 2 days);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.ProposerRemoved.selector, id, bot));
+        tl.execute(id);
+        vm.prank(admin);
+        tl.stopProposer(bot);
+        assertFalse(tl.isProposer(bot));
+    }
+
+    /// A proposer that withdraws just before the Safe's cancel lands does
+    /// not escape the veto.
+    function test_Cancel_ByTheSafe_VetoesAProposalAlreadyWithdrawn() public {
+        (, SanctionsDelistingTimelock tl) = _local();
+        uint256 id = _propose(tl, _arr(a));
+        vm.prank(bot);
+        tl.cancel(id);
+        uint256 again = _propose(tl, _arr(a));
+        assertEq(tl.reservedDelistings(), 1);
+        vm.prank(safe);
+        tl.cancel(id);
+        assertTrue(tl.vetoed(a));
+        assertEq(tl.reservedDelistings(), 1, "the later proposal keeps its own share");
+        assertEq(tl.proposalOf(a), again);
+        vm.warp(T0 + 2 days);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.Vetoed.selector, a));
+        tl.execute(again);
+        // The proposer itself, or anyone, still gets a refusal on a closed one.
+        vm.prank(bot);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                SanctionsDelistingTimelock.NotPending.selector, id, SanctionsDelistingTimelock.Status.Cancelled
+            )
+        );
+        tl.cancel(id);
+    }
+
+    /// The window was about one designation; a new one needs its own.
+    function test_Execute_RefusedOnceTheAddressIsListedAfresh() public {
+        (SanctionsList list, SanctionsDelistingTimelock tl) = _local();
+        uint256 id = _propose(tl, _arr(a));
+        vm.warp(T0 + 2 days);
+        vm.startPrank(safe);
+        list.applyUpdate(2, _none(), _arr(a), H2, D2, 0, 1);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.NotListedByOwnList.selector, a));
+        tl.checkExecutable(id);
+        bytes32 h3 = keccak256("sdn@20261017");
+        list.applyUpdate(3, _arr(a), _none(), h3, 20261017, 0, 1);
+        vm.stopPrank();
+        vm.prank(bot);
+        tl.reconfirm(id, h3, 20261017);
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.ListedAgain.selector, id, a, uint64(4)));
+        tl.execute(id);
+        vm.startPrank(bot);
+        tl.cancel(id);
+        tl.propose(_arr(a), h3, 20261017);
+        vm.stopPrank();
+        vm.warp(T0 + 4 days);
+        tl.execute(2);
+        assertFalse(list.listedByOwnList(a));
+    }
+
     // ── The Safe's veto and direct delist ─────────────────────────────
 
     function test_Cancel_BySafeOwnerOrProposer_NotByStranger() public {
@@ -395,7 +535,7 @@ contract SanctionsDelistingTimelockTest is Test {
         assertFalse(list.listedByOwnList(a));
         // The pending proposal can no longer apply, and the Safe clears it.
         vm.warp(T0 + 2 days);
-        vm.expectRevert(abi.encodeWithSelector(SanctionsList.NotListed.selector, a));
+        vm.expectRevert(abi.encodeWithSelector(SanctionsDelistingTimelock.NotListedByOwnList.selector, a));
         tl.execute(id);
         vm.prank(safe);
         tl.cancel(id);
@@ -501,6 +641,37 @@ contract SanctionsDelistingTimelockTest is Test {
         tl.setProposer(bot2, true);
         vm.prank(bot2);
         tl.propose(_arr(a, b), H2, D2);
+    }
+
+    /// @dev A proposal runs up to the last second of its 14 days. After it,
+    ///      it is refused by name, anyone may clear it, and naming its
+    ///      addresses again clears it and its share by itself.
+    function test_AProposalLapses_AndCanBeMadeAgain() public {
+        (, SanctionsDelistingTimelock tl) = _local();
+        uint256 id = _propose(tl, _arr(a, b));
+        uint256 eta = tl.getProposal(id).eta;
+        vm.warp(eta + 14 days);
+        redstone.setLastUpdate(eta + 14 days);
+        (, bytes4 reason) = tl.readiness(id);
+        assertTrue(reason != LibChangeLapse.ChangeLapsed.selector, "open through its last second");
+
+        vm.warp(eta + 14 days + 1);
+        vm.expectRevert(abi.encodeWithSelector(LibChangeLapse.ChangeLapsed.selector, eta + 14 days));
+        tl.execute(id);
+        (, reason) = tl.readiness(id);
+        assertEq(reason, LibChangeLapse.ChangeLapsed.selector);
+
+        vm.expectEmit(address(tl));
+        emit SanctionsDelistingTimelock.DelistingDiscarded(id, bot, bot);
+        uint256 id2 = _propose(tl, _arr(a, b));
+        assertEq(tl.reservedDelistings(), 2, "the lapsed share is freed, the new one taken");
+        assertEq(tl.proposalOf(a), id2);
+
+        vm.warp(eta + 60 days);
+        vm.prank(stranger);
+        tl.discard(id2);
+        assertEq(tl.reservedDelistings(), 0);
+        assertEq(tl.proposalOf(b), 0);
     }
 
     /// @dev With several proposer keys, each acts only on its own
@@ -746,7 +917,7 @@ contract SanctionsDelistingTimelockTest is Test {
         assertEq(accts[0], a);
         assertEq(accts[1], b);
         assertEq(tl.proposalOfRequest(1), id);
-        (, uint64 requestedAt,, uint32 epoch, SanctionsDelistingTimelock.ClearanceState state) = tl.clearanceOf(id);
+        (, uint64 requestedAt,, uint32 epoch, SanctionsDelistingTimelock.ClearanceState state,) = tl.clearanceOf(id);
         assertEq(requestedAt, T0 + 2 days);
         assertEq(epoch, 1);
         assertEq(uint8(state), uint8(SanctionsDelistingTimelock.ClearanceState.Requested));
@@ -845,7 +1016,7 @@ contract SanctionsDelistingTimelockTest is Test {
         // not lower the recorded freshness.
         _answer(tl, rid, _arr(a), _flags(false), uint64(T0 + 9 days));
         _answer(tl, rid, _arr(a), _flags(false), uint64(T0 + 2 days));
-        (,, uint64 oracleUpdatedAt,,) = tl.clearanceOf(id);
+        (,, uint64 oracleUpdatedAt,,,) = tl.clearanceOf(id);
         assertEq(oracleUpdatedAt, T0 + 9 days);
         tl.execute(id);
         assertFalse(list.listedByOwnList(a));
@@ -857,7 +1028,7 @@ contract SanctionsDelistingTimelockTest is Test {
         vm.warp(T0 + 2 days);
         uint64 rid = _request(tl, id);
         _answer(tl, rid, _arr(a), _flags(false), uint64(T0 + 3 days));
-        (,, uint64 oracleUpdatedAt,,) = tl.clearanceOf(id);
+        (,, uint64 oracleUpdatedAt,,,) = tl.clearanceOf(id);
         assertEq(oracleUpdatedAt, T0 + 2 days);
     }
 
@@ -891,6 +1062,27 @@ contract SanctionsDelistingTimelockTest is Test {
         _answer(tl, rid2, _arr(a), _flags(false), uint64(T0 + 3 days));
         tl.execute(id);
         assertFalse(list.listedByOwnList(a));
+    }
+
+    /// An answer's end is fixed when it is asked for: a longer setting later
+    /// revives nothing, a shorter one takes nothing away.
+    function test_CrossChain_AnAnswersEndIsFixedAtTheRequest() public {
+        (, SanctionsDelistingTimelock tl) = _crossChain();
+        uint256 id = _propose(tl, _arr(a));
+        vm.warp(T0 + 2 days);
+        uint64 rid = _request(tl, id);
+        _answer(tl, rid, _arr(a), _flags(false), uint64(T0 + 2 days));
+        vm.prank(admin);
+        tl.setClearanceMaxAge(1 hours);
+        vm.warp(T0 + 3 days);
+        tl.checkExecutable(id);
+        vm.prank(admin);
+        tl.setClearanceMaxAge(7 days);
+        vm.warp(T0 + 3 days + 1);
+        vm.expectRevert(
+            abi.encodeWithSelector(SanctionsDelistingTimelock.ClearanceExpired.selector, id, uint64(T0 + 3 days))
+        );
+        tl.execute(id);
     }
 
     function test_CrossChain_AnswersForOtherAccountsOrClosedProposals_AreIgnored() public {
@@ -1228,6 +1420,33 @@ contract SanctionsDelistingTimelockTest is Test {
         tl.execute(id);
         assertFalse(list.listedByOwnList(a));
         assertFalse(list.listedByOwnList(b));
+    }
+
+    // ── What the contract's own remover right reaches ─────────────────
+
+    /// The contract is a remover, and the list lets a remover stop an adder.
+    /// It has no way to: the only call it makes on the list that writes is
+    /// `applyUpdate`. Its compiled code carries that selector and not
+    /// `stopAdder`'s, in full or with its six trailing zero bits shifted out
+    /// (the form the optimizer writes for a call).
+    function test_HasNoWayToStopAnAdder() public {
+        (SanctionsList list, SanctionsDelistingTimelock tl) = _local();
+        assertTrue(list.isRemover(address(tl)), "it holds the right the list asks for");
+        uint32 stop = uint32(SanctionsList.stopAdder.selector);
+        assertEq(stop & 0x3f, 0, "the shifted form below is the one the optimizer uses");
+        assertTrue(_holds(address(list).code, stop), "control: the list routes it");
+        assertTrue(_holds(address(tl).code, uint32(SanctionsList.applyUpdate.selector)), "control: the call it makes");
+        assertFalse(_holds(address(tl).code, stop), "stopAdder is not reachable");
+        assertFalse(_holds(address(tl).code, stop >> 6), "nor in the shifted form");
+    }
+
+    /// @dev Whether `code` holds the four bytes of `word` in a row.
+    function _holds(bytes memory code, uint32 word) internal pure returns (bool) {
+        bytes4 w = bytes4(word);
+        for (uint256 i; i + 4 <= code.length; ++i) {
+            if (code[i] == w[0] && code[i + 1] == w[1] && code[i + 2] == w[2] && code[i + 3] == w[3]) return true;
+        }
+        return false;
     }
 
     receive() external payable {}

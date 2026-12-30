@@ -119,6 +119,16 @@ describe('matcher roll scan status', () => {
     const body = await (await handleKeeperSteps(req, fakeDb(rows), 1000)).json() as { steps: { reason: unknown }[] };
     expect(body.steps.map((s) => s.reason)).toEqual(['GAS_PRICE_UNAVAILABLE', null, null, null]);
   });
+  it('judges a step late by its own interval, and by the floor when it has none (#4537)', async () => {
+    // Scanned every 30 minutes: late after 90, not after 15.
+    const row = (observed_at: number, interval_sec?: number | null) => ({ chain_id: 84532, pass: 'graceDefault', step: 'basket default', diamond: '0xabc', observed_at, armed: 1, interval_sec });
+    const now = 100_000;
+    const rows = [row(now - 5400, 1800), row(now - 5401, 1800), row(now - 901, null), row(now - 901), row(now - 900, 60)];
+    const body = await (await handleKeeperSteps(req, fakeDb(rows), now)).json() as { staleAfterSeconds: number; steps: { running: boolean; staleAfterSeconds: number }[] };
+    expect(body.steps.map((s) => s.running)).toEqual([true, false, false, false, true]);
+    expect(body.steps.map((s) => s.staleAfterSeconds)).toEqual([5400, 5400, 900, 900, 900]);
+    expect(body.staleAfterSeconds).toBe(900);
+  });
   it('distinguishes unavailable data and invalid chain ids', async () => {
     expect((await handleKeeperSteps(req, fakeDb(new Error('missing table')))).status).toBe(503);
     expect((await handleKeeperSteps(new Request('https://example.com/keeper/steps'), fakeDb([]))).status).toBe(400);
@@ -156,6 +166,11 @@ it('reports independent loan scans for the settled deployment, and the switch de
   expect(await posture()).toBe('present');
   put.run('standingInstructions', 'topUp', '0xabc', NOW, 1);
   expect(await posture()).toBe('present');
+  // #4537: each basket step is published under its own pass, and no other.
+  const baskets = [['liquidator', 'basket liquidation'], ['graceDefault', 'basket default'], ['periodicSettle', 'basket interest'], ['exitRunner', 'basket exit']];
+  for (const [pass, step] of baskets) put.run(pass, step, '0xabc', NOW, 1);
+  put.run('matcher', 'basket default', '0xabc', NOW, 1);
+  expect((await steps()).filter(([step]) => step.startsWith('basket')).map(([step]) => step).sort()).toEqual(baskets.map(([, step]) => step).sort());
   put.run('protectedAccount', 'owner alerts', '0xabc', NOW, 1);
   put.run('matcher', 'owner alerts', '0xabc', NOW, 1);
   expect((await steps()).filter(([step]) => step === 'owner alerts')).toEqual([['owner alerts', true]]);

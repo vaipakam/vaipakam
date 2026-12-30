@@ -42,7 +42,21 @@ export interface KnownAlerts {
   /** Push is on: switched on from here, or the service said so; `kept` when the service could not send
    *  push at that moment and kept an opt-in it already held. */
   push?: { at: number; outcome: 'stored' | 'kept' };
+  /** An earlier record, or the holds it named, could not be read, and when
+   *  that was noticed. While it stands a chat may still be receiving alerts
+   *  after an unlink this browser no longer knows of. It is stored with the
+   *  record, and goes only when the service answers for this network. */
+  earlierUnreadable?: { at: number };
 }
+
+/** What the browser's storage gave back: a record, none, or text that is no
+ *  record. `dropped` names the fields whose shape was wrong. */
+export type StoredKnown =
+  | { state: 'ok'; known: KnownAlerts; dropped: (keyof KnownAlerts)[] }
+  | { state: 'absent' }
+  | { state: 'unreadable' };
+
+const FIELDS = ['telegram', 'held', 'bands', 'dueDate', 'outflow', 'push', 'earlierUnreadable'] as const satisfies readonly (keyof KnownAlerts)[];
 
 const PREFIX = 'alpha05.alerts.v1';
 
@@ -54,10 +68,10 @@ function isNum(x: unknown): x is number {
   return typeof x === 'number' && Number.isFinite(x);
 }
 
-/** Read a stored record strictly: a field whose shape is wrong is dropped,
- *  never guessed at. */
-export function parseKnown(raw: unknown): KnownAlerts {
-  if (raw === null || typeof raw !== 'object') return {};
+/** Read a stored record strictly: a field whose shape is wrong is dropped
+ *  and named, never guessed at. */
+export function parseKnown(raw: unknown): StoredKnown {
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return { state: 'unreadable' };
   const r = raw as Record<string, unknown>;
   const out: KnownAlerts = {};
   const t = r.telegram as Record<string, unknown> | undefined;
@@ -83,7 +97,19 @@ export function parseKnown(raw: unknown): KnownAlerts {
   if (w) out.waiting = readWaitingSettings({ fields: w.parts, effective_at: w.effectiveAt });
   const p = r.push as Record<string, unknown> | undefined;
   if (p && isNum(p.at) && (p.outcome === 'stored' || p.outcome === 'kept')) out.push = { at: p.at, outcome: p.outcome };
-  return out;
+  const e = r.earlierUnreadable as Record<string, unknown> | undefined;
+  if (e && isNum(e.at)) out.earlierUnreadable = { at: e.at };
+  return { state: 'ok', known: out, dropped: FIELDS.filter((f) => r[f] !== undefined && out[f] === undefined) };
+}
+
+/** What storage holds under one key. */
+function readStored(k: string, storage: Pick<Storage, 'getItem'>): StoredKnown {
+  try {
+    const raw = storage.getItem(k);
+    return raw === null ? { state: 'absent' } : parseKnown(JSON.parse(raw));
+  } catch {
+    return { state: 'unreadable' };
+  }
 }
 
 /** Records this page visit could not write to the browser's storage, by
@@ -92,16 +118,18 @@ export function parseKnown(raw: unknown): KnownAlerts {
  *  write that does reach storage releases it. */
 const unsaved = new Map<string, KnownAlerts>();
 
+/** The record for one network. A record that could not be read, or whose
+ *  holds (or mark) could not, carries `earlierUnreadable`, and so does
+ *  whatever is written over it. */
 export function readKnown(chainId: number, wallet: Hex, storage: Pick<Storage, 'getItem'> | null = safeStorage()): KnownAlerts {
   const held = unsaved.get(key(chainId, wallet));
   if (held) return held;
   if (!storage) return {};
-  try {
-    const raw = storage.getItem(key(chainId, wallet));
-    return raw ? parseKnown(JSON.parse(raw)) : {};
-  } catch {
-    return {};
-  }
+  const r = readStored(key(chainId, wallet), storage);
+  if (r.state === 'absent') return {};
+  const mark = { earlierUnreadable: { at: Math.floor(Date.now() / 1000) } };
+  if (r.state === 'unreadable') return mark;
+  return r.dropped.includes('held') || r.dropped.includes('earlierUnreadable') ? { ...r.known, ...mark } : r.known;
 }
 
 /** Merge `patch` into the record for one network. */
@@ -182,7 +210,9 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
     for (const id of chains) {
       const before = readKnown(id, wallet).held?.pending ?? [];
       const pending = answer.scope === 'wallet' ? answer.pending : [...before.filter((p) => p.chainId !== chainId), ...answer.pending];
-      writeKnown(id, wallet, { telegram, held: { at, pending } });
+      // The answer says what is held on this network now, so nothing about
+      // it is left unread.
+      writeKnown(id, wallet, { telegram, held: { at, pending }, earlierUnreadable: undefined });
     }
   } else if (answer.action === 'link-status') {
     // #3573 — the service's own answer for this network replaces what an
@@ -191,7 +221,7 @@ export function recordAnswer(chainId: number, wallet: Hex, action: AlertAction, 
     if (answer.chainId !== chainId) return;
     const before = readKnown(chainId, wallet).held?.pending ?? [];
     const here = answer.linked && answer.pending?.kind === 'unlink' ? [{ chainId, effectiveAt: answer.pending.effectiveAt }] : [];
-    writeKnown(chainId, wallet, { held: { at, pending: [...before.filter((p) => p.chainId !== chainId), ...here] } });
+    writeKnown(chainId, wallet, { held: { at, pending: [...before.filter((p) => p.chainId !== chainId), ...here] }, earlierUnreadable: undefined });
   } else if (answer.action === 'save' && answer.inForce) {
     // The service said what it holds: that is the record now.
     const { bands, dueDateReminders, vaultOutflowAlerts, push } = answer.inForce;

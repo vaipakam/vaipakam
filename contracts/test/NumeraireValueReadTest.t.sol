@@ -37,8 +37,12 @@ contract NumeraireValueReadProbeFacet {
         return LibVaipakam.storageSlot().feeLedger.length;
     }
 
-    function probeFeeLogValue(uint256 i) external view returns (uint192) {
+    function probeFeeLogValue(uint256 i) external view returns (uint184) {
         return LibVaipakam.storageSlot().feeLedger[i].numeraireValue;
+    }
+
+    function probeFeeLogUnvalued(uint256 i) external view returns (bool) {
+        return LibVaipakam.storageSlot().feeLedger[i].unvalued;
     }
 
     function probeCumulativeFees() external view returns (uint256) {
@@ -65,13 +69,14 @@ contract NumeraireValueReadTest is SetupTest {
         setupHelper();
 
         NumeraireValueReadProbeFacet impl = new NumeraireValueReadProbeFacet();
-        bytes4[] memory sels = new bytes4[](6);
+        bytes4[] memory sels = new bytes4[](7);
         sels[0] = NumeraireValueReadProbeFacet.probeTryValue.selector;
         sels[1] = NumeraireValueReadProbeFacet.probeRecordFee.selector;
         sels[2] = NumeraireValueReadProbeFacet.probeFeeLogLength.selector;
         sels[3] = NumeraireValueReadProbeFacet.probeFeeLogValue.selector;
         sels[4] = NumeraireValueReadProbeFacet.probeCumulativeFees.selector;
         sels[5] = NumeraireValueReadProbeFacet.probeSetCumulativeFees.selector;
+        sels[6] = NumeraireValueReadProbeFacet.probeFeeLogUnvalued.selector;
         IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](1);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(impl),
@@ -181,16 +186,34 @@ contract NumeraireValueReadTest is SetupTest {
         assertEq(probe.probeFeeLogLength(), n + 1, "logged");
         assertEq(probe.probeFeeLogValue(n), 0, "unvalued fee logs 0");
         assertEq(probe.probeCumulativeFees(), 5.5e18, "total unchanged");
+        assertTrue(probe.probeFeeLogUnvalued(n), "and the row says so");
+        MetricsFacet m = MetricsFacet(address(diamond));
+        (, uint256 fees, uint256 day,, MetricsFacet.TreasuryUnvalued memory out) = m.getTreasuryMetrics();
+        assertEq(fees, 5.5e18);
+        assertEq(day, 5.5e18);
+        assertEq(out.fees, 1, "one fee is in no total");
+        assertEq(out.feesLast24h, 1);
+        assertEq(out.feesLast7d, 1);
+        (uint256 week, uint256 weekOut) = m.getRevenueStats(7);
+        assertEq(week, 5.5e18);
+        assertEq(weekOut, 1);
+        // The count per window ages out with the row; the lifetime one stays.
+        vm.warp(block.timestamp + 2 days);
+        (,, day,, out) = m.getTreasuryMetrics();
+        assertEq(day, 0);
+        assertEq(out.feesLast24h, 0);
+        assertEq(out.feesLast7d, 1);
+        assertEq(out.fees, 1);
     }
 
     /// @dev The log never blocks the settlement it records: an event value
     ///      above the field's width is stored at its maximum, and the total
     ///      stops at the uint256 maximum instead of overflowing.
     function test_feeLog_saturatesInsteadOfReverting() public {
-        // 1e40 whole tokens at $1 = 1e58 numeraire, above 2^192 (~6.28e57).
+        // 1e40 whole tokens at $1 = 1e58 numeraire, above 2^184 (~2.45e55).
         probe.probeRecordFee(mockERC20, 1e58);
         uint256 n = probe.probeFeeLogLength();
-        assertEq(probe.probeFeeLogValue(n - 1), type(uint192).max, "event saturates");
+        assertEq(probe.probeFeeLogValue(n - 1), type(uint184).max, "event saturates");
         assertEq(probe.probeCumulativeFees(), 1e58, "total keeps the full value");
 
         probe.probeSetCumulativeFees(type(uint256).max - 1);
@@ -224,19 +247,29 @@ contract NumeraireValueReadTest is SetupTest {
     ///      18-decimal collateral is 4.5 units.
     function test_metrics_valueEachLegAt1e18() public {
         _seedLoan(usd6, 1_500_000, mockCollateralERC20, 3 ether);
-        (uint256 tvl, uint256 erc20Col,) = MetricsFacet(address(diamond)).getProtocolTVL();
+        (uint256 tvl, uint256 erc20Col,,) = MetricsFacet(address(diamond)).getProtocolTVL();
         assertEq(erc20Col, 3e18, "collateral");
         assertEq(tvl, 4.5e18, "principal + collateral");
     }
 
-    /// @dev An asset the rule cannot value counts as 0 and never reverts the
-    ///      aggregate.
-    function test_metrics_unvaluedLegCountsAsZero() public {
+    /// @dev An asset the rule cannot value never reverts the aggregate: the
+    ///      rest is counted, and each total says how much it left out.
+    function test_metrics_unvaluedLegIsCountedAsLeftOut() public {
         _seedLoan(usd6, 1_500_000, mockCollateralERC20, 3 ether);
         vm.mockCallRevert(mockCollateralERC20, abi.encodeWithSignature("decimals()"), "");
-        (uint256 tvl, uint256 erc20Col,) = MetricsFacet(address(diamond)).getProtocolTVL();
+        MetricsFacet m = MetricsFacet(address(diamond));
+        (uint256 tvl, uint256 erc20Col,, uint256 leftOut) = m.getProtocolTVL();
         assertEq(erc20Col, 0, "unvalued collateral");
         assertEq(tvl, 1.5e18, "principal still counted");
+        assertEq(leftOut, 1, "and the total says one amount is not in it");
+        (,, uint256 debt,, uint256 colOut, uint256 debtOut) = m.getProtocolHealth();
+        assertEq(debt, 1.5e18);
+        assertEq(colOut, 1);
+        assertEq(debtOut, 0);
+        (uint256 mine, uint256 owed,,, uint256 unvalued,) = m.getUserSummary(borrower);
+        assertEq(mine, 0);
+        assertEq(owed, 1.5e18);
+        assertEq(unvalued, 1);
     }
 
     // ─── Periodic-interest cadence threshold ────────────────────────────

@@ -47,6 +47,7 @@ operation. These page.
 | `bucket-coverage` | `bucket + releasedRemitStranded ≥ outstanding`, per chain (the stranded term applies only when BOTH the mesh config and the chain itself agree it is canonical — **on a stale snapshot the chain's own same-block claim decides alone**, since pairing an old snapshot with today's topology compares two points in time and pages a former canonical chain for its healthy pre-demotion state) | Reservation on arrival is **unclamped** — the mirror adds whatever Base instructed, bounded only by Base's model. This is the check that catches the model over-stating the bucket. |
 | `bucket-composition` | `credited + relocated + reattributedIn ≤ bucket + paidOut + releasedRemitStranded + repatriatedOut + reattributedOut` (exact) **and** the reverse, `destinations ≤ claimed + slack` — the two reattribution terms are a reclassification's (#1566 closure 2 cutover PR 2). Always CRITICAL: every chain is a fresh deploy, so no bucket legitimately lacks a counter behind it (#2875 retired the un-seeded advisory) | Every recycled credit lands in the bucket exactly once, so the lifetime cumulatives can never claim more than the bucket actually received. Sees a **B2-d5 custody exclusion** regression that mislabels or double-counts an arrival, in either direction — but NOT one that never labels it at all (that moves both sides equally; #1452). See below. |
 | `role-consistency` | The mesh config and the chain's own `isCanonicalRewardChain` agree | The two are independently mutable and nothing on-chain reconciles them. The flag decides whether `closeDay` writes locally or reports to Base, and it authorises the canonical-only remittance surface — so a mirror carrying it is a split-brain mesh that can close its own days and release remittances while Base still expects reports from it. |
+| `sale-venues` | At least one sale venue is on (`AdminFacet.swapVenuesOn`) | Every sale of collateral goes through a registered venue that is on. With none on, liquidations and sales of overdue loans are refused, so it is critical whether the venues were stopped or never registered. One left on a chain that has more is an advisory (`one-left`); a chain that only ever had one venue stays quiet. Read once per rotation, so it follows a stop by at most one turn of the rotation |
 
 **On bucket coverage applying to every chain (#1444).** This originally
 shipped CRITICAL on mirrors and advisory on Base, because the canonical
@@ -275,19 +276,42 @@ operator must hear about while there is still time to act: a sanctions
 listing (it blocks the wallet's new positions and some claims and
 withdrawals, and the automated adder key can apply one unattended), a
 delisting proposal (it waits so the Safe can veto it), and an operation
-queued in the governance timelock (the 48-hour mainnet window is the main
-protection if the governance Safe is compromised).
+queued in the governance timelock (the mainnet wait is the main
+protection if the governance Safe is compromised). They are also a change of
+what prices are read from (a setting of the price guard or the rate reference,
+or a feed in the feed register) and a looser withdrawal limit, a new vault
+code or a new entry of the protocol registry: each waits days before it can
+take effect, and its guardian can stop it only while it waits. And they are
+the closing or opening of one network or one channel between networks. While
+one is closed, nothing arriving over it is expected, so read a "nothing
+arrived" finding together with that alert.
 
 `src/eventAlerts.ts` holds one table, `WATCHED`: per contract, the
 deployment key naming its address (`sanctionsList`,
-`sanctionsDelistingTimelock`, `timelock`) and per event a severity, a
+`sanctionsDelistingTimelock`, `timelock`, `priceGuard`, `feedRegistry`,
+`rateReference`, `ccipMessenger`, `vpfiPoolRateGovernor`, `protocolRegistry`,
+`outflowLimitConfig`, `vaultBeacon`, `positionNFT`) and per event a severity, a
 title and the input shape the rule was written against.
 
 | Contract | Pages (critical) | Silent (advisory) |
 | --- | --- | --- |
-| Sanctions list | `ListUpdated` (added, removed, list size, source hash, publication date, updater), `AdderSet`, `RemoverSet`, `PublicationRollbackAuthorized`, `PublicationRollbackApplied`, ownership changes | `AdderDailyAdditionCapSet`, `PublicationRollbackCleared` |
-| Delisting timelock | `DelistingProposed` (accounts, eta), `ProposerSet`, `DelaySet`, `ClearanceSourceSet`, ownership changes | `DelistingReconfirmed`, `DelistingExecuted`, `DelistingCancelled`, `DelistingDiscarded`, `VetoSet` |
-| Governance timelock | `CallScheduled` (target named from the deployment record, the call in plain words, value, delay, and the ready time read from `getTimestamp`), `MinDelayChange`, `RoleGranted`, `RoleRevoked`, `RoleAdminChanged` | `CallExecuted`, `Cancelled` |
+| Sanctions list | `ListUpdated` (added, removed, list size, source hash, publication date, updater), `AdderSet`, `AdderStopped`, `RemoverSet`, `PublicationRollbackAuthorized`, `PublicationRollbackApplied`, ownership changes | `AdderDailyAdditionCapSet`, `AdderDeclaredDelistingCapSet`, `PublicationRollbackCleared` |
+| Delisting timelock | `DelistingProposed` (accounts, eta), `ProposerSet`, `ProposerStopped`, `DelaySet`, `ClearanceSourceSet`, ownership changes | `DelistingReconfirmed`, `DelistingExecuted`, `DelistingCancelled`, `DelistingDiscarded`, `VetoSet`, `DailyProposalCapSet` |
+| Governance timelock | `CallScheduled` (target named from the deployment record, the call in plain words, value, delay, and the ready time read from `getTimestamp`), `MinDelayChange` (the short wait), `StandardDelayChange` (the standard wait), `RoleGranted`, `RoleRevoked`, `RoleAdminChanged` | `CallExecuted`, `Cancelled`, `VoidOperationCleared` |
+| Cross-chain messenger | `LaneClosedOff`, `LaneOpened`, `ChannelClosedOff`, `ChannelOpened` (each with its count), `PauseCounted`, `Unpaused`, `GuardianUpdated`, ownership changes | none |
+| VPFI pool rate governor | `TokenLaneClosedOff`, `TokenLaneOpened`, `TokenLaneDropped`, `GuardianUpdated`, ownership changes | none |
+| Protocol registry | `PointerProposed`, `PointerSet`, `DelayProposed`, `DelaySet`, `GuardianSet`, `OwnerTermEnded`, ownership changes | `PointerCancelled`, `DelayCancelled` |
+| Withdrawal limit settings | `LimitChangeProposed` (a looser setting, waiting), `LimitChangeExecuted`, `GuardianSet`, `OwnerTermEnded`, ownership changes | `LimitChangeCancelled` |
+| Vault code beacon | `CurrentVaultVersionProposed`, `CurrentVaultVersionSet`, `VaultRevokeProposed`, `VaultVersionRevoked`, `GuardianSet`, `OwnerTermEnded`, ownership changes | `VaultCodeProposalCancelled` |
+| Position tokens | `ComponentProposed`, `ComponentSet`, `GuardianSet`, `OwnerTermEnded`, ownership changes | `ComponentProposalCancelled` |
+| Price guard | `ChangeProposed` (the setting by name, when it can apply), `SecondaryRemovalProposed`, `SecondaryRemoved`, `SecondaryMuted`, `CrossCheckMuted`, `RateSourceMuted`, `RateDistrusted`, `DelaySet`, `GuardianSet`, `OwnerTermEnded`, ownership changes | `ConfigSet`, `ChangeCancelled`, `SecondaryRemovalCancelled` |
+| Feed register | `ChangesProposed` (every feed it would change, when it can apply), `ProposalExecuted`, `ProposerSet`, `ProposerStopped`, `AuthorityLapsed`, `QuoteSymbolSet`, `DelaySet`, `GuardianSet`, ownership changes | `ProposalVetoed`, `ProposalWithdrawn` |
+| Rate reference | `ChangeProposed`, `SeriesProposed`, `SeriesOpened`, `SeriesRetired`, `SourceMuted`, `DelaySet`, `GuardianSet`, `OwnerTermEnded`, ownership changes | `ChangeExecuted`, `ChangeCancelled`, `SeriesCancelled`, `SourceUnmuted` |
+
+The alert of a feed proposal is not the check of it. The register can't prove
+that a feed is Chainlink's own, so each proposal is still compared with
+Chainlink's directory by address before its wait ends
+(`ops/feed-registry/README.md`).
 
 How a tick reads them:
 

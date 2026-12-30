@@ -6,10 +6,13 @@
  * otherwise sell a borrower's collateral on a premise the chain no longer
  * holds. Each asserts that NOTHING was written, not just the outcome tag.
  */
+import { ENDLESS_HOLDS } from '../src/saleHold';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { armHeldFence } from './helpers/epochFence';
 import {
   decodeFunctionData,
+  encodeErrorResult,
+  encodeEventTopics,
   keccak256,
   type Abi,
   type Address,
@@ -17,15 +20,23 @@ import {
   type PublicClient,
   type WalletClient,
 } from 'viem';
-import { DefaultedFacetABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM, DefaultedFacetABI, ForcedSaleFacetABI } from '@vaipakam/contracts/abis';
 import {
   INTERNAL_MATCH_EXECUTED_TOPIC,
   LOAN_DEFAULTED_TOPIC,
   SWAP_ADAPTER_SUCCEEDED_TOPIC,
-  SWAP_ALL_ADAPTERS_FAILED_TOPIC,
+  FORCED_SALE_FALLBACK_DEFERRED_TOPIC,
+  LIQUIDATION_FALLBACK_TOPIC,
 } from '@vaipakam/lib/routeBuilder';
-import { attemptCloseOut, READS_PAST_CUTOFF } from '../src/closeOut';
+import {
+  attemptCloseOut,
+  judgeFullLiquidation,
+  hfStanding,
+  READS_PAST_CUTOFF,
+  SETTLE_IN_KIND_OFF,
+} from '../src/closeOut';
 import { PastRunDeadline } from '../src/batchRead';
+import { getChainConfigs } from '../src/env';
 import { attemptErrorReason } from '../src/keeperSend';
 import { SendPastDeadline } from '../src/submissionQueue';
 import { inKindBlocker, tryInKindCloseOut } from '../src/keeper';
@@ -33,14 +44,16 @@ import { LOCK_EARLY_WITHDRAWAL_SALE } from '@vaipakam/lib/saleHold';
 import {
   attemptGraceDefault,
   findDefaultable,
-  pickBatch,
+  openDeferredSales,
+  runGraceDefault,
   SCAN_WINDOW,
-  rotate,
   type GraceDefaultDeps,
   type GraceLoan,
 } from '../src/graceDefault';
+import { pickBatch, rotate } from '../src/rotate';
 import type { ServerOrchestrationResult } from '../src/serverQuotes';
 import { PREPARED_FEES_84532 } from './helpers/preparedFees';
+import { AnsweredBy, withCloseOutReads, type ViewRead } from './helpers/closeOutAnswers';
 
 // The test Diamond is in no deployment record, so its position-NFT surface
 // is stated here (#3321: the keeper refuses an unknown Diamond).
@@ -77,13 +90,26 @@ function revertWith(errorName: string): Error {
 }
 
 interface Scene {
+  /** #4537: what getLoanCollateral answers (default: single). */
+  collateralKind?: 'single' | 'basket' | 'unrouted' | 'unread';
   /** Loan as read on each call, in order (the last one repeats). */
   loans?: GraceLoan[];
+  /** #3640: `lastSaleStart`'s refusal; not given, the read fails. */
+  lastSale?: Hex;
   lock?: number;
   teardown?: () => void;
   boundedListing?: boolean;
   /** The preview's ending; null makes the node fail the simulation. */
-  ending?: 'sale' | 'fallback' | 'other' | null;
+  ending?: 'sale' | 'fallback' | 'deferred' | 'other' | null;
+  /** `getFallbackGate`'s opening time against a block at time 1,000; none on
+   *  record unless given. */
+  opensAt?: bigint;
+  /** GRACE_SETTLE_IN_KIND_ENABLED. */
+  settleInKind?: boolean;
+  /** Venues that gave no route, as the quote reports them. */
+  failed?: string[];
+  /** The one real route given when every venue declined. */
+  bareRoute?: boolean;
   calls?: number;
   /** Unmined keeper transactions on the chain (pending − latest nonce). */
   unmined?: number;
@@ -125,6 +151,9 @@ interface Plan {
 const PLAN: Plan = { debt: 900n, need: 950n, sell: 1000n, floor: 940n, covered: true, maxSell: 1020n };
 const NO_SALE: Plan = { debt: 0n, need: 0n, sell: 0n, floor: 0n, covered: false, maxSell: 0n };
 
+/** What the quote says was not heard from, of the venues that gave no route. */
+const notHeardOf = (scene: Scene) => (scene.failed ?? []).filter((f) => !f.endsWith(':declined'));
+
 const SIGNED: Hex = '0x02f86b0182';
 
 function harness(scene: Scene) {
@@ -136,46 +165,59 @@ function harness(scene: Scene) {
   const plans = scene.plans ?? [PLAN];
   const planBlocks: (bigint | undefined)[] = [];
   let blockReads = 0;
+  const read = async (args: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
+    switch (args.functionName) {
+      case 'previewForcedSale': {
+        expect(args.args).toEqual([LOAN_ID, 3]); // TimeBasedDefault
+        planBlocks.push(args.blockNumber);
+        const p = plans[Math.min(planReads, plans.length - 1)];
+        planReads += 1;
+        if (p === 'revert') throw new Error('execution reverted: OracleCrossCheckDivergence');
+        return p;
+      }
+      case 'getLoanDetails': {
+        const l = loans[Math.min(loanReads, loans.length - 1)];
+        loanReads += 1;
+        return l;
+      }
+      case 'getLoanCollateral':
+        // #4537: a single loan unless the scene says otherwise.
+        if (scene.collateralKind === 'unread') throw new Error('rpc down');
+        return [scene.collateralKind === 'basket' ? 1 : 0, [{ asset: loans[0].collateralAsset }]];
+      case 'getFallbackGate':
+        expect(args.blockNumber).toBe(100n);
+        return scene.opensAt === undefined ? [0n, 0n, 0n] : [2n, 1n, scene.opensAt];
+      case 'positionRoute':
+        return BigInt(scene.lock ?? 0);
+      case 'calculateHealthFactor':
+        if (typeof scene.hf === 'function') return scene.hf();
+        return scene.hf ?? 2n * 10n ** 18n;
+      case 'lastSaleStart':
+        expect(args.args).toEqual([LOAN_ID]);
+        if (scene.lastSale === undefined) throw new Error('rpc down');
+        return { refusal: scene.lastSale, asset: A(0xe1), rec: { recordedAt: 0n, confirmedAt: 0n, countedFor: 0n, waitFor: 0, saleFor: 0, source: A(0), ended: false, halvings: 0 }, owed: 0n, slowFrom: 0n, halvings: 0 };
+      case 'facetAddress':
+        return scene.boundedListing === false ? A(0) : A(0xfa);
+      case 'isLoanDefaultable':
+        if (scene.defaultable === null) throw new Error('rpc down');
+        return scene.defaultable ?? true;
+      default:
+        throw new Error(`unexpected read ${args.functionName}`);
+    }
+  };
   const client = {
     getBlockNumber: () => {
       blockReads += 1;
       return scene.hangBlock ? new Promise<bigint>(() => {}) : Promise.resolve(100n);
     },
+    getBlock: async () => ({ timestamp: 1_000n }),
     getTransactionCount: async (args: { blockTag: string }) =>
       args.blockTag === 'pending' ? 7 + (scene.unmined ?? 0) : 7,
-    readContract: async (args: { functionName: string; args?: readonly unknown[]; blockNumber?: bigint }) => {
-      switch (args.functionName) {
-        case 'previewForcedSale': {
-          expect(args.args).toEqual([LOAN_ID, 3]); // TimeBasedDefault
-          planBlocks.push(args.blockNumber);
-          const p = plans[Math.min(planReads, plans.length - 1)];
-          planReads += 1;
-          if (p === 'revert') throw new Error('execution reverted: PriceSourcesDisagree');
-          return p;
-        }
-        case 'getLoanDetails': {
-          const l = loans[Math.min(loanReads, loans.length - 1)];
-          loanReads += 1;
-          return l;
-        }
-        case 'positionRoute':
-          return BigInt(scene.lock ?? 0);
-        case 'calculateHealthFactor':
-          if (typeof scene.hf === 'function') return scene.hf();
-          return scene.hf ?? 2n * 10n ** 18n;
-        case 'facetAddress':
-          return scene.boundedListing === false ? A(0) : A(0xfa);
-        case 'isLoanDefaultable':
-          if (scene.defaultable === null) throw new Error('rpc down');
-          return scene.defaultable ?? true;
-        default:
-          throw new Error(`unexpected read ${args.functionName}`);
-      }
-    },
-    simulateContract: async () => {
+    readContract: read,
+    simulateContract: withCloseOutReads(read as ViewRead, async () => {
       scene.teardown?.();
       return {};
-    },
+    }),
     simulateCalls: async (args: unknown) => {
       previews.push(args);
       if (scene.ending === null) throw new Error('eth_simulateV1 unsupported');
@@ -183,12 +225,14 @@ function harness(scene: Scene) {
         scene.ending === 'sale'
           ? [SWAP_ADAPTER_SUCCEEDED_TOPIC]
           : scene.ending === 'fallback'
-            ? [SWAP_ALL_ADAPTERS_FAILED_TOPIC]
-            : [];
-      const logs = topics.map((t) => ({ address: DIAMOND, topics: [t, LOAN_TOPIC] }));
-      if (scene.defaulted) logs.push({ address: DIAMOND, topics: [LOAN_DEFAULTED_TOPIC, LOAN_TOPIC] });
+            ? [LIQUIDATION_FALLBACK_TOPIC]
+            : scene.ending === 'deferred'
+              ? [FORCED_SALE_FALLBACK_DEFERRED_TOPIC]
+              : [];
+      const logs = topics.map((t) => ({ address: DIAMOND, topics: [t, LOAN_TOPIC], data: '0x' }));
+      if (scene.defaulted) logs.push({ address: DIAMOND, topics: [LOAN_DEFAULTED_TOPIC, LOAN_TOPIC], data: '0x' });
       if (scene.internalMatch) {
-        logs.push({ address: DIAMOND, topics: [INTERNAL_MATCH_EXECUTED_TOPIC, `0x${'0'.repeat(63)}9`] });
+        logs.push({ address: DIAMOND, topics: [INTERNAL_MATCH_EXECUTED_TOPIC, `0x${'0'.repeat(63)}9`], data: '0x' });
       }
       return { results: [{ status: 'success', logs }] };
     },
@@ -223,6 +267,9 @@ function harness(scene: Scene) {
     chainId: 84532,
     notAfterMs: scene.notAfterMs ?? Number.MAX_SAFE_INTEGER,
     readCutoff: scene.readCutoff ?? Number.POSITIVE_INFINITY,
+    basket: null,
+    settleInKind: scene.settleInKind ?? false,
+    holds: ENDLESS_HOLDS,
     buildRoute: async (loan, sellAmount) => {
       if (scene.routeDelayMs) await new Promise((r) => setTimeout(r, scene.routeDelayMs));
       routes.push(loan);
@@ -231,10 +278,12 @@ function harness(scene: Scene) {
       return {
         ranked: [],
         calls: Array.from({ length: n }, (_, i) => ({ adapterIdx: BigInt(i), data: '0x01' })),
-        failed: [],
+        failed: scene.failed ?? [],
+        bareRoute: scene.bareRoute ? { adapterIdx: 4n, data: '0x04' } : null,
         route: null,
         noQuote: n > 0 ? null : 'declined',
         marketDeclined: n === 0,
+        notHeard: notHeardOf(scene),
       } as unknown as ServerOrchestrationResult;
     },
   };
@@ -242,6 +291,22 @@ function harness(scene: Scene) {
 }
 
 describe('attemptGraceDefault', () => {
+  // #4537 D1: a basket loan's past-grace default waits for the basket route.
+  it('skips a basket loan before any quote or send while basket servicing is off', async () => {
+    const h = harness({ ending: 'sale', calls: 2, loans: [{ ...LIQUID, collateralAsset: '0x0000000000000000000000000000000000000000' }], collateralKind: 'basket' });
+    const out = await attemptGraceDefault(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-no-route \(past-grace default:/);
+    expect(h.routes).toEqual([]);
+    expect(h.writes).toEqual([]);
+  });
+
+  it('skips as unread when the collateral kind cannot be read', async () => {
+    const h = harness({ ending: 'sale', calls: 2, collateralKind: 'unread' });
+    const out = await attemptGraceDefault(h.deps, LOAN_ID);
+    expect(out.kind === 'skipped' && out.reason).toMatch(/^basket-check-unread/);
+    expect(h.writes).toEqual([]);
+  });
+
   it('reports a lost broadcast as unconfirmed, naming the locally computed hash', async () => {
     const h = harness({ ending: 'sale', calls: 1, broadcast: 'lost' });
     const out = await attemptGraceDefault(h.deps, LOAN_ID);
@@ -351,7 +416,7 @@ describe('attemptGraceDefault', () => {
 
   it('sends nothing when the plan read reverts (a distrusted price) (#2796)', async () => {
     const h = harness({ ending: 'sale', calls: 1, plans: ['revert'] });
-    await expect(attemptGraceDefault(h.deps, LOAN_ID)).rejects.toThrow(/PriceSourcesDisagree/);
+    await expect(attemptGraceDefault(h.deps, LOAN_ID)).rejects.toThrow(/OracleCrossCheckDivergence/);
     expect(h.routes).toHaveLength(0);
     expect(h.writes).toHaveLength(0);
   });
@@ -368,12 +433,37 @@ describe('attemptGraceDefault', () => {
     expect(h.routeSizes).toEqual([whole]);
   });
 
-  it('does NOT send a route that would fall into the full-collateral fallback', async () => {
-    const h = harness({ ending: 'fallback' });
-    const out = await attemptGraceDefault(h.deps, LOAN_ID);
-    expect(out.kind).toBe('skipped');
-    expect((out as { reason: string }).reason).toMatch(/^preview=fallback/);
-    expect(h.writes).toHaveLength(0);
+  it('holds a sale that would fail while a venue was silent, and sends it once every venue answered (#4960)', async () => {
+    for (const ending of ['deferred', 'fallback'] as const) {
+      // One failure is on record once the ending is a settlement in kind.
+      const on = { ending, settleInKind: true, opensAt: ending === 'fallback' ? 1_000n : undefined };
+      const held = harness({ ...on, failed: ['oneinch:unanswered'] });
+      expect((await attemptGraceDefault(held.deps, LOAN_ID)) as { reason: string }).toMatchObject({
+        kind: 'skipped',
+        reason: expect.stringMatching(/^sale-held \(past-grace default: preview=.*oneinch:unanswered/),
+      });
+      expect(held.writes).toHaveLength(0);
+      const h = harness({ ...on, failed: ['oneinch:declined'] });
+      expect(await attemptGraceDefault(h.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', preview: ending });
+    }
+  });
+
+  it('records a failure once: inside its wait another is not sent, and a route that works is (#4960)', async () => {
+    const waiting = harness({ ending: 'deferred', opensAt: 5_060n });
+    expect(await attemptGraceDefault(waiting.deps, LOAN_ID)).toMatchObject({ kind: 'skipped', reason: expect.stringContaining('already on record') });
+    const sells = harness({ ending: 'sale', opensAt: 5_060n });
+    expect(await attemptGraceDefault(sells.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', preview: 'sale' });
+  });
+
+  it('sends one real route when every venue declined, and holds with an alert when there is none (#4960)', async () => {
+    const h = harness({ ending: 'deferred', calls: 0, bareRoute: true, failed: ['univ3:declined'] });
+    expect(await attemptGraceDefault(h.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', preview: 'deferred', calls: 1 });
+    expect((h.writes[0] as { args: [bigint, bigint, { adapterIdx: bigint }[]] }).args[2][0].adapterIdx).toBe(4n);
+    const none = harness({ ending: null, calls: 0, failed: ['zeroex:unanswered'] });
+    expect(await attemptGraceDefault(none.deps, LOAN_ID)).toMatchObject({ kind: 'skipped', reason: expect.stringMatching(/^sale-held .*no venue quoted/) });
+    // An internal match needs no route, and still closes the loan.
+    const match = harness({ ending: 'other', internalMatch: true, calls: 0, failed: ['zeroex:unanswered'] });
+    expect((await attemptGraceDefault(match.deps, LOAN_ID)).kind).toBe('submitted');
   });
 
   it('does not send when the node cannot preview (or the call reverts)', async () => {
@@ -494,6 +584,121 @@ describe('attemptGraceDefault', () => {
   });
 });
 
+describe('a past-grace loan no venue will buy', () => {
+  const open: Scene = { ending: 'fallback', opensAt: 1_000n };
+
+  it('records the failure, waits for the opening time, then ends in kind', async () => {
+    const first = harness({ ending: 'deferred', settleInKind: true });
+    expect(await attemptGraceDefault(first.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', preview: 'deferred' });
+    const early = harness({ ending: 'fallback', opensAt: 1_400n, settleInKind: true });
+    expect(await attemptGraceDefault(early.deps, LOAN_ID)).toMatchObject({
+      kind: 'skipped',
+      reason: 'preview=fallback calls=1: a failed sale is already on record; settlement in kind opens at 1400',
+    });
+    expect(early.writes).toHaveLength(0);
+    const late = harness({ ...open, settleInKind: true });
+    expect(await attemptGraceDefault(late.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', preview: 'fallback', calls: 1 });
+    // The call still tries the sale, with the routes quoted for it.
+    expect((late.writes[0] as { args: unknown[] }).args[2]).toHaveLength(1);
+  });
+
+  it('ends as a sale when a route is back', async () => {
+    const h = harness({ ...open, ending: 'sale', settleInKind: true });
+    expect(await attemptGraceDefault(h.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', preview: 'sale' });
+  });
+
+  it('is left, with the reason, while the switch is off; sales and records are not', async () => {
+    const h = harness(open);
+    expect(await attemptGraceDefault(h.deps, LOAN_ID)).toEqual({
+      kind: 'skipped',
+      reason: `preview=fallback calls=1: ${SETTLE_IN_KIND_OFF}`,
+    });
+    expect(h.writes).toHaveLength(0);
+    for (const ending of ['sale', 'deferred', 'other'] as const) {
+      expect((await attemptGraceDefault(harness({ ending }).deps, LOAN_ID)).kind).toBe('submitted');
+    }
+  });
+
+  it('sends no second failure while one is recorded and waiting, near its opening time or long before it', async () => {
+    for (const settleInKind of [false, true]) {
+      for (const opensAt of [1_060n, 5_000n]) {
+        const h = harness({ ending: 'deferred', opensAt, settleInKind });
+        // eslint-disable-next-line no-await-in-loop
+        expect(await attemptGraceDefault(h.deps, LOAN_ID)).toMatchObject({ kind: 'skipped', reason: expect.stringContaining(`opens at ${opensAt}`) });
+        expect(h.writes).toHaveLength(0);
+      }
+    }
+  });
+
+  it('counts a failure that is only recorded as a settlement once the wait is over', async () => {
+    const over: Scene = { ending: 'deferred', opensAt: 1_000n };
+    expect(await attemptGraceDefault(harness(over).deps, LOAN_ID)).toMatchObject({ reason: expect.stringContaining(SETTLE_IN_KIND_OFF) });
+    expect((await attemptGraceDefault(harness({ ...over, settleInKind: true }).deps, LOAN_ID)).kind).toBe('submitted');
+  });
+
+  it('is not held, and tells nobody, for a silent venue while the switch would refuse it anyway', async () => {
+    const h = harness({ ...open, failed: ['oneinch:unanswered'] });
+    const out = await attemptGraceDefault(h.deps, LOAN_ID);
+    expect(out).toEqual({ kind: 'skipped', reason: expect.stringContaining(SETTLE_IN_KIND_OFF) });
+    expect(h.writes).toHaveLength(0);
+  });
+});
+
+describe("the liquidator's full liquidation", () => {
+  const judge = (scene: Scene) => {
+    const h = harness(scene);
+    return judgeFullLiquidation({
+      client: h.deps.client,
+      diamond: DIAMOND,
+      account: KEEPER,
+      loanId: LOAN_ID,
+      lenderTokenId: LIQUID.lenderTokenId,
+      sellAmount: 1010n,
+      route: {
+        ranked: [],
+        calls: [{ adapterIdx: 0n, data: '0x01' }],
+        bareRoute: null,
+        failed: scene.failed ?? [],
+        notHeard: notHeardOf(scene),
+      } as unknown as ServerOrchestrationResult,
+      holds: ENDLESS_HOLDS,
+    });
+  };
+
+  it.each([
+    ['a sale, whatever the gate', { ending: 'sale', failed: ['oneinch:unanswered'] }],
+    ['a first failure', { ending: 'deferred' }],
+    ['a settlement in kind once every condition holds, with no switch', { ending: 'fallback', opensAt: 1_000n }],
+    ['a trial that was not read, while nothing is on record', { ending: null }],
+    ['a trial that was not read, long before the opening time', { ending: null, opensAt: 5_000n }],
+  ] as [string, Scene][])('sends %s', async (_, scene) => {
+    expect(await judge(scene)).toMatchObject({ send: true, calls: [{ adapterIdx: 0n }] });
+  });
+
+  it.each([
+    ['a venue is silent', { ending: 'fallback', opensAt: 1_000n, failed: ['oneinch:unanswered'] }, /^sale-held .*oneinch:unanswered/],
+    ['a venue is silent before any failure is on record', { ending: 'deferred', failed: ['oneinch:unanswered'] }, /^sale-held .*oneinch:unanswered/],
+    ['a venue is silent and the trial was not read', { ending: null, failed: ['oneinch:unanswered'] }, /^sale-held .*oneinch:unanswered/],
+    ['an earlier failure still waits', { ending: 'deferred', opensAt: 1_060n }, /already on record; .*opens at 1060/],
+    ['the trial was not read and the gate is open', { ending: null, opensAt: 1_000n }, /preview=unknown .*not read/],
+    ['the trial was not read and the gate is about to open', { ending: null, opensAt: 1_060n }, /preview=unknown .*not read/],
+    [
+      'the lender position has an accepted sale',
+      {
+        ending: 'fallback',
+        opensAt: 1_000n,
+        lock: LOCK_EARLY_WITHDRAWAL_SALE,
+        teardown: () => {
+          throw revertWith('NoStaleSaleListing');
+        },
+      },
+      /sale-accepted/,
+    ],
+  ] as [string, Scene, RegExp][])('holds back when %s', async (_, scene, reason) => {
+    expect(await judge(scene)).toMatchObject({ send: false, reason: expect.stringMatching(reason) });
+  });
+});
+
 describe('the preview is part of the final gate', () => {
   it('simulates at the gate block, so the route is judged where the other reads are', async () => {
     const h = harness({ ending: 'sale' });
@@ -583,6 +788,36 @@ describe('the liquidator boundary', () => {
     },
   );
 
+  // #3640: a price source that has ended leaves the loan with no health
+  // factor for good. The chain's own answer about its last sale decides.
+  describe('a loan whose price source has ended', () => {
+    const last = (errorName: string, args: readonly unknown[]): Hex => encodeErrorResult({ abi: DIAMOND_ABI_VIEM as Abi, errorName, args } as never);
+    const unpriced = () => {
+      throw new Error('execution reverted: NoPriceFeed');
+    };
+
+    it('is closed in kind once its last sale is over', async () => {
+      const h = harness({ hf: unpriced, lastSale: last('LastSaleOver', [LOAN_ID]), plans: [NO_SALE], ending: 'other', defaulted: true });
+      expect(await attemptGraceDefault(h.deps, LOAN_ID)).toMatchObject({ kind: 'submitted', calls: 0 });
+      const w = h.writes[0] as { functionName: string; args: [bigint, bigint, unknown[]] };
+      expect(w.functionName).toBe('triggerDefault');
+      expect(w.args.slice(1)).toEqual([0n, []]);
+    });
+
+    it.each([
+      ['its last sale runs', last('LastSaleRunning', [LOAN_ID, 1_800_000_000n]), 'its last sale runs until 2027-01-15'],
+      ['its last sale can start', '0x' as Hex, 'has not started'],
+      ['its price is only missing', last('LastResortNotOpen', [LOAN_ID]), 'no price a close-out may use'],
+    ])('waits, and says for what, while %s', async (_, lastSale, why) => {
+      const h = harness({ hf: unpriced, lastSale, plans: [NO_SALE], ending: 'other', defaulted: true });
+      const out = (await attemptGraceDefault(h.deps, LOAN_ID)) as { kind: string; reason: string };
+      expect(out.kind).toBe('skipped');
+      expect(out.reason).toMatch(/^price-wait: /);
+      expect(out.reason).toContain(why);
+      expect(h.writes).toHaveLength(0);
+    });
+  });
+
   it('does not proceed when the HF read never got an answer', async () => {
     const h = harness({
       hf: () => {
@@ -621,14 +856,14 @@ describe('the in-kind role (#2487) — the liquidator closing a loan no venue qu
   it('does not send an ending that is not terminal for this loan', async () => {
     const h = harness({ hf: UNDER, ending: 'other', defaulted: false });
     const out = await attemptCloseOut(h.deps, LOAN_ID, 'in-kind');
-    expect((out as { reason: string }).reason).toMatch(/^preview=not-terminal/);
+    expect((out as { reason: string }).reason).toMatch(/^preview=other .*: not-terminal/);
     expect(h.writes).toHaveLength(0);
   });
 
   it('does not send when the ending is an internal match', async () => {
     const h = harness({ hf: UNDER, ending: 'other', defaulted: true, internalMatch: true });
     const out = await attemptCloseOut(h.deps, LOAN_ID, 'in-kind');
-    expect((out as { reason: string }).reason).toMatch(/^preview=internal-match/);
+    expect((out as { reason: string }).reason).toMatch(/^preview=other .*: internal-match/);
     expect(h.writes).toHaveLength(0);
   });
 
@@ -769,6 +1004,7 @@ describe('findDefaultable', () => {
     } as unknown as PublicClient;
     await expect(findDefaultable(client, DIAMOND, 84532, 0, NO_CUTOFFS)).resolves.toEqual({
       defaultable: [5n],
+      notDue: [4n],
       unread: [6n],
       window: { index: 0, count: 1, total: 3, round: 0 },
     });
@@ -873,5 +1109,99 @@ describe('findDefaultable', () => {
     await expect(
       findDefaultable(client, DIAMOND, 84532, 0, { window: Date.now() + 50, reads: Number.POSITIVE_INFINITY }),
     ).rejects.toBeInstanceOf(PastRunDeadline);
+  });
+});
+
+// #4537 (Design, 2026-12-22): a recorded failed sale is tried again before the
+// in-kind close can open, on every chain, whoever recorded it.
+describe('failed sales tried again inside their window', () => {
+  const head = { number: 10_000n, timestamp: 1_000n };
+  const client = (logs: unknown[], seen: unknown[] = []) =>
+    ({
+      getBlock: async () => head,
+      getLogs: async (q: unknown) => {
+        seen.push(q);
+        return logs;
+      },
+      multicall: async ({ contracts }: { contracts: { args: [bigint] }[] }) =>
+        contracts.map((c) => ({ status: 'success', result: c.args[0] !== 6n })),
+    }) as unknown as PublicClient;
+  const row = (loanId: bigint, fallbackOpensAt: bigint) => ({ args: { loanId, fallbackOpensAt } });
+
+  it('lists open and waiting loans in turn, soonest first, by their latest record, and drops one no longer due', async () => {
+    const seen: { args: unknown; fromBlock: bigint; toBlock: bigint }[] = [];
+    const out = await openDeferredSales(client([row(1n, 1_500n), row(2n, 1_200n), row(3n, 1_000n), row(4n, 900n), row(4n, 1_300n), row(5n, 800n), row(6n, 700n)], seen), DIAMOND, Number.POSITIVE_INFINITY, 0);
+    // 3 and 5 are open, 6 is closed already; 2, 4 and 1 still wait.
+    expect(out).toEqual([5n, 2n, 3n, 4n, 1n]);
+    const next = await openDeferredSales(client([row(3n, 1_000n), row(5n, 800n)]), DIAMOND, Number.POSITIVE_INFINITY, 1);
+    expect(next).toEqual([3n, 5n]);
+    expect(seen).toMatchObject([{ args: { kind: 3 }, fromBlock: 7_000n, toBlock: 10_000n }]);
+  });
+
+  it('a run retries them on a chain whose turn it is not', async () => {
+    const real = globalThis.fetch;
+    const lines: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((...a: unknown[]) => void lines.push(a.map(String).join(' ')));
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const topics = encodeEventTopics({
+      abi: ForcedSaleFacetABI as Abi,
+      eventName: 'ForcedSaleFallbackDeferred',
+      args: { loanId: 77n, kind: 3, caller: A(9) },
+    } as never);
+    const data = `0x${[1n, 2_000n].map((v) => v.toString(16).padStart(64, '0')).join('')}`;
+    globalThis.fetch = (async (url: unknown, init?: { body?: string }) => {
+      const body = JSON.parse(init?.body ?? '{}');
+      const one = (r: { id: number; method: string }) => {
+        const ok = (result: unknown) => ({ jsonrpc: '2.0', id: r.id, result });
+        if (r.method === 'eth_chainId') return ok(String(url).includes('arb') ? '0x66eee' : '0x14a34');
+        if (r.method === 'eth_getBlockByNumber') return ok({ number: '0x2710', hash: `0x${'11'.repeat(32)}`, timestamp: '0x3e8', transactions: [] });
+        if (r.method === 'eth_getLogs') {
+          return ok(String(url).includes('arb') ? [{ address: DIAMOND, topics, data, blockNumber: '0x2700', logIndex: '0x0', transactionIndex: '0x0', transactionHash: `0x${'22'.repeat(32)}`, blockHash: `0x${'11'.repeat(32)}`, removed: false }] : []);
+        }
+        return { jsonrpc: '2.0', id: r.id, error: { code: -32000, message: 'not served' } };
+      };
+      return new Response(JSON.stringify(Array.isArray(body) ? body.map(one) : one(body)), { headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+    try {
+      const env = {
+        KEEPER_ENABLED: 'true',
+        GRACE_DEFAULT_ENABLED: 'true',
+        KEEPER_PRIVATE_KEY: `0x${'a'.repeat(64)}`,
+        RPC_BASE_SEPOLIA: 'https://mock.invalid/base',
+        RPC_ARB_SEPOLIA: 'https://mock.invalid/arb',
+      } as never;
+      const chains = getChainConfigs(env).filter((c) => c.diamond);
+      const arb = chains.findIndex((c) => c.id === 421614);
+      expect(chains.length).toBeGreaterThan(1);
+      expect(arb).toBeGreaterThanOrEqual(0);
+      // A tick on which another chain has its turn.
+      const run = arb + 1;
+      await runGraceDefault(env, { scheduledTimeMs: run * 300_000, deadlineMs: Date.now() + 60_000 } as never);
+    } finally {
+      globalThis.fetch = real;
+      log.mockRestore();
+      err.mockRestore();
+    }
+    const tried = lines.filter((l) => l.includes('loan=77'));
+    expect(tried).toHaveLength(1);
+    expect(tried[0]).toMatch(/chain=421614 loan=77 skipped/);
+  });
+});
+
+describe('hfStanding on a basket loan', () => {
+  const standing = (basketRead: () => unknown) =>
+    hfStanding(
+      {
+        simulateContract: withCloseOutReads((() => new AnsweredBy('basketHealthFactor', basketRead())) as ViewRead),
+      } as unknown as PublicClient,
+      DIAMOND,
+      LOAN_ID,
+    );
+  it('reads the basket\'s own figure, so a loan under the line is never taken for a sound one', async () => {
+    expect(await standing(() => [9n * 10n ** 17n, 1n, 1n])).toBe('under-water');
+    expect(await standing(() => [2n * 10n ** 18n, 1n, 1n])).toBe('above');
+  });
+  it('says unread when it gets no answer', async () => {
+    expect(await standing(() => { throw new Error('rpc down'); })).toHaveProperty('unread');
   });
 });

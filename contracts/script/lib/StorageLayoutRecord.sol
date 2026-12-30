@@ -126,11 +126,12 @@ library StorageLayoutRecord {
     /// @dev Its parts, each found without a per-contract list, so a new
     ///      proxy cannot be left out by forgetting to name it here:
     ///      - `diamond` / `cutFacet`: the Diamond itself and the facet its
-    ///        `diamondCut` routes to. The constructor installs that facet
-    ///        outside the loupe's registry, so `facetAddresses()` omits it
-    ///        and it is read by selector instead (Codex #2684 r5 P1);
-    ///      - `facets`: the loupe's facet address list (the rest of the
-    ///        Diamond's code);
+    ///        `diamondCut` routes to, read by selector and named on its own
+    ///        so a change of the upgrade code is reported as such;
+    ///      - `facets`: the loupe's facet address list, all of it. It names
+    ///        the cut facet too, except on a Diamond built before the
+    ///        constructor registered it there: the format is the same for
+    ///        both, and the keeper's code watcher computes it the same way;
     ///      - `vaultTemplate` / `adapterTemplate`: the templates the Diamond
     ///        upgrades every user vault and aggregator adapter to, which are
     ///        the code those per-user proxies run or are pushed onto;

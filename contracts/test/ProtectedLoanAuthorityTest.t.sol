@@ -117,7 +117,7 @@ contract ProtectedLoanAuthorityTest is SetupTest {
         LibTestProtection.enable(address(diamond), holder, DELAY);
         LibTestProtection.propose(address(diamond), holder, holder, nominee);
         vm.warp(block.timestamp + DELAY);
-        LibTestProtection.finalizeReplacement(address(diamond), holder);
+        LibTestProtection.completeReplacement(address(diamond), holder);
     }
 
     /// A replacement moves the authority over a held position to the

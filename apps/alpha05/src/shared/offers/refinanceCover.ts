@@ -40,7 +40,9 @@ export type RefinanceCover =
       maxAmount: bigint;
       /** Unix seconds. */
       deadline: bigint;
-      nonceSpent: boolean;
+      /** Whether the permission was already used; null when that could not
+       *  be read. */
+      nonceSpent: boolean | null;
     };
 
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
@@ -59,8 +61,9 @@ export async function readRefinanceCover(c: PublicClient, diamond: Hex, loanId: 
       bigint,
       bigint,
       boolean,
+      boolean,
     ];
-    return { kind: 'read', payoffNow: v[1], signer: v[5], maxAmount: v[6], deadline: v[8], nonceSpent: v[9] };
+    return { kind: 'read', payoffNow: v[1], signer: v[5], maxAmount: v[6], deadline: v[8], nonceSpent: v[10] ? v[9] : null };
   } catch {
     return { kind: 'unread' };
   }
@@ -83,7 +86,7 @@ export function walletPart(cover: RefinanceCover, net: NetRange | null): NetRang
   return { least: less(net.most), most: less(net.least) };
 }
 
-export type CoverStatus = 'unknown' | 'not-needed' | 'missing' | 'spent' | 'expired' | 'short' | 'unsure' | 'covers';
+export type CoverStatus = 'unknown' | 'use-unread' | 'not-needed' | 'missing' | 'spent' | 'expired' | 'short' | 'unsure' | 'covers';
 
 /** Whether the permission, as read, can pay the wallet part. A refusal is
  *  stated only when it holds across the whole range; where the answer turns
@@ -94,8 +97,9 @@ export function coverStatus(cover: RefinanceCover, part: NetRange | null, nowSec
   const unusable: CoverStatus | null =
     cover.signer.toLowerCase() === ZERO ? 'missing' : cover.nonceSpent ? 'spent' : cover.deadline < BigInt(Math.floor(nowSeconds)) ? 'expired' : null;
   if (unusable !== null) return part.least > 0n ? unusable : 'unsure';
-  if (cover.maxAmount >= part.most) return 'covers';
   if (cover.maxAmount < part.least) return 'short';
+  if (cover.nonceSpent === null) return 'use-unread';
+  if (cover.maxAmount >= part.most) return 'covers';
   return 'unsure';
 }
 
@@ -118,6 +122,7 @@ export function refinanceCoverRows(cover: RefinanceCover, loanId: bigint, lendin
   const when = cover.kind === 'read' ? formatUtc(cover.deadline) : '';
   const words: Record<CoverStatus, string> = {
     unknown: text('refinanceCover.unread'),
+    'use-unread': text('refinanceCover.useUnread'),
     'not-needed': text('refinanceCover.notNeeded'),
     missing: text('refinanceCover.missing'),
     spent: text('refinanceCover.spent'),

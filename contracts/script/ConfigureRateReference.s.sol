@@ -32,15 +32,21 @@ import {MockRateSource} from "../src/oracle/reference/MockRateSource.sol";
  *         2. Per asset, set each source's rate: the asset's base rate plus a
  *            small fixed spread, so the median agrees within the tolerance
  *            with every reading counted.
- *         3. Per asset with no series, propose one at the design defaults and,
- *            where the reference's delay is zero (testnets may set 0), open it
- *            at once. With a non-zero delay the script stops after proposing
- *            and prints what to execute later.
+ *         3. Per asset with no series, propose one at the design defaults.
+ *            That only notes each source's borrowing index: a reading is the
+ *            growth of an index between two updates, so the series has no
+ *            figure yet and can't open.
+ *         4. On a later run, per asset with a proposed series: update it once
+ *            its minimum spacing ({MIN_SPACING}) has passed, which gives it
+ *            its first figure, then open it if the reference's delay has
+ *            passed too (testnets may set 0). Otherwise print what it waits
+ *            for.
  *
- *         What this does NOT do: run the reference's hourly `update`. Until
- *         the keeper's update pass exists and is armed, a series goes stale
- *         three intervals after it opens and the links refuse again
- *         (`permissionless-steps.json`, `RateReference.update` row).
+ *         So a new network needs TWO runs, the second at least {MIN_SPACING}
+ *         after the first. Where the keeper's `rateReferenceUpdate` pass is
+ *         armed it updates a proposed series as well, and the second run only
+ *         opens it. Without that pass a series goes stale three intervals
+ *         after its last update and the links refuse again.
  *
  * @dev    Signer: `ADMIN_PRIVATE_KEY`, the reference's owner (DeployDiamond
  *         passes the admin). Also the sources' owner, so later rate changes
@@ -159,6 +165,9 @@ contract ConfigureRateReference is Script {
         }
     }
 
+    /// @dev One step forward for the asset's series: propose, or update and
+    ///      open. Never both in one run: the first figure needs time to pass
+    ///      between the proposal and the update.
     /// @return live True when the asset has an open series after this step.
     function _series(RateReference rr, address[SOURCE_COUNT] memory sources, address asset, string memory label)
         internal
@@ -183,18 +192,28 @@ contract ConfigureRateReference is Script {
                 })
             );
             console.log(string.concat("proposed series for ", label, ":"), id);
+            console.log("  run this script again to open it, in seconds:", _laterOf(MIN_SPACING, rr.delay()));
+            return false;
         }
-        if (rr.delay() != 0) {
-            console.log(
-                string.concat(
-                    label,
-                    ": the reference has a delay; run executeChange(OpenSeries, asset) once it passes"
-                )
-            );
+
+        uint32 pending = rr.pendingSeries(asset);
+        if (block.timestamp >= rr.seriesOf(pending).lastUpdate + MIN_SPACING) rr.update(asset);
+        IRateReference.Series memory state = rr.seriesOf(pending);
+        if (state.holding) {
+            console.log(string.concat(label, ": no agreed figure yet; run this script again, in seconds:"), MIN_SPACING);
+            return false;
+        }
+        (, uint64 executableAt) = rr.pendingChange(IRateReference.Kind.OpenSeries, subject);
+        if (block.timestamp < executableAt) {
+            console.log(string.concat(label, ": the reference's delay has not passed; run this script again at"), executableAt);
             return false;
         }
         rr.executeChange(IRateReference.Kind.OpenSeries, subject);
         console.log(string.concat("opened series for ", label));
         return true;
+    }
+
+    function _laterOf(uint256 a, uint256 b) private pure returns (uint256) {
+        return a > b ? a : b;
     }
 }

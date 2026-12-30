@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import type { PaySource } from '@vaipakam/lib/vaultPay';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { erc20Abi, type Abi, type Log } from 'viem';
@@ -16,7 +17,7 @@ import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/token
 import { allowanceSteps } from '../tx/approval';
 import { allowanceMoved, approvalFlow } from '../tx/approvalFlow';
 import { cleanUpLeg } from '../tx/cleanUp';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askAfter, askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
@@ -28,7 +29,7 @@ import { formatBps, formatScaled, shortAddress } from '../ui/format';
 import { allowanceFigure } from '../repay/approvalCap';
 import { addReceipt } from './addReceipt';
 import { addBlockers, addChanged, addPromptCount, addVaultAvailability, inFallback, readAddReview, type AddReview } from './addReview';
-import { collateralAdded, curedFromFallback, figuresKnown } from './collateralLog';
+import { collateralAdded, curedFromFallback } from './collateralLog';
 import { PaySourceChoice } from '../vault/PaySourceChoice';
 import { readVaultPayLive, readVaultPaySide, vaultPayMost, vaultPayNote } from '../vault/vaultPay';
 import { addedFromVault } from '../vault/vaultPayLog';
@@ -38,8 +39,8 @@ type Hex = `0x${string}`;
 const ADD_ABI = AddCollateralFacetABI as Abi;
 
 /** The store key a loan's top-up keeps its state under: one per loan. */
-export function addCollateralKey(loanId: bigint): string {
-  return `position.addCollateral.${loanId.toString()}`;
+export function addCollateralKey(scope: FlowScope, loanId: bigint): string {
+  return flowKey('position.addCollateral', scope, loanId);
 }
 
 interface AddCollateralProps {
@@ -68,7 +69,8 @@ interface AddCollateralProps {
  * the wallet.
  */
 export function AddCollateral(props: AddCollateralProps) {
-  const key = addCollateralKey(props.loanId);
+  const flowScope = useFlowScope();
+  const key = addCollateralKey(flowScope, props.loanId);
   const entry = useTxEntry(key);
   const [amount, setAmount] = useStoredValue<bigint>(`${key}:amount`);
   if (amount === null && !holdsFlow(entry.phase)) return <AddForm {...props} onChosen={setAmount} />;
@@ -78,7 +80,8 @@ export function AddCollateral(props: AddCollateralProps) {
 /** The amount form: checked as it is typed against the wallet's balance. */
 function AddForm({ loanId, chain, own, meta, asset, onClose, onChosen }: AddCollateralProps & { onChosen: (v: bigint) => void }) {
   const { text, format } = useCopy();
-  const key = addCollateralKey(loanId);
+  const flowScope = useFlowScope();
+  const key = addCollateralKey(flowScope, loanId);
   const [input, setInput] = useStoredValue<string>(`${key}:input`);
   const [asked, setAsked] = useState(false);
   const [balance, setBalance] = useState<bigint | null | undefined>(undefined);
@@ -186,7 +189,8 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = addCollateralKey(loanId);
+  const flowScope = useFlowScope();
+  const flowKey = addCollateralKey(flowScope, loanId);
   const [review, setReview] = useStoredValue<AddReview>(`${flowKey}:review`);
   const [, setInput] = useStoredValue<string>(`${flowKey}:input`);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -284,23 +288,23 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
     const added = collateralAdded(logs, diamond, loanId);
     // A top-up that took effect used the whole approval it made.
     approvalLeft.current = null;
-    if (added === null) legs.push({ status: 'not-done', label: format('addColl.legAdded', { amount: exact(asset, expected) }), reason: text('addColl.notAdded') });
+    if (added === null) legs.push(missing(format('addColl.legAdded', { amount: exact(asset, expected) }), text('addColl.notAdded')));
     else {
       const label = format('addColl.legAdded', { amount: tokenAmount(added.newCollateralAmount, asset, meta, format) });
       legs.push(
         added.newCollateralAmount === expected
           ? { status: 'done', label }
-          : { status: 'not-done', label, reason: format('addColl.addedOther', { amount: exact(asset, added.newCollateralAmount), expected: exact(asset, expected) }) },
+          : { status: 'done', label, note: format('addColl.addedOther', { amount: exact(asset, added.newCollateralAmount), expected: exact(asset, expected) }) },
       );
       legs.push(
-        !figuresKnown(added)
+        !added.figuresRead
           ? { status: 'unknown', label: text('addColl.rowHfNow'), reason: text('addColl.hfAfterNone') }
           : { status: 'done', label: format('addColl.legHf', { hf: formatScaled(added.newHf), ltv: formatBps(added.newLtv) }) },
       );
     }
     if (inFallback(r)) {
       const label = format('addColl.legCured', { id: loanId.toString() });
-      legs.push(curedFromFallback(logs, diamond, loanId) ? { status: 'done', label } : { status: 'not-done', label, reason: text('addColl.notCured') });
+      legs.push(curedFromFallback(logs, diamond, loanId) ? { status: 'done', label } : missing(label, text('addColl.notCured')));
     }
     if (r.source === 'vault') {
       // #4211 — from the vault: the protocol's own record of what it took.
@@ -322,7 +326,7 @@ function AddFlow({ loanId, chain, own, meta, amount, onChangeAmount, onClose }: 
       paid === r.amount
         ? { status: 'done', label: paidLabel }
         : {
-            status: paid === 0n ? 'not-done' : 'unknown',
+            status: 'unknown',
             label: paidLabel,
             reason: format('addColl.movedOther', { amount: exact(asset, paid), expected: exact(asset, r.amount) }),
           },

@@ -22,13 +22,23 @@
  * to. The contract computes its own oracle-derived minimum and every
  * adapter enforces it; a stale or bad quote can only fail its attempt.
  * What a route cannot control is what happens if EVERY attempt fails: the
- * close-out then succeeds into the protocol's full-collateral fallback.
- * {@link previewCloseOut} is how a caller finds out which ending it would
- * reach before sending.
+ * close-out then succeeds all the same, into a recorded failure or into the
+ * protocol's full-collateral fallback.
+ * {@link judgeCloseOut} is how a caller finds out which ending it would
+ * reach before sending, and whether it may send it.
  *
  * Framework-agnostic: viem only, no browser or Worker globals.
  */
-import { encodeFunctionData, toEventSelector, type Address, type Hex, type PublicClient } from 'viem';
+import {
+  decodeAbiParameters,
+  encodeFunctionData,
+  toEventSelector,
+  type Address,
+  type Hex,
+  type PublicClient,
+} from 'viem';
+import { contractErrorRow } from './decodeContractError';
+import { describeFailure } from './errorDescription';
 import {
   ADAPTER_NAME_KIND,
   packAggregatorData,
@@ -71,10 +81,10 @@ export interface CloseOutSale {
  *  - `declined` — the venue ANSWERED and had nothing usable: an explicit
  *    no-liquidity answer, no pool at any tier, a mock that would not pay.
  *  - `target-not-allowed` — an aggregator answered with a route through a
- *    swap target its adapter has not been allowed to call (0x rotating to
- *    a new Settler, typically). The adapter would refuse it, so it is not
- *    sent; kept distinct from `declined` because it is a governance task
- *    (the allowlist rotation in the incident runbook), not a market answer.
+ *    swap target that is not the one venue its adapter calls (the venue
+ *    moved its contract, or the answer is wrong). The adapter would refuse
+ *    it, so it is not sent; kept distinct from `declined` because it needs
+ *    an operator (the incident runbook), not a market answer.
  *  - `unanswered` — no answer the builder could judge: a timeout,
  *    transport failure, rate limit or 5xx, a body that is neither a quote
  *    nor an explicit no-liquidity answer, or a failed
@@ -255,15 +265,33 @@ export interface AggregatorSource {
 }
 
 /**
- * An aggregator's NON-2xx HTTP status, as an answer. A rejected credential
- * is the caller's configuration, not the market: it stays wrong until an
- * operator replaces the key. Any other 4xx except a rate limit is the
- * aggregator answering — no route for this pair or size. A 429 or 5xx is
- * no answer at all.
+ * An aggregator's NON-2xx answer. A rejected credential is the caller's
+ * configuration, not the market: it stays wrong until an operator replaces
+ * the key. A refusal is a decline only when the aggregator says, in words it
+ * documents, that it has no route: 1inch answers 400 with "insufficient
+ * liquidity". 0x never says so with an error status (it answers 200, see
+ * {@link saysNoLiquidity}). Anything else, a rate limit, a fault, a request
+ * it would not take, or a 4xx nobody recognises, is no answer: the market
+ * was not heard from, and an in-kind close must not rest on it (#4960).
  */
-export function aggregatorAnswerForStatus(status: number): Exclude<AggregatorAnswer, { body: unknown }> {
+export function aggregatorRefusal(
+  kind: AggregatorKind,
+  status: number,
+  body: unknown,
+): Exclude<AggregatorAnswer, { body: unknown }> {
   if (status === 401 || status === 403) return 'unconfigured';
-  return status >= 400 && status < 500 && status !== 429 ? 'declined' : 'unanswered';
+  return kind === 'oneinch' && status === 400 && /insufficient liquidity/i.test(refusalText(body)) ? 'declined' : 'unanswered';
+}
+
+/** What an aggregator's error body says, from the fields either service puts
+ *  its words in; empty when it says nothing readable. */
+export function refusalText(body: unknown): string {
+  if (typeof body !== 'object' || body === null) return '';
+  const b = body as Record<string, unknown>;
+  return ['name', 'error', 'description', 'message', 'reason']
+    .map((k) => b[k])
+    .filter((v): v is string => typeof v === 'string')
+    .join(': ');
 }
 
 /** The roster's kinds in the order the builder asks them. */
@@ -271,7 +299,6 @@ const VENUE_ORDER: readonly SwapVenueKind[] = [
   'zeroex',
   'oneinch',
   'univ3',
-  'balancerv2',
   'testnetMock',
 ];
 
@@ -393,7 +420,7 @@ export async function readCloseOutRoster(
  * Whether a 200 body that is not a quote is the aggregator saying, in its
  * own words, that it has no route. 0x v2 answers 200 with
  * `liquidityAvailable: false`. 1inch says so with a 4xx (handled by
- * {@link aggregatorAnswerForStatus}), so a 200 from it that is not a quote
+ * {@link aggregatorRefusal}), so a 200 from it that is not a quote
  * is never a decline.
  */
 function saysNoLiquidity(kind: AggregatorKind, body: unknown): boolean {
@@ -417,13 +444,13 @@ const LIQUIDATION_CONFIG_ABI = [
   },
 ] as const;
 
-const SWAP_TARGET_ALLOWED_ABI = [
+const VENUE_ABI = [
   {
     type: 'function',
-    name: 'swapTargetAllowed',
+    name: 'VENUE',
     stateMutability: 'view',
-    inputs: [{ type: 'address' }],
-    outputs: [{ type: 'bool' }],
+    inputs: [],
+    outputs: [{ type: 'address' }],
   },
 ] as const;
 
@@ -465,7 +492,7 @@ export async function buildCloseOutRoute(deps: {
   const seller = deps.seller ?? diamond;
   // Every enabled instance of a venue is asked, in the Diamond's order:
   // two adapters of one kind (an adapter replacement in progress) each
-  // have their own taker and allowlist, so one refusing says nothing
+  // have their own taker and venue address, so one refusing says nothing
   // about the other.
   const slots = deps.slots.filter((s) => s.askability === 'askable');
   type Attempt = { outcome: SlotOutcome; candidates: RouteCandidate[] };
@@ -510,22 +537,20 @@ export async function buildCloseOutRoute(deps: {
         // an answer the builder cannot judge, and saying "no route" for it
         // would claim a market fact nobody stated (#2480 r5).
         if (!q) return none(saysNoLiquidity(kind, answer.body) ? 'declined' : 'unanswered');
-        // The adapter calls only swap targets governance has allowed on it
-        // (`AggregatorAdapterBase.swapTargetAllowed`). A quote naming any
-        // other target — a router the aggregator has rotated to — is an
-        // attempt the adapter is certain to refuse.
-        let allowed;
+        // The adapter calls one fixed contract (`AggregatorAdapterBase.VENUE`).
+        // A quote naming any other target is an attempt the adapter is
+        // certain to refuse.
+        let venue;
         try {
-          allowed = await client.readContract({
+          venue = await client.readContract({
             address: slot.address,
-            abi: SWAP_TARGET_ALLOWED_ABI,
-            functionName: 'swapTargetAllowed',
-            args: [q.swapTarget],
+            abi: VENUE_ABI,
+            functionName: 'VENUE',
           });
         } catch {
           return none('unanswered');
         }
-        if (!allowed) return none('target-not-allowed');
+        if (venue.toLowerCase() !== q.swapTarget.toLowerCase()) return none('target-not-allowed');
         return {
           outcome: 'quoted',
           candidates: [
@@ -602,10 +627,19 @@ export async function buildCloseOutRoute(deps: {
  *    `LibSwap.SwapAdapterSucceeded` for this loan: a route met the
  *    protocol's minimum. Affirmative evidence, not the absence of a
  *    failure.
- *  - `'fallback'` — it ran and emitted `LibSwap.SwapAllAdaptersFailed` for
- *    this loan. Every route was refused, and the close-out would succeed
- *    into the full-collateral fallback instead of a sale.
- *  - `'other'` — it ran and emitted neither. The loan no longer takes the
+ *  - `'fallback'` — it ran and emitted `LiquidationFallback` for this loan.
+ *    Every route was refused, or the token refused to leave the vault, and
+ *    the close-out would succeed into the full-collateral fallback instead of
+ *    a sale. The protocol undoes the failed sale before it enters the
+ *    fallback, and the attempts' own events with it, so the fallback's event
+ *    is the sign of it. It decides the ending whatever else was emitted.
+ *  - `'deferred'` — it ran and emitted `ForcedSaleFallbackDeferred` for this
+ *    loan. Every route failed, but the fallback is not open yet, so the
+ *    protocol undid the sale and only recorded the failure: nothing moves and
+ *    the loan stays open. Ten minutes after the first one, another failure
+ *    opens the fallback. Here too the attempts' own events are undone with
+ *    the sale, so this event is the only sign of it.
+ *  - `'other'` — it ran and emitted none of these. The loan no longer takes the
  *    sale branch at all: its collateral was re-classified illiquid, its LTV
  *    crossed the collapse threshold, or an opposing position matched it,
  *    while the route was being built. The card's sale copy no longer
@@ -618,32 +652,36 @@ export async function buildCloseOutRoute(deps: {
  * A quote can be for the wrong caller, name a router the adapter does not
  * allow, point at an index governance has just moved, or simply come in
  * under the minimum; a plain `eth_call` passes all of them, because
- * `triggerDefault` catches each attempt and SUCCEEDS into the fallback.
- * Only the logs tell the two endings apart, and `eth_simulateV1` is the
+ * `triggerDefault` catches each attempt and SUCCEEDS, into the fallback or
+ * into a recorded failure. Only the logs tell the endings apart, and `eth_simulateV1` is the
  * read that returns logs.
  */
-export type CloseOutPreview = 'sale' | 'fallback' | 'other' | 'unknown';
+export type CloseOutPreview = 'sale' | 'fallback' | 'deferred' | 'other' | 'unknown';
 
-const TRIGGER_DEFAULT_ABI = [
+/** What every terminal close-out of one loan takes: the loan, the amount its
+ *  routes were quoted for, and the routes. */
+const CLOSE_OUT_INPUTS = [
+  { name: 'loanId', type: 'uint256' },
+  { name: 'sellAmount', type: 'uint256' },
   {
-    type: 'function',
-    name: 'triggerDefault',
-    stateMutability: 'nonpayable',
-    inputs: [
-      { name: 'loanId', type: 'uint256' },
-      { name: 'sellAmount', type: 'uint256' },
-      {
-        name: 'adapterCalls',
-        type: 'tuple[]',
-        components: [
-          { name: 'adapterIdx', type: 'uint256' },
-          { name: 'data', type: 'bytes' },
-        ],
-      },
+    name: 'adapterCalls',
+    type: 'tuple[]',
+    components: [
+      { name: 'adapterIdx', type: 'uint256' },
+      { name: 'data', type: 'bytes' },
     ],
-    outputs: [],
   },
 ] as const;
+
+const CLOSE_OUT_ABI = [
+  { type: 'function', name: 'triggerDefault', stateMutability: 'nonpayable', inputs: CLOSE_OUT_INPUTS, outputs: [] },
+  { type: 'function', name: 'triggerLiquidation', stateMutability: 'nonpayable', inputs: CLOSE_OUT_INPUTS, outputs: [] },
+] as const;
+
+/** The call that closes the loan: the past-grace default, or the
+ *  health-factor liquidation. Both take the same arguments and reach the same
+ *  sale and the same fallback. */
+export type CloseOutStep = 'triggerDefault' | 'triggerLiquidation';
 
 /** `LibSwap.SwapAdapterSucceeded(uint256 indexed loanId, uint256 indexed
  *  adapterIdx, address adapter, uint256 outputAmount)`. */
@@ -651,18 +689,49 @@ export const SWAP_ADAPTER_SUCCEEDED_TOPIC = toEventSelector(
   'SwapAdapterSucceeded(uint256,uint256,address,uint256)',
 );
 
-/** `LibSwap.SwapAllAdaptersFailed(uint256 indexed loanId)`. */
-export const SWAP_ALL_ADAPTERS_FAILED_TOPIC = toEventSelector(
-  'SwapAllAdaptersFailed(uint256)',
+/** `FallbackCustodyFacet.LiquidationFallback(uint256 indexed loanId)`: the
+ *  loan entered the fallback, from a default or from a liquidation. */
+export const LIQUIDATION_FALLBACK_TOPIC = toEventSelector('LiquidationFallback(uint256)');
+
+/** `ForcedSaleFacet.ForcedSaleFallbackDeferred(uint256 indexed loanId, uint8
+ *  indexed kind, uint256 failedSales, uint256 fallbackOpensAt, address indexed
+ *  caller)`. */
+export const FORCED_SALE_FALLBACK_DEFERRED_TOPIC = toEventSelector(
+  'ForcedSaleFallbackDeferred(uint256,uint8,uint256,uint256,address)',
 );
+
+/** What a deferred close-out records: the failures so far, and the earliest
+ *  time another one may open the fallback: 0 for a sale of a part of the
+ *  collateral, whose failure never opens it. */
+export interface CloseOutDeferral {
+  failedSales: bigint;
+  fallbackOpensAt: bigint;
+}
+
+function decodeDeferral(data: Hex): CloseOutDeferral | undefined {
+  try {
+    const [failedSales, fallbackOpensAt] = decodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], data);
+    return { failedSales, fallbackOpensAt };
+  } catch {
+    return undefined;
+  }
+}
+
+/** The contract error a reverted call raised: its name, else its selector. */
+function refusalName(data: Hex | undefined): string {
+  const selector = data?.slice(0, 10) ?? '0x';
+  return contractErrorRow({ selector })?.name ?? (selector === '0x' ? 'no reason given' : selector);
+}
 
 export interface PreviewCloseOutDeps {
   client: Pick<PublicClient, 'simulateCalls'>;
   diamond: Address;
   account: Address;
   loanId: bigint;
+  /** The call to try; `triggerDefault` when absent. */
+  step?: CloseOutStep;
   /** The collateral amount the route was quoted for (#2796): what
-   *  `triggerDefault` is told it sells. Read it with
+   *  the call is told it sells. Read it with
    *  {@link forcedSaleQuoteAmount}; 0 where no sale can happen (the
    *  in-kind branch ignores it). */
   sellAmount: bigint;
@@ -691,6 +760,11 @@ export interface CloseOutPreviewDetail {
   defaulted: boolean;
   /** The Diamond emitted an internal match during the call. */
   internalMatch: boolean;
+  /** Present with a `'deferred'` preview whose event could be decoded. */
+  deferral?: CloseOutDeferral;
+  /** Why the chain refused the call, when it ran and reverted. Absent from an
+   *  `'unknown'` preview that merely could not be read. */
+  refusal?: string;
   /** The simulated call's own logs, for a caller that states a figure the
    *  ending records (the forced sale's caller bonus, #4428); absent when the
    *  preview is `'unknown'`. */
@@ -711,7 +785,7 @@ export async function previewCloseOutDetail(
   deps: PreviewCloseOutDeps,
 ): Promise<CloseOutPreviewDetail> {
   const unknown: CloseOutPreviewDetail = { preview: 'unknown', defaulted: false, internalMatch: false };
-  const { client, diamond, account, loanId, sellAmount, calls, blockNumber } = deps;
+  const { client, diamond, account, loanId, step = 'triggerDefault', sellAmount, calls, blockNumber } = deps;
   let results;
   try {
     ({ results } = await client.simulateCalls({
@@ -720,8 +794,8 @@ export async function previewCloseOutDetail(
         {
           to: diamond,
           data: encodeFunctionData({
-            abi: TRIGGER_DEFAULT_ABI,
-            functionName: 'triggerDefault',
+            abi: CLOSE_OUT_ABI,
+            functionName: step,
             args: [loanId, sellAmount, calls],
           }),
         },
@@ -732,7 +806,8 @@ export async function previewCloseOutDetail(
     return unknown;
   }
   const result = results[0];
-  if (!result || result.status !== 'success') return unknown;
+  if (!result) return unknown;
+  if (result.status !== 'success') return { ...unknown, refusal: refusalName(result.data) };
   // `logs` is optional in the response: a node that ran the call without
   // reporting events has not shown which ending it reached, which is not
   // the same as having shown that it reached neither.
@@ -741,28 +816,313 @@ export async function previewCloseOutDetail(
   const loanTopic = `0x${loanId.toString(16).padStart(64, '0')}` as Hex;
   const fromDiamond = (log: { address: string }) =>
     log.address.toLowerCase() === diamond.toLowerCase();
-  const emitted = (topic: Hex) =>
-    logs.some(
+  const eventOf = (topic: Hex) =>
+    logs.find(
       (log) =>
         fromDiamond(log) &&
         log.topics[0] === topic &&
         log.topics[1]?.toLowerCase() === loanTopic,
     );
+  const emitted = (topic: Hex) => eventOf(topic) !== undefined;
   const defaulted = emitted(LOAN_DEFAULTED_TOPIC);
   const internalMatch = logs.some(
     (log) => fromDiamond(log) && log.topics[0] === INTERNAL_MATCH_EXECUTED_TOPIC,
   );
-  const preview: CloseOutPreview = emitted(SWAP_ADAPTER_SUCCEEDED_TOPIC)
-    ? 'sale'
-    : emitted(SWAP_ALL_ADAPTERS_FAILED_TOPIC)
-      ? 'fallback'
-      : 'other';
+  const deferredLog = eventOf(FORCED_SALE_FALLBACK_DEFERRED_TOPIC);
+  const deferral = deferredLog ? decodeDeferral(deferredLog.data) : undefined;
+  const preview: CloseOutPreview = emitted(LIQUIDATION_FALLBACK_TOPIC)
+    ? 'fallback'
+    : emitted(SWAP_ADAPTER_SUCCEEDED_TOPIC)
+      ? 'sale'
+      : deferredLog
+        ? 'deferred'
+        : 'other';
   return {
     preview,
     defaulted,
     internalMatch,
+    ...(deferral ? { deferral } : {}),
     logs: logs.map((l) => ({ address: l.address, topics: l.topics as readonly Hex[], data: l.data })),
   };
+}
+
+// ─── What a close-out may be sent as ─────────────────────────────────────
+
+/**
+ * The venues a route was built without a usable word from, by name: one that
+ * gave no answer, one this caller cannot ask, one that quoted a target its
+ * adapter does not allow, and any the roster read could not name. Empty only
+ * when the protocol's whole list was asked and every venue either quoted or
+ * declined.
+ */
+export function venuesNotHeard(
+  route: Pick<CloseOutRoute, 'outcomes'>,
+  roster: Pick<CloseOutRoster, 'incomplete' | 'unrecognized'>,
+): string[] {
+  const missing = route.outcomes
+    .filter((o) => o.outcome !== 'quoted' && o.outcome !== 'declined')
+    .map((o) => `${o.kind}:${o.outcome}`);
+  if (roster.incomplete) missing.push('roster-incomplete');
+  if (roster.unrecognized > 0) missing.push(`unrecognized-adapters:${roster.unrecognized}`);
+  return missing;
+}
+
+const FALLBACK_GATE_ABI = [
+  {
+    type: 'function',
+    name: 'getFallbackGate',
+    stateMutability: 'view',
+    inputs: [{ name: 'loanId', type: 'uint256' }],
+    outputs: [
+      { name: 'failedSales', type: 'uint256' },
+      { name: 'firstFailAt', type: 'uint256' },
+      { name: 'fallbackOpensAt', type: 'uint256' },
+    ],
+  },
+] as const;
+
+/**
+ * Whether the chain lets a close-out whose routes all fail settle in kind.
+ *
+ *  - `open` — a failed sale is on record and its opening time has come.
+ *  - `not-yet` — one is on record and the time is `opensIn` seconds later.
+ *  - `no-record` — none is, or the last one has run out: a failure now only
+ *    starts a record.
+ *  - `unread` — the answer could not be read. Not open, and not known to be
+ *    closed either.
+ */
+export type SettlementGate =
+  | { state: 'open'; opensAt: bigint }
+  | { state: 'not-yet'; opensAt: bigint; opensIn: bigint }
+  | { state: 'no-record' }
+  | { state: 'unread'; reason: string };
+
+/** The gate from `getFallbackGate`'s answer and the time of the block it was
+ *  read at. The chain's own opening time decides; nothing here works out how
+ *  long the wait is, when a record runs out, or what a pause does to it. */
+export function settlementGate(
+  record: { failedSales: bigint; fallbackOpensAt: bigint },
+  blockTime: bigint,
+): SettlementGate {
+  const { failedSales, fallbackOpensAt: opensAt } = record;
+  if (failedSales === 0n || opensAt === 0n) return { state: 'no-record' };
+  return opensAt <= blockTime ? { state: 'open', opensAt } : { state: 'not-yet', opensAt, opensIn: opensAt - blockTime };
+}
+
+/** How long before the opening time a call is judged as if it could land after
+ *  it: a call checked while the gate is closed may be mined once it is open. */
+const SETTLEMENT_OPENS_SOON_SEC = 300n;
+
+/** The chain is known to only record a failed close-out, and to go on doing so
+ *  for as long as a call sent now may take to land. */
+export function settlementStaysClosed(gate: SettlementGate | undefined): boolean {
+  if (gate?.state === 'no-record') return true;
+  return gate?.state === 'not-yet' && gate.opensIn > SETTLEMENT_OPENS_SOON_SEC;
+}
+
+/** {@link SettlementGate} for a loan, at one block. */
+export async function readSettlementGate(
+  client: Pick<PublicClient, 'readContract' | 'getBlock'>,
+  diamond: Address,
+  loanId: bigint,
+  blockNumber: bigint,
+): Promise<SettlementGate> {
+  try {
+    const [[failedSales, , fallbackOpensAt], block] = await Promise.all([
+      client.readContract({
+        address: diamond,
+        abi: FALLBACK_GATE_ABI,
+        functionName: 'getFallbackGate',
+        args: [loanId],
+        blockNumber,
+      }),
+      client.getBlock({ blockNumber }),
+    ]);
+    return settlementGate({ failedSales, fallbackOpensAt }, block.timestamp);
+  } catch (err) {
+    return { state: 'unread', reason: describeFailure(err) };
+  }
+}
+
+/** What a close-out may be sent as. */
+export type CloseOutVerdict =
+  /**
+   *  - `sale` — a route sells.
+   *  - `in-kind` — every route fails and the chain would settle the loan in
+   *    kind; all of {@link judgeCloseOut}'s conditions hold.
+   *  - `record` — every route fails, and the chain only records it.
+   *  - `other` — it ends without a sale by the protocol's own route: an
+   *    unpriced or illiquid loan, a rental, or an internal match.
+   *  - `unread` — the trial could not be read, and the chain is known to stay
+   *    closed for a settlement in kind. Only for a caller that asked for it
+   *    ({@link FailedSaleDeps.sendUnread}).
+   */
+  | { act: 'send'; as: 'sale' | 'in-kind' | 'record' | 'other' | 'unread' }
+  /** Not now. `until` where the chain gives a time; `lacks` when what is
+   *  missing is the word of a venue. */
+  | { act: 'wait'; reason: string; until?: bigint; lacks?: 'venues' }
+  /** The chain refuses this call, or its ending is not the caller's to send. */
+  | { act: 'refused'; reason: string };
+
+export interface CloseOutJudgement {
+  verdict: CloseOutVerdict;
+  /** The trial run the verdict rests on. */
+  detail: CloseOutPreviewDetail;
+  /** The gate, when the verdict needed it: every route failed in the trial, or
+   *  the trial could not be read. */
+  gate?: SettlementGate;
+}
+
+/** What the rule for a sale every route of which fails is judged on. */
+export interface FailedSaleDeps {
+  client: Pick<PublicClient, 'readContract' | 'getBlock'>;
+  diamond: Address;
+  loanId: bigint;
+  /** The block the trial ran at; every read here is made at it. */
+  blockNumber: bigint;
+  /** {@link venuesNotHeard} of the routes the call was built from. */
+  notHeard: readonly string[];
+  /**
+   * Why the silence of the venues in `notHeard` still holds the sale, or null
+   * once it may hold it no longer. A caller that keeps count of how long a
+   * sale has been held gives this; without it a silent venue always holds.
+   * Asked last but for `saleHold`, and only when a venue is silent.
+   */
+  silence?: () => Promise<string | null>;
+  /** Why a sale of the lender's position stops a settlement in kind, or null.
+   *  Asked only when everything else allows one; reads at `blockNumber`. */
+  saleHold: () => Promise<string | null>;
+  /** Send a call whose trial could not be read, while it is known that it
+   *  cannot settle the loan in kind. For a loan under its liquidation line,
+   *  where the call's own gas estimate says whether it reverts. */
+  sendUnread?: boolean;
+}
+
+export interface JudgeCloseOutDeps
+  extends Omit<PreviewCloseOutDeps, 'client' | 'blockNumber'>, Omit<FailedSaleDeps, 'client'> {
+  client: Pick<PublicClient, 'simulateCalls' | 'readContract' | 'getBlock'>;
+  /**
+   * What the caller means to send.
+   *  - `sale-first` — a sale through fresh routes, whatever it ends as.
+   *  - `no-sale-close` — an empty list on purpose, for the protocol's own
+   *    close without a sale of a collapsed loan (#2487). Not a failed sale,
+   *    so the gate and the routes have no say in it.
+   */
+  intent: 'sale-first' | 'no-sale-close';
+}
+
+/**
+ * THE ONE RULE for a forced sale every route of which fails, for every caller:
+ * both keeper passes, single-collateral and basket loans, and the apps.
+ *
+ * The chain records the first failure and, some time later, lets another one
+ * settle the loan in kind, which cannot be undone. So the call that records a
+ * failure starts a clock, and both must rest on the market's answer, never on
+ * a fault of the caller's own. Either is sent only when, at `blockNumber`:
+ *
+ *  1. the chain's gate ({@link settlementGate}) was read and fits: open for a
+ *     settlement; for a record, no earlier failure still waiting, because a
+ *     second one inside the wait adds nothing;
+ *  2. the call tries a sale first, through real routes;
+ *  3. every venue the protocol lists was asked and answered, or the caller's
+ *     hold for the silent ones has ended (`silence`);
+ *  4. for a settlement, or a record that could land as one, no accepted sale
+ *     of the lender's position stands in the way.
+ *
+ * What cannot be read is a wait, never a send, with the one exception of
+ * `sendUnread`.
+ */
+export async function judgeFailedSale(
+  deps: FailedSaleDeps & {
+    /** What the trial showed: a failure only recorded, one that settles the
+     *  loan in kind, or nothing because it could not be read. */
+    ending: 'deferred' | 'fallback' | 'unread';
+    /** The call tries at least one route. */
+    triesSale: boolean;
+  },
+): Promise<{ verdict: CloseOutVerdict; gate: SettlementGate }> {
+  const { ending, notHeard } = deps;
+  const gate = await readSettlementGate(deps.client, deps.diamond, deps.loanId, deps.blockNumber);
+  const wait = (reason: string, more: { until?: bigint; lacks?: 'venues' } = {}) => ({
+    verdict: { act: 'wait' as const, reason, ...more },
+    gate,
+  });
+
+  if (ending === 'unread') {
+    if (!deps.sendUnread || !settlementStaysClosed(gate)) return wait('the trial run was not read');
+  } else if (gate.state === 'unread') {
+    return wait(`whether settlement in kind is open was not read: ${gate.reason}`);
+  } else if (gate.state === 'not-yet') {
+    return wait(`a failed sale is already on record; settlement in kind opens at ${gate.opensAt}`, { until: gate.opensAt });
+  } else if (ending === 'fallback' && gate.state === 'no-record') {
+    return wait('no failed sale is on record');
+  }
+
+  if (!deps.triesSale) return wait('the call tries no sale');
+  if (notHeard.length > 0) {
+    const silent = deps.silence ? await deps.silence() : `not every venue answered: ${notHeard.join(',')}`;
+    if (silent !== null) return wait(silent, { lacks: 'venues' });
+  }
+  if (gate.state === 'open') {
+    const sale = await deps.saleHold();
+    if (sale !== null) return wait(sale);
+  }
+  const as = ending === 'fallback' ? 'in-kind' : ending === 'deferred' ? 'record' : 'unread';
+  return { verdict: { act: 'send', as }, gate };
+}
+
+/**
+ * THE ONE RULE for what a forced close-out may be sent as, for every caller:
+ * both keeper passes and the apps. The trial run of exactly this call says how
+ * it would end; a sale is always sent, and one whose routes all fail is
+ * {@link judgeFailedSale}'s to judge.
+ *
+ * Who may close the loan at all (the health-factor line, the end of grace, a
+ * flagged sender) is the contract's to say, and the trial run at the same
+ * block says it. The contract also applies the gate again when the call
+ * lands, so an answer that changes in between is safe.
+ *
+ * A sale of a part of the collateral that fails is never sent: it brings the
+ * loan nothing and never opens the gate, so it waits for a route.
+ */
+export async function judgeCloseOut(deps: JudgeCloseOutDeps): Promise<CloseOutJudgement> {
+  const detail = await previewCloseOutDetail(deps);
+  const refused = (reason: string): CloseOutJudgement => ({ verdict: { act: 'refused', reason }, detail });
+  if (detail.refusal !== undefined) return refused(`the chain refuses it: ${detail.refusal}`);
+
+  if (deps.intent === 'no-sale-close') {
+    if (detail.preview === 'unknown') return { verdict: { act: 'wait', reason: 'the trial run was not read' }, detail };
+    // A `sale` or a failed one cannot follow an empty list; both are refused
+    // here should a node ever report one. A match is the liquidation's own
+    // ending, not this one.
+    if (detail.preview !== 'other') return refused('expects a close without a sale');
+    if (detail.internalMatch) return refused('internal-match (left to triggerLiquidation)');
+    if (!detail.defaulted) return refused('not-terminal (no LoanDefaulted for this loan)');
+    return { verdict: { act: 'send', as: 'other' }, detail };
+  }
+
+  switch (detail.preview) {
+    case 'sale':
+    case 'other':
+      return { verdict: { act: 'send', as: detail.preview }, detail };
+    case 'deferred':
+    case 'unknown':
+    case 'fallback':
+      break;
+  }
+
+  // Only a sale that closes the loan opens a settlement in kind. A sale of a
+  // part that fails brings the loan nothing, so it is not worth sending.
+  if (detail.preview === 'deferred' && detail.deferral?.fallbackOpensAt === 0n) {
+    return { verdict: { act: 'wait', reason: 'the part sale fails, and its record opens nothing' }, detail };
+  }
+
+  const failed = await judgeFailedSale({
+    ...deps,
+    ending: detail.preview === 'unknown' ? 'unread' : detail.preview,
+    triesSale: deps.calls.length > 0,
+  });
+  return { ...failed, detail };
 }
 
 // ─── The forced-sale plan (#2796) ─────────────────────────────────────────

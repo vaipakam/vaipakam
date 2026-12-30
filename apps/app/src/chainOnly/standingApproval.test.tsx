@@ -108,7 +108,7 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
         </QueryClientProvider>,
       ),
     );
-    const target = { kind: 'erc20', chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND } as const;
+    const target = { chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND } as const;
     const notice = () => host.querySelector('[data-testid="chain-only-standing-approval"]');
     // An earlier record reads zero. It stays and says so (Codex #4636 r6);
     // its zero stays in the cache under its own key.
@@ -146,7 +146,7 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
     );
     const notice = () => host.querySelector('[data-testid="chain-only-standing-approval"]');
     // The approval's own transaction has not settled: the chain reads zero.
-    await act(async () => noteStandingApproval({ kind: 'erc20', chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND }));
+    await act(async () => noteStandingApproval({ chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND }));
     await settle();
     expect(standingApprovals()).toHaveLength(1);
     expect(notice()?.textContent).toContain(copy.chainOnlyCopy.standingApprovalZero('USDC'));
@@ -225,7 +225,7 @@ describe('an approval left by a stopped cleanup stays visible (#4431, Security #
   });
 
   it('a removal that sends nothing on a zero reading keeps the record (Codex #4636 r11)', async () => {
-    noteStandingApproval({ kind: 'erc20', chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND });
+    noteStandingApproval({ chainId: 1, token: TOKEN, owner: ACCOUNT, spender: DIAMOND });
     chain.state.allowance = 1_000_000n;
     const host = document.createElement('div');
     document.body.appendChild(host);

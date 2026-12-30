@@ -1,24 +1,14 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {OfferPriceGuardFacet} from "../facets/OfferPriceGuardFacet.sol";
-import {LibOfferPriceGuard} from "./LibOfferPriceGuard.sol";
-import {LibOfferAdmission} from "./LibOfferAdmission.sol";
 import {LibVaipakam} from "./LibVaipakam.sol";
 import {LibLoanCollateral} from "./LibLoanCollateral.sol";
 import {LibTiming} from "./LibTiming.sol";
-import {LibRiskMath} from "./LibRiskMath.sol";
-import {LibOfferBounds} from "./LibOfferBounds.sol";
-import {LibInitRiskGate} from "./LibInitRiskGate.sol";
 import {LibAutoRefinanceCheck} from "./LibAutoRefinanceCheck.sol";
-import {LibAuth} from "./LibAuth.sol";
-import {LibPositionNFT} from "./LibPositionNFT.sol";
-import {LibPausable} from "./LibPausable.sol";
-import {OracleFacet} from "../facets/OracleFacet.sol";
+import {LibOfferRefund} from "./LibOfferRefund.sol";
 import {RiskPreviewFacet} from "../facets/RiskPreviewFacet.sol";
 import {RateLinkFacet} from "../facets/RateLinkFacet.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
-import {LibIntentTerms} from "./LibIntentTerms.sol";
 import {LibDueBy} from "./LibDueBy.sol";
 
 /**
@@ -58,7 +48,7 @@ library LibOfferMatch {
         DurationMismatch,         // #3615 — terms differ (full-term), or the borrower term exceeds the lender's (pro-rata)
         AmountNoOverlap,          // [maxMin, minMax] empty
         RateNoOverlap,
-        CollateralBelowRequired,  // borrower's range can't cover the lender's pro-rated requirement (post-#164: `picked = max(reqFromLender, B.collateralAmount)` exceeds `B.collateralAmountMax - B.collateralAmountFilled`)
+        CollateralBelowRequired,  // what the borrower's offer states for this amount (its share of one figure, or the line of its range) does not cover the lender's pro-rated requirement, or is more than its earlier parts left
         OfferAccepted,            // either offer already terminal
         WrongOfferType,           // L isn't Lender or B isn't Borrower
         HFTooLow,                 // (depthTieredLtvEnabled off) synthetic HF at matched amount + collateral < 1.5e18
@@ -84,8 +74,8 @@ library LibOfferMatch {
         MatcherDisabled,          // partialFillEnabled OFF → FunctionDisabled(3)
         // #2727 — the two offers differ on a lifecycle term the loan carries
         // (full-term vs pro-rata interest, partial repay, prepay listing, the
-        // periodic-interest cadence) or, for an NFT loan, on the rental-fee
-        // asset. A match binds BOTH parties to the loan's terms, so it admits
+        // periodic-interest cadence). A match binds BOTH parties to the
+        // loan's terms, so it admits
         // only a pair that offered the same ones. `matchOffers` reverts
         // `LifecycleTermsMismatch`. Appended last to keep every prior ordinal
         // ABI-stable.
@@ -156,7 +146,26 @@ library LibOfferMatch {
         // borrower offer carries; loan creation reverts
         // `OpeningStampBelowBound`. Reported by the match and intent
         // previews. Appended.
-        OpeningStampOutsideBound
+        OpeningStampOutsideBound,
+        // The offers are for an NFT rental: a match opens loans of ERC-20
+        // tokens only, and a rental offer is accepted directly.
+        // `matchOffers` reverts `RentalNotMatchable`. Appended.
+        RentalNotMatchable,
+        // PRC-663 — the loan's principal would take what open priced loans
+        // owe in the lent asset past its limit; loan creation reverts
+        // `LendingLimitReached`. Appended.
+        LendingLimitReached,
+        // An asset of the loan is paused; loan creation reverts
+        // `AssetPaused`. Appended.
+        LoanAssetPaused,
+        // An asset is no longer what a maker agreed to, liquid or not, or its
+        // price cannot be trusted now; loan creation reverts
+        // `AssetLiquidityNotAsAgreed` or the price's own error. Appended.
+        AssetsNotAsAgreed,
+        // VLT-034 — a borrower offer's token is held by a wallet with no vault
+        // to receive the principal; the match refuses
+        // `PayeeHasNoVault(holder)`. Appended.
+        PayeeHasNoVault
     }
 
     /// @notice Structured return from `previewMatch`. Bots check
@@ -177,15 +186,12 @@ library LibOfferMatch {
         bool rateFromLink;
     }
 
-    /// @notice #625 WI-2b — intent-fill preview failure codes. Each mirrors,
-    ///         1:1 and IN THE SAME ORDER, a revert `OfferMatchIntentFacet.matchIntent`
-    ///         raises BEFORE the shared match core runs, so an off-chain solver
-    ///         learns the exact reason a fill would fail without spending gas on
-    ///         a reverting tx. `Ok` means every intent-level guard passed and
-    ///         the verdict moves to `MatchResult.errorCode` (+ the facet's
-    ///         risk-access block). The order is load-bearing: `previewIntent`
-    ///         returns the FIRST failing code, exactly as `matchIntent` reverts
-    ///         on its first failing guard — the agreement test pins this.
+    /// @notice Why `previewIntent` says a standing-intent fill would be
+    ///         refused, outside the shared match core (whose verdict is
+    ///         `matchError`) and the risk-access levels (`riskBlock`). The
+    ///         preview runs the fill's own checks in the fill's own order and
+    ///         reports the first that refuses, so the code names the error the
+    ///         fill would raise. `Ok` means none of these refused.
     enum IntentError {
         Ok,
         Paused,                  // diamond globally paused (whenNotPaused)
@@ -202,33 +208,27 @@ library LibOfferMatch {
         FullTermRequired,        // LenderIntentFullTermRequired
         PartialRepayNotAllowed,  // LenderIntentPartialRepayNotAllowed
         CollateralUnresolvable,  // LenderIntentCollateralUnresolvable
-        CapitalInsufficient,     // owner's lending balance < fillAmount (LendingBalanceInsufficient, #3811)
-        // ── #747 Codex r1: the slice the fill MATERIALIZES (createSignedOfferVault)
-        //    can itself trip create-time validators a controlled slice still
-        //    reaches; mirror them so Ok can't precede a guaranteed materialize
-        //    revert (OfferCreateFacet). ──
-        SliceDurationAboveCap,   // slice term > cfgMaxOfferDurationDays (OfferDurationExceedsCap)
-        SlicePausedAsset,        // either leg paused at materialize (requireAssetNotPaused)
-        SliceCollateralBelowFloor, // range-mode + both-liquid: reqColl < minCollateralForLending floor (MinCollateralBelowFloor)
-        SliceMultiYearTerm,      // slice term > 365d: the None-cadence slice can't meet the mandatory >=Annual floor (CadenceNotAllowed)
-        // ── #747 Codex r1: after the match core + risk gate, the live fill enters
-        //    acceptOfferInternal(borrower) with the slice as acceptor; an
-        //    accept-time gate can still reject (set by the facet wrapper). ──
-        AcceptGateBlocked,       // borrower sanctioned / asset paused / borrower consent missing
-        // #951 v2 (Codex #959 bind-to-live, round-8 P2/P3 preview parity) — the
-        // counterparty (borrower) offer is a lender-sale vehicle (linked via
-        // `saleOfferToLoanId`). `executeMatch` reverts `SaleVehicleNotMatchable`
-        // on it, so `matchIntent` reverts too; previewIntent must mirror that
-        // rather than falsely report Ok. APPENDED — prior ordinals stay stable.
-        SaleVehicleTagged,
+        CapitalInsufficient,     // owner's lending balance < fillAmount (LendingBalanceInsufficient, #3811); checked after the match core, where the fill draws the balance
+        // Retired: the four codes a mirrored copy of the offer creation rule
+        // reported. The preview runs the fill's own build step and reports
+        // `LenderSideRefused` with its error. Kept so later members keep
+        // their numbers.
+        RetiredSliceDuration,
+        RetiredSlicePausedAsset,
+        RetiredSliceCollateralFloor,
+        RetiredSliceMultiYear,
+        AcceptGateBlocked,       // the request can no longer be accepted (`refusal` carries the error), or a screen or KYC refuses its owner
+        // Retired: a lender-sale vehicle is refused by the fill's own check of
+        // the stored request, reported as `RequestNotMatchable`. Kept so later
+        // members keep their numbers.
+        RetiredSaleVehicle,
         // #1219 review — the solver's capacity cannot cover this fill (the route's
         // actor, as the fill resolves it). Checked LAST, where `matchIntent` now
         // takes the charge. APPENDED — prior ordinals stay stable.
         CapacityExhausted,
-        // #3242 — the slice's principal is worth less than the offer value
-        // floor it meets as it enters the book (OfferBelowMinimumValue).
-        // APPENDED — prior ordinals stay stable.
-        SliceBelowMinOfferValue,
+        // Retired: see `LenderSideRefused`. Kept so later members keep their
+        // numbers.
+        RetiredSliceMinValue,
         // #3443 — the intent's terms were set less than the minimum age ago
         // (`IntentTermsTooFresh`); it can be filled within seconds. Checked
         // right after `Inactive`, where `matchIntent` checks it. APPENDED.
@@ -251,16 +251,22 @@ library LibOfferMatch {
         // vault, retired with it. No fill reports it; kept so later members
         // keep their numbers.
         RetiredDailyLimit,
-        // #3844 — the counterparty borrower offer is a takeover offer: it names
-        // the loan it takes over and is consumed only by that loan's
-        // obligation handover. `executeMatch` reverts
-        // `TakeoverOfferNotFillable` on it, so `matchIntent` reverts too.
-        // Checked beside `SaleVehicleTagged`. APPENDED.
-        TakeoverOffer,
+        // Retired: see `RequestNotMatchable`. Kept so later members keep their
+        // numbers.
+        RetiredTakeoverOffer,
         // #4734 — the counterparty request names a due-by date with less than
         // one whole day left; `matchIntent` reverts `LibDueBy.DueByTooClose`.
+        // Checked before the slot's terms, which read the request's term.
         // APPENDED.
-        DueByTooClose
+        DueByTooClose,
+        // The five below carry the refusing step's own error in `refusal`.
+        // APPENDED, in the order they were added, not the order they are
+        // checked.
+        LenderCannotOpen,        // the slot owner's account is locked, retired or recovered; checked right after `TermsTooFresh`
+        RequestNotStored,        // the request id is zero; checked right after `KeeperUnauthorized`
+        LenderSideRefused,       // building the slot's lender side was refused (term cap, paused asset, risk access, bounds, cadence, value floor and the rest of the creation rule); checked right after `CollateralUnresolvable`
+        RequestNotMatchable,     // the stored request is not a match candidate (a lender-sale vehicle, a takeover offer, a refinance request that fails admission); checked right after `LenderSideRefused`
+        BorrowerCannotOpen       // the request's owner's account is locked, retired or recovered; checked after `AcceptGateBlocked`
     }
 
     /// @notice Structured outcome of `IntentPreviewFacet.previewIntent`. `ok` is
@@ -269,14 +275,13 @@ library LibOfferMatch {
     ///         mirror what the on-chain fill would lock, so a solver can size a
     ///         fill from a single call.
     /// @dev    `matchError` is `Ok` and the figures are zero when an
-    ///         intent-level guard already failed (the match core was never
-    ///         reached). `riskBlock` is layered in by the facet wrapper (this
-    ///         library has no access to the risk-access actor resolver).
+    ///         check before the match core refused (the core was never
+    ///         reached). Filled by `IntentPreviewFacet`.
     struct IntentPreviewResult {
         bool ok;
-        IntentError intentError;  // intent-level guard verdict (this library)
+        IntentError intentError;  // the check outside the match core that refused
         MatchError matchError;    // shared match-core verdict (Ok if not reached)
-        uint8 riskBlock;          // #671 risk-access gate code (facet-filled; 0 = clear)
+        uint8 riskBlock;          // #671 risk-access gate code for the two sides against the request's pair; 0 = clear
         uint256 matchAmount;      // principal the fill would draw (== fillAmount on Ok)
         uint256 matchRateBps;     // midpoint rate the resulting loan would carry
         uint256 reqCollateral;    // collateral the borrower must post
@@ -288,6 +293,10 @@ library LibOfferMatch {
         ///      spend one credit and charge the solver nothing. Always false when
         ///      `ok` is false. Appended last so readers by name are unaffected.
         bool spendsPriorityCredit;
+        /// @dev The refusing step's own error, byte for byte, where the refusal
+        ///      comes from a step the preview runs itself: what the fill would
+        ///      revert with. Empty otherwise. Appended last.
+        bytes refusal;
     }
 
     /// @notice Asset-continuity check between an existing loan and a
@@ -324,17 +333,70 @@ library LibOfferMatch {
         return (fee * LibVaipakam.cfgLifMatcherFeeBps()) / LibVaipakam.BASIS_POINTS;
     }
 
-    /// @notice #3326 — the collateral a borrower offer can still post to a
-    ///         match: what is left under its ceiling for a ranged offer, its
-    ///         posted amount for a single-value one. The same figure the
-    ///         collateral check in {_previewMatchCore} compares against.
+    /// @notice The collateral a borrower offer can still post to a match: its
+    ///         ceiling (its posted amount when it states one figure) less what
+    ///         its earlier parts locked. The one figure the sizing, the share
+    ///         and the collateral check in {_previewMatchCore} read.
     function _borrowerCollateralAvailable(LibVaipakam.Offer memory B) private view returns (uint256) {
-        uint256 posted = LibLoanCollateral.amountMem(B);
-        uint256 collMax = B.collateralAmountMax == 0 ? posted : B.collateralAmountMax;
-        if (collMax > posted) {
-            return collMax > B.collateralAmountFilled ? collMax - B.collateralAmountFilled : 0;
+        uint256 ceiling = _borrowerCollateralCeiling(B);
+        return ceiling > B.collateralAmountFilled ? ceiling - B.collateralAmountFilled : 0;
+    }
+
+    /// @dev The most collateral a borrower offer puts up over all its parts.
+    function _borrowerCollateralCeiling(LibVaipakam.Offer memory B) private view returns (uint256) {
+        return B.collateralAmountMax == 0 ? LibLoanCollateral.amountMem(B) : B.collateralAmountMax;
+    }
+
+    /// @notice The collateral the borrower offer itself states for a part of
+    ///         `matchAmount`, before the lender's requirement is asked.
+    ///
+    ///         One figure stated: it is the collateral for the whole amount,
+    ///         so a part locks its share of what is left, rounded up, and the
+    ///         part that ends the offer locks everything left. The share is
+    ///         also the most the part may lock: the collateral belongs to the
+    ///         parts still to come as much as to this one.
+    ///
+    ///         A range stated: `collateralAmount` goes with `amount` and
+    ///         `collateralAmountMax` with `amountMax`, and an amount between
+    ///         them is held to the straight line between the two, rounded up.
+    ///         The result is the least the part locks; the borrower agreed to
+    ///         anything up to the ceiling.
+    /// @param remaining The borrower offer's amount not yet matched.
+    /// @param left      {_borrowerCollateralAvailable}.
+    /// @param ranged    Whether the offer states a range of collateral.
+    function _statedCollateral(
+        LibVaipakam.Storage storage s,
+        LibVaipakam.Offer memory B,
+        uint256 matchAmount,
+        uint256 remaining,
+        uint256 left,
+        bool ranged
+    ) private view returns (uint256) {
+        if (ranged) {
+            uint256 low = LibLoanCollateral.amountMem(B);
+            if (matchAmount <= B.amount) return low;
+            return low
+                + Math.mulDiv(
+                    _borrowerCollateralCeiling(B) - low, matchAmount - B.amount, B.amountMax - B.amount, Math.Rounding.Ceil
+                );
         }
-        return posted;
+        // The part ends the offer exactly when `_applyBorrowerFill` closes it:
+        // a side built in the call, a single-fill offer, or less than the
+        // offer's own least part left over.
+        if (B.id == 0 || !s.protocolCfg.partialFillEnabled || remaining - matchAmount < B.amount) return left;
+        return Math.mulDiv(left, matchAmount, remaining, Math.Rounding.Ceil);
+    }
+
+    /// @notice The largest amount whose collateral on a ranged offer's own
+    ///         line ({_statedCollateral}) is still covered by `left`.
+    ///         Unbounded for an offer that states one figure: a share is
+    ///         always covered by what it is a share of.
+    function _largestAmountOnLine(LibVaipakam.Offer memory B, uint256 left) private view returns (uint256) {
+        uint256 low = LibLoanCollateral.amountMem(B);
+        uint256 ceiling = _borrowerCollateralCeiling(B);
+        if (ceiling <= low || left >= ceiling || B.amountMax <= B.amount) return type(uint256).max;
+        if (left <= low) return B.amount;
+        return B.amount + Math.mulDiv(left - low, B.amountMax - B.amount, ceiling - low);
     }
 
     /// @notice #3326 — the largest amount whose pro-rated lender collateral
@@ -398,30 +460,6 @@ library LibOfferMatch {
         view
         returns (MatchResult memory r)
     {
-        // Bot preview + the on-chain `matchOffers` path impose NO borrower
-        // collateral floor — two on-chain offers each accepted their own
-        // single-value / ranged collateral semantics at create time.
-        return previewMatch(lenderOfferId, borrowerOfferId, 0);
-    }
-
-    /// @notice `previewMatch` with an explicit borrower collateral FLOOR.
-    /// @dev    `borrowerCollFloor` is non-zero ONLY for a #396 signed-BORROWER
-    ///         slice: it carries the signer's posted (constant-ratio) collateral
-    ///         for the fill, so the single-value branch clamps the locked
-    ///         amount UP to it AND the HF/LTV synthetic gate runs on the floored
-    ///         value — a match that's safe at the signed pledge is no longer
-    ///         rejected just because the matched lender's bare requirement is
-    ///         lower (Codex #616 round-3 P2). `0` preserves the pre-#616
-    ///         refund-the-overage / requirement-locked semantic byte-for-byte.
-    function previewMatch(
-        uint256 lenderOfferId,
-        uint256 borrowerOfferId,
-        uint256 borrowerCollFloor
-    )
-        internal
-        view
-        returns (MatchResult memory r)
-    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         // #951 (Codex #959 round-4) — a lender-sale vehicle is a borrower offer
         // linked via `saleOfferToLoanId`. `matchOffers` reverts
@@ -456,7 +494,7 @@ library LibOfferMatch {
         // `matchIntent`), so `IntentPreviewFacet.previewIntent` builds the slice
         // in memory and previews it through this same core.
         return _previewMatchCore(
-            s.offers[lenderOfferId], s.offers[borrowerOfferId], s, borrowerCollFloor
+            s.offers[lenderOfferId], s.offers[borrowerOfferId], s
         );
     }
 
@@ -464,19 +502,12 @@ library LibOfferMatch {
     ///         its entry loaded it, or a side built in the call (id 0). The
     ///         checks keyed by a stored id (sale and offset vehicles,
     ///         collection parents) are the entry's, which a value never is.
-    function previewMatchValues(
-        LibVaipakam.Offer memory L,
-        LibVaipakam.Offer memory B,
-        uint256 borrowerCollFloor
-    ) internal view returns (MatchResult memory r) {
-        return _previewMatchCore(L, B, LibVaipakam.storageSlot(), borrowerCollFloor);
-    }
-
-    /// @dev #3744 — the owner of the loan side an offer creates: the holder
-    ///      of its position token, or its creator when it carries none.
-    function _sideOwner(uint256 token, address creator) internal view returns (address h) {
-        if (token != 0) h = LibPositionNFT.core().holderOf(token);
-        if (h == address(0)) h = creator;
+    function previewMatchValues(LibVaipakam.Offer memory L, LibVaipakam.Offer memory B)
+        internal
+        view
+        returns (MatchResult memory r)
+    {
+        return _previewMatchCore(L, B, LibVaipakam.storageSlot());
     }
 
     /// @notice Struct-based core of `previewMatch` — runs the full
@@ -493,12 +524,10 @@ library LibOfferMatch {
     ///         memory, or a slot's side built in the call).
     /// @param  B Borrower-side offer value.
     /// @param  s Diamond storage pointer (refinance-target + risk-param reads).
-    /// @param  borrowerCollFloor See the id-based overload's dev note above.
     function _previewMatchCore(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B,
-        LibVaipakam.Storage storage s,
-        uint256 borrowerCollFloor
+        LibVaipakam.Storage storage s
     )
         internal
         view
@@ -583,10 +612,9 @@ library LibOfferMatch {
         // when that happens (the load-bearing gate). Surfacing it here
         // as a typed `MatchError` saves bots an `acceptOfferInternal`
         // submission + revert + gas burn for an obviously-bad pair.
-        // #3744 — each side belongs to the holder of its offer's token, so
-        // the holders are compared too: a creator cannot take back the side
-        // its transferred offer now gives another wallet by matching itself.
-        if (L.creator == B.creator || _sideOwner(L.positionTokenId, L.creator) == _sideOwner(B.positionTokenId, B.creator)) {
+        // Each side is its creator and the holder of its offer's token
+        // (#3744), and neither may be found on the other side.
+        if (LibOfferRefund.sharedPartyOf(L, B) != address(0)) {
             r.errorCode = MatchError.SelfTrade;
             return r;
         }
@@ -606,18 +634,19 @@ library LibOfferMatch {
             r.errorCode = MatchError.AssetTypeMismatch;
             return r;
         }
+        // A match lends ERC-20 tokens only. A rental offer is accepted
+        // directly: the accept brings the lent NFT and the rent in itself.
+        if (B.assetType != LibVaipakam.AssetType.ERC20) {
+            r.errorCode = MatchError.RentalNotMatchable;
+            return r;
+        }
         // The loan carries the BORROWER offer's token ids (the match accepts
-        // it), so an NFT leg must name the same token and quantity on both
-        // offers. Without this a lender offer for token A filled against a
-        // borrower offer for token B of the same collection: different
-        // collateral than the lender offered (or, for a rental, a different
-        // token than the lender listed).
+        // it), so NFT collateral must be the same token and quantity on both
+        // offers.
         if (
-            (L.assetType != LibVaipakam.AssetType.ERC20
-                && (L.tokenId != B.tokenId || L.quantity != B.quantity))
-                || (lcType != LibVaipakam.AssetType.ERC20
-                    && (LibLoanCollateral.tokenIdMem(L) != LibLoanCollateral.tokenIdMem(B)
-                        || LibLoanCollateral.quantityMem(L) != LibLoanCollateral.quantityMem(B)))
+            lcType != LibVaipakam.AssetType.ERC20
+                && (LibLoanCollateral.tokenIdMem(L) != LibLoanCollateral.tokenIdMem(B)
+                    || LibLoanCollateral.quantityMem(L) != LibLoanCollateral.quantityMem(B))
         ) {
             r.errorCode = MatchError.AssetMismatch;
             return r;
@@ -707,6 +736,9 @@ library LibOfferMatch {
             if (coverable < top) top = coverable;
             (,, coverable) = _initRiskBounds(L, lColl, 0, available);
             if (coverable < top) top = coverable;
+            // And at the most the borrower's own ranged statement covers.
+            coverable = _largestAmountOnLine(B, available);
+            if (coverable < top) top = coverable;
             r.matchAmount = top > lo ? top : lo;
         }
 
@@ -775,34 +807,18 @@ library LibOfferMatch {
         // #3326 — the initiation risk gate's collateral floor at the matched
         // amount (0 when the gate does not apply), and which regime set it.
         (uint256 riskFloor, bool tieredRisk,) = _initRiskBounds(L, lColl, r.matchAmount, 0);
-        // Issue #164 — borrower-side collateral range. Two regimes,
-        // chosen by whether `collateralAmountMax` actually widens the
-        // borrower's committed range:
+        // What the match locks starts from what the borrower's own offer
+        // states for this amount ({_statedCollateral}), never from the
+        // lender's requirement alone:
         //
-        //   (1) Legacy / single-value borrower offer (
-        //       `collateralAmountMax == collateralAmount` post auto-
-        //       collapse, OR `collateralAmountMax == 0` which is the
-        //       pre-#164 storage default if/when a live diamond ever
-        //       gets upgraded onto this code without a per-offer
-        //       backfill — the same `0 ⇒ floor` fallback that the
-        //       lender side uses one line above): preserve the pre-
-        //       #164 semantic exactly. The picked / locked collateral
-        //       equals the lender's pro-rated requirement; the
-        //       borrower's posted overage is refunded by the
-        //       OfferMatchFacet excess-refund hook. Single-value
-        //       borrowers' UX expectation is "I posted X and the
-        //       protocol locks what's actually needed up to X" — that
-        //       lock-the-requirement / refund-the-rest behaviour MUST
-        //       survive the storage migration bit-for-bit.
+        //   (1) One figure stated: the part's share, exactly. A part whose
+        //       share is under the lender's requirement or the initiation risk
+        //       floor is refused, never topped up from the other parts'
+        //       collateral.
         //
-        //   (2) Real ranged borrower offer (`collateralAmountMax >
-        //       collateralAmount`): clamp the locked amount UP to the
-        //       borrower's min so a borrower who committed AT LEAST
-        //       X gets at least X locked (better HF cushion, lender
-        //       happy). Mirrors how amount works today —
-        //       `lo = max(L.amount, B.amount)`. Match fails only when
-        //       the clamped value exceeds the borrower's remaining
-        //       ceiling.
+        //   (2) A range stated: at least the straight line for the amount, and
+        //       up to the lender's requirement or the risk floor, whichever is
+        //       higher, while the borrower's ceiling holds it.
         // #4537 — the borrower's posted collateral, read once.
         uint256 bPosted = LibLoanCollateral.amountMem(B);
         if (borrowerCarryOver) {
@@ -820,57 +836,19 @@ library LibOfferMatch {
             }
             r.reqCollateral = bPosted;
         } else {
-        uint256 borrowerCollMax = B.collateralAmountMax == 0
-            ? bPosted
-            : B.collateralAmountMax;
-        bool borrowerRanged = borrowerCollMax > bPosted;
-        uint256 picked;
-        if (borrowerRanged) {
-            // Range mode — clamp-up.
-            uint256 borrowerCeiling =
-                borrowerCollMax - B.collateralAmountFilled;
-            picked = reqFromLender > bPosted
-                ? reqFromLender
-                : bPosted;
-            if (picked > borrowerCeiling) {
+            uint256 left = _borrowerCollateralAvailable(B);
+            bool ranged = _borrowerCollateralCeiling(B) > bPosted;
+            uint256 picked = _statedCollateral(s, B, r.matchAmount, borrowerRemaining, left, ranged);
+            if (ranged && reqFromLender > picked) picked = reqFromLender;
+            if (picked > left || picked < reqFromLender) {
                 r.errorCode = MatchError.CollateralBelowRequired;
                 return r;
             }
-            // #3326 — and up to the initiation risk floor, when the
-            // borrower's ceiling holds it (the borrower accepted any
-            // collateral up to it). A floor above the ceiling is left for the
-            // gate below to refuse with its own reason.
-            if (riskFloor > picked && riskFloor <= borrowerCeiling) picked = riskFloor;
-        } else {
-            // Single-value / legacy mode — pre-#164 semantic exactly when
-            // `borrowerCollFloor == 0`: the borrower's posted collateral must
-            // cover the lender's pro-rated requirement; the LOCKED amount stays
-            // at that requirement and the OfferMatchFacet excess-refund hook
-            // returns the overage to the borrower's wallet.
-            //
-            // #616 round-3 (Codex P1/P2): a signed-BORROWER slice passes its
-            // own posted (constant-ratio) collateral as `borrowerCollFloor`,
-            // so the requirement is clamped UP to the signer's floor. Because
-            // the gate below runs on `picked`, the HF/LTV check sees the
-            // floored collateral — a match safe at the signed pledge is admitted
-            // even when the lender's bare requirement alone would be too low.
-            // The slice pulls exactly its floor, so the dust-close refund nets
-            // to zero. Clamping UP is always HF-safe (more collateral ⇒ lower
-            // LTV / higher HF).
-            uint256 req = reqFromLender < borrowerCollFloor
-                ? borrowerCollFloor
-                : reqFromLender;
-            if (bPosted < req) {
-                r.errorCode = MatchError.CollateralBelowRequired;
-                return r;
-            }
-            // #3326 — up to the initiation risk floor when the posted amount
-            // holds it; the excess-refund hook returns less of the posting.
-            // A signed slice posts exactly its floor, so `picked` stays at it.
-            if (riskFloor > req && riskFloor <= bPosted) req = riskFloor;
-            picked = req;
-        }
-        r.reqCollateral = picked;
+            // #3326 — a range goes up to the initiation risk floor when the
+            // borrower's ceiling holds it. A floor above what may be locked is
+            // left for the gate below to refuse with its own reason.
+            if (ranged && riskFloor > picked && riskFloor <= left) picked = riskFloor;
+            r.reqCollateral = picked;
         }
 
         // Synthetic init-gate check at the matched (amount, reqCollateral)
@@ -878,16 +856,15 @@ library LibOfferMatch {
         // preview never admits a pair the binding gate would revert, nor
         // refuses one it would admit. #2956 — it runs under the SAME rule as
         // the binding gate ({LibInitRiskGate.applies}) on the same live
-        // liquidity reads: a pair with an illiquid leg (a rental among them,
-        // #2949) carries no init-LTV check, so a consented illiquid pair is
+        // liquidity reads: a pair with an illiquid leg
+        // carries no init-LTV check, so a consented illiquid pair is
         // matchable whichever regime is on. The floor comes from
         // {RiskPreviewFacet.initRiskBounds}: under depth-tiered LTV the
-        // effective init-LTV cap = min(per-asset ceiling,
-        // tierMaxInitLtvBps[effectiveTier(collateral)]) read from the
-        // autonomous tier-LTV cache, as `LibNewLoanRisk.requireAdmissible`
-        // does (a Tier-0 collateral ⇒ cap 0 ⇒ floor `type(uint256).max` ⇒
-        // no positive amount works); otherwise (the default) HF >= the
-        // admission floor via `LibRiskMath.minCollateralForLending`. A floor
+        // init-LTV cap a new loan on the pair gets
+        // ({CollateralConcentrationFacet.newLoanFigures}), as
+        // `LibNewLoanRisk.requireAdmissible` reads it; otherwise (the
+        // default) HF >= the admission floor via
+        // `LibRiskMath.minCollateralForLending`. A floor
         // of 0 is no bound (a zero amount, or an illiquid leg).
         if (r.reqCollateral < riskFloor) {
             r.errorCode = tieredRisk ? MatchError.LtvAboveTier : MatchError.HFTooLow;
@@ -901,7 +878,10 @@ library LibOfferMatch {
         // Checked LAST: it is the one refusal that clears by itself within
         // seconds, so a pair that can never match reports why first, and a
         // pair that only needs to wait reports the computed terms with it.
-        if (!LibTiming.termsAged(L.termsSetAt) || !LibTiming.termsAged(B.termsSetAt)) {
+        if (
+            !LibTiming.offerAged(L.termsSetAt, L.refinanceTargetLoanId)
+                || !LibTiming.offerAged(B.termsSetAt, B.refinanceTargetLoanId)
+        ) {
             r.errorCode = MatchError.TermsTooFresh;
             return r;
         }
@@ -912,24 +892,19 @@ library LibOfferMatch {
     /// @dev #3326 — the initiation risk gate's bounds for this pair, from
     ///      its one host ({RiskPreviewFacet.initRiskBounds}): the collateral
     ///      floor for `amount`, whether the depth-tiered regime set it, and
-    ///      the largest amount `collateral` supports. Only an ERC-20 loan
-    ///      carries the gate (an NFT rental does not, #2949).
+    ///      the largest amount `collateral` supports.
     function _initRiskBounds(LibVaipakam.Offer memory L, address collateralAsset, uint256 amount, uint256 collateral)
         private
         view
         returns (uint256 floor, bool tiered, uint256 amountCap)
     {
-        if (L.assetType != LibVaipakam.AssetType.ERC20) return (0, false, type(uint256).max);
         return RiskPreviewFacet(address(this)).initRiskBounds(L.lendingAsset, collateralAsset, amount, collateral);
     }
 
     /// @dev #2727 — whether the two offers agree on every term the loan
     ///      carries beyond amount, rate, duration and collateral: the interest
-    ///      model, partial repay, prepay-listing consent, the periodic-interest
-    ///      cadence, and (for an NFT loan, where it is the rental fee asset)
-    ///      the prepay asset. An ERC-20 loan never reads `prepayAsset`, and
-    ///      offers carry differing placeholders there, so it is compared only
-    ///      when the lending asset is an NFT.
+    ///      model, partial repay, prepay-listing consent and the
+    ///      periodic-interest cadence.
     /// @dev #3615 — whether the lender offer admits the borrower offer's term,
     ///      which is the term the loan runs for.
     ///      - Full-term interest on either side: the term is a price term (the
@@ -963,8 +938,7 @@ library LibOfferMatch {
     ///      two offers name the same value OR the lender offer marks the
     ///      option "either" ({LibVaipakam.Offer.lifecycleFlex}); the loan then
     ///      takes the borrower offer's value, as it does for every lifecycle
-    ///      term. The interest mode, the cadence and an NFT loan's rental-fee
-    ///      asset stay exact.
+    ///      term. The interest mode and the cadence stay exact.
     function _lifecycleTermsAgree(
         LibVaipakam.Offer memory L,
         LibVaipakam.Offer memory B
@@ -975,299 +949,6 @@ library LibOfferMatch {
                 || flex & LibVaipakam.LIFECYCLE_FLEX_PARTIAL_REPAY != 0)
             && (L.allowsPrepayListing == B.allowsPrepayListing
                 || flex & LibVaipakam.LIFECYCLE_FLEX_PREPAY_LISTING != 0)
-            && L.periodicInterestCadence == B.periodicInterestCadence
-            && (B.assetType == LibVaipakam.AssetType.ERC20 || L.prepayAsset == B.prepayAsset);
-    }
-
-    /// @notice #625 WI-2b — non-mutating preview of a `matchIntent` fill. Runs
-    ///         the SAME intent-level guards `OfferMatchIntentFacet.matchIntent`
-    ///         enforces, IN THE SAME ORDER, then synthesizes the single-fill
-    ///         lender slice in memory and runs it through the shared
-    ///         {_previewMatchCore} against the stored borrower offer. Returns
-    ///         the first failing reason (intent guard OR match-core code) so a
-    ///         solver can decide whether to submit `matchIntent` without
-    ///         spending gas on a revert.
-    /// @dev    The risk-access gate (#671) is layered on by the
-    ///         `IntentPreviewFacet.previewIntent` wrapper — it resolves the
-    ///         gated actors — so `ok` here is provisional (intent + match only);
-    ///         the wrapper downgrades it if `riskBlock != 0`. The binding
-    ///         guarantee that this preview agrees with the live path is the
-    ///         `previewIntent` Ok ⟺ `matchIntent` succeeds agreement test.
-    /// @param  solver Prospective filler (the would-be `matchIntent` caller) —
-    ///         caller-sensitive because `requiresKeeperAuth` is checked against
-    ///         it, not against `msg.sender` of this view.
-    function previewIntent(
-        address solver,
-        address lender,
-        address lendingAsset,
-        address collateralAsset,
-        uint8 slot,
-        uint256 counterpartyOfferId,
-        uint256 fillAmount
-    ) internal view returns (IntentPreviewResult memory res) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-
-        // ── Mirror matchIntent's guard order EXACTLY (modifier first, then the
-        //    body checks) so each failure maps to the precise on-chain revert. ──
-        if (LibPausable.paused()) return _intentFail(res, IntentError.Paused);
-        if (
-            LibVaipakam.openingScreenBlocks(solver) ||
-            LibVaipakam.openingScreenBlocks(lender)
-        ) return _intentFail(res, IntentError.Sanctioned);
-        if (!s.protocolCfg.partialFillEnabled) {
-            return _intentFail(res, IntentError.MatcherDisabled);
-        }
-        if (!s.protocolCfg.lenderIntentEnabled) {
-            return _intentFail(res, IntentError.IntentDisabled);
-        }
-        if (
-            s.isAggregatorAdapter[lender] &&
-            LibVaipakam.cfgAggregatorAdaptersPaused()
-        ) return _intentFail(res, IntentError.AggregatorPaused);
-
-        LibVaipakam.LenderIntent memory intent =
-            s.lenderIntent[lender][lendingAsset][collateralAsset][slot];
-        if (!intent.active) return _intentFail(res, IntentError.Inactive);
-        if (!LibTiming.termsAged(intent.termsSetAt)) {
-            return _intentFail(res, IntentError.TermsTooFresh);
-        }
-        if (
-            intent.requiresKeeperAuth &&
-            !LibAuth.isKeeperForPrincipal(
-                solver, LibVaipakam.KEEPER_ACTION_SIGNED_FILL, lender
-            )
-        ) return _intentFail(res, IntentError.KeeperUnauthorized);
-        if (fillAmount < intent.minFillAmount) {
-            return _intentFail(res, IntentError.BelowMinFill);
-        }
-
-        uint256 live =
-            s.lenderIntentLivePrincipal[lender][lendingAsset][collateralAsset][slot];
-        if (live + fillAmount > intent.maxExposure) {
-            return _intentFail(res, IntentError.ExposureExceeded);
-        }
-
-        // #4734 — the request as a value, its term taken now ({LibDueBy}):
-        // the slot's longest term, its lend-until date, the slice and the
-        // match core below all read the same term `matchIntent` fills at.
-        LibVaipakam.Offer memory cp = s.offers[counterpartyOfferId];
-        if (!LibDueBy.tryResolve(cp)) return _intentFail(res, IntentError.DueByTooClose);
-        if (cp.durationDays > intent.maxDurationDays) {
-            return _intentFail(res, IntentError.DurationTooLong);
-        }
-        // #3618 / #3619 — the same rule `matchIntent` applies, from the one
-        // library ({LibIntentTerms}), in the same order.
-        {
-            (bool fits, ) = LibIntentTerms.fitsLendUntil(intent, cp.durationDays);
-            if (!fits) return _intentFail(res, IntentError.PastLendUntil);
-            LibIntentTerms.Lifecycle verdict = LibIntentTerms.lifecycleVerdict(
-                intent.acceptsProRata, cp.useFullTermInterest, cp.allowsPartialRepay
-            );
-            if (verdict == LibIntentTerms.Lifecycle.FullTermRequired) {
-                return _intentFail(res, IntentError.FullTermRequired);
-            }
-            if (verdict == LibIntentTerms.Lifecycle.PartialRepayNotAllowed) {
-                return _intentFail(res, IntentError.PartialRepayNotAllowed);
-            }
-        }
-        {
-            LibOfferPriceGuard.Status calm = OfferPriceGuardFacet(address(this))
-                .intentCalmStatus(lender, lendingAsset, collateralAsset, slot);
-            if (calm == LibOfferPriceGuard.Status.NoCheckpoint) return _intentFail(res, IntentError.PairNoCheckpoint);
-            if (calm == LibOfferPriceGuard.Status.NotCalm) return _intentFail(res, IntentError.PairNotCalm);
-            if (calm == LibOfferPriceGuard.Status.Unpriced) return _intentFail(res, IntentError.PairUnpriced);
-        }
-
-        uint256 reqColl = LibRiskMath.minCollateralForLtvCap(
-            fillAmount, lendingAsset, collateralAsset, intent.maxInitLtvBps
-        );
-        if (reqColl == 0 || reqColl == type(uint256).max) {
-            return _intentFail(res, IntentError.CollateralUnresolvable);
-        }
-
-        // Lending-balance sufficiency (#3811): matchIntent's
-        // `unlienLendingBalance` reverts `LendingBalanceInsufficient` when the
-        // fill exceeds the owner's balance in the asset — the hard funding
-        // guard (distinct from `maxExposure`).
-        uint256 balance = s.lendingBalance[lender][lendingAsset];
-        res.lendingBalance = balance;
-        if (fillAmount > balance) {
-            return _intentFail(res, IntentError.CapitalInsufficient);
-        }
-
-        // ── #747 Codex r1/r2 — slice MATERIALIZATION gates. `matchIntent` next
-        //    calls `_materializeIntentSlice` → `createSignedOfferVault`, which
-        //    re-validates the slice as a fresh offer. A controlled slice still
-        //    reaches these create-time validators; mirror them IN THE SAME ORDER
-        //    `createSignedOfferVault` runs them (Codex r2: a combined failure
-        //    must report the SAME first reason as the live revert), reusing the
-        //    live cfg / oracle / risk helpers. ──
-        // (a) Global offer-duration cap (OfferCreateFacet:744). The borrower
-        //     offer cleared this at ITS creation, but the cap may have been
-        //     lowered since, and the slice re-checks the CURRENT cap.
-        if (cp.durationDays > LibVaipakam.cfgMaxOfferDurationDays()) {
-            return _intentFail(res, IntentError.SliceDurationAboveCap);
-        }
-        // (b) Per-asset pause (OfferCreateFacet:767 — `requireAssetNotPaused`
-        //     on BOTH legs, before `executeMatch`). Either paused leg fails the
-        //     materialize here, ahead of the match core / risk gate.
-        if (s.assetPaused[lendingAsset] || s.assetPaused[collateralAsset]) {
-            return _intentFail(res, IntentError.SlicePausedAsset);
-        }
-        // (c) Lender collateral floor (OfferCreateFacet lender branch). #998 S15
-        //     (#900): keyed on the slice actually being liquid-both-legs (NOT
-        //     the retired `rangeAmountEnabled` flag (#2812) — and NOT range-shape,
-        //     since intent slices materialize single-value `amount == amountMax
-        //     == fillAmount`, so a range-shape key would skip them). `reqColl`
-        //     (the intent-LTV-cap collateral) can sit below the HF floor when
-        //     the lender's `maxInitLtvBps` is more permissive.
-        //
-        //     Kept as a lean FLOOR-ONLY inline check here (the same
-        //     `minCollateralForLending` floor {LibOfferBounds} uses on the
-        //     lender path) rather than routed through the shared helper: the
-        //     full helper inlines the ceiling + tiered-tier-0 branches into
-        //     `previewIntent` → RiskAccessFacet, which is at the EIP-170 ceiling.
-        //     Intent slices are lender-side single-fill, so only the floor can
-        //     trip here; the borrower-ceiling and tier-0-no-borrow cases are
-        //     enforced at MATERIALIZATION via `createSignedOfferVault` (which
-        //     runs the full `LibOfferBounds` create-time check).
-        {
-            // #2956 — the one rule for whether the slice's loan carries the
-            // initiation risk gate ({LibInitRiskGate.applies}).
-            if (LibInitRiskGate.applies(
-                OracleFacet(address(this)).checkLiquidity(lendingAsset),
-                OracleFacet(address(this)).checkLiquidity(collateralAsset)
-            )) {
-                // #1104 — mirror the shared `LibOfferBounds` no-borrow guard.
-                // A tier-0 / zero-init-LTV-cap collateral admits NO new borrow at
-                // loan-init, yet `minCollateralForLending` returns a FINITE
-                // HF-derived floor for it (the LTV clamp skips a zero cap), so a
-                // floor-only check would pass the slice and only fail later in the
-                // match core with a different reason. Materialization
-                // (`createSignedOfferVault` → `LibOfferBounds`) rejects it up
-                // front, so the preview must report the SAME
-                // `SliceCollateralBelowFloor` first (preview⟺execute agreement).
-                // The formerly-deferred inline (Codex #1101 P2b) is now affordable
-                // because the RiskAccessFacet→RiskPreviewFacet split (#1104) freed
-                // the EIP-170 headroom this guard's inlining needs.
-                if (LibOfferBounds.noBorrowCollateral(collateralAsset)) {
-                    return _intentFail(res, IntentError.SliceCollateralBelowFloor);
-                }
-                uint256 floorColl = LibRiskMath.minCollateralForLending(
-                    fillAmount, lendingAsset, collateralAsset
-                );
-                if (floorColl > 0 && reqColl < floorColl) {
-                    return _intentFail(res, IntentError.SliceCollateralBelowFloor);
-                }
-            }
-        }
-        // (d) Periodic-cadence floor (OfferCreateFacet:965, AFTER the collateral
-        //     floor). The slice carries cadence `None`; `_validatePeriodicCadence`
-        //     mandates at least `Annual` on any >365d term, so a None-cadence
-        //     multi-year slice always reverts `CadenceNotAllowed`.
-        if (cp.durationDays > 365) {
-            return _intentFail(res, IntentError.SliceMultiYearTerm);
-        }
-        // (e) #3242 — the offer value floor, which the slice meets as it enters
-        //     the book (`OfferBookFacet.openOfferOnBook`, the last step of
-        //     `createSignedOfferVault`). An intent admitted under a lower floor,
-        //     or a price that has moved, can leave a fill below it.
-        {
-            (bool belowFloor, , ) = LibOfferAdmission.valueBelowFloor(
-                lendingAsset, LibVaipakam.AssetType.ERC20, fillAmount
-            );
-            if (belowFloor) return _intentFail(res, IntentError.SliceBelowMinOfferValue);
-        }
-
-        // #951 v2 (Codex #959 bind-to-live, round-8 P2/P3) — mirror
-        // `executeMatch`'s sale-vehicle rejection: a borrower offer linked via
-        // `saleOfferToLoanId` is a lender-position sale, fillable ONLY through
-        // direct `acceptOffer`. `matchIntent` → `executeMatch` reverts
-        // `SaleVehicleNotMatchable` on it, so preview must fail here rather than
-        // return Ok. Ordered to match the live path: `executeMatch`'s check runs
-        // after the intent body + slice-materialize guards, before the match core.
-        if (s.saleOfferToLoanId[counterpartyOfferId] != 0) {
-            return _intentFail(res, IntentError.SaleVehicleTagged);
-        }
-        // #3844 — mirror `executeMatch`'s takeover refusal: an offer that names
-        // the loan it takes over is consumed only by that loan's handover.
-        if (s.takeoverOfferLoan[counterpartyOfferId] != 0) {
-            return _intentFail(res, IntentError.TakeoverOffer);
-        }
-
-        // ── Every intent + slice-create guard cleared. Synthesize the single-
-        //    fill lender slice in memory (the values matchIntent materializes
-        //    via `_intentSliceParams` + createOffer defaults) and run the shared
-        //    match-admission core against the stored borrower offer. ──
-        LibVaipakam.Offer memory slice = _buildIntentSlice(
-            lender,
-            lendingAsset,
-            collateralAsset,
-            fillAmount,
-            reqColl,
-            intent,
-            cp
-        );
-        MatchResult memory mr = _previewMatchCore(slice, cp, s, 0);
-        res.intentError = IntentError.Ok;
-        res.matchError = mr.errorCode;
-        res.matchAmount = mr.matchAmount;
-        res.matchRateBps = mr.matchRateBps;
-        res.reqCollateral = mr.reqCollateral;
-        // Provisional — the facet wrapper downgrades on a non-zero riskBlock.
-        res.ok = (mr.errorCode == MatchError.Ok);
-    }
-
-    /// @dev Stamp an intent-guard failure and short-circuit. `ok` stays false;
-    ///      `matchError` stays `Ok` (the core was never reached) and the figures
-    ///      stay zero — callers key off `intentError` first.
-    function _intentFail(IntentPreviewResult memory res, IntentError e)
-        private
-        pure
-        returns (IntentPreviewResult memory)
-    {
-        res.intentError = e;
-        res.ok = false;
-        return res;
-    }
-
-    /// @dev Build the in-memory single-fill lender slice an intent fill would
-    ///      materialize. Mirrors `OfferMatchFacet._intentSliceParams` for every
-    ///      field {_previewMatchCore} reads; all other fields take the memory
-    ///      zero-default (`amountFilled`/`collateralAmountFilled` = 0, `accepted`
-    ///      = false, `expiresAt`/`refinanceTargetLoanId` = 0, ERC20 token ids /
-    ///      quantities = 0) — exactly what the freshly-created slice carries.
-    function _buildIntentSlice(
-        address creator,
-        address lendingAsset,
-        address collateralAsset,
-        uint256 fillAmount,
-        uint256 reqColl,
-        LibVaipakam.LenderIntent memory intent,
-        LibVaipakam.Offer memory cp
-    ) private pure returns (LibVaipakam.Offer memory o) {
-        o.creator = creator;
-        o.offerType = LibVaipakam.OfferType.Lender;
-        o.lendingAsset = lendingAsset;
-        o.collateralAsset = collateralAsset;
-        o.assetType = LibVaipakam.AssetType.ERC20;
-        o.collateralAssetType = LibVaipakam.AssetType.ERC20;
-        o.amount = fillAmount;
-        o.amountMax = fillAmount; // single-fill slice
-        o.interestRateBps = intent.minRateBps; // the lender's floor
-        // #3635 A — the slot's market link, as the materialized slice carries.
-        o.linkKind = intent.linkKind;
-        o.linkMarginBps = intent.linkMarginBps;
-        o.interestRateBpsMax = LibVaipakam.MAX_INTEREST_BPS; // accept any rate ≥ floor
-        o.collateralAmount = reqColl; // init-LTV-cap requirement
-        o.collateralAmountMax = reqColl;
-        o.durationDays = cp.durationDays; // == counterparty term (≤ maxDuration, inside lendUntil)
-        o.fillMode = LibVaipakam.FillMode.Partial;
-        // #2727 / #3619 — the lifecycle terms `matchIntent`'s slice carries:
-        // the request's interest mode and repayment shape (already checked
-        // against the intent), no prepay listing, no periodic cadence (the
-        // zero defaults).
-        o.useFullTermInterest = cp.useFullTermInterest;
-        o.allowsPartialRepay = cp.allowsPartialRepay;
+            && L.periodicInterestCadence == B.periodicInterestCadence;
     }
 }

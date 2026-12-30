@@ -548,7 +548,7 @@ describe('lender own share: the route', () => {
     // order B opens to anyone only after that, so its amount stays private.
     const order = (hash: string, amount: string, publicFrom: number) =>
       insert('signed_offers', {
-        chain_id: CHAIN, order_hash: hash, signer: ME, order_json: '{}', signature: '0xsig',
+        chain_id: CHAIN, order_hash: hash, signer: ME, order_json: '{"collateralAssetIlliquid":false}', signature: '0xsig',
         offer_type: 0, lending_asset: USDC, collateral_asset: WETH, duration_days: 30,
         asset_type: 0, collateral_asset_type: 0, interest_rate_bps: 500, interest_rate_bps_max: 500,
         amount, amount_max: '0', collateral_amount: '1', collateral_amount_max: '1',

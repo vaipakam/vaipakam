@@ -5,15 +5,15 @@ pragma solidity ^0.8.29;
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
+import {LibPartialSwapPlan} from "../libraries/LibPartialSwapPlan.sol";
+import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
-import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibConsolidation} from "../libraries/LibConsolidation.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
-import {LibDelivery} from "../libraries/LibDelivery.sol";
 import {CollateralLienFacet} from "./CollateralLienFacet.sol";
 import {LibSwap} from "../libraries/LibSwap.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
@@ -23,7 +23,6 @@ import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
-import {RiskFacet} from "./RiskFacet.sol";
 import {SwapToRepaySettleFacet} from "./SwapToRepaySettleFacet.sol";
 
 /**
@@ -98,11 +97,6 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         uint256 lateFeeFrom
     );
 
-    /// @notice #1383 — the lender yield-fee resolve host cross-facet call
-    ///         reverted (should be unreachable; the host is a diamond-internal
-    ///         resolve + optional VPFI vault debit).
-    error LenderYieldFeeResolveFailed();
-
     /// @notice `LibSwap.swapWithFailoverUpTo` returned `(success=false)` —
     ///         every adapter in the caller's try-list reverted or was refused
     ///         under the delivery rule (#2472), and each attempt was unwound.
@@ -141,8 +135,9 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
     ///         partial (collateral untouched → HF always improves), a swap sells
     ///         collateral AND repays principal, so a bad swap CAN worsen HF —
     ///         this monotonicity guard (replacing the old inverted 1.5 admission
-    ///         floor) is the meaningful protection here, alongside the LTV cap.
-    error PartialSwapWorsensHealthFactor(uint256 hfBefore, uint256 hfAfter);
+    ///         floor) is the one health rule of the step, read with everything
+    ///         owed counted ({LibRepayHealth}).
+    error PartialSwapWorsensHealthFactor(uint256 healthBefore, uint256 healthAfter);
 
     /// @notice #3752 — the instruction entry is reached only by the Diamond's
     ///         own executor.
@@ -243,11 +238,19 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // T-090 v1.1 (#389) §5.8 — same custody-conflict rationale
         // as `swapToRepayFull`; block partial-atomic while the
         // intent surface holds the collateral.
-        LibVaipakam.assertNoLiveIntentCommit(loanId);
-        // #2407 — refused while a live refinance request targets the loan.
-        LibRefinanceRequest.assertNone(loanId);
+        LibLiveOrder.makeWay(
+            loanId,
+            instructed ? LibLiveOrder.OrderEnd.SoldAndReduced : LibLiveOrder.OrderEnd.RepaidFromCollateral,
+            actor
+        );
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
+
+        // ── Pre-flight gates ─────────────────────────────────────────
+        // Every refusal that doesn't depend on who asks, by the one rule the
+        // preview reports: a live refinance request (#2407), the loan's
+        // status and shape, the lender's consent, the amount and grace.
+        LibRevert.bubble(LibPartialSwapPlan.singleRefusal(loanId, loan, collateralSwapAmount));
 
         // #594 — consolidate a transferred borrower position into the current
         // holder's vault before the partial swap operates on it (borrower side,
@@ -260,18 +263,6 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
             loanId, false, LibConsolidation.Ctx.Tier2CloseOut
         );
 
-        // ── Pre-flight gates ─────────────────────────────────────────
-        if (loan.status != LibVaipakam.LoanStatus.Active)
-            revert InvalidLoanStatus();
-        // Codex round-1 PR #390 P2 #4 (same fix as `swapToRepayFull`).
-        if (
-            loan.assetType != LibVaipakam.AssetType.ERC20 ||
-            LibLoanCollateral.assetType(loan) != LibVaipakam.AssetType.ERC20
-        ) revert UnsupportedLoanShape();
-        if (
-            loan.collateralLiquidity != LibVaipakam.LiquidityStatus.Liquid ||
-            loan.principalLiquidity != LibVaipakam.LiquidityStatus.Liquid
-        ) revert UnsupportedLoanShape();
         // Codex round-1 PR #390 P1 #3 (same fix as `swapToRepayFull`).
         // The caller's position authority is checked by the manual entry
         // before this body runs; on the instruction entry the executor has
@@ -289,25 +280,14 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // their own lender vault while keeping the loan Active.
         LibAuth.requireNotLenderSide(loan, actor);
 
-        if (!loan.allowsPartialRepay) revert PartialRepayNotAllowed();
-
-        // Zero or more than the collateral: one unsigned test, since 0 - 1
-        // wraps to the largest value (EIP-170 room).
-        unchecked {
-            if (collateralSwapAmount - 1 >= LibLoanCollateral.amount(loan)) revert InvalidAmount();
-        }
-
-        uint256 graceEnd = LibLoanClock.graceEnd(loan);
-        if (block.timestamp > graceEnd) revert RepaymentPastGracePeriod();
-
         // Pass-2 A2 (#1190, Codex #1229) — capture PRE-swap HF for the
         // monotonicity gate. This loan is ERC-20-on-both-legs + liquid (asserted
         // above), so it always carries an HF. Unlike a direct partial, a swap
         // sells collateral AND repays principal, so HF is not guaranteed to
         // improve — the gate below asserts the swap does not worsen it.
-        uint256 hfBefore = abi.decode(
+        uint256 healthBefore = abi.decode(
             LibFacet.crossFacetStaticCall(
-                abi.encodeWithSelector(RiskFacet.calculateHealthFactor.selector, loanId),
+                abi.encodeWithSelector(SwapToRepaySettleFacet.repayHealth.selector, loanId),
                 HealthFactorCalculationFailed.selector
             ),
             (uint256)
@@ -337,12 +317,8 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // #2440 — the borrower chose this repayment, so a short arrival is
         // refused: the sale never spends the Diamond's other balance.
         if (instructed) {
-            LibDelivery.requireFull(
-                LibLoanCollateral.asset(loan),
-                collateralSwapAmount,
-                LibSanctionedLock.pullToDiamond(
-                    s, loan.borrower, LibLoanCollateral.asset(loan), collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
-                )
+            LibSanctionedLock.pullToDiamondExact(
+                s, loan.borrower, LibLoanCollateral.asset(loan), collateralSwapAmount, loanId, OutflowReason.HOLDER_SALE
             );
         } else {
             LibVaultOutflow.toDiamondExact(
@@ -382,7 +358,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
         // (the one sizing rule, the yield-fee discount, the treasury share,
         // the lender and borrower holds, the principal and collateral
         // reductions, the accrual restart, the period closes), the post-sale
-        // health factor and loan-to-value checks and both events run in
+        // health check and both events run in
         // `SwapToRepaySettleFacet`, split off for EIP-170 room. No token
         // crosses the hop.
         uint256 principalRepaid = abi.decode(
@@ -392,7 +368,7 @@ contract SwapToRepayPartialFacet is DiamondReentrancyGuard, DiamondPausable, IVa
                     loanId,
                     outputAmount,
                     actualCollateralConsumed,
-                    hfBefore,
+                    healthBefore,
                     actor,
                     adapterUsed
                 ),

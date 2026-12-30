@@ -99,7 +99,7 @@ contract MatchPreviewFacet {
             );
             // Each refusal by its match-error name, indexed by the refusal
             // (None stays Ok). One table instead of a branch per refusal.
-            LibOfferMatch.MatchError[9] memory byRefusal = [
+            LibOfferMatch.MatchError[13] memory byRefusal = [
                 LibOfferMatch.MatchError.Ok, // None
                 LibOfferMatch.MatchError.CadenceNotAdmitted,
                 LibOfferMatch.MatchError.PriceGuardRefused,
@@ -108,7 +108,11 @@ contract MatchPreviewFacet {
                 LibOfferMatch.MatchError.OfferHolderFlagged,
                 LibOfferMatch.MatchError.ExposureLimitReached,
                 LibOfferMatch.MatchError.PledgeRecordShort,
-                LibOfferMatch.MatchError.OpeningStampOutsideBound // #4475
+                LibOfferMatch.MatchError.OpeningStampOutsideBound, // #4475
+                LibOfferMatch.MatchError.LendingLimitReached, // PRC-663
+                LibOfferMatch.MatchError.LoanAssetPaused,
+                LibOfferMatch.MatchError.AssetsNotAsAgreed,
+                LibOfferMatch.MatchError.PayeeHasNoVault // VLT-034
             ];
             result.errorCode = byRefusal[uint8(r)];
         }

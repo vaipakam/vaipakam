@@ -35,9 +35,10 @@ import {
 } from '../contracts/loanLive';
 import {
   assertPositionNftHeldLive,
-  readGraceSecondsLive,
+  readLoanGraceSecondsLive,
 } from '../contracts/preflights';
 import { assertRecipientNotBarredLive } from './sanctions';
+import { repaymentTakenNow } from './repaymentWindow';
 import { probeSaleHoldLive } from './saleListingHold';
 import { discoverRefinanceRequest } from './refinanceDiscovery';
 import { liveRefinanceVerdict } from './refinanceInterlock';
@@ -207,8 +208,8 @@ function dayBoundaryPad(principal: bigint, rateBps: bigint): bigint {
 /**
  * Full repayment (`repayLoan`). Checks, in the order the page ran them:
  * the live status (Active, or FallbackPending — the cure path), the
- * position NFT still held, and for an ERC-20 loan the grace window by
- * CHAIN time on the LIVE term. Then the pull: the contract's own figure,
+ * position NFT still held, and for an ERC-20 loan whether the contract
+ * still takes the whole debt (`repaymentWindow`). Then the pull: the contract's own figure,
  * or on FallbackPending (where that figure reads 0 while `repayLoan`
  * still pulls principal and interest) an estimate from the live loan.
  */
@@ -230,7 +231,7 @@ export async function planRepay(
     return refused(loan, 'repay', copy.errors.loanAlreadySettled);
   }
   // repayLoan is permissionless — the role came from a cached ownerOf.
-  const [, graceSec] = await Promise.all([
+  const [, taken] = await Promise.all([
     assertPositionNftHeldLive({
       publicClient,
       diamondAddress: diamond,
@@ -238,14 +239,10 @@ export async function planRepay(
       expectedOwner: holder,
     }),
     erc20
-      ? readGraceSecondsLive({
-          publicClient,
-          diamondAddress: diamond,
-          durationDays: Number(live.durationDays),
-        })
-      : Promise.resolve(0n),
+      ? repaymentTakenNow({ client: publicClient, diamond, loanId: loan.loanId, live, chainNow })
+      : null,
   ]);
-  if (erc20 && chainNow > graceEndOf(live, graceSec, chainNow)) {
+  if (taken && !taken.whole) {
     return refused(loan, 'repay', copy.errors.pastGrace);
   }
   let due = calcDue;
@@ -310,10 +307,10 @@ export async function planPreclose(
     readRepaymentDueLive(publicClient, diamond, loan.loanId),
     publicClient.getBlock({ blockTag: 'latest' }),
   ]);
-  const graceSec = await readGraceSecondsLive({
+  const graceSec = await readLoanGraceSecondsLive({
     publicClient,
     diamondAddress: diamond,
-    durationDays: Number(live.durationDays),
+    loan: live,
   });
   if (latestBlock.timestamp > graceEndOf(live, graceSec, latestBlock.timestamp)) {
     return refused(loan, 'preclose', copy.errors.preclosePastGrace);

@@ -124,8 +124,8 @@ test('the holdings show the protocol’s figures: counted, free, held by a loan,
   // its own: counted and free to withdraw, held by nothing.
   const wethRow = b.page.locator(`[data-vault-row="${weth}"]`);
   await expect(wethRow).toBeVisible();
-  await expect(b.page.getByTestId(`vault-counted-${weth}`)).toHaveText('0.0499 WETH');
-  await expect(b.page.getByTestId(`vault-withdrawable-${weth}`)).toHaveText('0.0499 WETH');
+  await expect(b.page.getByTestId(`vault-counted-${weth}`)).toHaveText('≈ 0.04995 WETH');
+  await expect(b.page.getByTestId(`vault-withdrawable-${weth}`)).toHaveText('≈ 0.04995 WETH');
   await expect(b.page.getByTestId(`vault-held-${weth}`)).toHaveText('0 WETH');
   expect(borrower).not.toBe(lender);
   await fitsWidth(b.page);

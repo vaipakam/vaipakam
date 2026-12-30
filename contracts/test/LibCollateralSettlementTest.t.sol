@@ -5,6 +5,7 @@ pragma solidity ^0.8.29;
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /// @title LibCollateralSettlementTest
 /// @notice Unit tests for the collateral-sale legs
@@ -25,8 +26,8 @@ import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
 ///
 /// @dev    The library is `view`, not `pure`: it reads `loan.principal`
 ///         + `loan.startTime` + `loan.interestRateBps` from
-///         `LibVaipakam`'s storage slot, and `cfgTreasuryFeeBps()` from
-///         `ProtocolConfig`. The tests therefore scaffold loans through
+///         `LibVaipakam`'s storage slot, and the loan's own recorded share
+///         of the interest. The tests therefore scaffold loans through
 ///         `TestMutatorFacet.setLoan` and exercise the library via the
 ///         three view proxies (`getLiveFloor` etc) cut into the test
 ///         diamond — same pattern existing library tests use.
@@ -41,7 +42,7 @@ contract LibCollateralSettlementTest is SetupTest {
     uint256 internal constant PRINCIPAL = 100_000e18;
     uint256 internal constant RATE_BPS = 1_200; // 12% APR
     uint256 internal constant DURATION_DAYS = 30;
-    uint256 internal constant DEFAULT_TREASURY_FEE_BPS = 100; // legacy fallback (1%) for a zero-snapshot loan (#1352 grandfather); NEW loans snapshot the live 200bps default
+    uint256 internal constant LOAN_FEE_BPS = 100; // the share of interest every scaffolded loan records
 
     address internal _lender;
     address internal _borrower;
@@ -95,6 +96,7 @@ contract LibCollateralSettlementTest is SetupTest {
         loan.durationDays = durationDays;
         loan.status = LibVaipakam.LoanStatus.Active;
         loan.useFullTermInterest = useFullTermInterest;
+        loan.treasuryFeeBps = uint16(LOAN_FEE_BPS);
         TestMutatorFacet(address(diamond)).setLoan(id, loan);
     }
 
@@ -157,7 +159,7 @@ contract LibCollateralSettlementTest is SetupTest {
 
         // #2740 — the treasury leg is a cut OF the interest: the lender
         // gets the rest, and the floor is principal + interest.
-        uint256 expectedFeeLeg = (accrued * DEFAULT_TREASURY_FEE_BPS) / BASIS_POINTS;
+        uint256 expectedFeeLeg = (accrued * LOAN_FEE_BPS) / BASIS_POINTS;
         uint256 expectedPrincipalLeg = PRINCIPAL + accrued - expectedFeeLeg;
         uint256 expectedFloor = PRINCIPAL + accrued;
 
@@ -224,12 +226,9 @@ contract LibCollateralSettlementTest is SetupTest {
     // ─── 5. Treasury fee BPS override flows through ─────────────────────
 
     function test_liveFloor_respectsAdminConfiguredTreasuryFee() public {
-        // #1352: settlement reads the loan's `treasuryFeeBpsAtInit` SNAPSHOT
-        // (the admin-configured rate captured at origination) via
-        // `effectiveTreasuryFeeBps`, NOT the current live knob. Scaffold a
-        // loan born while the admin fee was 5% (500 bps) and confirm the fee
-        // leg honours that snapshot. A later live-knob retune (set below)
-        // must NOT rewrite it.
+        // Settlement reads the share the loan recorded when it opened
+        // (`loan.treasuryFeeBps`), never today's setting. Scaffold a loan
+        // opened at 5% (500 bps); the later change below must not reach it.
         uint256 id = TEST_LOAN_ID + 200;
         uint256 start = block.timestamp;
         _scaffoldLoanWithTreasurySnapshot({
@@ -238,12 +237,12 @@ contract LibCollateralSettlementTest is SetupTest {
             rateBps: RATE_BPS,
             startTime: start,
             durationDays: DURATION_DAYS,
-            treasuryFeeBpsAtInit: 500
+            treasuryFeeBps: 500
         });
 
         // Retune the live knob to a different value to prove the snapshot,
         // not the live knob, drives settlement.
-        TestMutatorFacet(address(diamond)).setTreasuryFeeBpsRaw(300);
+        LibTestFees.setTreasuryFeeBps(address(diamond), 300);
 
         vm.warp(start + 30 * ONE_DAY); // full term
 
@@ -267,36 +266,13 @@ contract LibCollateralSettlementTest is SetupTest {
         );
     }
 
-    function test_liveFloor_zeroTreasuryFeeFallsBackToConstantDefault() public {
-        // A stored value of 0 means "fall back to the constant default"
-        // per the `cfgTreasuryFeeBps` getter contract — the library MUST
-        // route through that getter, not read the raw slot. Setting the
-        // raw slot to 0 should leave the floor at the DEFAULT (1%), NOT
-        // at zero-fee.
-        TestMutatorFacet(address(diamond)).setTreasuryFeeBpsRaw(0);
-
-        vm.warp(block.timestamp + 30 * ONE_DAY);
-        uint256 accrued = _expectedAccrued(PRINCIPAL, RATE_BPS, 30);
-        uint256 expectedFeeLeg = (accrued * DEFAULT_TREASURY_FEE_BPS) / BASIS_POINTS;
-
-        assertEq(
-            _treasuryLeg(
-                TEST_LOAN_ID, block.timestamp
-            ),
-            expectedFeeLeg,
-            "raw-slot-zero falls back to constant default (1%)"
-        );
-    }
-
     // ─── 5b. #957 (#921 item 6) — per-loan treasury-fee SNAPSHOT ────────
     //
-    // A loan that carries a `treasuryFeeBpsAtInit` snapshot must settle at
-    // THAT rate regardless of a later governance retune — the whole point of
-    // #957. A `0` snapshot (pre-#957 loan) falls back to the live knob. These
-    // guard `LibVaipakam.effectiveTreasuryFeeBps`, which every settlement
-    // treasury split (here: the treasury leg of `saleLegs`) now routes through.
+    // A loan settles at the share it recorded, whatever the setting became
+    // later. Every settlement split (here: the treasury leg of `saleLegs`)
+    // reads that record.
 
-    /// @dev Scaffold a loan whose `treasuryFeeBpsAtInit` is stamped, so the
+    /// @dev Scaffold a loan whose `treasuryFeeBps` is stamped, so the
     ///      library reads the snapshot instead of the live knob.
     function _scaffoldLoanWithTreasurySnapshot(
         uint256 id,
@@ -304,7 +280,7 @@ contract LibCollateralSettlementTest is SetupTest {
         uint256 rateBps,
         uint256 startTime,
         uint256 durationDays,
-        uint16 treasuryFeeBpsAtInit
+        uint16 treasuryFeeBps
     ) internal {
         LibVaipakam.Loan memory loan;
         loan.lender = _lender;
@@ -314,7 +290,7 @@ contract LibCollateralSettlementTest is SetupTest {
         loan.startTime = uint64(startTime);
         loan.durationDays = durationDays;
         loan.status = LibVaipakam.LoanStatus.Active;
-        loan.treasuryFeeBpsAtInit = treasuryFeeBpsAtInit;
+        loan.treasuryFeeBps = treasuryFeeBps;
         TestMutatorFacet(address(diamond)).setLoan(id, loan);
     }
 
@@ -328,11 +304,11 @@ contract LibCollateralSettlementTest is SetupTest {
             rateBps: RATE_BPS,
             startTime: start,
             durationDays: DURATION_DAYS,
-            treasuryFeeBpsAtInit: 100
+            treasuryFeeBps: 100
         });
 
         // Governance retunes the LIVE treasury fee UP to 5% AFTER init.
-        TestMutatorFacet(address(diamond)).setTreasuryFeeBpsRaw(500);
+        LibTestFees.setTreasuryFeeBps(address(diamond), 500);
 
         vm.warp(start + 30 * ONE_DAY);
         uint256 accrued = _expectedAccrued(PRINCIPAL, RATE_BPS, 30);
@@ -345,38 +321,6 @@ contract LibCollateralSettlementTest is SetupTest {
             _treasuryLeg(id, block.timestamp),
             snapshotFee,
             "settlement uses the loan's snapshotted 100bps, NOT the retuned 500bps"
-        );
-    }
-
-    function test_957_zeroSnapshot_fallsBackToLegacyConstant() public {
-        uint256 id = TEST_LOAN_ID + 101;
-        uint256 start = block.timestamp;
-        // Pre-#957 loan: no snapshot (0). #1352 rev-8 freeze changed the
-        // fallback: `effectiveTreasuryFeeBps(0)` now pins to the LEGACY
-        // constant (`LEGACY_TREASURY_FEE_BPS` = 100 = 1%), NOT the live knob.
-        // A pre-#957 loan settles at 1% forever, immune to governance retunes
-        // (which now only affect NEW originations via their snapshot).
-        _scaffoldLoanWithTreasurySnapshot({
-            id: id,
-            principal: PRINCIPAL,
-            rateBps: RATE_BPS,
-            startTime: start,
-            durationDays: DURATION_DAYS,
-            treasuryFeeBpsAtInit: 0
-        });
-
-        // Retune the LIVE knob up to 5% — the zero-snapshot loan must ignore it.
-        TestMutatorFacet(address(diamond)).setTreasuryFeeBpsRaw(500);
-
-        vm.warp(start + 30 * ONE_DAY);
-        uint256 accrued = _expectedAccrued(PRINCIPAL, RATE_BPS, 30);
-        // Pinned to the legacy 1% constant, NOT the live 500bps knob.
-        uint256 expectedFeeLeg = (accrued * DEFAULT_TREASURY_FEE_BPS) / BASIS_POINTS;
-
-        assertEq(
-            _treasuryLeg(id, block.timestamp),
-            expectedFeeLeg,
-            "zero snapshot (legacy loan) pins to the 100bps legacy constant, ignoring the live 500bps knob"
         );
     }
 
@@ -463,7 +407,7 @@ contract LibCollateralSettlementTest is SetupTest {
         uint256 expectedFullTerm = _expectedAccrued(
             PRINCIPAL, RATE_BPS, DURATION_DAYS
         );
-        uint256 expectedFeeLeg = (expectedFullTerm * DEFAULT_TREASURY_FEE_BPS) / BASIS_POINTS;
+        uint256 expectedFeeLeg = (expectedFullTerm * LOAN_FEE_BPS) / BASIS_POINTS;
         uint256 expectedFloor = PRINCIPAL + expectedFullTerm;
 
         // At day zero, a `useFullTermInterest` loan ALREADY owes the
@@ -567,7 +511,7 @@ contract LibCollateralSettlementTest is SetupTest {
         uint256 accrued = _expectedAccrued(PRINCIPAL, RATE_BPS, 17);
         (uint256 lenderLeg, uint256 treasuryLeg) =
             TestMutatorFacet(address(diamond)).getSaleLegs(TEST_LOAN_ID, block.timestamp);
-        assertEq(treasuryLeg, (accrued * DEFAULT_TREASURY_FEE_BPS) / BASIS_POINTS, "treasury = its cut of the interest");
+        assertEq(treasuryLeg, (accrued * LOAN_FEE_BPS) / BASIS_POINTS, "treasury = its cut of the interest");
         assertEq(lenderLeg + treasuryLeg, PRINCIPAL + accrued, "legs sum to principal + interest");
     }
 
@@ -584,7 +528,7 @@ contract LibCollateralSettlementTest is SetupTest {
             / (365 days * BASIS_POINTS);
         // Two whole days late: 1% + 2 × 0.5%.
         uint256 lateFee = (PRINCIPAL * 200) / BASIS_POINTS;
-        uint256 treasury = ((accrued + lateFee) * DEFAULT_TREASURY_FEE_BPS) / BASIS_POINTS;
+        uint256 treasury = ((accrued + lateFee) * LOAN_FEE_BPS) / BASIS_POINTS;
 
         (uint256 lenderLeg, uint256 treasuryLeg) =
             TestMutatorFacet(address(diamond)).getSaleLegs(TEST_LOAN_ID, block.timestamp);

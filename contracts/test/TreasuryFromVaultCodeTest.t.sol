@@ -70,7 +70,7 @@ contract TreasuryFromVaultCodeTest is SetupTest {
         if (id != 1 && block.timestamp < usableAt) vm.warp(usableAt);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(borrowerPk, beacon.pinChangeDigest(bVault, id, EXP));
         vm.prank(borrower);
-        VaultDepositoryFacet(address(diamond)).pinVaultVersion(id, EXP, abi.encodePacked(r, s, v));
+        VaultDepositoryFacet(address(diamond)).pinVaultVersion(borrower, id, EXP, abi.encodePacked(r, s, v));
         assertEq(beacon.resolvedVersionOf(bVault), id, "the borrower's vault runs the pinned version");
     }
 
@@ -86,7 +86,7 @@ contract TreasuryFromVaultCodeTest is SetupTest {
     function _vaultFee(uint256 amount) internal returns (uint256 accrued) {
         LibTestGuard.hold(address(diamond)); // stands in for the guarded fee payer (#3432)
         vm.prank(address(diamond));
-        accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromVault(borrower, mockERC20, amount, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromVault(borrower, mockERC20, amount, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
         LibTestGuard.release(address(diamond));
     }
 
@@ -174,20 +174,48 @@ contract TreasuryFromVaultCodeTest is SetupTest {
         uint256 held0 = _held();
 
         vm.prank(address(diamond));
-        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 5 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 5 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
 
         assertEq(IERC20(mockERC20).balanceOf(newTreasury), 5 ether);
         assertEq(_held(), held0);
     }
 
+    /// @notice Vault code can't be built without a treasury. The other
+    ///         endpoints may be missing.
+    function test_VaultCodeWithoutATreasuryIsRefusedWhenBuilt() public {
+        address nft = VaipakamVaultImplementation(beacon.implementation()).POSITION_NFT();
+        VaultOutflowTypes.VaultEndpoints memory e = LibTestVaultBeacon.endpointsOf(address(diamond));
+        e.treasury = address(0);
+        vm.expectRevert(VaipakamVaultImplementation.TreasuryZero.selector);
+        this.buildVaultCode(nft, e);
+
+        address built = this.buildVaultCode(nft, LibTestVaultEndpoints.treasuryOnly());
+        assertEq(
+            VaipakamVaultImplementation(built).TREASURY(),
+            LibTestVaultEndpoints.TEST_TREASURY,
+            "a treasury alone is enough"
+        );
+    }
+
+    /// @dev External, so the refused construction is the call the test
+    ///      expects to revert.
+    function buildVaultCode(address nft, VaultOutflowTypes.VaultEndpoints memory e) external returns (address) {
+        return ArtifactDeploy.deploy(
+            type(VaipakamVaultImplementation).name, abi.encode(nft, e, LibTestVaultEndpoints.codeSet())
+        );
+    }
+
     /// @notice Vault code naming no treasury refuses a fee by name, never
-    ///         sending it to the zero address.
+    ///         sending it to the zero address. Our own vault code can't be
+    ///         built that way, so the read is what answers zero here.
     function test_UnsetTreasuryRefusesTheFeeByName() public {
-        LibTestVaultBeacon.setTreasury(address(diamond), address(0));
+        vm.mockCall(
+            beacon.implementation(), abi.encodeWithSignature("TREASURY()"), abi.encode(address(0))
+        );
         assertEq(AdminFacet(address(diamond)).getTreasury(), address(0));
         vm.prank(address(diamond));
         vm.expectRevert(LibTreasury.TreasuryUnset.selector);
-        TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 1 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 1 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
     }
 
     /// @notice There is no setter left to move the treasury.

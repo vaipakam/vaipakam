@@ -4,7 +4,7 @@ import { participantKinds } from '@vaipakam/lib/activityParticipants';
 import { refScopedKinds } from '@vaipakam/lib/activityRefs';
 import { copyEntry, type CopyAccess, type CopyKey } from '../copy/useCopy';
 import { IndexerUnavailable, type IndexerClient } from '../reads/world/indexerClient';
-import { STATED_ARGS, activityLines, historyClaims, parseActivityEvent, parseRepairEntry, readActivityPage, type ActivityEvent, type ActivityPage } from './activity';
+import { STATED_ARGS, STATED_OUTCOMES, statedKey, statedOf, EXPLAINED_BY, activityLines, historyClaims, parseActivityEvent, parseRepairEntry, readActivityPage, type ActivityEvent, type ActivityPage } from './activity';
 import { amountLine } from './amountLine';
 import { kindKey, namedKinds } from './useWalletActivity';
 
@@ -102,17 +102,21 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   AutoExtendLenderCapsChanged: 'says the limits changed, not which way',
   AutoRefinanceCapsChanged: 'says the limits changed, not which way',
   BasketLiquidated: 'the flag is whether the call began as a reduction; the loan closed either way',
-  BasketExitRun: 'the flags are run details: the calm wait setting and the calm reading; its settlement row states the amounts',
+  BasketExitRun: 'the flags are run details: the calm wait setting and whether one price source was used; its settlement row states the amounts',
   BasketInKindSplit: 'the flag is whether the priced legs covered the lender side, stated with the split; its leg rows state the amounts',
+  BasketLegTopUpRun: 'the flags are whether the health after was read and whether one price source was used, details of the run',
   BasketLegSplit: 'the flag is whether the leg had a price when the split was recorded, stated with the split',
   BorrowerFundsClaimed: 'the flag is whether both sides have now claimed',
+  ClaimPartKept: 'the flag names the side',
   ClaimRunConsentSet: 'the line says the allowance was given or withdrawn, either way; the other flag names the side',
   ClaimRunFor: 'the flag names the side',
+  CollateralAdded: 'the flag is whether the figures after it were read, which the line does not state',
+  CollateralTopUpRun: 'the flags are whether the health after was read and whether one price source was used, details of the run',
   CollateralConsolidated: 'the flag names the side',
   CollateralSaleProceedsSplit: 'the flag is whether part is held for the borrower',
   DefaultAutoRefinanceCapsChanged: 'says the limits changed, not which way',
-  ExitInstructionRun: 'the flag is whether the holder had switched the calm wait off, a detail of the run',
-  ExitReductionRun: 'the flags are run details: the calm wait setting and which target sized the sale',
+  ExitInstructionRun: 'the flags are whether the holder had switched the calm wait off and whether one price source was used, details of the run',
+  ExitReductionRun: 'the flags are run details: the calm wait setting, which target sized the sale and whether one price source was used',
   ForcedSaleSettled: 'the flags are what the sale held and covered, shown with its rows',
   GraceSaleOrderPosted: 'the flag is whether anyone or a party posted the order, a detail of the posting',
   InstantSlotSet: 'says the slot’s settings changed; the flags are its three consents, not one switch',
@@ -131,6 +135,7 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   OfferMatched: 'the flag names which side accepted',
   OwedAtDefaultRecorded: 'the flag names the route',
   PeriodicInterestAutoLiquidated: 'the flag is whether part is held for the borrower',
+  PositionSideStayed: 'the flag names the side',
   RepaidWithVaultAsset: 'the flag is whether the repayment was in full, a detail of the payment',
   RepaymentPaidFromVault: 'the flags are whether it was in full and which parts were held, details of the payment',
   PrepaySaleListingSynced: 'says the listing was brought up to date',
@@ -142,18 +147,19 @@ const NEUTRAL_FLAGS: Readonly<Record<string, string>> = {
   StandingInstructionsSet: 'the flags are the instructions set, not one switch',
   TermAfterContinuingSet: 'the flag is whether the term is the default, stated with the term',
   TierExclusionUpdated: 'the flag names the side',
+  SwapToRepaySettled: 'the flag is whether the sale closed the loan, stated by the repayment’s own line',
 };
 
 describe('kinds whose meaning turns on a yes/no', () => {
   it('reads the yes/no from the event’s own argument, and only for a kind that states one', () => {
-    expect(parseActivityEvent(raw({ kind: 'ClaimRetryExecuted', args: { loanId: '5', succeeded: true, proceeds: '10' } }), true)?.stated).toBe(true);
-    expect(parseActivityEvent(raw({ kind: 'ClaimRetryExecuted', args: { loanId: '5', succeeded: false, proceeds: '0' } }), true)?.stated).toBe(false);
-    expect(parseActivityEvent(raw({ kind: 'LoanKeeperEnabled', args: { enabled: false } }), true)?.stated).toBe(false);
+    expect(parseActivityEvent(raw({ kind: 'SwapAdapterAttempted', args: { loanId: '5', success: true, proceeds: '10' } }), true)?.stated).toBe('yes');
+    expect(parseActivityEvent(raw({ kind: 'SwapAdapterAttempted', args: { loanId: '5', success: false, proceeds: '0' } }), true)?.stated).toBe('no');
+    expect(parseActivityEvent(raw({ kind: 'LoanKeeperEnabled', args: { enabled: false } }), true)?.stated).toBe('no');
     // Not stated, or not a boolean: unknown, never a direction.
-    expect(parseActivityEvent(raw({ kind: 'ClaimRetryExecuted', args: { loanId: '5' } }), true)?.stated).toBeNull();
-    expect(parseActivityEvent(raw({ kind: 'ClaimRetryExecuted', args: { succeeded: 'true' } }), true)?.stated).toBeNull();
-    expect(parseActivityEvent(raw({ kind: 'ClaimRetryExecuted', args: null }), true)?.stated).toBeNull();
-    expect(parseActivityEvent(raw({ kind: 'LoanRepaid', args: { succeeded: true } }), true)?.stated).toBeNull();
+    expect(parseActivityEvent(raw({ kind: 'SwapAdapterAttempted', args: { loanId: '5' } }), true)?.stated).toBeNull();
+    expect(parseActivityEvent(raw({ kind: 'SwapAdapterAttempted', args: { success: 'true' } }), true)?.stated).toBeNull();
+    expect(parseActivityEvent(raw({ kind: 'SwapAdapterAttempted', args: null }), true)?.stated).toBeNull();
+    expect(parseActivityEvent(raw({ kind: 'LoanRepaid', args: { success: true } }), true)?.stated).toBeNull();
   });
 
   it('names the contract’s own argument, with words for each answer', () => {
@@ -162,6 +168,19 @@ describe('kinds whose meaning turns on a yes/no', () => {
       expect(namedKinds().has(kind)).toBe(true);
       expect(events.get(kind)?.inputs?.find((i) => i.name === arg)?.type).toBe('bool');
       for (const o of ['yes', 'no']) expect(copyEntry(`activity.stated.${kind}.${o}` as CopyKey)).toBeTruthy();
+    }
+  });
+
+  it('reads which outcome a numbered result states, and leaves an unknown number unsaid', () => {
+    const stated = (outcome: unknown) => parseActivityEvent(raw({ kind: 'LendingBalanceWithdrawn', args: { amount: '5', outcome } }), true)?.stated;
+    expect([0, 1, 2].map(stated)).toEqual(['paid', 'queued', 'kept']);
+    expect(stated(3)).toBeNull();
+    expect(stated(undefined)).toBeNull();
+    const events = new Map((DIAMOND_ABI as readonly AbiItem[]).filter((x) => x.type === 'event').map((x) => [x.name, x]));
+    for (const [kind, { arg, words }] of Object.entries(STATED_OUTCOMES)) {
+      expect(namedKinds().has(kind)).toBe(true);
+      expect(events.get(kind)?.inputs?.find((i) => i.name === arg)?.type).toBe('uint8');
+      for (const w of words) expect(copyEntry(statedKey(kind, w))).toBeTruthy();
     }
   });
 
@@ -247,6 +266,20 @@ describe('activityLines', () => {
     expect(lines.map((l) => l.kind === 'tx' && l.lead.kind)).toEqual(['LoanInitiated', 'OfferAccepted']);
   });
 
+  it('leads with the Auto-lend take-back, never the vault withdrawal or payout it ran through', () => {
+    for (const order of [
+      ['VaultWithdrawRequested', 'PayoutQueued', 'LendingBalanceWithdrawn'],
+      ['LendingBalanceWithdrawn', 'PayoutQueued', 'VaultWithdrawRequested'],
+    ]) {
+      const [line] = activityLines(order.map((kind, n) => ev({ blockNumber: 10, logIndex: 9 - n, kind, txHash: TX_A })));
+      expect(line!.kind === 'tx' && line!.lead.kind).toBe('LendingBalanceWithdrawn');
+    }
+    // On its own, a vault withdrawal still leads.
+    const [own] = activityLines([ev({ logIndex: 2, kind: 'VaultWithdrawRequested', txHash: TX_B }), ev({ logIndex: 1, kind: 'Transfer', txHash: TX_B })]);
+    expect(own!.kind === 'tx' && own!.lead.kind).toBe('VaultWithdrawRequested');
+    for (const kinds of Object.values(EXPLAINED_BY)) for (const k of kinds) expect(namedKinds().has(k)).toBe(true);
+  });
+
   it('keeps an event with no transaction hash on its own line', () => {
     expect(activityLines([ev({ txHash: null, logIndex: 2 }), ev({ txHash: null, logIndex: 1 })])).toHaveLength(2);
   });
@@ -319,5 +352,15 @@ describe('historyClaims', () => {
     expect(historyClaims([page({ pending: { ...lane, complete: false } })], false, 0, true).empty).toBe(false);
     expect(historyClaims([page({ pending: { ...lane, events: [ev({ final: false })] } })], false, 0, true).empty).toBe(false);
     expect(historyClaims([page({ unreadable: 1 })], false, 0, true).empty).toBe(false);
+  });
+});
+
+describe('a vault outflow', () => {
+  const vault = '0xAbCdef0000000000000000000000000000000001';
+  it('says whether it stayed inside the vault, from who was paid', () => {
+    expect(statedOf('VaultOutflow', { vault, to: vault.toLowerCase() })).toBe('within');
+    expect(statedOf('VaultOutflow', { vault, to: '0x00000000000000000000000000000000000000aa' })).toBe('out');
+    expect(statedOf('VaultOutflow', { vault })).toBeNull();
+    for (const w of ['within', 'out']) expect(copyEntry(statedKey('VaultOutflow', w))).toBeTruthy();
   });
 });

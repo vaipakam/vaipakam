@@ -413,6 +413,7 @@ function SaleReview({
                   {p.bounds.maxHeld > 0n ? (
                     <li>{copy.batchSale.loanHeld(amount(p.bounds.maxHeld))}</li>
                   ) : null}
+                  {p.heldInterest > 0n ? <li>{copy.sellerClaims.heldInterestNote(amount(p.heldInterest))}</li> : null}
                   <li>{copy.batchSale.loanSettlementNow(amount(p.settlementNow))}</li>
                   {/* What the loan page says about this loan before it is listed. */}
                   {p.notes.map((n) => (

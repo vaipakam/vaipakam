@@ -30,10 +30,69 @@
   },
   {
     "type": "function",
-    "name": "setWithdrawalDelay",
+    "name": "holderStepBlockerFor",
     "inputs": [
       {
-        "name": "delay",
+        "name": "loanId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "payer",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "acting",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "code",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "opensAt",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "vaultBookListedLot",
+    "inputs": [
+      {
+        "name": "user",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "lienClass",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "ref",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "asset",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "tokenId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount",
         "type": "uint256",
         "internalType": "uint256"
       }
@@ -103,6 +162,11 @@
             "name": "class_",
             "type": "uint8",
             "internalType": "enum VaultOutflowTypes.GrantClass"
+          },
+          {
+            "name": "lienClass",
+            "type": "uint8",
+            "internalType": "uint8"
           },
           {
             "name": "ref",
@@ -324,6 +388,16 @@
         "internalType": "uint256"
       },
       {
+        "name": "to",
+        "type": "address",
+        "internalType": "address"
+      },
+      {
+        "name": "leastArrives",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
         "name": "reason",
         "type": "uint8",
         "internalType": "uint8"
@@ -340,14 +414,8 @@
   },
   {
     "type": "function",
-    "name": "withdrawalDelayOf",
-    "inputs": [
-      {
-        "name": "account",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
+    "name": "withdrawalLimitRule",
+    "inputs": [],
     "outputs": [
       {
         "name": "",
@@ -355,6 +423,6 @@
         "internalType": "uint256"
       }
     ],
-    "stateMutability": "view"
+    "stateMutability": "pure"
   }
 ]

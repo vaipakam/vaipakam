@@ -48,6 +48,12 @@ describe('built pages', () => {
   }, 60_000);
 });
 
+describe('page rows', () => {
+  it('are kept for the placeholders only, so the first screen does not download the rest', () => {
+    for (const p of PAGES) expect(p.rows !== undefined).toBe(!p.built);
+  });
+});
+
 describe('pageHandoff', () => {
   it('keeps a built page in this app', () => {
     expect(pageHandoff('/borrow')).toEqual({ kind: 'here', to: '/borrow' });

@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestProtection} from "./helpers/LibTestProtection.sol";
+import {ReadyBalanceFacet} from "../src/facets/ReadyBalanceFacet.sol";
+import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
@@ -39,6 +42,7 @@ import {LibFeeEntitlement} from "../src/libraries/LibFeeEntitlement.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {TestMutatorFacet} from "./mocks/TestMutatorFacet.sol";
+import {AdminFacet} from "../src/facets/AdminFacet.sol";
 import {LibAcceptTestSigner} from "./helpers/LibAcceptTestSigner.sol";
 import {LibAcceptTerms} from "../src/libraries/LibAcceptTerms.sol";
 import {MockVaultWithdraw} from "./helpers/MockVaultWithdraw.sol";
@@ -470,7 +474,8 @@ contract FeeEntitlementFacetTest is SetupTest {
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Liquid);
         mockOraclePrice(mockERC20, 1e8, 8);
-        mockOraclePrice(mockCollateralERC20, 1e8, 8);
+        // No asset here has a tier, so the new loan's cap is the least one.
+        mockOraclePrice(mockCollateralERC20, 4e8, 8);
 
         vm.mockCall(address(diamond),
             abi.encodeWithSelector(ConsolidationFacet.eagerConsolidateToHolder.selector),
@@ -622,6 +627,23 @@ contract FeeEntitlementFacetTest is SetupTest {
             holderLender - baseLender,
             "every wei the treasury gave up reached the lender"
         );
+    }
+
+    /// @notice A rental pays no opening fee; a loan of an ERC-20 on the same
+    ///         Diamond pays the one quoted for its term.
+    function test_rentalPaysNoOpeningFee() public {
+        address treasury = AdminFacet(address(diamond)).getTreasury();
+        uint256 loanOffer = _createLenderErc20Offer();
+        uint256 had = IERC20(mockERC20).balanceOf(treasury);
+        LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, loanOffer);
+        (uint256 fee,,) = FeeLevelsFacet(address(diamond)).quoteLoanInitiationFee(PRINCIPAL, 30);
+        assertGt(fee, 0, "a fee is set");
+        assertEq(IERC20(mockERC20).balanceOf(treasury) - had, fee, "the loan pays it");
+
+        uint256 rental = _createLenderRentalOffer();
+        had = IERC20(mockERC20).balanceOf(treasury);
+        LibAcceptTestSigner.signAndAccept(address(diamond), borrower, borrowerPk, rental);
+        assertEq(IERC20(mockERC20).balanceOf(treasury), had, "the rental pays none");
     }
 
     // ─── #1955 — the asset-type gate that keeps rentals out of the tariff ────
@@ -1876,33 +1898,13 @@ contract FeeEntitlementFacetTest is SetupTest {
     }
 
 
-    /// @dev #1955 (Codex #1957 r7 P2) — the VPFI-PAID refinance branch.
-    ///
-    ///      `RefinanceFacet` is the one settlement path that calls
-    ///      `LibVPFIDiscount` directly instead of through `VPFIDiscountFacet`,
-    ///      so it emits its OWN `VPFIYieldFeeDiscountApplied` passthrough and
-    ///      has to carry the settling lender to it.
-    ///      That emit is guarded by `if (yieldVpfiDeducted > 0)`, and
-    ///      `yieldVpfiDeducted` is non-zero ONLY when `_feeAssetWeiToVpfi` can
-    ///      quote — which needs BOTH `vpfiDiscountWeiPerVpfi` and
-    ///      `vpfiDiscountEthPriceAsset` set.
-    ///
-    ///      The sibling holder test configures neither, so `tryApplyYieldFee`
-    ///      always falls back to direct reduction, the whole block is dead, and
-    ///      reverting that emit's argument to the stale `oldLoan.lender` is
-    ///      undetectable — indexers would attribute the CURRENT holder's VPFI
-    ///      debit to the PREVIOUS lender. This replay arms the peg so both the
-    ///      debit and the emit are exercised.
-    ///
-    ///      Since #3042 `_refinanceTreasuryCut` runs the real atomic refinance
-    ///      with no vault mocks, so the VPFI really leaves the holder's vault and
-    ///      the balance check below is live. `vm.expectCall` on the withdrawal's
-    ///      debited party pins the same attribution property from the call side.
-    function test_1955_refinance_pegged_vpfiDebitAttributedToHolder() public {
-        address treasuryEoa = makeAddr("treasuryEoaFor1955Peg");
+    /// @dev #1955 — a refinance lowers the CURRENT holder's fee and names that
+    ///      holder, never the loan's stored lender, and moves no VPFI.
+    function test_1955_refinance_feeLoweringNamesTheHolder() public {
+        address treasuryEoa = makeAddr("treasuryEoaFor1955Fee");
         LibTestVaultBeacon.setTreasury(address(diamond), treasuryEoa);
-        (address holder, ) = makeAddrAndKey("pegHolder1955");
-        (address newLender, uint256 newLenderPk) = makeAddrAndKey("pegNewLender1955");
+        (address holder, ) = makeAddrAndKey("feeHolder1955");
+        (address newLender, uint256 newLenderPk) = makeAddrAndKey("feeNewLender1955");
         for (uint256 i = 0; i < 2; i++) {
             address a = i == 0 ? holder : newLender;
             ERC20Mock(mockERC20).mint(a, PRINCIPAL * 4);
@@ -1921,13 +1923,6 @@ contract FeeEntitlementFacetTest is SetupTest {
         RefinancePayoffPermitHelper.attach(address(diamond), borrower, mockERC20, borrowerOfferId);
 
         LibVaipakam.Loan memory ol = LoanFacet(address(diamond)).getLoanDetails(oldLoanId);
-
-        // ARM THE PEG. `weiPerVpfi` is deliberately large (1 ETH per VPFI) so
-        // the quoted `vpfiRequired` stays far inside the holder's stake — a
-        // quote above the stake makes `tryApplyYieldFee` return false and takes
-        // the direct-reduction path, which is the branch this test is escaping.
-        VPFIDiscountFacet(address(diamond)).setVPFIDiscountRate(1e18);
-        VPFIDiscountFacet(address(diamond)).setVPFIDiscountETHPriceAsset(mockERC20);
 
         // The HOLDER carries the tier — the resolver keys on `ownerOf`.
         vpfiToken.transfer(holder, PARTY_VPFI_STAKE);
@@ -1951,42 +1946,24 @@ contract FeeEntitlementFacetTest is SetupTest {
         assertGt(hTier, 0, "holder's EFFECTIVE tier resolves - accumulator is live");
         assertGt(hBps, 0, "holder's EFFECTIVE discount bps is non-zero");
 
-        // The VPFI debit must be taken from the HOLDER. Prefix-matching on
-        // (owner, token) is enough to discriminate holder from stored lender,
-        // and avoids pinning the quoted amount.
-        vm.expectCall(
-            address(diamond),
-            abi.encodePacked(VaultOutflowFacet.vaultOutflowArgs.selector, abi.encode(holder, VaultOutflowTypes.AssetKind.ERC20, address(vpfiToken)))
-        );
-
         uint256 holderVpfiBefore = vpfiToken.balanceOf(_vault(holder));
         vm.recordLogs();
         _refinanceTreasuryCut(oldLoanId, borrowerOfferId, newLender, newLenderPk, treasuryEoa);
-        assertLt(vpfiToken.balanceOf(_vault(holder)), holderVpfiBefore,
-            "the yield-fee VPFI left the HOLDER's vault");
+        assertEq(vpfiToken.balanceOf(_vault(holder)), holderVpfiBefore, "no VPFI moved");
 
-        // The passthrough emit must name the holder. Finding it at all also
-        // proves `yieldVpfiDeducted > 0`, i.e. that the VPFI-paid branch really
-        // ran — if the peg were mis-set the loop below reports "never emitted"
-        // rather than failing as a wrong-address mismatch.
         Vm.Log[] memory logs = vm.getRecordedLogs();
-        bytes32 sig = keccak256(
-            "VPFIYieldFeeDiscountApplied(uint256,address,address,uint256)"
-        );
-        bool seen;
+        uint256 seen;
         for (uint256 i = 0; i < logs.length; i++) {
-            if (logs[i].topics.length == 4 && logs[i].topics[0] == sig
-                && uint256(logs[i].topics[1]) == oldLoanId) {
-                seen = true;
-                assertEq(
-                    address(uint160(uint256(logs[i].topics[2]))),
-                    holder,
-                    "VPFI yield-fee debit is attributed to the CURRENT holder"
-                );
-            }
+            if (logs[i].topics.length != 3 || logs[i].topics[0] != VPFIDiscountFacet.LenderInterestFeeLowered.selector) continue;
+            seen++;
+            assertEq(uint256(logs[i].topics[1]), oldLoanId, "the loan paid off");
+            assertEq(address(uint160(uint256(logs[i].topics[2]))), holder, "the CURRENT holder");
+            (address asset, uint256 fullFee, uint256 loweredBy) =
+                abi.decode(logs[i].data, (address, uint256, uint256));
+            assertEq(asset, mockERC20, "in the asset of the fee");
+            assertEq(loweredBy, (fullFee * hBps) / 10_000, "by the holder's discount");
         }
-        assertTrue(seen,
-            "the VPFI-paid branch ran - peg armed and yieldVpfiDeducted > 0");
+        assertEq(seen, 1, "stated once");
     }
 
 
@@ -1996,4 +1973,34 @@ contract FeeEntitlementFacetTest is SetupTest {
     /// @dev An offer signed alone (#3327 part 2): no other offers in its set.
     function _alone() internal pure returns (LibSignedOffer.OfferSet memory set) {}
 
+    // ─── What the vault says is the owner's follows the payment ───
+
+    function testEnabled_BorrowerFull_LowersWhatTheVaultShowsAsTheOwners() public {
+        _config().setFeeEntitlementEnabled(true);
+        _stakeVpfi(borrower, PARTY_VPFI_STAKE);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        LibAcceptTestSigner.signAndAcceptFull(address(diamond), borrower, borrowerPk, offerId, c, false);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, address(vpfiToken), 0),
+            PARTY_VPFI_STAKE - c,
+            "what is left is what is shown"
+        );
+    }
+
+    /// @dev The tariff is a fee, not a purchase: a protected account pays it
+    ///      without any Ready balance.
+    function testEnabled_ProtectedBorrowerFull_PaysWithoutReady() public {
+        _config().setFeeEntitlementEnabled(true);
+        _stakeVpfi(borrower, PARTY_VPFI_STAKE);
+        LibTestProtection.enable(address(diamond), borrower, 2 days);
+        uint256 offerId = _createLenderErc20Offer();
+        uint256 c = _cStar();
+        LibAcceptTestSigner.signAndAcceptFull(address(diamond), borrower, borrowerPk, offerId, c, false);
+        assertEq(
+            VaultDepositoryFacet(address(diamond)).getDepositoryHolding(borrower, address(vpfiToken), 0),
+            PARTY_VPFI_STAKE - c
+        );
+        assertEq(ReadyBalanceFacet(address(diamond)).readySpendable(borrower, address(vpfiToken)), 0);
+    }
 }

@@ -3,6 +3,8 @@
  * read is named, and never counted as one with no loans.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { decodeFunctionData, encodeFunctionResult, toFunctionSelector, type Abi, type Hex } from 'viem';
+import { ForcedSalePreviewFacetABI } from '@vaipakam/contracts/abis';
 import { getDeployedNetworks, type Env } from '../src/env';
 import {
   handleActiveLoansFrameImage,
@@ -13,6 +15,8 @@ import {
 } from '../src/frames';
 
 const WALLET = `0x${'ab'.repeat(20)}`;
+const HEALTH = toFunctionSelector('calculateHealthFactor(uint256)');
+const HEALTH_READ = toFunctionSelector((ForcedSalePreviewFacetABI as Abi).find((e) => e.type === 'function' && e.name === 'previewAsCloseOut') as never);
 const word = (n: bigint) => n.toString(16).padStart(64, '0');
 
 /** What each RPC origin answers: loan ids, or 'down'. A loan id of 9 has
@@ -24,14 +28,18 @@ function stubRpc(answers: Record<string, bigint[] | 'down'>) {
     if (answer === undefined || answer === 'down') return new Response('no', { status: 400 });
     const body = JSON.parse(String(init?.body)) as { id: number; params: [{ data: string }] };
     const data = body.params[0].data;
-    const arg = BigInt(`0x${data.slice(-64)}`);
-    if (arg > 1000n) {
-      const result = `0x${word(32n)}${word(BigInt(answer.length))}${answer.map(word).join('')}`;
+    if (data.startsWith(HEALTH_READ)) {
+      const { args } = decodeFunctionData({ abi: ForcedSalePreviewFacetABI as Abi, data: data as Hex });
+      const out = (args![0] as { id: bigint }[]).map(({ id }) =>
+        id === 9n
+          ? { ok: false, view_: HEALTH, data: '0x1fb202b3' }
+          : { ok: true, view_: HEALTH, data: `0x${word(2n * 10n ** 18n)}` },
+      );
+      const result = encodeFunctionResult({ abi: ForcedSalePreviewFacetABI as Abi, functionName: 'previewAsCloseOut', result: out });
       return Response.json({ jsonrpc: '2.0', id: body.id, result });
     }
-    return arg === 9n
-      ? Response.json({ jsonrpc: '2.0', id: body.id, error: { code: 3, message: 'execution reverted' } })
-      : Response.json({ jsonrpc: '2.0', id: body.id, result: `0x${word(2n * 10n ** 18n)}` });
+    const result = `0x${word(32n)}${word(BigInt(answer.length))}${answer.map(word).join('')}`;
+    return Response.json({ jsonrpc: '2.0', id: body.id, result });
   });
 }
 

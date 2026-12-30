@@ -89,8 +89,8 @@ describe('refinancedFrom (#4068)', () => {
       args: { oldLoanId, newLoanId, borrower: ME },
     } as never) as Hex[],
     data: encodeAbiParameters(
-      [{ type: 'address' }, { type: 'address' }, { type: 'uint8' }],
-      [LEND, COLL, 1],
+      [{ type: 'address' }, { type: 'address' }, { type: 'uint8' }, { type: 'address' }],
+      [LEND, COLL, 1, LEND],
     ),
   });
   it('finds the old loan for this new loan, from the Diamond only', () => {

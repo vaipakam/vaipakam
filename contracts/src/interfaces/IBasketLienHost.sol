@@ -12,21 +12,22 @@ pragma solidity ^0.8.29;
  *         with the consolidation's basket step, `consolidateBasketLegs`.
  */
 interface IBasketLienHost {
+    /// @notice The token of `asset`, a leg of basket loan `loanId`, refused the
+    ///         move to the borrower position holder's vault, so no leg moved.
+    error BasketLegMoveRefused(uint256 loanId, address asset);
+
     /// @notice Lower the lien on leg `legIndex` of basket loan `loanId` by
     ///         `amount`, ahead of that much of the leg leaving the stored
     ///         borrower's vault for a sale. Reverts when the lien holds less.
     function decrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
     /// @notice Raise the lien on leg `legIndex` of basket loan `loanId` by
-    ///         `amount`, which is already in the stored borrower's vault. Two
-    ///         steps add to a leg this way, and neither adds an asset (the
-    ///         add-to-leg row of the basket lien, VLT-164):
-    ///         - #4537 A4, the standing top-up, which has just released that
-    ///           much of the leg's asset from the borrowing's collateral
-    ///           reserve and added it to the leg's record;
-    ///         - #4537 C4, a liquidation or a default that could not sell the
-    ///           amount (every route failed), which returns it to the leg it
-    ///           was taken from.
+    ///         `amount`, which is already in the stored borrower's vault. A
+    ///         top-up adds to a leg this way and never adds an asset (the
+    ///         add-to-leg row of the basket lien, VLT-164): #4537 A4's
+    ///         standing top-up has just released that much of the leg's asset
+    ///         from the borrowing's collateral reserve and added it to the
+    ///         leg's record.
     function incrementBasketLegLien(uint256 loanId, uint256 legIndex, uint256 amount) external;
 
     /// @notice Consolidate a basket loan's borrower side to `to`, the borrower
@@ -39,6 +40,13 @@ interface IBasketLienHost {
     ///         `to`'s vault through the outflow policy's consolidation class.
     ///         A leg that arrives short lowers that leg and its lien to what
     ///         arrived (outcome 3 of `LibDelivery`). One event per leg moved.
-    ///         Moves nothing when `to` is the stored borrower.
+    ///         Moves nothing when `to` is the stored borrower. All legs or
+    ///         none: a leg whose token refuses the move reverts
+    ///         {BasketLegMoveRefused}, with every leg and the lien as before.
     function consolidateBasketLegs(uint256 loanId, address to) external;
+
+    /// @notice One leg's move inside {consolidateBasketLegs}, as its own
+    ///         attempt. Diamond-only.
+    /// @return arrived What the holder's vault received, measured.
+    function moveBasketLeg(uint256 loanId, address asset, uint256 amount) external returns (uint256 arrived);
 }

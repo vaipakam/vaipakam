@@ -19,7 +19,7 @@ import type { Page } from '@playwright/test';
 import { increaseTime, mine } from '../lib/anvil';
 import { scenario } from '../lib/chain';
 import { connectWallet, expect, test } from '../lib/wallet';
-import { VAULT_SIGNER } from '@vaipakam/lib/vaultProtectionAuth';
+import { VAULT_CHANGE, VAULT_SIGNER } from '@vaipakam/lib/vaultProtectionAuth';
 import { enableProtection, protect, recoveryInForce } from '../lib/protection';
 
 type Pending = { state: number; cosigned: boolean; releaseAt: bigint; amount: bigint };
@@ -40,7 +40,7 @@ async function queueWithdrawals(sc: ReturnType<typeof scenario>, count: number, 
   await enableProtection(sc, 'lender', DELAY);
   await sc.diamondWrite('lender', 'depositToVault', [0, WETH, 0n, total]);
   if (before) await before();
-  for (let i = 0; i < count; i++) await sc.diamondWrite('lender', 'withdrawFromVault', [owner, 0, WETH, 0n, AMOUNT, owner]);
+  for (let i = 0; i < count; i++) await sc.diamondWrite('lender', 'withdrawFromVault', [owner, 0, WETH, 0n, AMOUNT, owner, AMOUNT]);
   const ids = [...(await sc.read<readonly bigint[]>('getPendingPayoutIds', [owner]))];
   expect(ids).toHaveLength(count);
   const codes = await Promise.all(ids.map(async (id) => formatRequestCode(await sc.read<number>('requestCode', [id]))!));
@@ -117,14 +117,14 @@ test('a secondary signer looks the account up, approves a payout that needs appr
   const signer = sc.address('borrower');
   const { owner, ids, codes } = await queueWithdrawals(sc, 1, async () => {
     // A signer nominated, accepted from its own key, active after the delay;
-    // then every release needs a signer's approval. Finalizing it needs the
+    // then every release needs a signer's approval. Making it active needs the
     // recovery address in force, not only pending (#3246 part 2).
     await recoveryInForce(sc, sc.address('lender'));
     await protect(sc, 'lender', sc.address('lender'), 'signerChange', [VAULT_SIGNER.add, signer]);
     await protect(sc, 'borrower', sc.address('lender'), 'signerChange', [VAULT_SIGNER.accept, signer]);
     await increaseTime(DELAY + 60);
     await mine();
-    await protect(sc, 'borrower', sc.address('lender'), 'finalizeSigner', [signer], false);
+    await protect(sc, 'lender', sc.address('lender'), 'applyChange', [VAULT_CHANGE.signerAdd, signer]);
     await sc.diamondWrite('lender', 'setRequireCosign', [sc.address('lender'), true]);
   });
   const id = ids[0]!;
@@ -135,7 +135,7 @@ test('a secondary signer looks the account up, approves a payout that needs appr
   await page.goto('/claims');
   await connectWallet(page);
   const section = page.getByRole('region', { name: 'Payouts waiting in your queue' });
-  await expect(section.getByTestId('queue-off-own')).toContainText('Protected mode is off for your account', { timeout: 60_000 });
+  await expect(section.getByTestId('queue-off-own')).toContainText('With protected mode off, only a withdrawal over the platform’s limit waits here.', { timeout: 60_000 });
   await section.getByTestId('queue-lookup').fill(owner);
   const account = section.locator(`[data-queue-account="${owner.toLowerCase()}"]`);
   const row = account.locator(`[data-queue-row="${id}"]`);

@@ -57,7 +57,7 @@ export function signerReceipt(r: SignerReview, saved: SavedAddress | null, copy:
     case 'applyAdd':
       rows.push({
         label: text('dest.rowWindow'),
-        value: pend === null || m === null ? unknown : { kind: 'text', text: formatUtc(pend.maturesAt + m.delaySeconds) },
+        value: pend === null || pend.lapsesAt === 0 ? unknown : { kind: 'text', text: formatUtc(pend.lapsesAt) },
         binding: false,
       });
       consequences.push(text('signer.applyAddWhat'), text('signer.powers'), text('signer.limits'));
@@ -75,7 +75,7 @@ export function signerReceipt(r: SignerReview, saved: SavedAddress | null, copy:
       consequences.push(text('signer.cancelRemoveWhat'));
       break;
     case 'applyRemove':
-      rows.push({ label: text('signer.rowRemovable'), value: active === null ? unknown : { kind: 'text', text: formatUtc(active.removeAt) }, binding: false });
+      rows.push({ label: text('dest.rowWindow'), value: active === null || active.lapsesAt === 0 ? unknown : { kind: 'text', text: formatUtc(active.lapsesAt) }, binding: false });
       consequences.push(text('signer.applyRemoveWhat'));
       if (m?.requireCosign && f.signers?.length === 1) consequences.push(text('signer.removeLastCosign'));
       break;

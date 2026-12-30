@@ -66,7 +66,7 @@ describe('transition', () => {
   });
   it('keeps what the flow put back when the transaction was superseded', () => {
     const submitted = transition({ kind: 'signing' }, { type: 'submitted', hash: HASH, at: 1 });
-    const unwound = [{ status: 'not-done', label: 'Approval put back', reason: 'the wallet refused' } as const];
+    const unwound = [{ status: 'not-done', label: 'Approval put back', reason: 'the wallet refused', proof: 'reverted' } as const];
     const p = transition(submitted, { type: 'superseded', submittedHash: HASH, minedHash: OTHER, reason: 'cancelled', blockNumber: 4n, unwound });
     expect(p).toMatchObject({ kind: 'superseded', unwound });
   });

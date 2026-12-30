@@ -311,6 +311,7 @@ export function expectedRequestAcceptTerms({ requestId, stored, lender, riskTerm
     minLiquidationLtvBps: 0, // #4475 — the lender accepts; the request carries the bound
     maxLiqDiscountBps: 10_000,
     dueBy: 0n, // #4734 — the request names a term, never a due date
+    settingsVersion: 0n, // the test wallets never loosened a vault setting
   };
 }
 

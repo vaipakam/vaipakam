@@ -28,6 +28,7 @@ import {BasketSlotFacet} from "../src/facets/BasketSlotFacet.sol";
 import {BasketSaleFacet} from "../src/facets/BasketSaleFacet.sol";
 import {BasketLiquidationFacet} from "../src/facets/BasketLiquidationFacet.sol";
 import {BasketReduceFacet} from "../src/facets/BasketReduceFacet.sol";
+import {BasketReduceSaleFacet} from "../src/facets/BasketReduceSaleFacet.sol";
 import {BasketOpenSaleFacet} from "../src/facets/BasketOpenSaleFacet.sol";
 import {BasketOpenStepFacet} from "../src/facets/BasketOpenStepFacet.sol";
 import {BasketHolderStepFacet} from "../src/facets/BasketHolderStepFacet.sol";
@@ -70,6 +71,9 @@ import {IERC20 as IERC20Owned} from "@openzeppelin/contracts/token/ERC20/IERC20.
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {OfferBookFacet} from "../src/facets/OfferBookFacet.sol";
 import {SaleFloorFacet} from "../src/facets/SaleFloorFacet.sol";
+import {LoanFiguresFacet} from "../src/facets/LoanFiguresFacet.sol";
+import {LiquidationFormFacet} from "../src/facets/LiquidationFormFacet.sol";
+import {PriceRecordFacet} from "../src/facets/PriceRecordFacet.sol";
 import {LoanClockFacet} from "../src/facets/LoanClockFacet.sol";
 import {MarketLedgerFacet} from "../src/facets/MarketLedgerFacet.sol";
 import {InstantMarketFacet} from "../src/facets/InstantMarketFacet.sol";
@@ -94,6 +98,7 @@ import {LenderCashOutFacet} from "../src/facets/LenderCashOutFacet.sol";
 import {PositionWorthFacet} from "../src/facets/PositionWorthFacet.sol";
 import {FallbackMatchLegFacet} from "../src/facets/FallbackMatchLegFacet.sol";
 import {OutflowLimitFacet} from "../src/facets/OutflowLimitFacet.sol";
+import {OutflowLimitViewFacet} from "../src/facets/OutflowLimitViewFacet.sol";
 import {SwapToRepaySettleFacet} from "../src/facets/SwapToRepaySettleFacet.sol";
 import {CollateralSwapFacet} from "../src/facets/CollateralSwapFacet.sol";
 import {CollateralSwapCheckFacet} from "../src/facets/CollateralSwapCheckFacet.sol";
@@ -101,6 +106,7 @@ import {TreasuryParkFacet} from "../src/facets/TreasuryParkFacet.sol";
 import {ConfidenceTierFacet} from "../src/facets/ConfidenceTierFacet.sol";
 import {ConfidenceReadingFacet} from "../src/facets/ConfidenceReadingFacet.sol";
 import {LenderAdvanceFacet} from "../src/facets/LenderAdvanceFacet.sol";
+import {LenderAdvanceRuleFacet} from "../src/facets/LenderAdvanceRuleFacet.sol";
 import {LenderSideFacet} from "../src/facets/LenderSideFacet.sol";
 import {ExitInstructionFacet} from "../src/facets/ExitInstructionFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
@@ -240,7 +246,17 @@ import {AutoExtendChargeFacet} from "../src/facets/AutoExtendChargeFacet.sol";
 import {RateAuctionFacet} from "../src/facets/RateAuctionFacet.sol";
 import {RateAuctionSettleFacet} from "../src/facets/RateAuctionSettleFacet.sol";
 import {GraceSaleFacet} from "../src/facets/GraceSaleFacet.sol";
+import {GraceNftSaleFacet} from "../src/facets/GraceNftSaleFacet.sol";
 import {GraceSaleQuoteFacet} from "../src/facets/GraceSaleQuoteFacet.sol";
+import {LastSaleFacet} from "../src/facets/LastSaleFacet.sol";
+import {ClaimPartsFacet} from "../src/facets/ClaimPartsFacet.sol";
+import {LastSaleViewFacet} from "../src/facets/LastSaleViewFacet.sol";
+import {SafetyStepFacet} from "../src/facets/SafetyStepFacet.sol";
+import {LoanTermsFacet} from "../src/facets/LoanTermsFacet.sol";
+import {LoanChangeFacet} from "../src/facets/LoanChangeFacet.sol";
+import {SharedTopUpFacet} from "../src/facets/SharedTopUpFacet.sol";
+import {ReserveRefillFacet} from "../src/facets/ReserveRefillFacet.sol";
+import {StandingInstructionStepFacet} from "../src/facets/StandingInstructionStepFacet.sol";
 import {EarlyWithdrawalSettleFacet} from "../src/facets/EarlyWithdrawalSettleFacet.sol";
 import {RewardClosureFacet} from "../src/facets/RewardClosureFacet.sol";
 import {RewardEraFacet} from "../src/facets/RewardEraFacet.sol";
@@ -256,6 +272,7 @@ import {ForcedSalePreviewFacet} from "../src/facets/ForcedSalePreviewFacet.sol";
 import {OfferPriceGuardFacet} from "../src/facets/OfferPriceGuardFacet.sol";
 import {SaleExitVerdictFacet} from "../src/facets/SaleExitVerdictFacet.sol";
 import {SellerClaimFacet} from "../src/facets/SellerClaimFacet.sol";
+import {LenderRecoveryFacet} from "../src/facets/LenderRecoveryFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {RefinancePayoffFacet} from "../src/facets/RefinancePayoffFacet.sol";
@@ -374,6 +391,12 @@ contract SetupTest is Test {
             address(diamond),
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
+        );
+        // The same answer for the callers that must not be refused.
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
         );
         // Also mock the execution-routing variant used by RiskFacet /
         // DefaultedFacet (README §1 two-layer liquidity model).
@@ -758,7 +781,7 @@ contract SetupTest is Test {
         // Deploy vault impl
         vaultImpl = VaipakamVaultImplementation(
             ArtifactDeploy.deploy(
-                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet())
+                type(VaipakamVaultImplementation).name, abi.encode(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet())
             )
         );
 
@@ -785,7 +808,7 @@ contract SetupTest is Test {
         // Preclose / Refinance / EarlyWithdrawal / PartialWithdrawal
         // quartet at slots 24-27 to unblock the PauseGating fold —
         // those slots stay where they are.
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](188);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](205);
         cuts[0] = IDiamondCut.FacetCut({
             facetAddress: address(offerCreateFacet),
             action: IDiamondCut.FacetCutAction.Add,
@@ -1514,6 +1537,41 @@ contract SetupTest is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getOutflowLimitFacetSelectors()
         });
+        // The withdrawal limit's reads, split off its host (EIP-170).
+        cuts[199] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(OutflowLimitViewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getOutflowLimitViewFacetSelectors()
+        });
+        // The hourly price checkpoints and the day record.
+        cuts[200] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(PriceRecordFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getPriceRecordFacetSelectors()
+        });
+        // The one decision of what a liquidation does to a loan, and the one booking of a part sale.
+        cuts[203] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderRecoveryFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderRecoveryFacetSelectors()
+        });
+        cuts[202] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LiquidationFormFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLiquidationFormFacetSelectors()
+        });
+        // The settings of the loan figures, checked as one set.
+        cuts[201] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LoanFiguresFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLoanFiguresFacetSelectors()
+        });
+        // #3334 — the grace-period sale of a loan's NFT collateral.
+        cuts[204] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(GraceNftSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getGraceNftSaleFacetSelectors()
+        });
         // The partial swap-to-repay's settlement (EIP-170 split off
         // SwapToRepayPartialFacet).
         cuts[156] = IDiamondCut.FacetCut({
@@ -1702,6 +1760,70 @@ contract SetupTest is Test {
             facetAddress: ArtifactDeploy.deploy(type(MatchPreviewFacet).name),
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getMatchPreviewFacetSelectors()
+        });
+        // #4534 - the shared top-up (VLT-159).
+        cuts[188] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SharedTopUpFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSharedTopUpFacetSelectors()
+        });
+        // #4534 step 3b - the reserve refill (VLT-168).
+        cuts[189] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ReserveRefillFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getReserveRefillFacetSelectors()
+        });
+        cuts[190] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(StandingInstructionStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getStandingInstructionStepFacetSelectors()
+        });
+        // #4537 — the basket liquidation's reducing sale.
+        cuts[191] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(BasketReduceSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getBasketReduceSaleFacetSelectors()
+        });
+        // #3640 — the last sale of a loan whose price source ended.
+        cuts[192] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LastSaleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLastSaleFacetSelectors()
+        });
+        // a loan side's money: what is held for the borrower side, and either side's claim paid part by part.
+        cuts[197] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ClaimPartsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getClaimPartsFacetSelectors()
+        });
+        cuts[198] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LenderAdvanceRuleFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLenderAdvanceRuleFacetSelectors()
+        });
+        // every question about a loan's last resort (#3640).
+        cuts[193] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LastSaleViewFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLastSaleViewFacetSelectors()
+        });
+        // #4973 — the signed safety steps.
+        cuts[194] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(SafetyStepFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getSafetyStepFacetSelectors()
+        });
+        // the one step that gives an open loan new terms (#4192).
+        cuts[195] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LoanTermsFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLoanTermsFacetSelectors()
+        });
+        // a change of an open loan's terms both sides agree to (#4192).
+        cuts[196] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(LoanChangeFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getLoanChangeFacetSelectors()
         });
         // #1306 follow-up — read-only lens facet (view/getter surface split
         // off InteractionRewardsFacet for EIP-170 headroom; shared storage).
@@ -2027,12 +2149,9 @@ contract SetupTest is Test {
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(
             mockERC20,
-            8000,
-            300
-        );
+            8000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000, 300
-        );
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 8000);
 
         // PR2 of internal-match work (2026-05-14) — per-tier
         // LIQUIDATION threshold replaces the retired per-asset
@@ -2051,72 +2170,12 @@ contract SetupTest is Test {
         TestOfferFloor.lower(address(diamond));
 
         // Mock oracle: Set liquid for mockERC20, illiquid for others.
-        // Mock both the classification (checkLiquidity) and execution-routing
-        // (checkLiquidityOnActiveNetwork) variants — README §1 two-layer model.
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidity.selector,
-                mockERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Liquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidityOnActiveNetwork.selector,
-                mockERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Liquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidity.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Liquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidityOnActiveNetwork.selector,
-                mockCollateralERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Liquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidity.selector,
-                mockIlliquidERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidityOnActiveNetwork.selector,
-                mockIlliquidERC20
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidity.selector,
-                mockNft721
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(
-                OracleFacet.checkLiquidityOnActiveNetwork.selector,
-                mockNft721
-            ),
-            abi.encode(LibVaipakam.LiquidityStatus.Illiquid)
-        );
+        // One helper mocks every liquidity read: the refusing one, the
+        // tolerant one and the close-out one (README §1 two-layer model).
+        mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);
+        mockOracleLiquidity(mockCollateralERC20, LibVaipakam.LiquidityStatus.Liquid);
+        mockOracleLiquidity(mockIlliquidERC20, LibVaipakam.LiquidityStatus.Illiquid);
+        mockOracleLiquidity(mockNft721, LibVaipakam.LiquidityStatus.Illiquid);
 
         // Mock prices: $1 for simplicity
         vm.mockCall(
@@ -2255,19 +2314,18 @@ contract SetupTest is Test {
     ///      `FallbackCustodyFacet.enterFallback` -- the one entry both forced
     ///      closes self-call once every swap route has failed -- so a fixture
     ///      holds exactly the custody production creates (#1566 S2b; slices 2-3
-    ///      brief (i)): the collateral back in `loan.borrower`'s vault, the lien
-    ///      re-created over it by the real increment, the custody row credited
+    ///      brief (i)): the collateral in `loan.borrower`'s vault under the
+    ///      loan's lien, the custody row credited
     ///      by its `Entered` move, the snapshot and both claim rows computed
     ///      from the loan's own terms, and the tier sync of the real
     ///      Active -> FallbackPending terminalize. A hand-built row carries none
     ///      of that provenance and can describe a state the producer never
     ///      makes.
     ///
-    ///      The caller's preconditions are reproduced with the real primitives,
-    ///      as the Diamond: the loan's collateral lien is released (a no-op when
-    ///      the scaffold installed none), then `collateralAmount` is withdrawn
-    ///      from the borrower's vault into the Diamond, where a failed swap
-    ///      leaves it. Only the swap attempt is skipped. Suites of scaffolded
+    ///      The caller's precondition is the one a failed, undone sale leaves:
+    ///      the collateral in the vault under the lien ({_ensureCollateralLien}
+    ///      where the scaffold installed none).
+    ///      Only the swap attempt is skipped. Suites of scaffolded
     ///      loans enter here rather than through a trigger: a trigger first runs
     ///      the internal-match auto-dispatch against the counter-loans those
     ///      suites seed, and a reverting-venue mock cannot be lifted again
@@ -2282,11 +2340,9 @@ contract SetupTest is Test {
     function _enterFallbackViaProducer(uint256 loanId) internal {
         LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
         uint256 diamond0 = ERC20(l.collateralAsset).balanceOf(address(diamond));
-        vm.startPrank(address(diamond));
-        CollateralLienFacet(address(diamond)).releaseCollateralLien(loanId);
-        LibTestOutflow.withdrawERC20(address(diamond), l.borrower, l.collateralAsset, address(diamond), l.collateralAmount);
+        _ensureCollateralLien(loanId);
+        vm.prank(address(diamond));
         FallbackCustodyFacet(address(diamond)).enterFallback(loanId);
-        vm.stopPrank();
 
         assertEq(
             uint8(LoanFacet(address(diamond)).getLoanDetails(loanId).status),
@@ -2302,6 +2358,16 @@ contract SetupTest is Test {
             diamond0,
             "fixture-live: the entry left nothing in the Diamond"
         );
+    }
+
+    /// @dev A scaffolded loan has no collateral lien; every loan opened by an
+    ///      offer has one. Put it there with the real primitive.
+    function _ensureCollateralLien(uint256 loanId) internal {
+        (uint256 amount, bool released) = TestMutatorFacet(address(diamond)).getLoanCollateralLienAmount(loanId);
+        if (amount != 0 && !released) return;
+        LibVaipakam.Loan memory l = LoanFacet(address(diamond)).getLoanDetails(loanId);
+        vm.prank(address(diamond));
+        CollateralLienFacet(address(diamond)).incrementCollateralLien(loanId, l.collateralAmount);
     }
 
     /// @dev {_enterFallbackViaProducer} with the producer made to compute a
@@ -2339,7 +2405,7 @@ contract SetupTest is Test {
         _enterFallbackViaProducer(loanId);
         mockOraclePrice(l.collateralAsset, FALLBACK_FIXTURE_PAR_PRICE, colDec);
 
-        (uint256 lc, uint256 tc, uint256 bc, , , bool active, ) =
+        (uint256 lc, uint256 tc, uint256 bc, , , bool active) =
             ClaimViewFacet(address(diamond)).getFallbackSnapshot(loanId);
         assertTrue(active, "fixture-live: an active snapshot");
         assertEq(lc, lenderCollateral, "fixture-live: the producer computed the lender slice");
@@ -2560,6 +2626,9 @@ contract SetupTest is Test {
     ///      as nothing claimable — (0, 0, 0) — exactly as the app reads it.
     ///      Not a view: the frame writes before it reverts, so no helper
     ///      built on it can be `view` either.
+    ///      Sent from `user`, as the app sends it: a claimant with no vault
+    ///      yet gets one from their own claim only, so a simulation somebody
+    ///      else sends for them is refused.
     function previewByExecution(address user) internal returns (uint256 amount, uint256 fromDay, uint256 toDay) {
         (, amount, fromDay, toDay) = previewByExecutionStatus(user, LibVaipakam.RewardDelivery.Default);
     }
@@ -2578,6 +2647,7 @@ contract SetupTest is Test {
         internal
         returns (bool completed, uint256 amount, uint256 fromDay, uint256 toDay)
     {
+        vm.prank(user);
         (bool ok, bytes memory ret) = address(diamond).call(
             abi.encodeWithSelector(RewardClaimFacet.simulateClaimInteractionRewards.selector, user, venue)
         );

@@ -70,6 +70,7 @@ function terms(): AcceptTermsLike {
     maxLiqDiscountBps: 0,
     nonce: 42n,
     deadline: 1_900_000_000n,
+    settingsVersion: 3n,
   } as AcceptTermsLike;
 }
 
@@ -105,6 +106,12 @@ describe('the message', () => {
   it('refuses more legs than there are slots', () => {
     const four = [...LEGS, ...LEGS];
     expect(() => basketAcceptCommitmentMessage({ terms: terms(), legs: four })).toThrow();
+  });
+
+  it('refuses a single-collateral term, the discount bound included', () => {
+    const with_ = (over: Partial<AcceptTermsLike>) => ({ terms: { ...terms(), ...over }, legs: LEGS });
+    expect(() => basketAcceptCommitmentMessage(with_({ maxLiqDiscountBps: 10_000 }))).toThrow(/maxLiqDiscountBps/);
+    expect(() => basketAcceptCommitmentMessage(with_({ collateralAsset: WETH }))).toThrow(/collateralAsset/);
   });
 
   it('hashes as the contract encodes it: the type hash, then every word in order', () => {

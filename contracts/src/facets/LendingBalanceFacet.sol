@@ -5,8 +5,11 @@ import {MarketLedgerFacet} from "./MarketLedgerFacet.sol";
 import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
+import {OutflowLimitViewFacet} from "./OutflowLimitViewFacet.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
+import {LibSanctionedLock} from "../libraries/LibSanctionedLock.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
+import {LibVaultWithdraw} from "../libraries/LibVaultWithdraw.sol";
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAssetKind} from "../libraries/LibAssetKind.sol";
@@ -79,18 +82,30 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
     );
 
     /// @notice `amount` of `owner`'s lending balance in `lendingAsset` left
-    ///         the balance through the owner's door of the outflow policy:
-    ///         paid to the owner's wallet (or its controller), queued behind a
-    ///         protected account's delay, or kept free in the vault of a
-    ///         locked or recovered account. `by` = whoever ran the step.
+    ///         the balance, with what became of it (`outcome`) and the queued
+    ///         payout's id where it waits (`payoutId`, else 0). The payment
+    ///         itself, with the wallet paid, is the one Withdraw's
+    ///         `VaultWithdrawRequested` and the vault's own outflow event.
+    ///         `by` = whoever ran the step.
     /// @custom:event-category state-change/lending-balance
     event LendingBalanceWithdrawn(
         address indexed owner,
         address indexed lendingAsset,
         address indexed by,
         uint256 amount,
-        uint256 newBalance
+        uint256 newBalance,
+        LendingWithdrawal outcome,
+        uint256 payoutId
     );
+
+    /// @notice What a withdrawal of the lending balance did with the amount:
+    ///         paid it at once, queued it as a payout that waits, or left it
+    ///         free in the account's own vault (a locked or recovered account).
+    enum LendingWithdrawal {
+        Paid,
+        Queued,
+        KeptInVault
+    }
 
     /// @notice A zero amount or a zero asset.
     error LendingBalanceInvalidAmount();
@@ -156,7 +171,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
             uint256(uint160(lendingAsset)),
             proof
         );
-        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount, false);
+        LibEncumbrance.lienLendingBalance(msg.sender, lendingAsset, amount, 0, false);
         _syncLedger(msg.sender, lendingAsset);
         emit LendingBalanceAdded(
             msg.sender, lendingAsset, amount, fromWallet, LibVaipakam.storageSlot().lendingBalance[msg.sender][lendingAsset]
@@ -167,51 +182,105 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
 
     /// @notice Withdraw `amount` of `account`'s lending balance in
     ///         `lendingAsset`, open at all times whatever the state of the
-    ///         slots or the switches. Paid through the owner's door of the
-    ///         outflow policy: to the account's own wallet, or to its
-    ///         controller once a replacement retired it; a protected
-    ///         account's payout waits its own delay, and a locked one is kept
-    ///         in its vault.
+    ///         slots or the switches. The amount leaves the balance and then
+    ///         goes through the one Withdraw every other asset of the account
+    ///         uses ({LibVaultWithdraw.withdraw}): paid now, or waiting as a
+    ///         queued payout where a protected account's delay or the
+    ///         platform's withdrawal limit makes it wait. A locked or a
+    ///         recovered account's amount stays in its own vault as free
+    ///         balance.
     /// @dev    Called by the account's manager. A RECOVERED account's slots can
     ///         never fill again and its key may be lost, so anyone may run it:
-    ///         the policy keeps the amount in the account's vault, free for
-    ///         the recovered account's sweep (#3246 part 2). Reverts
-    ///         `LendingBalanceInsufficient` past the balance. The lien is
-    ///         released before the withdrawal, so the policy sees the amount
-    ///         as free. Open during a manual pause once the escape route has
-    ///         opened, by the same rule as the owner's ordinary Withdraw
-    ///         ({LibProtectedAccount.requireLiveOrEscape}), paying a recovery
-    ///         address in force: the balance is the owner's own money and must not be the one balance a long pause
-    ///         keeps from them.
-    function withdrawLendingBalance(address account, address lendingAsset, uint256 amount)
-        external
-        nonReentrant
-    {
-        bool escaping = LibProtectedAccount.requireLiveOrEscape();
-        address recovery;
-        if (escaping) (recovery,) = LibProtectedAccount.recoveryOf(account);
-        if (!LibProtectedAccount.isRecovered(account)) {
-            LibProtectedAccount.requireManager(account);
-            // The manager is the wallet paid, screened as every other
-            // withdrawal screens it (VaultPayoutFacet.escapeWithdraw): on its
-            // own listing where a recovery address is paid instead.
-            if (recovery != address(0)) LibVaipakam.assertOwnerOwnListingClear(msg.sender, false);
-            else LibVaipakam.assertRecipientNotBarred(msg.sender);
-        }
+    ///         nothing leaves its vault here, and the recovered account's
+    ///         sweep moves it (#3246 part 2). Reverts
+    ///         `LendingBalanceInsufficient` past the balance. Open during a
+    ///         manual pause once the escape has opened, paying a recovery
+    ///         address in force, by the one Withdraw's own rule.
+    /// @param  recipient Who is paid where the amount leaves the vault: the
+    ///         caller's own wallet, or the recovery address in force during
+    ///         the escape. Not read where the amount stays in the vault.
+    /// @param  leastArrives The least of `amount` that has to reach the
+    ///         recipient, at most `amount`; less refuses the withdrawal. Not
+    ///         read where the amount stays in the vault.
+    /// @return outcome  What happened to the amount.
+    /// @return payoutId The queued payout's id when it waits, else 0.
+    function withdrawLendingBalance(
+        address account,
+        address lendingAsset,
+        uint256 amount,
+        address recipient,
+        uint256 leastArrives
+    ) external nonReentrant returns (LendingWithdrawal outcome, uint256 payoutId) {
         if (amount == 0) revert LendingBalanceInvalidAmount();
+        bool kept = _staysInVault(account);
         LibEncumbrance.unlienLendingBalance(account, lendingAsset, amount);
-        if (recovery != address(0)) {
-            // VLT-091 — the escape pays a recovery address in force, as the
-            // ordinary Withdraw does.
-            LibVaipakam.assertRecipientNotBarred(recovery);
-            LibVaultOutflow.toRecovery(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.ESCAPE);
+        // Freeing the amount pays nobody: it stays in the account's own,
+        // existing vault. Who is screened, and how, is the withdrawal's own
+        // question (in {_staysInVault} for the kept case, in
+        // {LibVaultWithdraw.withdraw} for the rest), so resolving the vault
+        // asks nothing of its own.
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibSanctionedLock.beginMoveOut(s, account);
+        LibVaultOutflow.releaseOwn(
+            account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, 0, OutflowReason.WITHDRAW
+        );
+        LibSanctionedLock.endMoveOut(s);
+        if (kept) {
+            outcome = LendingWithdrawal.KeptInVault;
         } else {
-            LibVaultOutflow.toOwner(account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, OutflowReason.WITHDRAW);
+            payoutId = LibVaultWithdraw.withdraw(
+                account, LibVaultOutflow.ERC20, lendingAsset, 0, amount, recipient, leastArrives
+            );
+            if (payoutId != 0) outcome = LendingWithdrawal.Queued;
         }
         _syncLedger(account, lendingAsset);
         emit LendingBalanceWithdrawn(
-            account, lendingAsset, msg.sender, amount, LibVaipakam.storageSlot().lendingBalance[account][lendingAsset]
+            account,
+            lendingAsset,
+            msg.sender,
+            amount,
+            s.lendingBalance[account][lendingAsset],
+            outcome,
+            payoutId
         );
+    }
+
+    /// @notice How much of `account`'s lending balance in `lendingAsset`
+    ///         {withdrawLendingBalance} would pay at once now; a larger amount
+    ///         waits whole as a queued payout, or stays in the vault of a
+    ///         locked or recovered account. 0 while a pause still refuses
+    ///         every withdrawal. It says nothing about who may call or about
+    ///         the sanctions screens.
+    function lendingBalancePayableNow(address account, address lendingAsset) external view returns (uint256) {
+        uint256 balance = LibVaipakam.storageSlot().lendingBalance[account][lendingAsset];
+        (address recovery, bool recovered) = LibProtectedAccount.recoveryOf(account);
+        if (balance == 0 || recovered) return 0;
+        bool escaping = LibPausable.paused();
+        if (escaping && !LibProtectedAccount.escapeOpen()) return 0;
+        LibProtectedAccount.Core memory c = LibProtectedAccount.core(account);
+        // A locked account's amount only comes free in its vault, in the
+        // escape too (VLT-422).
+        if (c.locked) return 0;
+        // The escape pays a recovery address in force, or an account without
+        // protected mode, at once; it never waits for the limit.
+        if (escaping && recovery != address(0)) return balance;
+        if (LibProtectedAccount.governs(c)) return 0;
+        return escaping ? balance : OutflowLimitViewFacet(address(this)).payableNow(account, lendingAsset, balance);
+    }
+
+    /// @dev Whether a withdrawal of `account`'s lending balance only frees the
+    ///      amount in its vault: a recovered account (anyone may run it), or a
+    ///      locked one, which pays nobody in the escape either. The kept
+    ///      case never reaches the one Withdraw, so it asks the pause, the
+    ///      manager and the sender's screen here.
+    function _staysInVault(address account) private view returns (bool) {
+        LibProtectedAccount.requireLiveOrEscape();
+        (, bool recovered) = LibProtectedAccount.recoveryOf(account);
+        if (recovered) return true;
+        LibProtectedAccount.requireManager(account);
+        if (!LibProtectedAccount.core(account).locked) return false;
+        LibVaipakam.assertRecipientNotBarred(msg.sender);
+        return true;
     }
 
     /// @notice #3934 (K3) — set the caller's live slot's "lend again what comes
@@ -237,7 +306,7 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
         // off narrows the slot and takes the fail-open one. An explicit "on"
         // is widening even where the unset default was already on: it holds
         // across a later change of the slot's end date.
-        LibVaipakam.assertSettingScreen(msg.sender, enabled);
+        LibTerms.requireSettingForOpening(msg.sender, enabled);
         s.relendReturns[msg.sender][lendingAsset][collateralAsset][slot] =
             enabled ? LibIntentTerms.RELEND_ON : LibIntentTerms.RELEND_OFF;
         emit RelendReturnsSet(msg.sender, lendingAsset, collateralAsset, slot, enabled);
@@ -376,6 +445,34 @@ contract LendingBalanceFacet is DiamondReentrancyGuard, DiamondPausable, Diamond
             IVaipakamErrors.VaultDepositFailed.selector
         );
     }
+
+    /// @notice #3379 B3 part 2c-3b — renew, into `owner`'s lending balance in
+    ///         `lendingAsset`, `amount` that the loan `loanId` returned (a
+    ///         roll, `closes`, or a re-commit of a payment held while it
+    ///         runs). The owner's vault widens its row itself, only for a loan
+    ///         that row funded and within the renewal terms the owner signed
+    ///         (`VaultLedger.lienRenew`); a refusal reverts with the vault's
+    ///         reason. Returns what was set aside: `amount`, or only its
+    ///         principal where the owner's terms do not renew interest; the
+    ///         interest then stays in the owner's vault, credited to them as
+    ///         theirs to withdraw. The one host of a renewal, so the facets that run one
+    ///         carry a self-call, not the body.
+    /// @dev    Diamond-internal: `LenderIntentFacet.rollIntentLoan` and
+    ///         `recommitHeldToIntent`, which check the loan, the slot and the
+    ///         runner first and reconcile the ledger after.
+    function renewFromLoan(address owner, address lendingAsset, uint256 loanId, uint256 amount, bool closes)
+        external
+        returns (uint256 setAside)
+    {
+        if (msg.sender != address(this)) revert OnlyDiamondInternal();
+        setAside = LibEncumbrance.lienLendingBalance(owner, lendingAsset, amount, loanId, closes);
+        // What the owner's terms leave out of the renewal is theirs outright,
+        // as a claim of it would be: theirs to withdraw or spend.
+        LibDepositoryLedger.credit(owner, lendingAsset, 0, amount - setAside);
+    }
+
+    /// @notice A Diamond-internal entry reached from outside the Diamond.
+    error OnlyDiamondInternal();
 
     /// @dev The owner's share of Available, on the ledger's one host.
     function _syncLedger(address owner, address lendingAsset) private {

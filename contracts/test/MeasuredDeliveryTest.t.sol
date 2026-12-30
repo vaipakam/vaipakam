@@ -10,7 +10,7 @@ import {SetupTest} from "./SetupTest.t.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
 import {ClaimViewFacet} from "../src/facets/ClaimViewFacet.sol";
 import {DefaultedFacet} from "../src/facets/DefaultedFacet.sol";
-import {EncumbranceMutateFacet} from "../src/facets/EncumbranceMutateFacet.sol";
+import {IClaimPartsHost} from "../src/interfaces/IClaimPartsHost.sol";
 import {SettlementLegFacet} from "../src/facets/SettlementLegFacet.sol";
 import {FallbackCustodyFacet} from "../src/facets/FallbackCustodyFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
@@ -45,7 +45,7 @@ import {ZeroExProxyMock} from "./mocks/ZeroExProxyMock.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
-import {defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
+import {claimSaleQuote, defaultQuote, liquidationQuote} from "./helpers/ForcedSaleQuote.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestGuard} from "./helpers/LibTestGuard.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
@@ -117,10 +117,6 @@ contract MeasuredDeliveryTest is SetupTest {
 
     address internal col;
     address internal bVault;
-    /// @dev The amount {_enterFallback}'s default offered (#2796): the host
-    ///      pulls that much first and, when every route fails, the unsold rest
-    ///      in a second hop, so a charging token is charged on each pull.
-    uint256 internal fallbackSell;
 
     function setUp() public {
         setupHelper();
@@ -233,7 +229,7 @@ contract MeasuredDeliveryTest is SetupTest {
     }
 
     function _snapshot() internal view returns (uint256 lc, uint256 tc, uint256 bc) {
-        (lc, tc, bc, , , , ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
+        (lc, tc, bc, , , ) = ClaimViewFacet(address(diamond)).getFallbackSnapshot(LOAN);
     }
 
     function _lien() internal view returns (uint256 amount) {
@@ -241,15 +237,14 @@ contract MeasuredDeliveryTest is SetupTest {
     }
 
     /// @dev The fallback custody fixture: a liquid default whose every swap
-    ///      route fails, so the producer returns the collateral to the
-    ///      borrower's vault under the lien. Fixture-live: FallbackPending and
+    ///      route fails, so the producer takes custody of the collateral in
+    ///      the borrower's vault under the lien. Fixture-live: FallbackPending and
     ///      the row, the vault, the snapshot and the lien all name one figure.
     function _enterFallback() internal returns (uint256 row) {
         _pastGrace();
         _failEverySwap();
         LibTestFallbackGate.open(address(diamond), LOAN);
         uint256 sellQuote = defaultQuote(address(diamond), LOAN);
-        fallbackSell = sellQuote;
         vm.prank(makeAddr("defaultKeeper"));
         DefaultedFacet(address(diamond)).triggerDefault(LOAN, sellQuote, defaultAdapterCalls());
         _swapsFill();
@@ -318,12 +313,11 @@ contract MeasuredDeliveryTest is SetupTest {
         assertEq(_tracked(borrower, col), COLLATERAL - sellQuote, "and its tracked balance with it");
     }
 
-    /// @notice When every swap route fails, the fallback custody the producer
-    ///         returns to the borrower's vault is booked at what the vault
-    ///         received, through both short hops (vault to Diamond, Diamond
-    ///         back to vault).
-    /// @dev    Kills: the row, the snapshot or the lien naming the recorded
-    ///         collateral, and the return deposit drawing on `OTHER`.
+    /// @notice When every swap route fails, the sale is undone and the custody
+    ///         is taken where the collateral stands: a token that charges on
+    ///         each transfer charges nothing.
+    /// @dev    Kills: a round trip through the Diamond, and the row, the
+    ///         snapshot or the lien naming anything but the vault's balance.
     /// @custom:spec VLT-070 extra
     function test_FallbackEntry_CustodyIsWhatTheVaultHolds() public {
         _scaffold(true);
@@ -331,13 +325,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
         uint256 row = _enterFallback();
 
-        // Out in two charged pulls (the amount offered, then the unsold rest
-        // once every route failed), back in one charged deposit.
-        assertEq(
-            row,
-            _less(_less(fallbackSell) + _less(COLLATERAL - fallbackSell)),
-            "the row is what came back through both hops"
-        );
+        assertEq(row, COLLATERAL, "the row is the whole collateral");
         assertEq(_bal(col, address(diamond)), OTHER, "the Diamond's other holdings paid nothing");
         assertEq(_tracked(borrower, col), row, "the tracked balance is the vault's real balance");
         assertEq(
@@ -354,60 +342,17 @@ contract MeasuredDeliveryTest is SetupTest {
         _scaffold(true);
         _chargesFee(col, bVault);
         uint256 row = _enterFallback();
-        assertEq(
-            row,
-            _less(fallbackSell) + _less(COLLATERAL - fallbackSell),
-            "fixture: only the vault's own transfers (the two pulls) are charged"
-        );
+        assertEq(row, COLLATERAL, "fixture: the entry moved nothing");
 
+        uint256 quote = claimSaleQuote(address(diamond), LOAN);
         LibTestGuard.hold(address(diamond)); // a fixture standing in for the guarded caller (#3432)
         vm.prank(address(diamond));
-        (bool ok, ) = FallbackCustodyFacet(address(diamond)).retryFallbackSwap(LOAN, defaultAdapterCalls());
+        FallbackCustodyFacet(address(diamond)).retryFallbackSwap(LOAN, quote, defaultAdapterCalls(), lender);
         LibTestGuard.release(address(diamond));
 
-        assertTrue(ok, "the retry sold");
         assertEq(_row(), 0, "the row is spent");
-        assertEq(_bal(col, bVault), 0, "the vault gave up the custody");
-        assertEq(_bal(col, address(diamond)), OTHER, "the Diamond's other holdings paid nothing");
-    }
-
-    /// @notice A claim-time retry that fails restores less than it pulled; the
-    ///         snapshot gives up the difference from the borrower's slice
-    ///         first, so the lender's slice is untouched, and the row, the
-    ///         vault, the snapshot and the lien still agree.
-    /// @dev    Kills: a restore booked at the pulled figure (the row then names
-    ///         tokens the vault does not hold, and the in-kind split debits
-    ///         past it), and a shortfall taken from the lender before the
-    ///         borrower (owner decision 2026-10-20, lender first).
-    function test_FallbackRetry_FailedRestore_BorrowerSliceAbsorbsTheShortfall() public {
-        _scaffold(true);
-        _chargesFee(col, address(0));
-        uint256 row = _enterFallback();
-        (uint256 lc0, uint256 tc0, uint256 bc0) = _snapshot();
-        uint256 restored = _less(_less(row));
-        assertGt(bc0, row - restored, "fixture: the borrower slice covers the round trip's loss");
-
-        _failEverySwap();
-        LibTestGuard.hold(address(diamond)); // a fixture standing in for the guarded caller (#3432)
-        vm.prank(address(diamond));
-        (bool ok, ) = FallbackCustodyFacet(address(diamond)).retryFallbackSwap(LOAN, defaultAdapterCalls());
-        LibTestGuard.release(address(diamond));
-        _swapsFill();
-
-        assertFalse(ok, "the retry failed");
-        assertEq(_row(), restored, "the row is what came back");
-        assertEq(_bal(col, bVault), restored, "the vault holds the row");
-        assertEq(_lien(), restored, "the lien is the row");
-        (uint256 lc, uint256 tc, uint256 bc) = _snapshot();
-        assertEq(lc, lc0, "the lender's slice is untouched");
-        assertEq(tc, tc0, "the treasury's slice is untouched");
-        assertEq(bc, bc0 - (row - restored), "the borrower's slice absorbed the shortfall");
-        assertEq(lc + tc + bc, restored, "the snapshot still splits the row exactly");
-        assertEq(
-            LoanFacet(address(diamond)).getLoanDetails(LOAN).collateralAmount,
-            restored,
-            "the loan's collateral follows the row"
-        );
+        assertEq(_bal(col, bVault), COLLATERAL - quote, "the vault gave up the quoted part");
+        assertEq(_lien(), COLLATERAL - quote, "and keeps the rest under the lien");
         assertEq(_bal(col, address(diamond)), OTHER, "the Diamond's other holdings paid nothing");
     }
 
@@ -442,8 +387,13 @@ contract MeasuredDeliveryTest is SetupTest {
         // #3205 part 2 — the claim credits the lender's vault as free money;
         // the lender's own withdrawal then pays the wallet.
         assertEq(_bal(col, lender), wallet0, "the claim pays the vault, not the wallet");
+        // At the full figure a token that charges is refused; its owner has
+        // to state what does arrive.
         vm.prank(lender);
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, uint8(LibVaipakam.AssetType.ERC20), col, 0, claim, lender);
+        vm.expectRevert(abi.encodeWithSelector(IVaipakamErrors.TokenDeliveryShort.selector, col, claim, _less(claim)));
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, uint8(LibVaipakam.AssetType.ERC20), col, 0, claim, lender, claim);
+        vm.prank(lender);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, uint8(LibVaipakam.AssetType.ERC20), col, 0, claim, lender, _less(claim));
         assertEq(_bal(col, lender) - wallet0, _less(claim), "the claim paid (less the token's own fee)");
         assertEq(_tracked(lender, col), 0, "nothing is left on the books");
         assertEq(_bal(col, address(diamond)), OTHER, "the Diamond's other holdings paid nothing");
@@ -526,7 +476,7 @@ contract MeasuredDeliveryTest is SetupTest {
         ClaimFacet(address(diamond)).claimAsLender(loanId);
         assertEq(_bal(mockERC20, lender), wallet0, "the claim pays the vault, not the wallet");
         vm.prank(lender);
-        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, claim, lender);
+        VaultDepositoryFacet(address(diamond)).withdrawFromVault(lender, uint8(LibVaipakam.AssetType.ERC20), mockERC20, 0, claim, lender, claim);
         assertEq(_bal(mockERC20, lender) - wallet0, claim, "the lender's claim paid in full");
         assertEq(IERC721(mockNft721).ownerOf(1), lVault, "and the NFT came home, to the lender's vault");
         assertEq(_tracked(lender, mockERC20), tracked0, "nothing is left on the books");
@@ -647,7 +597,7 @@ contract MeasuredDeliveryTest is SetupTest {
         );
 
         assertEq(delivered, amount, "the whole payout arrived");
-        (,, uint64 touchedAt,) = SellerClaimFacet(address(diamond)).getInterestLedger(LOAN);
+        (,, uint64 touchedAt,,,) = SellerClaimFacet(address(diamond)).getInterestLedger(LOAN);
         assertEq(touchedAt, block.timestamp, "the ledger is checkpointed at the payout");
     }
 
@@ -796,7 +746,7 @@ contract MeasuredDeliveryTest is SetupTest {
             )
         );
         vm.prank(address(diamond));
-        EncumbranceMutateFacet(address(diamond)).holdBorrowerSurplus(LOAN, borrower, surplus);
+        IClaimPartsHost(address(diamond)).holdBorrowerShare(LOAN, mockERC20, surplus, true);
     }
 
     // -- The treasury fee host ----------------------------------------------
@@ -804,11 +754,11 @@ contract MeasuredDeliveryTest is SetupTest {
     /// @notice Both legs of the fee host are reachable only by the Diamond.
     function test_TreasuryFeeHost_RefusesOutsideCallers() public {
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 1 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 1 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        TreasuryFeeFacet(address(diamond)).collectFeeFromVault(borrower, mockERC20, 1 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromVault(borrower, mockERC20, 1 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
         vm.expectRevert(IVaipakamErrors.UnauthorizedCrossFacetCall.selector);
-        TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 1 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 1 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
     }
 
     /// @notice #2440 (Codex r3) — a treasury share the Diamond holds (a
@@ -824,7 +774,7 @@ contract MeasuredDeliveryTest is SetupTest {
         _chargesFee(mockERC20, address(diamond));
 
         vm.prank(address(diamond));
-        uint256 accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 4 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        uint256 accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 4 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
 
         assertEq(accrued, _less(4 ether), "the host returns what arrived");
         assertEq(_bal(mockERC20, treasury), accrued, "the treasury holds what it was credited with");
@@ -844,7 +794,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
         vm.recordLogs();
         vm.prank(address(diamond));
-        uint256 accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 4 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        uint256 accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 4 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
 
         assertEq(accrued, 4 ether, "the whole share accrues");
         assertEq(
@@ -893,7 +843,7 @@ contract MeasuredDeliveryTest is SetupTest {
             )
         );
         vm.prank(address(diamond));
-        TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 4 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromDiamond(mockERC20, 4 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
     }
 
     /// @notice The same out of a user's vault: the vault's other positions
@@ -932,7 +882,7 @@ contract MeasuredDeliveryTest is SetupTest {
     function test_TreasuryFeeHost_WalletFee() public {
         uint256 accrued0 = TreasuryFacet(address(diamond)).getTreasuryBalance(mockERC20);
         vm.prank(address(diamond));
-        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 3 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 3 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
         assertEq(
             TreasuryFacet(address(diamond)).getTreasuryBalance(mockERC20) - accrued0, 3 ether, "accrued in full"
         );
@@ -944,7 +894,7 @@ contract MeasuredDeliveryTest is SetupTest {
             )
         );
         vm.prank(address(diamond));
-        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 3 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        TreasuryFeeFacet(address(diamond)).collectFeeFromPayer(borrower, mockERC20, 3 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
     }
 
     /// @notice A vault fee never refuses: the treasury accrues, and the host
@@ -958,7 +908,7 @@ contract MeasuredDeliveryTest is SetupTest {
 
         LibTestGuard.hold(address(diamond)); // a fixture standing in for the guarded caller (#3432)
         vm.prank(address(diamond));
-        uint256 accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromVault(borrower, mockERC20, 4 ether, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
+        uint256 accrued = TreasuryFeeFacet(address(diamond)).collectFeeFromVault(borrower, mockERC20, 4 ether, 0, ITreasuryFeeHost.FeeBasis(ITreasuryFeeHost.FeeKind.Other, 0, 0));
         LibTestGuard.release(address(diamond));
 
         assertEq(accrued, _less(4 ether), "the host returns what arrived");

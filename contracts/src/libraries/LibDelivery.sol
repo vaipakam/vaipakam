@@ -16,6 +16,12 @@ interface IProtectedVaultCredit {
         returns (uint256 received);
 }
 
+/// @dev The one host of {LibDelivery.pushOut} (`TreasuryFeeFacet`, self-call
+///      only).
+interface IDiamondPush {
+    function pushFromDiamond(address token, address to, uint256 amount) external;
+}
+
 /**
  * @title  LibDelivery
  * @author Vaipakam Developer Team
@@ -239,17 +245,25 @@ library LibDelivery {
 
     /// @dev A payout that books nobody by what arrives (outcome 3: a
     ///      liquidator's or keeper's bonus, a payout of a recorded claim or
-    ///      of a user's own balance). The Diamond pushes `amount` to `to`;
-    ///      the recipient bears its own token's charge on this hop, so no
-    ///      reading is taken there. Refused only when the move cost the
+    ///      of a user's own balance), through its one host
+    ///      (`TreasuryFeeFacet.pushFromDiamond`, whose body is {pushOutHosted}).
+    function pushOut(address token, address to, uint256 amount) internal {
+        IDiamondPush(address(this)).pushFromDiamond(token, to, amount);
+    }
+
+    /// @dev {pushOut}'s body, for its host alone. The Diamond pushes `amount`
+    ///      to `to`; the recipient bears its own token's charge on this hop,
+    ///      so no reading is taken there. Refused only when the move cost the
     ///      Diamond more than `amount`.
     ///      A protected wallet is credited in its vault instead
-    ///      ({creditIfProtected}).
-    function pushOut(address token, address to, uint256 amount) internal {
+    ///      ({creditIfProtected}); `left` is then false, because nothing left
+    ///      the platform.
+    function pushOutHosted(address token, address to, uint256 amount) internal returns (bool left) {
         (bool credited, ) = creditIfProtected(token, to, amount);
-        if (credited) return;
+        if (credited) return false;
         uint256 senderBefore = IERC20(token).balanceOf(address(this));
         IERC20(token).safeTransfer(to, amount);
         requireNoOverDebit(token, address(this), senderBefore, amount);
+        return amount != 0;
     }
 }

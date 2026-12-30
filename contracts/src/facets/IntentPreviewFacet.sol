@@ -4,12 +4,18 @@ pragma solidity ^0.8.29;
 import {LibBasketSlot} from "../libraries/LibBasketSlot.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
+import {LibAuth} from "../libraries/LibAuth.sol";
+import {LibCarried} from "../libraries/LibCarried.sol";
+import {LibDueBy} from "../libraries/LibDueBy.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibIntentFill} from "../libraries/LibIntentFill.sol";
+import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
 import {LibOfferMatch} from "../libraries/LibOfferMatch.sol";
 import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibPriorityRouting} from "../libraries/LibPriorityRouting.sol";
 import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibOfferRefund} from "../libraries/LibOfferRefund.sol";
-import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {OfferAcceptTermsFacet} from "./OfferAcceptTermsFacet.sol";
 import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
 
@@ -20,13 +26,14 @@ import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
  *         `matchIntent` fill would succeed now and, if not, the first reason
  *         it would revert.
  *
- * @dev    Split off `RiskPreviewFacet` in #3843, a pure move: the selector,
- *         arguments, return shape and behaviour are unchanged, and only the
- *         runtime bytecode is separate. `RiskPreviewFacet` had reached the
- *         EIP-170 ceiling, and `previewIntent` inlines the whole shared match
- *         core (`LibOfferMatch`), so moving it frees far more room than its
- *         own wrapper. **`previewIntent` is NOT on RiskPreviewFacet any
- *         more.**
+ * @dev    The preview runs the fill's own checks, in the fill's own order,
+ *         instead of a copy of them: the slot's rules come from
+ *         {LibIntentFill}, the lender side from the same offer-building step,
+ *         the request's admission, the accept and the origination rules from
+ *         the entries the fill calls. A step that refuses is reported with its
+ *         own error in `refusal`, so a rule added to a step is reported by the
+ *         preview without a change here. A step that fails without naming a
+ *         reason is not a refusal: the preview reverts.
  *
  *         Every function here is `external view`: it makes no state write,
  *         emits no event and declares no local error. The match-actor
@@ -35,8 +42,8 @@ import {OfferPriceGuardFacet} from "./OfferPriceGuardFacet.sol";
  *         preview (`previewMatchRiskBlock`) also compile. Like the other
  *         match-core hosts, this facet reaches the loan-initiation risk
  *         bounds by self-call to `RiskPreviewFacet.initRiskBounds` (inside
- *         `LibOfferMatch`), so it is refreshed together with RiskPreviewFacet
- *         and the match-core hosts.
+ *         `LibOfferMatch`), so it is refreshed together with RiskPreviewFacet,
+ *         the match-core hosts, OfferCreateFacet and OfferAcceptTermsFacet.
  */
 contract IntentPreviewFacet {
     /// @notice #625 WI-2b — non-mutating preview of a `matchIntent` fill. A
@@ -45,14 +52,8 @@ contract IntentPreviewFacet {
     ///         not — the exact first reason it would revert. On success it also
     ///         returns the principal / midpoint rate / required collateral the
     ///         fill would lock, so a solver can size the call from one read.
-    /// @dev    The intent-level guards + the shared match-admission core run in
-    ///         {LibOfferMatch.previewIntent}; this wrapper layers the #671
-    ///         risk-access gate on top (through `LibRiskAccess.resolveMatchActors`),
-    ///         exactly as `LibOfferMatchExecute.executeMatch` calls
-    ///         `RiskPreviewFacet.assertMatchAllowed` after
-    ///         `previewMatch`. The binding guarantee that this preview agrees
-    ///         with the live fill is the `previewIntent` Ok ⟺ `matchIntent`
-    ///         succeeds agreement test (`LenderIntentPreview.t.sol`).
+    /// @dev    That this preview agrees with the live fill is held by the
+    ///         agreement tests in `LenderIntentMatch.t.sol`.
     /// @param  solver  Prospective filler — `requiresKeeperAuth` is checked
     ///         against THIS address, not this view's `msg.sender`, so a keeper
     ///         can preview on behalf of the account that would submit.
@@ -78,189 +79,287 @@ contract IntentPreviewFacet {
         uint256 fillAmount
     ) external view returns (LibOfferMatch.IntentPreviewResult memory res) {
         LibBasketSlot.requirePairKey(collateralAsset);
-        res = LibOfferMatch.previewIntent(
-            solver,
-            lender,
-            lendingAsset,
-            collateralAsset,
-            slot,
-            counterpartyOfferId,
-            fillAmount
-        );
+        Query memory q = Query(solver, initiator, lender, lendingAsset, collateralAsset, slot, counterpartyOfferId, fillAmount);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        res.lendingBalance = s.lendingBalance[lender][lendingAsset];
 
-        // Live order in `executeMatch` (Codex #1115 r2): the intent-level guards
-        // and the slice's duration-cap + per-asset pause run BEFORE
-        // `_createOfferSetup`'s SLICE-CREATOR (lender) risk gate
-        // (`assertActorMayTransact`, gate-on only); the collateral floor, the
-        // >365d cadence bound, the sale-vehicle rejection, and the match core all
-        // run AFTER it; and the BORROWER-side `assertMatchAllowed` runs only once
-        // the slice has fully materialized. So the reported first reason must be:
-        //   • a PRE-gate failure (intent-level, slice duration-cap, slice pause)
-        //     as-is — the risk gate is never reached live;
-        //   • otherwise the SLICE-CREATOR (lender) risk block if it trips, since
-        //     it precedes every post-gate failure (floor / multi-year /
-        //     sale-vehicle / match-core) live;
-        //   • else the surviving post-gate failure, or (on a clean result) the
-        //     BORROWER risk block, then the accept gates.
-        // The post-gate `intentError` set is exactly {SliceCollateralBelowFloor,
-        // SliceMultiYearTerm, SaleVehicleTagged}; any `matchError` is post-gate
-        // too (the match core runs after materialization).
-        bool precedesLenderRisk = !res.ok
-            && res.matchError == LibOfferMatch.MatchError.Ok
-            && res.intentError != LibOfferMatch.IntentError.SliceCollateralBelowFloor
-            && res.intentError != LibOfferMatch.IntentError.SliceMultiYearTerm
-            && res.intentError != LibOfferMatch.IntentError.SaleVehicleTagged;
-        if (precedesLenderRisk) return res;
-
-        // #671 risk-access gate. Resolve the gated parties via the slice's
-        // CREATOR (= `lender`; the slice has no offer id) and the borrower offer;
-        // handles the lender-sale-vehicle branch identically to the enforcing
-        // path.
-        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
-            (
-                address actorA,
-                address actorB,
-                LibRiskAccess.PairId memory pair
-            ) = LibRiskAccess.resolveMatchActors(s, lender, counterpartyOfferId);
-            // The slice-creator (lender) gate `_createOfferSetup` runs at 883 is
-            // ALWAYS against the materialized SLICE's own assets — the intent's
-            // lend / collateral legs (ERC-20, single-value; tokenIds 0 and prepay
-            // immaterial to the ERC-20 pair key) — for BOTH a normal match and a
-            // lender-sale vehicle. It is NOT the borrower offer's pair: for a
-            // well-formed counterparty the two coincide, but a malformed / stale
-            // one (asset-type mismatch => a post-gate `matchError`) has a
-            // different, possibly riskier borrower pair (Codex #1115 r3); and for
-            // a sale vehicle `executeMatch` reverts `SaleVehicleNotMatchable`
-            // before `assertMatchAllowed` ever gates the sold-loan pair, so the
-            // sold-loan pair must not gate the pre-match lender either (Codex
-            // #1115 r4). Hence: always the slice pair here.
-            LibRiskAccess.PairId memory slicePair = LibRiskAccess.PairId({
-                lendAsset: lendingAsset,
-                lendType: LibVaipakam.AssetType.ERC20,
-                lendTokenId: 0,
-                collAsset: collateralAsset,
-                collType: LibVaipakam.AssetType.ERC20,
-                collTokenId: 0,
-                prepayAsset: address(0)
-            });
-            uint8 rb = LibRiskAccess.previewActorBlock(s, actorA, slicePair);
-            // The borrower gate (`assertMatchAllowed`) is reached live only after
-            // the slice fully materializes (assets matched, not a sale vehicle),
-            // so consult it — against the borrower/loan `pair` — only on a clean
-            // result, never letting a borrower block override an earlier post-gate
-            // failure.
-            if (rb == 0 && res.ok && actorB != address(0)) {
-                rb = LibRiskAccess.previewActorBlock(s, actorB, pair);
-            }
-            res.riskBlock = rb;
-            if (rb != 0) {
-                // The risk gate is the live first-revert reason here; clear any
-                // stale post-gate failure code so consumers keying on
-                // intentError / matchError don't report the later reason.
-                res.ok = false;
-                res.intentError = LibOfferMatch.IntentError.Ok;
-                res.matchError = LibOfferMatch.MatchError.Ok;
-                return res;
-            }
-        }
-
-        // Risk gate cleared (or off): a surviving post-gate failure is now the
-        // correct first reason (its live check comes after the passed risk gate).
-        if (!res.ok) return res;
-
-        // #747 Codex r1/r2/r3 — accept-time gates. After the match + risk gate
-        // the live fill enters `acceptOfferInternal(counterpartyOfferId)` with
-        // the lender slice as acceptor, which can still reject on gates a
-        // borrower newly trips AFTER posting. Reproduce the gates that can fail
-        // on this deploy:
-        //   - sanctions on the borrower (offer creator and token holder);
-        //   - `offerConsumedBySale` — the terminal bit a Scenario-A parallel
-        //     sale sets, which `_acceptOffer` rejects with `OfferConsumedBySale`
-        //     even while the row still looks matchable (Codex r2);
-        //   - KYC, when governance has enabled enforcement (Codex r3). Reuse the
-        //     SAME value + predicate the accept path applies: the #627 public
-        //     `calculateTransactionValueNumeraire` (effectivePrincipal for a
-        //     match == the matched amount) and `LibCompliance.offerPartiesMeetKYC`
-        //     for BOTH the borrower (offer creator) and the lender (acceptor).
-        //     Gated on the flag so retail (enforcement off) pays no oracle read;
-        //     `meetsKYCRequirement` itself also short-circuits true when off.
-        // (Per-asset pause is mirrored EARLIER at the slice-materialization
-        // stage, matching the live order. Country-pair is compile-time pure-true
-        // on the retail deploy — the gated variant is a separate industrial-fork
-        // function — so it can never block here. Already-accepted / expired are
-        // covered by the match core.)
-        // #3744 — the holder of the borrower offer's token owns the borrower
-        // side, so the accept screens it and applies its KYC tier beside the
-        // creator's and the lender's; the preview asks the same.
-        address boHolder = LibOfferRefund.holder(s.offers[counterpartyOfferId]);
-        bool kycBlocked;
-        if (s.kycEnforcementEnabled) {
-            uint256 valueNumeraire = OfferAcceptTermsFacet(address(this))
-                .calculateTransactionValueNumeraire(
-                    counterpartyOfferId, res.matchAmount
-                );
-            kycBlocked = !LibCompliance.offerPartiesMeetKYC(
-                s.offers[counterpartyOfferId].creator, boHolder, lender, valueNumeraire
-            );
-        }
+        LibVaipakam.LenderIntent memory intent = s.lenderIntent[lender][lendingAsset][collateralAsset][slot];
+        if (_refused(res, _route(s, q))) return res;
+        (LibOfferMatch.IntentError code, bytes memory refusal) = LibIntentFill.slotLive(intent, lender);
+        if (_refused(res, code, refusal)) return res;
         if (
-            LibVaipakam.openingScreenBlocks(s.offers[counterpartyOfferId].creator)
-            || LibVaipakam.openingScreenBlocks(boHolder)
-            || s.offerConsumedBySale[counterpartyOfferId]
-            || kycBlocked
+            intent.requiresKeeperAuth
+                && !LibAuth.isKeeperForPrincipal(solver, LibVaipakam.KEEPER_ACTION_SIGNED_FILL, lender)
         ) {
-            res.intentError = LibOfferMatch.IntentError.AcceptGateBlocked;
-            res.ok = false;
+            _refused(res, LibOfferMatch.IntentError.KeeperUnauthorized);
             return res;
         }
-        // #3358 — loan creation then asks the borrower offer's origination
-        // rules: the cadence admission and the maker's price-move guard. The
-        // slice is the other side and is minted in the fill, so it carries no
-        // guard a view could read. Same entry the accept and match previews
-        // use, so the three cannot disagree about a refusal.
-        {
-            OfferPriceGuardFacet.OriginationRefusal refusal = OfferPriceGuardFacet(address(this))
-                .previewOriginationRefusal(
-                    counterpartyOfferId, res.matchAmount, 0, lender, s.offers[counterpartyOfferId].creator, res.reqCollateral
-                );
-            if (refusal != OfferPriceGuardFacet.OriginationRefusal.None) {
-                res.matchError = refusal == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted
-                    ? LibOfferMatch.MatchError.CadenceNotAdmitted
-                    : refusal == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted
-                        ? LibOfferMatch.MatchError.TermsNotAccepted
-                        : refusal == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged
-                            ? LibOfferMatch.MatchError.OfferHolderFlagged
-                        : refusal == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing
-                            ? LibOfferMatch.MatchError.NetworkClosing
-                        : refusal == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached
-                            ? LibOfferMatch.MatchError.ExposureLimitReached
-                        : refusal == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort
-                            ? LibOfferMatch.MatchError.PledgeRecordShort
-                        : refusal == OfferPriceGuardFacet.OriginationRefusal.OpeningStampOutsideBound
-                            ? LibOfferMatch.MatchError.OpeningStampOutsideBound // #4475
-                            : LibOfferMatch.MatchError.PriceGuardRefused;
-                res.ok = false;
+        // Id zero names no stored offer; refused before its empty row is read.
+        if (counterpartyOfferId == 0) {
+            _refused(
+                res,
+                LibOfferMatch.IntentError.RequestNotStored,
+                abi.encodeWithSelector(LibCarried.StoredOfferIdZero.selector)
+            );
+            return res;
+        }
+        // #4734 — the request as a value, its term taken now ({LibDueBy}): the
+        // slot's terms, the lender side and the match core below all read the
+        // term `matchIntent` fills at, and it is taken before any of them.
+        LibVaipakam.Offer memory request = s.offers[counterpartyOfferId];
+        if (!LibDueBy.tryResolve(request)) {
+            _refused(res, LibOfferMatch.IntentError.DueByTooClose);
+            return res;
+        }
+        if (!_matched(res, s, q, intent, request)) return res;
+        if (!_acceptable(res, s, q, request)) return res;
+        if (!_originates(res, q, intent, request)) return res;
+        // #1219 review — the fill's capacity charge is its LAST step, so it is
+        // this preview's last check, for the actor the fill's route names for
+        // `solver` and `initiator` (`LibServiceCapacity.routeActor`).
+        // #2559 — the SAME capacity-or-credit rule the fill applies
+        // (`LibPriorityRouting.chargeFill`): a capacity refusal on an opted-in
+        // intent whose owner holds a priority credit is lifted, and the result
+        // says that the fill would spend that credit.
+        if (!LibServiceCapacity.fillCovered(s, solver, initiator)) {
+            if (!LibPriorityRouting.covers(s, lender, lendingAsset, collateralAsset, slot)) {
+                _refused(res, LibOfferMatch.IntentError.CapacityExhausted);
                 return res;
             }
+            res.spendsPriorityCredit = true;
         }
-        // #1219 review — the fill's capacity charge is its LAST step (after the
-        // match), so it is this preview's last check, for the actor the fill's route
-        // names for `solver` and `initiator` (`LibServiceCapacity.routeActor`).
-        // #2559 (Codex #2563 r1) — the SAME capacity-or-credit rule the fill applies
-        // (`LibPriorityRouting.chargeFill`): a capacity refusal on an opted-in intent
-        // whose owner holds a priority credit is lifted, so the preview stays Ok
-        // exactly when the fill would succeed, and a keeper reading it does not
-        // stop at a fill a credit would carry. Codex #2563 r4 — and it says WHICH
-        // clear case applies (`spendsPriorityCredit`), so the one pre-check tells a
-        // solver whether the fill charges its capacity or spends the owner's credit.
-        if (res.ok && !LibServiceCapacity.fillCovered(s, solver, initiator)) {
-            if (LibPriorityRouting.covers(s, lender, lendingAsset, collateralAsset, slot)) {
-                res.spendsPriorityCredit = true;
-            } else {
-                res.intentError = LibOfferMatch.IntentError.CapacityExhausted;
-                res.ok = false;
+        res.ok = true;
+    }
+
+    /// @dev The preview's inputs, as one value.
+    struct Query {
+        address solver;
+        address initiator;
+        address lender;
+        address lendingAsset;
+        address collateralAsset;
+        uint8 slot;
+        uint256 requestId;
+        uint256 fillAmount;
+    }
+
+    /// @dev The route's own opening checks, in `matchIntent`'s order: the
+    ///      pause, the opening screens, the matcher switch, the fill switch
+    ///      and the aggregator freeze.
+    function _route(LibVaipakam.Storage storage s, Query memory q)
+        private
+        view
+        returns (LibOfferMatch.IntentError)
+    {
+        if (LibPausable.paused()) return LibOfferMatch.IntentError.Paused;
+        if (LibVaipakam.openingScreenBlocks(q.solver) || LibVaipakam.openingScreenBlocks(q.lender)) {
+            return LibOfferMatch.IntentError.Sanctioned;
+        }
+        if (!s.protocolCfg.partialFillEnabled) return LibOfferMatch.IntentError.MatcherDisabled;
+        if (!s.protocolCfg.lenderIntentEnabled) return LibOfferMatch.IntentError.IntentDisabled;
+        if (s.isAggregatorAdapter[q.lender] && LibVaipakam.cfgAggregatorAdaptersPaused()) {
+            return LibOfferMatch.IntentError.AggregatorPaused;
+        }
+        return LibOfferMatch.IntentError.Ok;
+    }
+
+    /// @dev From the slot's terms to the draw of the owner's balance: the
+    ///      slot's fill rule, its lender side as the fill builds it, the stored
+    ///      request's admission, the match core, both sides' risk access and
+    ///      the balance the matched amount is drawn from.
+    function _matched(
+        LibOfferMatch.IntentPreviewResult memory res,
+        LibVaipakam.Storage storage s,
+        Query memory q,
+        LibVaipakam.LenderIntent memory intent,
+        LibVaipakam.Offer memory request
+    ) private view returns (bool) {
+        LibVaipakam.Offer memory lenderSide;
+        {
+            (LibOfferMatch.IntentError code, uint256 reqColl) = LibIntentFill.fillVerdict(
+                s, intent, q.lender, q.lendingAsset, q.collateralAsset, q.slot,
+                request.durationDays, request.useFullTermInterest, request.allowsPartialRepay, q.fillAmount
+            );
+            if (_refused(res, code)) return false;
+            bytes memory refusal;
+            (lenderSide, refusal) = LibIntentFill.trySlotLenderValue(
+                q.lender, q.lendingAsset, q.collateralAsset, q.slot, q.fillAmount, reqColl,
+                intent.minRateBps, request.durationDays, request.useFullTermInterest, request.allowsPartialRepay
+            );
+            if (_refusedBy(res, LibOfferMatch.IntentError.LenderSideRefused, refusal)) return false;
+        }
+        if (_asked(
+            res,
+            LibOfferMatch.IntentError.RequestNotMatchable,
+            abi.encodeCall(OfferAcceptTermsFacet.requireStoredMatchable, (0, q.requestId))
+        )) return false;
+
+        LibOfferMatch.MatchResult memory mr = LibOfferMatch.previewMatchValues(lenderSide, request);
+        res.matchError = mr.errorCode;
+        res.matchAmount = mr.matchAmount;
+        res.matchRateBps = mr.matchRateBps;
+        res.reqCollateral = mr.reqCollateral;
+        if (mr.errorCode != LibOfferMatch.MatchError.Ok) return false;
+
+        // #671 — the match gate asks both sides against the request's pair.
+        // The lender's own standing on the slot's pair was asked as its side
+        // was built.
+        if (LibVaipakam.cfgRiskAccessGateEnabled()) {
+            (address actorA, address actorB, LibRiskAccess.PairId memory pair) =
+                LibRiskAccess.resolveMatchActors(s, q.lender, q.requestId);
+            res.riskBlock = LibRiskAccess.previewActorBlock(s, actorA, pair);
+            if (res.riskBlock == 0 && actorB != address(0)) {
+                res.riskBlock = LibRiskAccess.previewActorBlock(s, actorB, pair);
             }
+            if (res.riskBlock != 0) return false;
         }
+        // #3811 — the fill draws the matched amount from the owner's lending
+        // balance (`LibEncumbrance.unlienLendingBalance`).
+        if (mr.matchAmount > res.lendingBalance) {
+            _refused(res, LibOfferMatch.IntentError.CapitalInsufficient);
+            return false;
+        }
+        return true;
+    }
+
+    /// @dev The accept the fill runs on the stored request with the slot's
+    ///      owner as acceptor: whether the request can still be accepted, the
+    ///      screens on its owner and token holder (#3744), and KYC where
+    ///      enforced. The country rule passes everyone on this deploy.
+    function _acceptable(
+        LibOfferMatch.IntentPreviewResult memory res,
+        LibVaipakam.Storage storage s,
+        Query memory q,
+        LibVaipakam.Offer memory request
+    ) private view returns (bool) {
+        if (_asked(
+            res,
+            LibOfferMatch.IntentError.AcceptGateBlocked,
+            abi.encodeCall(
+                OfferAcceptTermsFacet.requireOfferAcceptable,
+                (
+                    request.id,
+                    request.amountFilled,
+                    request.expiresAt,
+                    request.termsSetAt,
+                    request.refinanceTargetLoanId,
+                    request.assetType,
+                    request.prepayAsset,
+                    true
+                )
+            )
+        )) return false;
+        address holder = LibOfferRefund.holder(s.offers[q.requestId]);
+        bool blocked = LibVaipakam.openingScreenBlocks(request.creator) || LibVaipakam.openingScreenBlocks(holder);
+        if (!blocked && s.kycEnforcementEnabled) {
+            blocked = !LibCompliance.offerPartiesMeetKYC(
+                request.creator,
+                holder,
+                q.lender,
+                OfferAcceptTermsFacet(address(this)).calculateTransactionValueNumeraire(q.requestId, res.matchAmount)
+            );
+        }
+        if (blocked) {
+            _refused(res, LibOfferMatch.IntentError.AcceptGateBlocked);
+            return false;
+        }
+        // Loan creation opens a position for each side; the slot owner's
+        // account was asked with the slot.
+        if (_refusedBy(
+            res, LibOfferMatch.IntentError.BorrowerCannotOpen, LibProtectedAccount.openRefusal(request.creator)
+        )) return false;
+        return holder == request.creator
+            || !_refusedBy(
+                res, LibOfferMatch.IntentError.BorrowerCannotOpen, LibProtectedAccount.openRefusal(holder)
+            );
+    }
+
+    /// @dev #3358 — loan creation's rules on the request, from the entry the
+    ///      accept and match previews ask, so the three cannot disagree. The
+    ///      slot's side carries no price guard of its own.
+    function _originates(
+        LibOfferMatch.IntentPreviewResult memory res,
+        Query memory q,
+        LibVaipakam.LenderIntent memory intent,
+        LibVaipakam.Offer memory request
+    ) private view returns (bool) {
+        OfferPriceGuardFacet.OriginationRefusal r = OfferPriceGuardFacet(address(this)).previewOriginationRefusal(
+            q.requestId, res.matchAmount, 0, q.lender, request.creator, res.reqCollateral
+        );
+        if (r == OfferPriceGuardFacet.OriginationRefusal.None) {
+            // The request's record is what the assets are now; the slot's
+            // must be the same, or the fill refuses it.
+            if (
+                intent.lendingLiquidity == request.principalLiquidity
+                    && intent.collateralLiquidity == request.collateralLiquidity
+            ) return true;
+            r = OfferPriceGuardFacet.OriginationRefusal.AssetsNotAsAgreed;
+        }
+        if (r == OfferPriceGuardFacet.OriginationRefusal.CadenceNotAdmitted) {
+            res.matchError = LibOfferMatch.MatchError.CadenceNotAdmitted;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.TermsNotAccepted) {
+            res.matchError = LibOfferMatch.MatchError.TermsNotAccepted;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.OfferHolderFlagged) {
+            res.matchError = LibOfferMatch.MatchError.OfferHolderFlagged;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.NetworkClosing) {
+            res.matchError = LibOfferMatch.MatchError.NetworkClosing;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.ExposureLimitReached) {
+            res.matchError = LibOfferMatch.MatchError.ExposureLimitReached;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.PledgeRecordShort) {
+            res.matchError = LibOfferMatch.MatchError.PledgeRecordShort;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.OpeningStampOutsideBound) {
+            res.matchError = LibOfferMatch.MatchError.OpeningStampOutsideBound; // #4475
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.LendingLimitReached) {
+            res.matchError = LibOfferMatch.MatchError.LendingLimitReached;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.LoanAssetPaused) {
+            res.matchError = LibOfferMatch.MatchError.LoanAssetPaused;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.AssetsNotAsAgreed) {
+            res.matchError = LibOfferMatch.MatchError.AssetsNotAsAgreed;
+        } else if (r == OfferPriceGuardFacet.OriginationRefusal.PayeeHasNoVault) {
+            res.matchError = LibOfferMatch.MatchError.PayeeHasNoVault;
+        } else {
+            res.matchError = LibOfferMatch.MatchError.PriceGuardRefused;
+        }
+        return false;
+    }
+
+    /// @dev Run a step's own check through the Diamond; true when it refused,
+    ///      with `code` and the step's error recorded.
+    function _asked(
+        LibOfferMatch.IntentPreviewResult memory res,
+        LibOfferMatch.IntentError code,
+        bytes memory check
+    ) private view returns (bool) {
+        (bool ok, bytes memory ret) = LibFacet.tryCrossFacetView(check);
+        return !ok && _refused(res, code, ret);
+    }
+
+    /// @dev Record `code` when `refusal` carries an error; true when it does.
+    function _refusedBy(
+        LibOfferMatch.IntentPreviewResult memory res,
+        LibOfferMatch.IntentError code,
+        bytes memory refusal
+    ) private pure returns (bool) {
+        return refusal.length != 0 && _refused(res, code, refusal);
+    }
+
+    /// @dev Record a refusal and its error; false when `code` is `Ok`.
+    function _refused(
+        LibOfferMatch.IntentPreviewResult memory res,
+        LibOfferMatch.IntentError code,
+        bytes memory refusal
+    ) private pure returns (bool) {
+        res.refusal = refusal;
+        return _refused(res, code);
+    }
+
+    /// @dev Record a refusal the code alone names; false when it is `Ok`.
+    function _refused(LibOfferMatch.IntentPreviewResult memory res, LibOfferMatch.IntentError code)
+        private
+        pure
+        returns (bool)
+    {
+        res.intentError = code;
+        return code != LibOfferMatch.IntentError.Ok;
     }
 }

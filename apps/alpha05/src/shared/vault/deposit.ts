@@ -6,10 +6,14 @@
  * wallet's standing with the sanctions screen, whether the wallet was retired
  * by a replacement (a retired wallet funds nothing), the account's protected
  * mode (which decides how what is deposited can leave again), and the
- * wallet's own holding of the asset with the approval it has given the
- * protocol.
+ * wallet's own holding of the asset, with the approval it has given the
+ * protocol for an ERC-20.
  *
- * The protocol pulls exactly the amount and refuses a token that does not
+ * An NFT is not pulled (#4988): the owner sends it to its own vault, which
+ * takes it only from its owner, so that send is the deposit and nothing is
+ * approved. The vault is created first when there is none.
+ *
+ * For an ERC-20 the protocol pulls exactly the amount and refuses a token that does not
  * arrive in full, so a fee-on-transfer token is refused by the protocol's own
  * dry run, which runs once the approval is in place. Nothing a deposit adds
  * is pledged: it is counted as the wallet's. How it leaves again is the
@@ -21,7 +25,8 @@ import { erc20Abi, parseEventLogs, type Abi, type Log, type PublicClient } from 
 import { AdminFacetABI, VaultDepositoryFacetABI, VaultFactoryFacetABI, VPFIDiscountFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess } from '../copy/useCopy';
-import { ASSET_TYPE, diamondMayMove, holds, readErc1155, readErc721, type Erc1155State, type Erc721State, type Standard } from '../nft/nft';
+import { ASSET_TYPE, type Standard } from '../nft/nft';
+import { depositRouteOf, nftStakeKey, readNftStake, type NftStake } from '../nft/nftStake';
 import { tokenAcceptsApproval } from '../offers/reads';
 import { answerOrNull } from '../reads/answer';
 import { readOpeningState, type OpeningState } from '../sanctions/posture';
@@ -51,8 +56,7 @@ export interface DepositDraft {
 
 export type DepositHolding =
   | { kind: 'erc20'; balance: bigint; allowance: bigint; approvalSteps: number }
-  | { kind: 'erc721'; state: Erc721State; approvalSteps: number }
-  | { kind: 'erc1155'; state: Erc1155State; approvalSteps: number };
+  | { kind: 'nft'; stake: NftStake };
 
 export interface DepositReview {
   identity: string;
@@ -104,12 +108,13 @@ export function permitDepositCall(amount: bigint, permit: PermitTransfer, signat
   };
 }
 
-/** The call a draft stands for. */
+/** The call an ERC-20 draft stands for. An NFT is sent by its owner
+ *  (`nftSendCall`), and this entry refuses one. */
 export function depositCall(d: DepositDraft) {
   return {
     abi: DEPOSITORY,
     functionName: 'depositToVault' as const,
-    args: [ASSET_TYPE[d.standard], d.asset, d.standard === 'erc20' ? 0n : d.tokenId, d.standard === 'erc721' ? 1n : d.amount] as const,
+    args: [ASSET_TYPE.erc20, d.asset, 0n, d.amount] as const,
   };
 }
 
@@ -126,16 +131,9 @@ export async function readDepositReview(own: OwnStateClient, diamond: Hex, draft
         readProtectedAccountAnswer(c, diamond, account, block),
       ]);
       let holding: DepositHolding;
-      // An ERC-721 token needs one approval for that token unless the
-      // protocol may already move it; an ERC-1155 collection needs the
-      // operator approval, granted for this deposit and taken back after it,
-      // unless the wallet had already granted it (left as the wallet set it).
-      if (draft.standard === 'erc721') {
-        const state = await readErc721(c, draft.asset, draft.tokenId, account, diamond, block);
-        holding = { kind: 'erc721', state, approvalSteps: diamondMayMove(state, diamond) ? 0 : 1 };
-      } else if (draft.standard === 'erc1155') {
-        const state = await readErc1155(c, draft.asset, draft.tokenId, account, diamond, block);
-        holding = { kind: 'erc1155', state, approvalSteps: state.approvedForAll ? 0 : 2 };
+      if (draft.standard !== 'erc20') {
+        const wanted = { asset: draft.asset, standard: draft.standard, tokenId: draft.tokenId, quantity: draft.standard === 'erc721' ? 1n : draft.amount };
+        holding = { kind: 'nft', stake: await readNftStake(c, diamond, account, wanted, block) };
       } else {
         const [balance, allowance] = await Promise.all([
           c.readContract({ address: draft.asset, abi: erc20Abi, functionName: 'balanceOf', args: [account], ...at }),
@@ -183,23 +181,23 @@ export function withdrawRoute(protection: Protection | null): PayoutRoute {
 }
 
 /** The wallet prompts the deposit takes: the approval's (or the one
- *  signature), then the deposit. */
+ *  signature), then the deposit; for an NFT, the vault's creation when there
+ *  is none, then the send. */
 export const depositPromptCount = (r: DepositReview, route: DepositRoute = 'approve'): number =>
-  route === 'sign' ? 2 : r.holding.approvalSteps + 1;
+  route === 'sign' ? 2 : r.holding.kind === 'nft' ? (r.vault === null ? 2 : 1) : r.holding.approvalSteps + 1;
 
 /** What the wallet holds of the chosen asset short of the draft, in the
  *  asset's own unit; null when it holds enough. An ERC-721 token the wallet
  *  does not hold reads as 1 short. */
-export function depositShort(r: DepositReview, account: Hex): bigint | null {
+export function depositShort(r: Pick<DepositReview, 'holding' | 'draft'>): bigint | null {
   const h = r.holding;
   if (h.kind === 'erc20') return h.balance >= r.draft.amount ? null : r.draft.amount - h.balance;
-  if (h.kind === 'erc721') return holds(h.state, account) ? null : 1n;
-  return h.state.balance >= r.draft.amount ? null : r.draft.amount - h.state.balance;
+  return h.stake.inWallet >= h.stake.quantity ? null : h.stake.quantity - h.stake.inWallet;
 }
 
 /** What stops the review, in words (empty when nothing does), most
  *  fundamental first. `shortText` names an ERC-20 or ERC-1155 shortfall. */
-export function depositBlockers(r: DepositReview, account: Hex, copy: Copy, shortText: (short: bigint) => string): string[] {
+export function depositBlockers(r: DepositReview, copy: Copy, shortText: (short: bigint) => string): string[] {
   const { text } = copy;
   if (r.paused === true) return [text('vaultDeposit.paused')];
   if (r.opening === 'flagged') return [text('vaultDeposit.flagged')];
@@ -209,12 +207,12 @@ export function depositBlockers(r: DepositReview, account: Hex, copy: Copy, shor
   if (r.opening === 'unknown') return [text('vaultDeposit.screenUnreadStop')];
   if (r.retired === true) return [text('vaultDeposit.retired')];
   const h = r.holding;
-  if (h.kind === 'erc721') {
-    if (h.state.owner === null) return [text('vaultDeposit.noToken')];
-    if (!holds(h.state, account)) return [text('vaultDeposit.notHeld')];
-    return [];
+  if (h.kind === 'nft') {
+    const way = depositRouteOf(h.stake);
+    if (way.kind === 'blocked' && way.why === 'no-token') return [text('vaultDeposit.noToken')];
+    if (way.kind === 'blocked' && way.why === 'not-held') return [text('vaultDeposit.notHeld')];
   }
-  const short = depositShort(r, account);
+  const short = depositShort(r);
   return short === null ? [] : [shortText(short)];
 }
 
@@ -231,11 +229,11 @@ export function depositChanged(a: DepositReview, b: DepositReview, copy: Pick<Co
   const y = b.holding;
   const sign = route === 'sign';
   if (sign && signOffered(a) !== signOffered(b)) return text('vpfiPermit.changed');
-  if (x.kind !== y.kind || (!sign && x.approvalSteps !== y.approvalSteps)) return text('repay.changedFunds');
+  if (x.kind !== y.kind) return text('repay.changedFunds');
+  if (!sign && x.kind === 'erc20' && y.kind === 'erc20' && x.approvalSteps !== y.approvalSteps) return text('repay.changedFunds');
   if (x.kind === 'erc20' && y.kind === 'erc20' && x.balance >= a.draft.amount !== y.balance >= b.draft.amount) return text('repay.changedFunds');
   if (!sign && x.kind === 'erc20' && y.kind === 'erc20' && x.allowance !== y.allowance) return text('repay.changedFunds');
-  if (x.kind === 'erc721' && y.kind === 'erc721' && (x.state.owner ?? '').toLowerCase() !== (y.state.owner ?? '').toLowerCase()) return text('repay.changedFunds');
-  if (x.kind === 'erc1155' && y.kind === 'erc1155' && x.state.balance >= a.draft.amount !== y.state.balance >= b.draft.amount) return text('repay.changedFunds');
+  if (x.kind === 'nft' && y.kind === 'nft' && nftStakeKey(x.stake, depositRouteOf) !== nftStakeKey(y.stake, depositRouteOf)) return text('repay.changedFunds');
   if ((a.vpfi?.consent ?? null) !== (b.vpfi?.consent ?? null)) return text('rewardsVault.changedConsent');
   if ((a.vpfi?.home ?? null) !== (b.vpfi?.home ?? null)) return text('rewardsVault.changedHome');
   return null;

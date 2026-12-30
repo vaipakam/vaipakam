@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAccount } from 'wagmi';
 import type { SupportedChain } from '../../chain/chains';
-import { activityLines, historyClaims, type ActivityEvent, type ActivityLine, type RepairEntry } from '../../shared/activity/activity';
+import { activityLines, historyClaims, statedKey, type ActivityEvent, type ActivityLine, type RepairEntry } from '../../shared/activity/activity';
 import { amountLine } from '../../shared/activity/amountLine';
 import { activityReason, kindKey, useWalletActivity } from '../../shared/activity/useWalletActivity';
 import { useCopy, type CopyAccess, type CopyKey } from '../../shared/copy/useCopy';
@@ -207,7 +207,7 @@ function Line({ line, chain, account, meta, copy }: { line: ActivityLine; chain:
 }
 
 function eventLine(e: ActivityEvent, { text, format }: CopyAccess): string {
-  if (e.stated !== null) return text(`activity.stated.${e.kind}.${e.stated ? 'yes' : 'no'}` as CopyKey);
+  if (e.stated !== null) return text(statedKey(e.kind, e.stated));
   const key = kindKey(e.kind);
   return key === null ? format('activity.unknownKind', { kind: e.kind }) : text(key);
 }

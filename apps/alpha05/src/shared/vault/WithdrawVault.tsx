@@ -11,21 +11,25 @@ import { ASSET_TYPE, MAX_1155_QUANTITY, parseQuantity, parseTokenId, quantityMov
 import { moved } from '../offers/acceptOutcome';
 import { parseAmount } from '../post/postModel';
 import { payoutOutcomes, type PayoutOutcome } from '../protection/payout';
+import { withdrawPayee } from '../protection/ownWithdrawal';
 import { payoutLegs } from '../protection/payoutCopy';
 import { assetName, exactTokenAmount, tokenAmount, useTokenMeta, type TokenMetaMap } from '../reads/tokens';
 import { useOwnRead } from '../reads/useOwnRead';
 import { VaultDepositoryFacetABI } from '@vaipakam/contracts/abis';
 import type { Abi } from 'viem';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { holdsFlow, useStoredValue, useTxEntry, useTxNote } from '../tx/txStore';
 import { useMounted, useReviewRefresh } from '../tx/useReviewRefresh';
 import { useTrackedTx } from '../tx/useTrackedTx';
-import { ActionFlow, reviewIdentity, type Recheck } from '../ui/ActionFlow';
+import { ActionFlow, changedText, reviewIdentity, type Recheck } from '../ui/ActionFlow';
 import { FormField } from '../ui/FormField';
 import { Notice } from '../ui/Notice';
 import { shortAddress } from '../ui/format';
+import { ArrivesShort } from './ArrivesShort';
+import { expectedArrival } from './arrives';
 import {
+  dryRunAgrees,
   readWithdrawReview,
   withdrawAmount,
   withdrawBlockers,
@@ -64,7 +68,7 @@ export function draftFits(d: WithdrawDraft, s: WithdrawSubject): boolean {
 }
 
 /** Whether two drafts name the same asset, token and amount. */
-const sameDraft = (a: WithdrawDraft, b: WithdrawDraft) => draftFits(a, b) && a.amount === b.amount;
+const sameDraft = (a: WithdrawDraft, b: WithdrawDraft) => draftFits(a, b) && a.amount === b.amount && a.least === b.least;
 
 interface WithdrawProps {
   chain: SupportedChain;
@@ -86,8 +90,7 @@ interface WithdrawProps {
  * reader chooses the amount (an ERC-20 amount or an ERC-1155 quantity; an
  * ERC-721 is the one token), checked against the protocol's own figure for
  * what is free; the review states what leaves the vault, from which vault,
- * where it goes (this wallet at once, or the account's payout queue for its
- * delay) and every consequence. No approval is asked. The withdrawal is
+ * where it goes (this wallet at once, or the account's payout queue) and every consequence. No approval is asked. The withdrawal is
  * sent only after the protocol's dry run passes, and the finish card states
  * what the protocol recorded and where the asset went, from the
  * transaction's own logs.
@@ -102,7 +105,7 @@ export function WithdrawVault(props: WithdrawProps) {
   const current = chosen !== null && draftFits(chosen, props.subject) ? chosen : null;
   if (current === null && !holdsFlow(entry.phase)) return <WithdrawForm {...props} onChosen={setDraft} />;
   if (current === null) return null;
-  return <WithdrawFlow {...props} draft={current} onChange={() => (setDraft(null), setPresetLeft(true))} onClose={() => (setDraft(null), setPresetLeft(null), props.onClose())} />;
+  return <WithdrawFlow {...props} draft={current} onLeast={(least) => setDraft({ ...current, least })} onChange={() => (setDraft(null), setPresetLeft(true))} onClose={() => (setDraft(null), setPresetLeft(null), props.onClose())} />;
 }
 
 /** The form: the token when a collection was opened, then how much,
@@ -227,7 +230,7 @@ function WithdrawForm({ chain, own, subject, onClose, onChosen, flowKey = WITHDR
 }
 
 /** The review and the transaction, for one draft. */
-function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW_KEY }: WithdrawProps & { draft: WithdrawDraft; onChange: () => void }) {
+function WithdrawFlow({ chain, own, draft, onLeast, onChange, onClose, flowKey = WITHDRAW_KEY }: WithdrawProps & { draft: WithdrawDraft; onLeast: (least: bigint) => void; onChange: () => void }) {
   const copy = useCopy();
   const { text, format } = copy;
   const config = useConfig();
@@ -258,10 +261,11 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
       // The dry run again, at send: the protocol's own verdict on this
       // withdrawal now, since what is free can move with any position.
       if (review.via === null) return stop(text('vaultWithdraw.routeUnread'));
-      const call = withdrawCall(review.draft, account, review.via);
+      const call = withdrawCall(review.draft, account, review.via, withdrawPayee(review.exit, account));
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, ...call, account }));
       if (dry.kind === 'reverted') return stop(format('vaultWithdraw.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));
+      if (!dryRunAgrees(review.route, dry.value.result)) return stop(changedText(text('payout.changed'), 'flow.changedCheck', copy));
       setStep(format('flow.stepOf', { n: '1', total: '1', what: text('vaultWithdraw.stepSend') }));
       return sendWrite(config, { address: diamond, ...call, chainId: chain.chainId, account });
     },
@@ -281,12 +285,12 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     const escaped = r.via === 'escape' ? escapeRequested(logs, diamond, account, d) : null;
     const asked = r.via === 'escape' ? (escaped === null ? null : { amount: escaped, queued: false }) : withdrawRequested(logs, diamond, account, d, payee);
     const leftLabel = format('vaultWithdraw.legLeft', { what: nft ? withdrawName(d, meta, copy) : amountText(asked?.amount ?? want) });
-    if (asked === null) legs.push({ status: 'not-done', label: leftLabel, reason: text('vaultWithdraw.notRequested') });
+    if (asked === null) legs.push(missing(leftLabel, text('vaultWithdraw.notRequested')));
     else if (asked.amount !== want)
       legs.push({
-        status: 'not-done',
+        status: 'done',
         label: leftLabel,
-        reason: format('vaultWithdraw.requestedOther', { amount: exact(asked.amount), expected: exact(want) }),
+        note: format('vaultWithdraw.requestedOther', { amount: exact(asked.amount), expected: exact(want) }),
       });
     else if (!asked.queued) legs.push({ status: 'done', label: leftLabel });
     if (asked === null) return legs;
@@ -308,7 +312,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
         {
           outcomes: payoutOutcomes(logs, diamond, payee, d.asset, nft ? d.tokenId : undefined),
           wallet,
-          expected: want,
+          expected: asked.queued ? want : expectedArrival(want, d.least, wallet),
           protection: r.protection,
           what: (v) => (nft ? withdrawName({ ...d, amount: v }, meta, copy) : amountText(v)),
           exact,
@@ -374,9 +378,9 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
         live = false;
       };
     }
-    // Opened once per draft; the tracker and the stored review carry the rest.
+    // Opened once per draft, and again for a figure the owner agreed to; the tracker and the stored review carry the rest.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [draft.least]);
 
   const recheck = async (current: () => boolean): Promise<Recheck> => {
     if (!review) return { kind: 'unreadable', reason: text('flow.reading') };
@@ -389,7 +393,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     const what = withdrawChanged(review, next, copy);
     if (current()) setReview(next);
     if (what !== null) return { kind: 'changed', what };
-    const blockers = withdrawBlockers(next, copy, amountText);
+    const blockers = withdrawBlockers(next, copy, amountText, exact);
     if (blockers.length > 0)
       return {
         kind: 'refused',
@@ -410,7 +414,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
     onChange();
   };
 
-  const blockers = review ? withdrawBlockers(review, copy, amountText) : [];
+  const blockers = review ? withdrawBlockers(review, copy, amountText, exact) : [];
   const gate = review
     ? {
         ready: blockers.length === 0,
@@ -421,6 +425,7 @@ function WithdrawFlow({ chain, own, draft, onChange, onClose, flowKey = WITHDRAW
                 {b}
               </Notice>
             ))}
+            {review.short !== null && tx.phase.kind === 'review' && <ArrivesShort arrives={review.short} exact={exact} onAccept={onLeast} />}
             <WhyLink summaryKey="vaultWithdraw.whySummary" detailKey="vaultWithdraw.why" />
             <button type="button" className="btn btn-link" onClick={change} data-testid="vault-withdraw-change">
               {text('vaultWithdraw.change')}

@@ -38,7 +38,10 @@ const SAMPLES: Array<[string, TelegramAlert]> = [
   ['locked', { kind: 'locked', by: SIGNER }],
   ['gather', { kind: 'gather', loanId: 7, borrowingId: 3, by: SIGNER, effectiveAt: AT }],
   ['payout', { kind: 'payout', what: '100 USDC', recipient: SIGNER, releaseAt: AT, code: 'ABCD-EFGH', lockHint: false }],
+  ['payoutShort', { kind: 'payoutShort', least: '100 USDC', arrives: '99 USDC', recipient: SIGNER }],
   ['replacement', { kind: 'replacement', nominee: SIGNER, by: SIGNER }],
+  ['changeReady signerAdd', { kind: 'changeReady', step: 'signerAdd', subject: SIGNER, lapsesAt: AT, lockHint: true }],
+  ['changeReady replacement', { kind: 'changeReady', step: 'replacement', subject: SIGNER, lapsesAt: AT, lockHint: false }],
   // #4890 — a protection step, in each phase the keeper sends.
   ...(
     [

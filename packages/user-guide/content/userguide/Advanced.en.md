@@ -80,10 +80,9 @@ you are reading about. **As a borrower**, the discount is a direct
 reduction of the Loan Initiation Fee, charged in the lending asset
 at acceptance; nothing is debited from your vault for it. **As a
 lender**, the discount on the interest fee (the platform's share of the interest a lender receives)
-applies at settlement, and where
-the protocol has a VPFI price reference configured it can instead
-be settled in VPFI from your vault, leaving you the whole fee in
-the lending asset.
+applies at each settlement: the fee taken in the lending asset is
+lowered, and you keep the difference. Neither discount takes VPFI
+from your vault.
 
 Tier ladder:
 
@@ -382,7 +381,7 @@ Collateral asset spec on the offer. Two liquidity classes:
   deep enough to pass the protocol's liquidity check (the size
   and slippage it tests are governance settings). LTV and HF math
   apply; an HF-based liquidation runs the collateral through a
-  4-DEX failover (0x → 1inch → Uniswap V3 → Balancer V2).
+  3-DEX failover (0x → 1inch → Uniswap V3).
 - **Illiquid** — anything that fails the above. Valued at $0
   on-chain. No HF math. On default, the full collateral
   transfers to the lender. Both sides must explicitly
@@ -444,7 +443,7 @@ cannot move assets.
   collateral covers the principal. The secondary quorum
   (Tellor + API3 + DIA, soft 2-of-N) catches gross drift but
   small skew can still erode recovery.
-- **Liquidation slippage** — the 4-DEX failover routes to the
+- **Liquidation slippage** — the 3-DEX failover routes to the
   best execution it can find, but cannot guarantee a specific
   price. Recovery is net of slippage and the `{liveValue:treasuryFeeBps}`% treasury cut
   on interest.
@@ -728,9 +727,11 @@ calls claim to move them. Both kinds of claim can sit in the
 same wallet at the same time. The role-specific tabs below
 describe each.
 
-Each claim burns the holder's position NFT atomically. The NFT
-*is* the bearer instrument — transferring it before claiming
-hands the new holder the right to collect.
+Each claim closes the holder's side in the same transaction. The
+position NFT is not burned: it stays with its holder as a receipt
+that can collect nothing more. Before the claim the NFT *is* the bearer
+instrument — transferring it before claiming hands the new holder
+the right to collect.
 
 <a id="claim-center.claims:lender"></a>
 
@@ -738,15 +739,15 @@ hands the new holder the right to collect.
 
 The lender claim returns:
 
-- Your principal back into your wallet on this chain.
+- Your principal back into your own vault on this chain.
 - Accrued interest minus the treasury cut fixed when your loan
   was created (`{liveValue:treasuryFeeBps}`% for loans created at
   the current rate). The cut is itself reduced by your
   time-weighted VPFI fee-discount accumulator when consent is on.
 
 Claimable as soon as the loan reaches a terminal state
-(Settled, Defaulted, or Liquidated). The lender position NFT is
-burned in the same transaction.
+(Settled, Defaulted, or Liquidated). The lender position NFT
+closes in the same transaction and stays with you as a receipt.
 
 <a id="claim-center.claims:borrower"></a>
 
@@ -787,22 +788,24 @@ The borrower claim returns, depending on how the loan settled:
   an opposing position instead of being sent to an exchange, and a sale that could not be completed — there the collateral comes to you unless the lender brings a working
   quote when they claim, which pays you in the loan's asset instead
   — and most claims bring no quote at all. The
-  ordinary liquidation route and a time-based default both try that
-  internal match BEFORE reaching for an exchange, so neither of
-  those two ends reliably one way or the other, which is why the
-  claim rather than the route is the thing to read. The discounted
+  ordinary liquidation route and a time-based default both sell
+  through an exchange, and a match happens only when someone sends
+  one naming the loans, so the claim rather than the route is the
+  thing to read. The discounted
   route IS reliable, and in the other direction: it neither sells
-  nor matches, so what it leaves you is always the collateral. A partial liquidation is not a
-  close-out at all — the loan stays open and no claim is created.
+  nor matches, so what it leaves you is always the collateral. A liquidation that sells
+  only a part to bring the loan back above the line is not a
+  close-out at all: the loan stays open and no claim is created.
   Check the claim rather than assuming which one you have.
   On an illiquid default the whole basket goes and nothing is
   left — that is the rule on this route, not an unlucky outcome.
 
-The borrower position NFT is burned when you claim, not when the
+The borrower position NFT closes when you claim, not when the
 loan resolves — so a surplus left by a liquidation is still there
-to collect afterwards. The NFT surviving is not itself proof of a
+to collect afterwards. Holding the NFT is not itself proof of a
 surplus: where a liquidation left nothing over there is nothing to
-collect, claiming is refused, and the NFT can remain regardless.
+collect and claiming is refused, and after a claim the NFT stays
+with you as a receipt.
 Read the claim, not the NFT.
 
 ---
@@ -1006,7 +1009,7 @@ HF above 1.0 means the position is over-collateralised
 relative to the liquidation threshold. As HF drifts toward 1.0,
 your protection thins. Once HF goes below 1.0, anyone (you
 included) can call liquidate, and the protocol routes the
-collateral via the 4-DEX failover for your principal asset.
+collateral via the 3-DEX failover for your principal asset.
 Recovery is net of slippage.
 
 For illiquid collateral, on default the basket transfers to
@@ -1063,7 +1066,8 @@ Permissionless actions available to anyone regardless of role:
   interest minus the treasury cut fixed at your loan's creation
   (`{liveValue:treasuryFeeBps}`% for loans created at the current
   rate; further reduced by your time-weighted VPFI interest-fee
-  discount when consent is on). Burns the lender position NFT.
+  discount when consent is on). Closes the lender position; its
+  NFT stays with you as a receipt.
 - **Initiate early withdrawal** — list the lender position NFT
   for sale at an asking price. A buyer who completes the sale
   takes over your side; you receive the proceeds. Cancellable
@@ -1103,7 +1107,7 @@ Permissionless actions available to anyone regardless of role:
   Slippage capped at 3% by default (tighter than the
   6% HF-liquidation cap because you're picking the moment;
   the protocol gives you the borrower-friendly buffer). The
-  4-DEX try-list (0x v2 / 1inch v6 / Uniswap V3 / Balancer V2)
+  3-DEX try-list (0x v2 / 1inch v6 / Uniswap V3)
   is the same proven adapter set the HF-liquidation path
   uses; total swap failure reverts the whole transaction so
   you can retry with better routing. The lender or whoever
@@ -1112,7 +1116,7 @@ Permissionless actions available to anyone regardless of role:
 - **Best-price intent (1inch Fusion)** — for the
   same ERC-20-on-ERC-20 shape, an intent-based alternative to
   the atomic swap above. Instead of routing through Vaipakam's
-  on-chain 4-DEX adapter list right now, you commit your
+  on-chain 3-DEX adapter list right now, you commit your
   collateral to a Fusion-style auction: solvers compete on
   price over a short window (defaults to a 60-second to
   10-minute auction), and the winning solver fills the order
@@ -1199,7 +1203,8 @@ Permissionless actions available to anyone regardless of role:
   full repayment; on default or liquidation there may still be a
   surplus, since only enough collateral is taken to cover the debt
   and the cost of closing it — see the Claim Center section above.
-  Burns the borrower position NFT.
+  Closes the borrower position; its NFT stays with you as a
+  receipt.
 
 > **If your repay tx reverts while you have a live OpenSea
 > listing** — a buyer's `Seaport.fulfillOrder` may have landed
@@ -1411,31 +1416,49 @@ receives all 0.6 WETH ($900 worth), treasury 0, borrower 0.
 
 <a id="liquidation-mechanics.case-3"></a>
 
-### Case 3 — Oracle quorum UNAVAILABLE
+### Case 3 — No price for one of the assets
 
-The dark-quorum path. Chainlink staleness is past the volatile
-ceiling AND the 2-of-N secondary quorum can't agree (every
-secondary either is offline or disagrees with primary). The
-protocol has no trustworthy price for either side of the loan,
-so it can't compute a fair split.
+The waiting path. A loan that had a price for both of its assets
+when it opened is closed out only at a price. When one of them has
+no price the protocol can use (its source is gone or can't be read,
+or its sources disagree), no split can be computed, so the
+close-out waits.
 
 What happens:
 
-- The lender receives **ALL** of the seized collateral, in the
-  collateral asset, **regardless of computed value** (because no
-  computation is trustworthy).
-- The treasury receives nothing.
-- The borrower receives nothing.
+- The default or liquidation is refused, whoever sends it, and
+  nothing moves.
+- The collateral stays in the borrower's vault, locked to the loan.
+- The same close-out can be sent again as soon as the price reads.
+  It then runs as usual: the sale first, and Case 1 or Case 2 only
+  if no exchange route can make it.
 
-Same payout as Case 2, but reached for a fundamentally different
-reason: the protocol isn't deciding "collateral is worth less
-than debt" — it's deciding "I cannot trust any number here, so
-the lender gets the entire seized basket and absorbs whatever
-that turns out to be worth on the open market."
+Until the grace period ends, the borrower can still repay, add
+collateral or close early while the price is missing.
 
-A different on-chain event (`LiquidationFallbackOracleUnavailable`)
-is emitted so that auditors can distinguish the two paths in
-post-mortem analysis.
+A loan that was priced when it opened does not take this path while
+a price is only missing: its close-out is refused
+(`CloseOutPriceMissing`) and waits. When the source of the price has
+ended, and that has been recorded and confirmed over the whole wait,
+anyone can start a last sale after the grace period
+(`startLastSale`). The whole collateral is offered at one falling
+price and anyone buys it from their wallet (`buyAtLastSale`). Only
+if nobody buys does the default hand the collateral to the lender's
+side (`LastResortInKind`); in a basket, the assets that still have a
+price are sold for that side first. The loan's page shows where such
+a loan stands, read from `lastSale(loanId)`.
+
+An NFT behind an overdue loan can be sold during the grace period
+where the borrower allowed it. `autoListAtFloorOnGrace(loanId)`
+starts the sale and `buyAtNftSale(loanId, most)` buys at the price
+of that second, read from `nftSale(loanId)`; anyone may send either.
+The price falls to what a repayment owes plus a margin, and that
+lowest price grows with the interest and the late fee, so near it
+the app states one percent more as the most. It approves exactly
+that and puts the earlier approval back afterwards.
+
+A loan that was opened without a price doesn't wait: it follows
+Case 4.
 
 <a id="liquidation-mechanics.case-4"></a>
 
@@ -1473,13 +1496,12 @@ rather than always swapping to the lending asset:
   sequencer down), the safest action is to deliver what it
   already has — the seized collateral — directly. Forcing a
   swap at any cost would lock losses in.
-- **Black-swan envelope**: in volatile cascades, an oracle-
-  available path can disappear within minutes. Pre-staging the
-  in-kind fallback keeps the protocol functional even when
-  every price source is degraded.
+- **Black-swan envelope**: in volatile cascades, every exchange
+  route can fail within minutes. The in-kind fallback lets a loan
+  still close at its price when no exchange can make the sale.
 - **Counterparty-pair recovery**: at claim time the lender (or
   their keeper bot) gets a second-chance retry over the
-  full 4-DEX failover. If conditions have normalised by then,
+  full 3-DEX failover. If conditions have normalised by then,
   they can sell the in-kind collateral for the lending asset
   through the same routing infrastructure the at-liquidation
   path tried.
@@ -1490,8 +1512,7 @@ rather than always swapping to the lending asset:
 
 `ClaimFacet.claimAsLenderWithRetry` lets the lender (or a
 keeper acting on the lender's NFT) supply a ranked retry try-
-list of swap adapter calls (0x → 1inch → Uniswap V3 → Balancer
-V2) when the loan is in `FallbackPending`. The library iterates
+list of swap adapter calls (0x → 1inch → Uniswap V3) when the loan is in `FallbackPending`. The library iterates
 the list, commits on first success, and rewrites the lender +
 borrower claims to principal-asset proceeds.
 
@@ -1502,31 +1523,21 @@ any external venue.
 
 <a id="liquidation-mechanics.internal-match-rescue"></a>
 
-### Pre-claim internal-match rescue
+### Internal match
 
-Before any external swap runs — at HF-liquidation, at time-based
-default, AND at claim time — the protocol first checks whether an
-**opposing-direction loan** exists that can settle this one with no
-DEX involvement at all.
+Two loans that lock what the other one owes can be settled against
+each other, with no exchange involved.
 
 If loan A needs to sell WETH for USDC and loan B needs to sell USDC
-for WETH, the two can be matched directly: A's collateral covers B's
-debt and vice-versa, priced at the protocol's oracle. No aggregator,
-no slippage, no swap fee. The borrower keeps far more of their
-collateral; the lender is made whole at oracle price.
+for WETH, A's collateral covers B's debt and the other way round,
+priced at the protocol's oracle. No aggregator, no slippage and no
+swap fee. A small fee for the wallet that sends the match is taken
+from the collateral each side sends.
 
-This internal-match path runs automatically:
-
-- **At HF-liquidation** — when a keeper calls liquidate and an
-  opposing counterparty exists, the protocol settles internally
-  instead of swapping. The keeper still earns a matcher incentive.
-- **At time-based default** — same check before the default swap.
-- **At claim time** — when a lender claims a loan stuck in
-  `FallbackPending`, the protocol re-checks for an opposing
-  counterparty. This is a genuine second chance: the set of
-  matchable loans grows continuously, so a counterparty that
-  didn't exist when liquidation first failed may exist by the time
-  you claim.
+A match is its own transaction, `triggerInternalMatchLiquidation`,
+and it settles only the two or three loans its caller names. Anyone
+may send it while internal matching is switched on for the network.
+No liquidation, default or claim looks for a match by itself.
 
 A loan that landed in `FallbackPending` because its at-liquidation
 swap failed *transiently* (a momentary slippage spike, a DEX revert,
@@ -1536,9 +1547,8 @@ can clear it cleanly. The protocol only requires that the oracle can
 still price the asset; it does not require the DEX to have depth,
 because an internal match never touches a DEX.
 
-If no opposing counterparty exists, the protocol falls through to the
-external-aggregator path described above. Internal-match is a
-strictly-better-when-available optimization, never a blocker.
+An internal match never holds a liquidation or a default back: both
+stay open to anyone while a match is possible.
 
 ---
 
@@ -1895,7 +1905,7 @@ A borrower-driven early termination. Two paths:
 - **Direct** — pay the outstanding amount (principal + accrued
   interest) from your wallet and release collateral.
 - **Offset** — initiate the offset to sell part of the
-  collateral via the protocol's 4-DEX swap failover for the
+  collateral via the protocol's 3-DEX swap failover for the
   principal asset, complete the offset to repay from
   proceeds, and the remainder of collateral returns to you.
 
@@ -1932,8 +1942,8 @@ The direct path consumes wallet liquidity in the principal
 asset. The offset path consumes collateral via DEX swap;
 preferred when you don't have the principal asset on hand or
 you want to exit the collateral position too. Offset slippage
-is bounded by the same 4-DEX failover used for liquidations
-(0x → 1inch → Uniswap V3 → Balancer V2).
+is bounded by the same 3-DEX failover used for liquidations
+(0x → 1inch → Uniswap V3).
 
 ---
 
@@ -2121,11 +2131,8 @@ What the discount applies to:
   loan pays the full fee.
 
 The discount is taken off the fee itself, in the loan's own asset,
-and no VPFI leaves your vault for it. The one exception is the
-lender's discount on a deployment that configures a VPFI price
-reference, where it can be settled in VPFI from your vault instead;
-none is configured at launch. This chapter covers that holding
-discount. A separate paid fee mode, "Full", stays switched off
+and no VPFI leaves your vault for it. This chapter covers that
+holding discount. A separate paid fee mode, "Full", stays switched off
 unless a deployment turns it on.
 
 <a id="vpfi-discounts.turning-on"></a>
@@ -2276,8 +2283,8 @@ listed here for anyone running their own deployment.
 
 **Changing the tier table:**
 
-- `setVpfiTierThresholds` and `setVpfiTierDiscountBps` on Base move
-  the table's version. Another chain learns the new version from
+- `FeeLevelsFacet.setVpfiDiscountTable` on Base moves the table's
+  version. Another chain learns the new version from
   the first tier update that carries it, from any user. From then
   on, every copy made under the old table reads as no discount
   until that user's own update arrives, and each of those updates
@@ -2419,16 +2426,12 @@ approved operator.
 
 `setVPFIDiscountConsent` sets one per-wallet flag on this chain's
 Diamond. Off, the hold-tier discount is 0. On, the borrower's loan
-initiation fee is reduced at acceptance in the lending asset (the
-VPFI pricing route is never part of the borrower path), and the
+initiation fee is reduced at acceptance in the lending asset, and the
 lender's interest fee is discounted at each settlement at the effective
-tier then in force. Delivery follows `getVPFIDiscountConfig`: with
-both the VPFI rate and its reference asset set, the discounted fee
-is debited in VPFI from the lender's vault and the lender keeps all
-the interest; otherwise the treasury fee itself is reduced and no
-VPFI moves. If that debit cannot run at a settlement (no live quote,
-too little free tracked VPFI in the vault, or that VPFI locked as
-collateral), that settlement's fee gets no hold-tier discount. The
+tier then in force. Both lower the fee in the asset it is taken in,
+and no VPFI moves. Each lowered interest fee is stated by
+`LenderInterestFeeLowered` (the loan, the holder, the asset, the fee
+before the discount, and by how much it was lowered). The
 call is `whenNotPaused`, so the global pause closes it in both
 directions. Turning it on is gated by the Terms, turning it off is
 not, and neither broadcasts a tier to the mirrors. The borrower
@@ -2490,7 +2493,7 @@ The review reads the offer, its state, `previewAccept`, `getOfferLinkedLoanId`, 
 
 ### Borrow: The Initiation Fee
 
-The fee is `previewAccept`'s `lifEstimate`: the principal at the rate `getLoanInitiationFee` gives for the offer's term (the first-period rate by the day up to the first period, then the yearly rate added by the day for each day past it), in the lending asset, deducted from what is delivered, lowered by the hold-tier discount when the consent is on and the lending asset is liquid, with the tier fixed at acceptance. This page never opts into the Full tariff. No VPFI is collected for the fee and none is rebated. The matcher slice, `getLifMatcherFeeBps` of the fee, is paid only to a third party that submits a match; on a direct take the sender is the borrower, a party to the loan, so the wallet receives the principal less the fee.
+The fee is `previewAccept`'s `lifEstimate`: the principal at the rate `getLoanInitiationFee` gives for the offer's term (the first-period rate by the day up to the first period, then the yearly rate added by the day for each day past it, and never more than the yearly limit over the whole term), in the lending asset, deducted from what is delivered, lowered by the hold-tier discount when the consent is on and the lending asset is liquid, with the tier fixed at acceptance. This page never opts into the Full tariff. No VPFI is collected for the fee and none is rebated. The matcher slice, `getLifMatcherFeeBps` of the fee, is paid only to a third party that submits a match; on a direct take the sender is the borrower, a party to the loan, so the wallet receives the principal less the fee.
 
 <a id="borrow-risks"></a>
 
@@ -2502,7 +2505,7 @@ A loan past its grace end (`getEffectiveGraceSeconds` after the due date, which 
 
 ### Borrow: Posting Your Own Request
 
-A request is `createOffer` with `offerType` 1, ERC-20 on both legs, sent from the borrower's wallet. It pulls `collateralAmount` into the borrower's vault, creating the vault if there is none, and emits `OfferCreated(offerId, creator, 1)`. A lender takes it with `acceptOffer`: the principal less the fee goes to the borrower's wallet, and the sender's share of the fee goes to the lender who sent it. `cancelOffer` is open to the creator from `MIN_OFFER_CANCEL_DELAY` (5 minutes) after creation, and to anyone once the request has expired; the collateral always returns to the creator. Under each typed amount the form shows `getNumeraireValue(asset, amount, roundUp)` (the principal rounded up, collateral down) in the `getNumeraireSymbol` unit, read once typing pauses; an illiquid asset reads as valued at nothing, a disputed price as no value, and a failed read as unread.
+A request is `createOffer` with `offerType` 1, ERC-20 on both legs, sent from the borrower's wallet. It pulls `collateralAmount` into the borrower's vault, creating the vault if there is none, and emits `OfferCreated(offerId, creator, 1)`. A lender takes it with `acceptOffer`: the principal less the fee goes to the borrower's wallet, and the sender's share of the fee goes to the lender who sent it. `cancelOffer` is open to the creator from `MIN_OFFER_CANCEL_DELAY` (5 seconds) after creation, and to anyone once the request has expired; the collateral always returns to the creator. Under each typed amount the form shows `getNumeraireValue(asset, amount, roundUp)` (the principal rounded up, collateral down) in the `getNumeraireSymbol` unit, read once typing pauses; an illiquid asset reads as valued at nothing, a disputed price as no value, and a failed read as unread.
 
 <a id="borrow-request-terms"></a>
 
@@ -2520,7 +2523,7 @@ The review simulates `createOffer` from the wallet and reads both classes, `getE
 
 ### Borrow: An NFT as Collateral
 
-The collateral's standard is read with `supportsInterface` (ERC-721 `0x80ac58cd`, ERC-1155 `0xd9b67a26`); a revert counts as neither, and a failed read offers no request. An ERC-721 request sends `collateralAssetType` 1, `collateralTokenId` the typed id, `collateralQuantity` 1 and `collateralAmount` = `collateralAmountMax` = 0; the risk pair is keyed to that token id. The review reads `ownerOf`, `getApproved` and `isApprovedForAll(wallet, Diamond)` at one block, and a token held elsewhere, or an `ownerOf` that reverts, blocks the request. Without either approval the dry run stops at the token's `ERC721InsufficientApproval`, shown as the approval to clear. The approval is `approve(Diamond, id)`, counted only when `getApproved` reads the Diamond at the receipt's block; a stop afterwards resets it to the earlier address only while it still reads the Diamond and the wallet still holds the token. For an ERC-721, `setApprovalForAll` is never asked. The outcome reads `OfferCreated` and the token's own `Transfer` (four topics) from the wallet to the vault. An ERC-1155 request sends `collateralAssetType` 2, the token id, `collateralQuantity` the typed quantity (1 to 2^128−1) and both amounts 0. The review reads `balanceOf(wallet, id)` and `isApprovedForAll(wallet, Diamond)` at one block; a balance below the quantity blocks the request, and without the approval the dry run stops at `ERC1155MissingApprovalForAll`. The only approval is `setApprovalForAll(Diamond, true)`, counted when it reads back at its receipt's block, and taken back with `setApprovalForAll(Diamond, false)` after the request mines or stops (reading no earlier than the grant's block), unless the wallet had granted it before. The outcome sums the token's `TransferSingle`/`TransferBatch` from the wallet to the vault. Lender offers asking for an NFT still go to the current app.
+The collateral's standard is read with `supportsInterface` (ERC-721 `0x80ac58cd`, ERC-1155 `0xd9b67a26`); a revert counts as neither, and a failed read offers no request. An ERC-721 request sends `collateralAssetType` 1, `collateralTokenId` the typed id, `collateralQuantity` 1 and `collateralAmount` = `collateralAmountMax` = 0; the risk pair is keyed to that token id. The review reads where the token is, in the wallet or free in the vault, at one block; a token held elsewhere, or an `ownerOf` that reverts, blocks the request. No approval is asked. A token in the wallet is sent with `safeTransferFrom(wallet, vault, id, data)`, where `data` is the hash of the vault commitment for exactly this request, followed by the vault's settings version when that is above zero; the vault records the commitment as the token arrives, and the post then proves itself by that send. A token already free in the vault is set aside by a signed commitment instead, which a protected account cannot use (`CommitmentNeedsSend`). The outcome reads `OfferCreated` and the token's own `Transfer` (four topics) from the wallet to the vault. An ERC-1155 request sends `collateralAssetType` 2, the token id, `collateralQuantity` the typed quantity (1 to 2^128−1) and both amounts 0. The review reads the wallet's balance and the vault's free balance of the id at one block; when neither covers the quantity alone, the request is blocked. The send is the ERC-1155 `safeTransferFrom` with the same `data`. The outcome sums the token's `TransferSingle`/`TransferBatch` from the wallet to the vault. Lender offers asking for an NFT still go to the current app.
 
 <a id="borrow-request-range"></a>
 
@@ -2568,7 +2571,7 @@ The review reads what Borrow's does (the offer, its state, `previewAccept`, `get
 
 ### Lend: The Fee and the Protocol's Share
 
-The fee is `previewAccept`'s `lifEstimate`, and it is the borrower's: the principal at the rate `getLoanInitiationFee` gives for the offer's term, in the lending asset, deducted from the borrower's delivery, lowered at acceptance by the borrower's hold-tier discount and, when `creatorFull` is set and the charge succeeds, by the Full tariff bonus. The matcher slice, `getLifMatcherFeeBps` of the fee, is paid only to a third party that submits a match; the sender here is the lender, a party to the loan, so none of the fee comes back. The protocol's share of interest is `getTreasuryFeeBps`, fixed per loan when it opens (`treasuryFeeBpsAtInit`); the lender's hold-tier discount, with the consent on, lowers it when interest is settled. The review shows today's rate, and the share at that rate as an upper bound.
+The fee is `previewAccept`'s `lifEstimate`, and it is the borrower's: the principal at the rate `getLoanInitiationFee` gives for the offer's term, in the lending asset, deducted from the borrower's delivery, lowered at acceptance by the borrower's hold-tier discount and, when `creatorFull` is set and the charge succeeds, by the Full tariff bonus. The matcher slice, `getLifMatcherFeeBps` of the fee, is paid only to a third party that submits a match; the sender here is the lender, a party to the loan, so none of the fee comes back. The protocol's share of interest is `getTreasuryFeeBps`, fixed per loan when it opens (`treasuryFeeBps`); the lender's hold-tier discount, with the consent on, lowers it when interest is settled. The review shows today's rate, and the share at that rate as an upper bound.
 
 <a id="lend-risks"></a>
 
@@ -2580,7 +2583,7 @@ A loan past its grace end (`getEffectiveGraceSeconds` after the due date, which 
 
 ### Lend: Posting Your Own Offer
 
-A lending offer is `createOffer` with `offerType` 0, ERC-20 on both legs, sent from the lender's wallet. It pulls `amountMax` of the lending asset into the lender's vault, creating the vault if there is none, and emits `OfferCreated(offerId, creator, 0)`. A borrower takes it with `acceptOffer`: their collateral is pulled into their vault, the principal less the fee goes to their wallet, and the sender's share of the fee goes to them as the sender. While `getPartialFillEnabled` is true, `matchOffers` may also pair it with a borrower's request; a single-value lender offer then lends its whole amount at its rate, against at least its `collateralAmount`. `cancelOffer` is open to the creator from `MIN_OFFER_CANCEL_DELAY` (5 minutes) after creation, and to anyone once the offer has expired; the amount always returns to the creator.
+A lending offer is `createOffer` with `offerType` 0, ERC-20 on both legs, sent from the lender's wallet. It pulls `amountMax` of the lending asset into the lender's vault, creating the vault if there is none, and emits `OfferCreated(offerId, creator, 0)`. A borrower takes it with `acceptOffer`: their collateral is pulled into their vault, the principal less the fee goes to their wallet, and the sender's share of the fee goes to them as the sender. While `getPartialFillEnabled` is true, `matchOffers` may also pair it with a borrower's request; a single-value lender offer then lends its whole amount at its rate, against at least its `collateralAmount`. `cancelOffer` is open to the creator from `MIN_OFFER_CANCEL_DELAY` (5 seconds) after creation, and to anyone once the offer has expired; the amount always returns to the creator.
 
 <a id="lend-offer-terms"></a>
 
@@ -2628,7 +2631,7 @@ The review simulates `createOffer` from the wallet and reads both classes, `getE
 
 ### Lend: Fees on Your Offer
 
-`createOffer` charges the lender nothing. The fee shown is the borrower's: the amount at the rate `getLoanInitiationFee` gives for the offer's term, in the lending asset, at the rate in force when `acceptOffer` runs, lowered then by the borrower's hold-tier discount and deducted from their delivery; the figure shown uses today's rate. The protocol's share of interest is `getTreasuryFeeBps`, fixed per loan when it opens (`treasuryFeeBpsAtInit`); the lender's hold-tier discount, with the consent on, lowers it when interest is settled. The review shows today's rate and the share at that rate as an upper bound; a failed read of `getTreasuryFeeBps` is stated, and no share or amount back is shown.
+`createOffer` charges the lender nothing. The fee shown is the borrower's: the amount at the rate `getLoanInitiationFee` gives for the offer's term, in the lending asset, at the rate in force when `acceptOffer` runs, lowered then by the borrower's hold-tier discount and deducted from their delivery; the figure shown uses today's rate. The protocol's share of interest is `getTreasuryFeeBps`, fixed per loan when it opens (`treasuryFeeBps`); the lender's hold-tier discount, with the consent on, lowers it when interest is settled. The review shows today's rate and the share at that rate as an upper bound; a failed read of `getTreasuryFeeBps` is stated, and no share or amount back is shown.
 
 <a id="positions"></a>
 
@@ -2646,23 +2649,23 @@ With two or more live rows after the side choice, a summary card comes first. Pe
 
 The page reads `getLoanDetails(loanId)` and the holder of the lender and borrower position NFTs (`ownerOf` on the PositionNFT contract the deployment records); the role is the token the wallet holds now. For a live loan (Active or FallbackPending) it reads `getLoanDeadlines` (the current term's maturity before pause credit, which an extension or a borrower handover rewrites, pause credit, maturity, grace end), `previewPeriodicSettle` with `getPeriodicInterestEnabled` when the loan has a cadence, `isLoanDefaultable` (+ `paused`, `sequencerHealthy`, `defaultKycAdmission`), `calculateHealthFactor` and `calculateLTV`; for every loan, `getLoanCollateralLien` and `isSaleVehicleLoan`. Each read stands alone: one that fails is shown as unknown, never as zero, and no date is computed from `startTime` and `durationDays`.
 
-For a priced loan it also reads `getInternalMatchConfigBundle`. While internal matching is on, a loan whose loan-to-value sits from its threshold up to the threshold plus `externalLiquidationPriorityWindowBps` is held for an internal match and every outside liquidation route refuses (`InternalMatchOnlyBand`), so the page states that band. A `loanInitiationFeeBpsAtInit` of 0 (a loan opened before the rate was kept) is shown as not recorded, and a `treasuryFeeBpsAtInit` of 0 as the 1% legacy rate settlement applies. The in-kind warning is for an ERC-20 loan only: an NFT rental has no collateral, and its default ends the renter's use, pays the prepaid rent to the lender less the treasury share and sends the buffer to the treasury, which the page states instead.
+`loanInitiationFeeBpsAtInit` is the charged rate rounded down to a whole basis point, so 0 is shown as below 0.01% or none; `treasuryFeeBps` is the protocol's share of this loan's interest, which only a sale of the loan can lower. The in-kind warning is for an ERC-20 loan only: an NFT rental has no collateral, and its default ends the renter's use, pays the prepaid rent to the lender less the treasury share and sends the buffer to the treasury, which the page states instead.
 
-Rates are the loan's snapshots: `treasuryFeeBpsAtInit`, `loanInitiationFeeBpsAtInit` (none on a sale vehicle) and `liquidationLtvBpsAtInit`. A loan with an Illiquid leg (`principalLiquidity` or `collateralLiquidity`) has no price-based reading: the protocol refuses `calculateHealthFactor` and `calculateLTV` for it, and the page says so instead of unknown. `principal` is what is still owed (a partial repayment lowers it), and `interestRateBps` and `collateralAmount` can change too, so the terms are shown as they stand now; an ended loan with no principal on its record says whether an internal match covered it, and otherwise only that none is recorded; an NFT rental shows its rent per day (`principal`, in `prepayAsset`) and whether returning early still charges every remaining day (`useFullTermInterest`). With `getPeriodicInterestEnabled` false, the page says no collateral is sold at a checkpoint. `collateralLiquidity` Illiquid on a live loan adds the in-kind warning: a default transfers the collateral to the lender without a sale. Its first transaction is the full repayment, below.
+Rates are the loan's snapshots: `treasuryFeeBps`, `loanInitiationFeeBpsAtInit` (none on a sale vehicle) and `liquidationLtvBpsAtInit`. A loan with an Illiquid leg (`principalLiquidity` or `collateralLiquidity`) has no price-based reading: the protocol refuses `calculateHealthFactor` and `calculateLTV` for it, and the page says so instead of unknown. `principal` is what is still owed (a partial repayment lowers it), and `interestRateBps` and `collateralAmount` can change too, so the terms are shown as they stand now; an ended loan with no principal on its record says whether an internal match covered it, and otherwise only that none is recorded; an NFT rental shows its rent per day (`principal`, in `prepayAsset`) and whether returning early still charges every remaining day (`useFullTermInterest`). With `getPeriodicInterestEnabled` false, the page says no collateral is sold at a checkpoint. `collateralLiquidity` Illiquid on a live loan adds the in-kind warning: a default transfers the collateral to the lender without a sale. Its first transaction is the full repayment, below.
 
-For the holder of the lender side of a live ERC-20 loan, the page reads `lenderHoldDiscountView(loanId, wallet)`: the recorded entry (holder, tier, discount, time), the wallet's tier and discount now, and `holdBps`, the lower of the two when the entry names the wallet and 0 otherwise. A Diamond without the view reverts `FunctionDoesNotExist`, which the page states as not reported yet, never as zero. At the same block it reads `getVPFIDiscountConsent` (the hold slice counts only with it on), `getVPFIDiscountConfig` (how the discount is delivered) and `getFeeEntitlement(loanId).lenderMode` (Full adds 10 points within the 50% ceiling).
+For the holder of the lender side of a live ERC-20 loan, the page reads `lenderHoldDiscountView(loanId, wallet)`: the recorded entry (holder, tier, discount, time), the wallet's tier and discount now, and `holdBps`, the lower of the two when the entry names the wallet and 0 otherwise. A Diamond without the view reverts `FunctionDoesNotExist`, which the page states as not reported yet, never as zero. At the same block it reads `getVPFIDiscountConsent` (the hold slice counts only with it on) and `getFeeEntitlement(loanId).lenderMode` (Full adds 10 points within the 50% ceiling).
 
 <a id="repay"></a>
 
 ### Repay in Full: How It Is Sized
 
-The action follows one rule: `repayLoan` is offered for an Active or FallbackPending ERC-20 loan to any wallet that is neither `loan.lender` nor `ownerOf(lenderTokenId)` (`LenderCannotRepayOwnLoan`), held past the effective grace end on an Active loan (`RepaymentPastGracePeriod`) and while the borrower position's open route is `SwapToRepayIntent` (`positionRoute(borrowerTokenId)` on the Diamond), unless `getGraceSale(loanId).byAnyone` says anyone posted that order in the grace period: the repayment then takes it down (`GraceSaleOrderEnded`). A lender listing, a refinance request and the global pause do not hold it. Rentals are not offered here yet.
+The action follows one rule: `repayLoan` is offered for an Active or FallbackPending ERC-20 loan to any wallet that is neither `loan.lender` nor `ownerOf(lenderTokenId)` (`LenderCannotRepayOwnLoan`), held on an Active loan once `repaymentWindow(loanId)` answers `Closed` (`RepaymentPastGracePeriod`; `WaitsForPrice` keeps it open past the grace end while an asset has no price a close-out can use or the last sale runs) and while the borrower position's open route is `SwapToRepayIntent` (`positionRoute(borrowerTokenId)` on the Diamond), unless `getGraceSale(loanId).byAnyone` says anyone posted that order in the grace period: the repayment then takes it down (`GraceSaleOrderEnded`). A lender listing, a refinance request and the global pause do not hold it. Rentals are not offered here yet.
 
-The review reads `calculateRepaymentAmount(loanId)` at the latest block and again with the block time overridden to `min(now + 30 minutes, grace end)`; the same request reads the block time it ran under, and a connection that ignored the override is passed over. The approval is exactly the second figure, the call is simulated before the wallet opens, and after the receipt the status the repayment left the loan in is read from its `LoanRepaid` log (not at the block, where a later claim can already have settled it), the payment is measured from the `Transfer` logs, and the allowance is reset to its prior value when it reads the approval less the payment. An allowance above that figure, unlimited included, is lowered to it as well, since `repayLoan(loanId)` takes no maximum or deadline; the reset then restores the larger value.
+The review reads `calculateRepaymentAmount(loanId)` at the latest block and again with the block time overridden to `min(now + 30 minutes, grace end)` (30 minutes ahead alone while `repaymentWindow` answers `WaitsForPrice`); the same request reads the block time it ran under, and a connection that ignored the override is passed over. The approval is exactly the second figure, the call is simulated before the wallet opens, and after the receipt the status the repayment left the loan in is read from its `LoanRepaid` log (not at the block, where a later claim can already have settled it), the payment is measured from the `Transfer` logs, and the allowance is reset to its prior value when it reads the approval less the payment. An allowance above that figure, unlimited included, is lowered to it as well, since `repayLoan(loanId)` takes no maximum or deadline; the reset then restores the larger value.
 
 From the vault, the steps are `VaultRepayFacet.repayLoanFromVault(loanId)` and `repayPartialFromVault(loanId, amount)`: the same repayment, with the caller's vault as the source. The caller must be `ownerOf(borrowerTokenId)` and the recorded `loan.borrower` (`CollateralNotInCallersVault`). `VaultOutflowFacet.holderStepBlocker(loanId, account)` says whether the step is open: 0 open, 1 locked, 2 newly held, with the time the wait ends. What the vault can pay is the smallest of `getDepositoryHolding`, `freeHolding` and `readySpendable`. The finish card reads the amount from `RepaymentPaidFromVault`.
 
-In grace (`maturity ≤ now ≤ graceEnd` from `getLoanDeadlines`), the full and part repayment reviews count down to `graceEnd` on the chain clock, estimated as the block timestamp the review read plus the seconds since. `repayLoan` and `repayPartial` revert `RepaymentPastGracePeriod` once `block.timestamp > graceEnd`, and from then `triggerDefault` is open to anyone, so a late repayment races a default. With an hour or less left the clock says to send now. It only states: the verdict re-read before sending is the gate, and a pause moves `graceEnd` later. Block-stuffing to hold a repayment past grace is recorded as an accepted low risk in the threat model.
+In grace (`maturity ≤ now ≤ graceEnd` from `getLoanDeadlines`), the full and part repayment reviews count down to `graceEnd` on the chain clock, estimated as the block timestamp the review read plus the seconds since. `repayLoan` and `repayPartial` revert `RepaymentPastGracePeriod` once `block.timestamp > graceEnd`, unless the loan waits for a price, and from then `triggerDefault` is open to anyone, so a late repayment races a default. With an hour or less left the clock says to send now. It only states: the verdict re-read before sending is the gate, and a pause moves `graceEnd` later. Block-stuffing to hold a repayment past grace is recorded as an accepted low risk in the threat model.
 
 <a id="interest-schedule"></a>
 
@@ -2698,6 +2701,16 @@ The app reads those inputs, and the dry run is the protocol's last word. No view
 
 The form checks the amount against `calculateMaxWithdrawable`, which is zero for a loan that is not Active or whose collateral is illiquid, and which falls as interest accrues. No view exposes a linked sale listing, so the review runs the withdrawal as a dry run and names that refusal; the send runs it again. The finish card reads the collateral left and the new figures from the transaction's `PartialCollateralWithdrawn` log, and the amount received from the token's `Transfer` to the wallet. For a caller running protected account mode, the vault's payout gate queues the withdrawal (`PayoutQueued`) for the account's delay instead of paying it, so the review reads `getProtectedAccount` and the finish card reads that log.
 
+<a id="change-terms-together"></a>
+
+#### Changing a Loan's Terms Together: What Is Checked
+
+`agreeLoanChange(loanId, lenderSide, terms, limits, proof)` records one side's agreement to `terms` (the yearly rate in basis points, whole days added, and `loanMark`), within its `limits` (`until`, at most 14 days on, `maxPayment` for the borrower's side, and whether a rate far from the average was confirmed). It is the vault owner's commitment, so the wallet signs it as typed data for its own vault before the transaction; the lender's side states 0 as its payment. When the other side's agreement to the same terms already counts, the same call changes the loan and answers `true`. `runLoanChange(loanId)` makes a change both sides have agreed to, and `withdrawLoanChange(loanId, lenderSide)` removes one side's agreement.
+
+`loanMark` is read from `getLoanChange` and covers both position tokens and the payments made on the loan, so an agreement given before a transfer or a repayment no longer counts. `previewLoanChange(loanId, rateBps, addedDays)` answers what the change would take now (`interest`, `lateFee`, `extensionFee`), what the lender's side receives (`lenderShare`, with `earlierSellersShare` of it going to past sellers first), what is owed at the due date before and after, what the borrower's vault can pay (`reserveForIt`, `freeForIt`, and `freeOpensAt` when the free balance has to wait), both due dates and grace ends, each side's protection wait and, when the loan takes no change now, the refusal. The review runs the step as a dry run and says whether it changes the loan or only records the agreement.
+
+The finish card reads the transaction's own events: `LoanChangeAgreed` for a recorded agreement, `LoanTermsChanged` for the new terms, `ExtendChargeDrawn` for what left the borrower's vault, and `LoanChangeWithdrawn` for one taken back. An agreement that ends by itself writes no event; the page reads where it stands from `getLoanChange`.
+
 <a id="collect-a-payout"></a>
 
 ### Collecting a Payout: What Is Checked
@@ -2712,25 +2725,27 @@ The review reads `getClaimable` (the lender row already net of past sellers, wit
 
 ### Claim Everything: What Is Checked
 
-The batch goes through `multicall(calls)`, which runs each call by `delegatecall` into the protocol itself, so `msg.sender` stays your wallet and each call checks its own rules. It takes at most 30 calls, and the app sends each with `allowFailure`, so a refused call reverts alone and the batch carries on. The calls are `claimAsLender` / `claimAsBorrower(loanId)`; `claimInteractionRewardsTo(Vault)`, which also releases a held reward, or `claimHeldInteractionRewards(Vault)` when the rewards preview cannot complete but `getRewardSanctionsStatus` reads Deliver; `withdrawLenderIntentCapital(account, lendingAsset, collateralAsset, amount)` for each intent's `availableCapital` from `getLenderIntentsByOwner`; `withdrawVPFIFromVault(amount)` for the `freeHolding` of VPFI; and `withdrawSalary(streamId)` for each stream from `getPayrollStream` whose beneficiary is the wallet, sized by `getWithdrawableSalary`. A lender claim on a FallbackPending loan is left out, since its claim-time match decides what it pays. The review runs the batch as a dry run and reads each call's `success` and revert data, leaving out a refused call with its decoded error, and runs it again at send. The finish card reads each call's own event (`LenderFundsClaimed` / `BorrowerFundsClaimed`, `InteractionRewardsClaimed` with `RewardDeliveredToVault`, `LenderIntentCapitalWithdrawn`, `VPFIWithdrawnFromVault`, `SalaryWithdrawn`); a call with none was skipped. Token transfers to the wallet, and `PayoutQueued` / `PayoutHeldInVault` / `PaymentCreditedToVault` for protected mode, are summed per token across the collected calls. The pause (`whenNotPaused` on every call) and a flagged wallet stop the batch before signing.
+The batch goes through `multicall(calls)`, which runs each call by `delegatecall` into the protocol itself, so `msg.sender` stays your wallet and each call checks its own rules. It takes at most 30 calls, and the app sends each with `allowFailure`, so a refused call reverts alone and the batch carries on. The calls are `claimAsLender` / `claimAsBorrower(loanId)`; `claimInteractionRewardsTo(Vault)`, which also releases a held reward, or `claimHeldInteractionRewards(Vault)` when the rewards preview cannot complete but `getRewardSanctionsStatus` reads Deliver; `withdrawLendingBalance(account, lendingAsset, amount, payee, leastArrives)` for each lending asset's unlent balance; `withdrawFromVault(account, 0, vpfi, 0, amount, account, leastArrives)` for the `withdrawableNow` of VPFI; and `withdrawSalary(streamId)` for each stream from `getPayrollStream` whose beneficiary is the wallet, sized by `getWithdrawableSalary`. A lender claim on a FallbackPending loan is left out, since its claim-time match decides what it pays. The review runs the batch as a dry run and reads each call's `success` and revert data, leaving out a refused call with its decoded error, and runs it again at send. Each withdrawal's destination is what its dry-run call returned: `withdrawLendingBalance` an `outcome` (paid, queued, or kept in a locked account's vault), `withdrawFromVault` a `queuedId` that is zero when it was paid. The finish card reads each call's own event (`LenderFundsClaimed` / `BorrowerFundsClaimed`, `InteractionRewardsClaimed` with `RewardDeliveredToVault`, `LendingBalanceWithdrawn`, `VaultWithdrawRequested`, `SalaryWithdrawn`); a call with none was skipped. Token transfers to the wallet, and `PayoutQueued` / `PayoutHeldInVault` / `PaymentCreditedToVault` for protected mode, are summed per token across the collected calls. The pause (`whenNotPaused` on every call) and a flagged wallet stop the batch before signing.
 
 <a id="payout-queue"></a>
 
 ### The Payout Queue: What Is Checked
 
-The list is `getPendingPayoutIds(account)`, with `getPendingPayout(id)` and `requestCode(id)` per row; the code is rendered as six base32 characters by the one shared renderer the alerts use, and rows are ordered by `releaseAt` against the latest block's timestamp, not the browser clock. `releasePayout(id)` is permissionless and refused under a pause until `isEscapeOpen()`. A queued row whose recipient is neither the manager (the account, or its controller once retired) nor on `getAllowlist` is cancelled instead of paid, before the time check; otherwise the row must be due, the account unlocked (`ProtectedVaultLocked`) and, while `requireCosign` is on, co-signed (`CosignRequired`), and the recipient is screened again. `cancelPayout(id)` belongs to the manager or a signer (`NotManagerOrSigner`), works during a pause, and credits the depository ledger so the asset can be withdrawn again. `cosignPayout(id)` belongs to a signer from `getProtectedSigners` (`NotSigner`); the app offers it only while the account requires it and the row is not yet co-signed. Each action runs as a dry run in the review and again at send. The finish card reads `PayoutReleased` (the amount and the protocol's measured `delivered`), `PayoutCancelled` and `PayoutCosigned` for that id. Whether the keeper's `protectedAccount` pass releases due rows is the capability service's answer, unknown by default. A lock cancels every queued row.
+The list is `getPendingPayoutIds(account)`, with `getPendingPayout(id)` and `requestCode(id)` per row; the code is rendered as six base32 characters by the one shared renderer the alerts use, and rows are ordered by `releaseAt` against the latest block's timestamp, not the browser clock. `releasePayout(id)` is permissionless and refused under a pause until `isEscapeOpen()`. A queued row whose recipient is neither the manager (the account, or its controller once retired) nor on `getAllowlist` is cancelled instead of paid, before the time check; otherwise the row must be due, the account unlocked (`ProtectedVaultLocked`) and, while `requireCosign` is on, co-signed (`CosignRequired`), and the recipient is screened again. `cancelPayout(id)` belongs to the manager or a signer (`NotManagerOrSigner`), works during a pause, and credits the depository ledger so the asset can be withdrawn again. `cosignPayout(id)` belongs to a signer from `getProtectedSigners` (`NotSigner`); the app offers it only while the account requires it and the row is not yet co-signed. Each action runs as a dry run in the review and again at send. While the withdrawal limit has less room than a row's amount, a release pays the part that fits and leaves the `remaining` queued. The finish card reads `PayoutReleased` or `PayoutPartlyReleased` (the amount and the protocol's measured `delivered`), `PayoutCancelled` and `PayoutCosigned` for that id. Whether the keeper's `protectedAccount` pass releases due rows is the capability service's answer, unknown by default. A lock cancels every queued row. Each row keeps the least that must arrive (`leastArrives`): a release that would deliver less is refused (`TokenDeliveryShort`), so the payout is cancelled and asked for again with a lower figure.
+
+A signer may also sign the co-signature or the cancel and let another wallet send it (`runSafetyCosignPayout`, `runSafetyCancelPayout`). The signed message names the account, the payout and a deadline one day away; a co-signature also names the asset, the destination and the most it may pay, and the protocol refuses it for a payout that differs or is larger. The link carries the message and the signature. The app refuses a link for another network or another contract, shows the live payout beside what was signed, and measures the step from its `SafetyPayoutStepRun` log.
 
 <a id="seller-interest"></a>
 
 ### Interest from a Position You Sold: What Is Checked
 
-A sale records the seller's earned and unpaid interest as a claim: `getInterestLedger(loanId)` lists the open claims, oldest first, each with its gross figure. `claimAsSeller(loanId)` carries `whenNotPaused` and the sanctions screen. On a Repaid, Defaulted, Settled or InternalMatched loan with claims open it first splits the lender's recovery (`getSellersShareOfLenderClaim`), paying each claim up to its net figure (gross less the loan's `treasuryFeeBpsAtInit` share, rounded down; the legacy 1% where the loan recorded none) and closing all of them; a FallbackPending loan does not split. It then withdraws `getSellerInterestHeld(loanId, seller, asset)` for the principal token, and for the lender claim's token where it differs, from the seller's own vault to the seller's wallet, and refuses `NothingToClaimAsSeller` when that is zero. The app lists loans from the index's activity filed under the wallet as seller (`SellerInterestClaimRecorded`, `SellerInterestPaid`, `SellerInterestClaimClosed`, `SellerInterestWithdrawn`); the lookup by number reads the chain alone. In the principal token the review derives the wallet's part exactly from the share; in another token the split is by value and stated as decided when it runs. The withdrawal runs as a dry run in the review and again at send. The finish card reads `SellerInterestClaimClosed` (paid, credited, fully paid) and `SellerInterestWithdrawn`, with `PayoutQueued` or `PayoutHeldInVault` where protected mode queued or kept the payment.
+A sale records the seller's earned and unpaid interest as a claim: `getInterestLedger(loanId)` lists the open claims, oldest first, each with its gross figure. `claimAsSeller(loanId)` carries `whenNotPaused` and the sanctions screen. On a Repaid, Defaulted, Settled or InternalMatched loan with claims open it first splits the lender's recovery (`getSellersShareOfLenderClaim`), paying each claim up to its net figure (gross less the loan's `treasuryFeeBps` share, rounded down) and closing all of them; a FallbackPending loan does not split. It then withdraws `getSellerInterestHeld(loanId, seller, asset)` for the principal token, and for the lender claim's token where it differs, from the seller's own vault to the seller's wallet, and refuses `NothingToClaimAsSeller` when that is zero. The app lists loans from the index's activity filed under the wallet as seller (`SellerInterestClaimRecorded`, `SellerInterestPaid`, `SellerInterestClaimClosed`, `SellerInterestWithdrawn`); the lookup by number reads the chain alone. In the principal token the review derives the wallet's part exactly from the share; in another token the split is by value and stated as decided when it runs. The withdrawal runs as a dry run in the review and again at send. The finish card reads `SellerInterestClaimClosed` (paid, credited, fully paid) and `SellerInterestWithdrawn`, with `PayoutQueued` or `PayoutHeldInVault` where protected mode queued or kept the payment.
 
 <a id="frozen-proceeds"></a>
 
 ### Frozen Payouts: What Is Checked
 
-The app reads `getSanctionsOracle` (zero means no screen on this chain), `sanctionsStatus(wallet)` (Clean, Flagged, or Unavailable when the screen reverts) and `isRecipientBarred(wallet)`, the protocol's own answer to whether the wallet is barred now: flagged, or Unavailable after the wallet, or the source its vault is barred for, was confirmed flagged. Barred reads as frozen; Unavailable alone does not. Adding to a vault, or an adoption, asks `openingSanctionsStatus(wallet)` instead, which refuses on Flagged and on Unavailable alike. `claimAsLender` and `claimAsBorrower` screen the caller after `whenNotPaused` and let an outage through; a side whose payout the protocol froze for a recorded party is released fail-closed, reverting `SanctionedAddress` or `SanctionsOracleUnavailable` until that party reads Clean, whoever holds the position by then. The protocol keeps no view of that recorded party, so the app relies on the dry run there and states its refusal in the same words. `claimAsSeller` refuses a flagged seller, and a registered one during an outage. While a loan runs, a lender share parked for a flagged holder adds to `heldForLender` in `getClaimable(loanId, true)`, reserved in the stored lender's vault until the lender's claim pays it. Repayment stays open for a flagged borrower; adding collateral does not.
+The app reads `getSanctionsOracle` (zero means no screen on this chain), `sanctionsStatus(wallet)` (Clean, Flagged, or Unavailable when the screen reverts) and `isRecipientBarred(wallet)`, the protocol's own answer to whether the wallet is barred now: flagged, or Unavailable after the wallet, or the source its vault is barred for, was confirmed flagged. Barred reads as frozen; Unavailable alone does not. Adding assets to the vault, or adopting ones already in it, asks `openingSanctionsStatus(wallet)` instead, which refuses on Flagged and on Unavailable alike. `claimAsLender` and `claimAsBorrower` screen the caller after `whenNotPaused` and let an outage through; a side whose payout the protocol froze for a recorded party is released fail-closed, reverting `SanctionedAddress` or `SanctionsOracleUnavailable` until that party reads Clean, whoever holds the position by then. The protocol keeps no view of that recorded party, so the app relies on the dry run there and states its refusal in the same words. `claimAsSeller` refuses a flagged seller, and a registered one during an outage. While a loan runs, a lender share parked for a flagged holder adds to `heldForLender` in `getClaimable(loanId, true)`, reserved in the stored lender's vault until the lender's claim pays it. Repayment stays open for a flagged borrower; adding collateral does not.
 
 <a id="extension-reserves"></a>
 
@@ -2748,25 +2763,25 @@ The vault is `VaultFactoryFacet.getUserVaultAddress(wallet)`; `getOrCreateUserVa
 
 ### Add to your vault
 
-Adding is `VaultDepositoryFacet.depositToVault(kind, asset, tokenId, amount)`: kind 0 is ERC-20, 1 ERC-721, 2 ERC-1155; the token id is 0 for an ERC-20 and the amount 1 for an ERC-721. It is `whenNotPaused`, screens the caller (Tier-1) and refuses a wallet a replacement retired (`requireManager`). The review reads, at one block, `getUserVaultAddress`, `paused`, the sanctions posture, `getProtectedAccount(wallet)`, and the wallet's balance and approval; an unread pause, screen or retirement is stated and the dry run decides. The approval is an exact ERC-20 `approve` (two steps when the token must be set to zero first), `approve(diamond, tokenId)` for an ERC-721, or `setApprovalForAll(diamond, true)` for an ERC-1155, revoked after the transfer unless it was already granted. The dry run runs after the approval; an ERC-20 is pulled with an exact-arrival check (`LibDelivery.pullExact`), so a fee-on-transfer token reverts. The finish card reads `VaultDeposited(account, asset, kind, tokenId, amount)` and the token's own transfer logs into the vault. There is no permit route for this step. From `getProtectedAccount(wallet)` the review also keeps `enabled`, `locked`, `delaySeconds` and `requireCosign`, and the receipt states how what was added can leave again: at once, after the delay (with a secondary signer where required), or not while the account is locked, which `depositToVault` does not refuse. The last check before signing reads `hasAcceptedCurrentTerms` again and refuses an unaccepted version.
+Adding an ERC-20 is `VaultDepositoryFacet.depositToVault(0, asset, 0, amount)`. An NFT is sent by its owner with the collection's own `safeTransferFrom` to the vault, which counts it as it arrives; `depositToVault` refuses both NFT kinds (`NftIsSentToVault`). It is `whenNotPaused`, screens the caller (Tier-1) and refuses a wallet a replacement retired (`requireManager`). The review reads, at one block, `getUserVaultAddress`, `paused`, the sanctions posture, `getProtectedAccount(wallet)`, and the wallet's balance and, for an ERC-20, its approval; an unread pause, screen or retirement is stated and the dry run decides. The approval is an exact ERC-20 `approve` (two steps when the token must be set to zero first); an NFT needs none. The dry run runs after the approval; an ERC-20 is pulled with an exact-arrival check (`LibDelivery.pullExact`), so a fee-on-transfer token reverts. The finish card reads `VaultDeposited(account, asset, kind, tokenId, amount)` and the token's own transfer logs into the vault. There is no permit route for this step. From `getProtectedAccount(wallet)` the review also keeps `enabled`, `locked`, `delaySeconds` and `requireCosign`, and the receipt states how what was added can leave again: at once, after the delay (with a secondary signer where required), or not while the account is locked, which `depositToVault` does not refuse. The last check before signing reads `hasAcceptedCurrentTerms` again and refuses an unaccepted version.
 
 <a id="vault-withdraw"></a>
 
 ### Withdraw from your vault
 
-The withdrawal is `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` with `account` and `recipient` both the connected wallet. It is bounded by `withdrawableNow(account, kind, asset, tokenId)` (`AmountExceedsFree` otherwise), checks `requireManager(account)`, screens the caller (Tier-1) and the recipient, and is refused while paused (`PausedUntilEscape`) until `isEscapeOpen` is true; the pause section below says what the open escape route does with it. The review reads, at one block, `getUserVaultAddress`, `paused`, `isEscapeOpen`, the sanctions posture, `getProtectedAccount(wallet)` and `withdrawableNow`, then dry-runs the call. Without protected mode the vault routes pay the wallet at once; with it, `LibProtectedAccount.queuePayout` queues the payout for `delaySeconds` and refuses `ProtectedVaultLocked`, `RecipientNotAllowlisted` and `TooManyPendingRows`. When `OutflowLimitFacet.wouldWait(account, kind, asset, amount)` gives a reason, the whole amount is queued in either mode, for the longer of `delaySeconds` and the limit's wait. The finish card reads `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued` and the token's own transfer logs from the vault to the wallet. A collection the record of additions names without token ids is withdrawn by typing the token id; the form's limit is `withdrawableNow` for that token, read each block.
+The withdrawal is `VaultDepositoryFacet.withdrawFromVault(account, kind, asset, tokenId, amount, recipient)` with `account` and `recipient` both the connected wallet; under an open escape route `recipient` is the recovery address in force, and the protocol refuses another (`RecoveryAddressDiffers`). It is bounded by `withdrawableNow(account, kind, asset, tokenId)` (`AmountExceedsFree` otherwise), checks `requireManager(account)`, screens the caller (Tier-1) and the recipient, and is refused while paused (`PausedUntilEscape`) until `isEscapeOpen` is true, except that a protected account's payout is queued during a pause as well. The review reads, at one block, `getUserVaultAddress`, `paused`, `isEscapeOpen`, the sanctions posture, `getProtectedAccount(wallet)` and `withdrawableNow`, then dry-runs the call. It also reads `wouldWait`, `withdrawWindow` and `payableNow` for the platform's withdrawal limit, and, while the escape route is open, the recovery address in force. Without protected mode the wallet is paid at once, or the whole amount is queued for the limit's delay when `wouldWait` gives a reason. With it, the payout is queued for the later of `delaySeconds` and the limit's delay. Under an open escape route the limit makes nothing wait and a recovery address in force is paid at once. A locked account is refused in every case. The protocol refuses `ProtectedVaultLocked`, `RecipientNotAllowlisted` and `TooManyPendingRows`. When `OutflowLimitFacet.wouldWait(account, kind, asset, amount)` gives a reason, the whole amount is queued in either mode, for the longer of `delaySeconds` and the limit's wait. The finish card reads `VaultWithdrawRequested(account, asset, kind, tokenId, amount, recipient, queued)`, `PayoutQueued` and the token's own transfer logs from the vault to the wallet. A collection the record of additions names without token ids is withdrawn by typing the token id; the form's limit is `withdrawableNow` for that token, read each block.
 
 <a id="vault-safety"></a>
 
 ### Account safety
 
-The card reads, at one block, `getProtectedAccount(wallet)`, `getProtectedDelayBounds()`, `paused`, the sanctions posture and `getPendingPayoutIds(wallet)`; a `FunctionDoesNotExist` revert reads as unavailable. Turn on is `enableProtectedMode(delaySeconds, protectNfts)`: immediate, refused while paused or when already on, the delay inside the bounds (two to five days), and it creates the vault if there is none. Lock now is `lockVault(wallet)`: open during a pause, it cancels every queued row (`PayoutCancelled`), drops every pending change and voids a replacement the manager proposed. Ask to unlock is `requestUnlock(wallet)`, refused while paused or before `cooldownUntil`, and sets `pendingUnlockAt` to now plus `delaySeconds`. Apply due changes is `finalizeSettingChanges(wallet)`, which applies every due change at once; the switch-off waits until no row is open (`PendingRowsExist`). Each action is dry-run at review and again before the wallet opens, and the finish card reads `ProtectedModeEnabled`, `VaultLocked`, `PayoutCancelled`, `SettingChangeRequested` and `SettingChangeApplied` from the Diamond's logs.
+The card reads, at one block, `getProtectedAccount(wallet)`, `getProtectedDelayBounds()`, `paused`, the sanctions posture and `getPendingPayoutIds(wallet)`; a `FunctionDoesNotExist` revert reads as unavailable. Turn on is `enableProtectedMode(delaySeconds, protectNfts)`: immediate, refused while paused or when already on, the delay inside the bounds (two to five days), and it creates the vault if there is none. Lock now is `lockVault(wallet)`: open during a pause, it cancels every queued row (`PayoutCancelled`), drops every pending change and voids a replacement the manager proposed. Ask to unlock is the vault's `requestUnlock`, open during a pause and refused before `cooldownUntil`; it can be applied after `delaySeconds`. Applying a change is the vault's `applyChange(kind, who)`, from the owner only and for one change per call: 2 the shorter delay, 3 the switch-off, 4 the unlock, 6 a payout destination, 7 a new signer, 8 a signer's removal, 10 the unlock of the position tokens. It is taken from the end of the wait until one delay later, by the delay then in force; after that the change lapsed, the vault reads no date for it (`changeDates(kind, who)`), and it can be asked for again. All but the unlock are refused while the account is locked, in a cool-down or during a pause, and the switch-off while a row is open (`PendingRowsExist`). The position tokens' own lock is read from the token contract (`holdOf`, `lockOf`). While protected mode is on, its unlock is asked with the vault's `requestPositionUnlock` and waits `delaySeconds`; while it is off, it is asked with the token contract's `requestUnlock`, waits the lock's own delay, and `executeUnlock(holder)`, open to anyone, applies it within seven days. The co-sign switch-off is the Diamond's `finalizeSettingChanges(wallet)`, from the owner within the same window. Each action is dry-run at review and again before the wallet opens, and the finish card reads `ProtectedModeEnabled`, `VaultLocked`, `PayoutCancelled`, `SettingChangeRequested` and `SettingChangeApplied` from the Diamond's logs.
 
 <a id="vault-escape"></a>
 
 ### When the protocol is paused
 
-The notice reads, at one block, `paused`, `VaultPayoutFacet.isEscapeOpen`, `escapeOpensAt` (the manual pause's start plus the escape period it began with; zero when none is in force or the Diamond has never launched) and `getProtectedAccount(wallet)`, plus the vault's `protectionRecovery` while the route is open, and counts down against the block's time. While paused with the route closed, `withdrawFromVault` reverts `PausedUntilEscape(opensAt)` and the review says the pause stops it. Once `isEscapeOpen` is true, a recovery address in force is paid in place of the wallet, at once, whatever the mode or lock. A protected account uses `withdrawFromVault`, which pays that address, or reverts `NoPayoutQueuedInPause` when none is in force, and the review stops it first; any other wallet's Withdraw calls `escapeWithdraw(kind, asset, tokenId, amount)`, which refuses a protected account (`EscapeNotForProtected`), refuses a barred recipient, is bounded by the wallet's own depository holding and the free figure, and pays the recovery address in force, else the caller. The finish card reads `EscapeWithdrawal(account, asset, tokenId, amount)` (or `VaultWithdrawRequested` for a protected account) and the token's own transfer from the vault to the address the review named. If the pause, the route or, under an open route, the mode or the recovery address is unread, no withdrawal is sent.
+The notice reads, at one block, `paused`, `VaultPayoutFacet.isEscapeOpen`, `escapeOpensAt` (the manual pause's start plus the escape period it began with; zero when none is in force or the Diamond has never launched) and `getProtectedAccount(wallet)`, plus the vault's `protectionRecovery` while the route is open, and counts down against the block's time. While paused with the route closed, `withdrawFromVault` reverts `PausedUntilEscape(opensAt)` for an account without protected mode and the review says the pause stops it; a protected account's payout is queued. Once `isEscapeOpen` is true, a recovery address in force is paid in place of the wallet, at once, with the mode on or off; a locked account is refused (`ProtectedVaultLocked`). A protected account uses `withdrawFromVault`, which pays that address, or queues the payout for the account's own delay when none is in force; any other wallet's Withdraw calls `escapeWithdraw(kind, asset, tokenId, amount, recipient)`, which refuses a protected account (`EscapeNotForProtected`), refuses a barred recipient, is bounded by the wallet's own depository holding and the free figure, and pays the recovery address in force, else the caller. The finish card reads `EscapeWithdrawal(account, asset, tokenId, amount)` (or `VaultWithdrawRequested` for a protected account) and the token's own transfer from the vault to the address the review named. If the pause, the route or, under an open route, the mode or the recovery address is unread, no withdrawal is sent.
 
 <a id="protection-addresses"></a>
 
@@ -2778,13 +2793,13 @@ The book is kept in `localStorage` per chain id and wallet, never on chain. A wa
 
 ### Payout destinations
 
-The section reads, at one block, `getProtectedAccount`, `getAllowlist`, `getPendingAllowlistAdditions` (each request with its `maturesAt`), `getProtectedSigners`, `paused`, and the queued payouts per recipient from `getPendingPayoutIds`. A request is waiting before `maturesAt`, ready until `maturesAt + delay` and lapsed after, by the block's time plus the seconds since. The four changes are `addAllowlisted`, `cancelAddAllowlisted`, `finalizeAddAllowlisted` and `removeAllowlisted`, each taking `(account, destination)`. The review is read at one block and refuses before the wallet what the facet would refuse: a pause or a lock (for adding and applying), your own wallet, an address already active or waiting, five destinations or five requests already, a flagged address, a request not yet matured or lapsed. Each call is dry-run, asked again just before the wallet opens, and measured from its own `AllowlistAddRequested`, `AllowlistAddCancelled`, `AllowlistAdded` or `AllowlistRemoved` log; a removal also counts the `PayoutCancelled` logs it caused.
+The section reads, at one block, `getProtectedAccount`, `getAllowlist`, `getPendingAllowlistAdditions` (each request from the vault's `allowEntry`, with its `readyAt` and `lapsesAt`), `getProtectedSigners`, `paused`, and the queued payouts per recipient from `getPendingPayoutIds`. A request is waiting before `readyAt`, ready until `lapsesAt` and lapsed after, by the block's time plus the seconds since; both dates read zero once it lapsed. The four changes are the vault's `addAllowlisted`, `cancelAllowlisted`, `applyChange` with kind 6 and `removeAllowlisted`, each for one destination. The review is read at one block and refuses before the wallet what the facet would refuse: a pause, a lock or a cool-down (for adding and applying), your own wallet, an address already active or waiting, five destinations or five requests already, a flagged address, a request not yet matured or lapsed. Each call is dry-run, asked again just before the wallet opens, and measured from its own `AllowlistAddRequested`, `AllowlistAddCancelled`, `AllowlistAdded` or `AllowlistRemoved` log; a removal also counts the `PayoutCancelled` logs it caused.
 
 <a id="protection-signers"></a>
 
 ### Secondary signers
 
-The section reads, at one block, `getProtectedAccount` (with `requireCosign` and `pendingCosignOffAt`), `getProtectedSigners` with `getSignerChange` for each signer's `removeAt`, `getPendingSignerAdditions` (each nominee with its `maturesAt` and `accepted`), and `paused`. The changes are `addSigner`, `cancelAddSigner`, `finalizeAddSigner`, `requestRemoveSigner`, `cancelRemoveSigner` and `finalizeRemoveSigner`, each taking `(account, signer)`; `acceptSignerRole(account)`, sent by the nominee from the accept link (`/protection?signer=<account>&chain=<id>`); and `setRequireCosign(account, on)`. The review refuses before the wallet what the facet would refuse: a pause (except for cancelling), a lock or a new primary's cool-down (for asking, removing and switching the co-sign off), your own wallet, a wallet already a signer or already asked, a lapsed request not yet cancelled, five signers or five nominees already, a nominee that has not accepted, a wait not over or a window passed, and a co-sign with no signer. Each call is dry-run, asked again just before the wallet opens, and measured from its own `SignerAddRequested`, `SignerAccepted`, `SignerAddCancelled`, `SignerAdded`, `SignerRemoveRequested`, `SignerRemoveCancelled`, `SignerRemoved`, `CosignRequirementSet` or `SettingChangeRequested` log. Waiting nominees join the address guard's list of known addresses.
+The section reads, at one block, `getProtectedAccount` (with `requireCosign` and `pendingCosignOffAt`), `getProtectedSigners` with the vault's `signerEntry` for each signer's `removeAt` and `lapsesAt`, the vault's `pendingAdditions` (each nominee with its `addAt`, `lapsesAt` and `accepted`), and `paused`. The changes are the vault's `signerChange(action, who)` to ask, cancel and accept, and `applyChange` with kind 7 (a new signer) or 8 (a removal); the acceptance is sent by the nominee from the accept link (`/protection?signer=<account>&chain=<id>`); and `setRequireCosign(account, on)`. The review refuses before the wallet what the facet would refuse: a pause (except for cancelling), a lock or a new primary's cool-down (for asking, applying, removing and switching the co-sign off), your own wallet, a wallet already a signer or already asked, five signers or five nominees already, a nominee that has not accepted, a wait not over or a window passed, and a co-sign with no signer. Each call is dry-run, asked again just before the wallet opens, and measured from its own `SignerAddRequested`, `SignerAccepted`, `SignerAddCancelled`, `SignerAdded`, `SignerRemoveRequested`, `SignerRemoveCancelled`, `SignerRemoved`, `CosignRequirementSet` or `SettingChangeRequested` log. Waiting nominees join the address guard's list of known addresses.
 
 <a id="my-offers"></a>
 
@@ -2808,7 +2823,7 @@ The book reads the indexer's `GET /offers/active?chainId&limit=50&before=<offerI
 
 ### Cancel an offer
 
-The review reads, at one block, `getOffer(id)`, `getOffersWithState([id])`, `getOfferLinkedLoanId(id)`, `paused()`, who holds the offer's token and that account's `getProtectedAccount`, then dry-runs `OfferCancelFacet.cancelOffer(id)`. The facet lets the account manager of the offer token's holder cancel at any time (for a refinance request, the creator's manager) and anyone once `expiresAt` has passed; it refuses `OfferAlreadyAccepted`, `OfferAlreadyConsumedBySale`, and `CancelCooldownActive` while an offer with `amountFilled == 0` is younger than 300 seconds and not expired, and it is `whenNotPaused`. The return is sized from the facet's own branches: a lender ERC-20 offer returns `(amountMax or amount) - amountFilled` of the lending asset; a lender NFT offer its token, or its ERC-1155 quantity; a borrower request its unused collateral `(collateralAmountMax or collateralAmount) - collateralAmountFilled`, or its NFT, and nothing when `refinanceCarryOver` keeps the collateral in the loan; a rental request `amount × durationDays` plus the buffer at `rentalBufferBpsAtCreate`. An offer tied to a loan by `getOfferLinkedLoanId`, or a rental request whose stamped buffer is zero (the protocol then uses its current rate), is not sized before signing. Every return becomes free balance in the token holder's vault, or in the creator's for a refinance request; nothing is paid to a wallet, so taking it out is a separate withdrawal under that account's own rules. The position token is retired. The finish card reads `OfferCanceled(offerId, creator)`, the vault's record of what it freed for this offer, and `OfferRefundHeld` where a clean-up kept the return for the token's holder to collect.
+The review reads, at one block, `getOffer(id)`, `getOffersWithState([id])`, `getOfferLinkedLoanId(id)`, `paused()`, who holds the offer's token and that account's `getProtectedAccount`, then dry-runs `OfferCancelFacet.cancelOffer(id)`. The facet lets the account manager of the offer token's holder cancel at any time (for a refinance request, the creator's manager) and anyone once `expiresAt` has passed; it refuses `OfferAlreadyAccepted`, `OfferAlreadyConsumedBySale`, and `CancelCooldownActive` while an offer with `amountFilled == 0` is younger than 5 seconds and not expired, and it is `whenNotPaused`. The return is sized from the facet's own branches: a lender ERC-20 offer returns `(amountMax or amount) - amountFilled` of the lending asset; a lender NFT offer its token, or its ERC-1155 quantity; a borrower request its unused collateral `(collateralAmountMax or collateralAmount) - collateralAmountFilled`, or its NFT, and nothing when `refinanceCarryOver` keeps the collateral in the loan; a rental request `amount × durationDays` plus the buffer at `rentalBufferBpsAtCreate`. An offer tied to a loan by `getOfferLinkedLoanId`, or a rental request whose stamped buffer is zero (the protocol then uses its current rate), is not sized before signing. Every return becomes free balance in the token holder's vault, or in the creator's for a refinance request; nothing is paid to a wallet, so taking it out is a separate withdrawal under that account's own rules. The position token is retired. The finish card reads `OfferCanceled(offerId, creator)`, the vault's record of what it freed for this offer, and `OfferRefundHeld` where a clean-up kept the return for the token's holder to collect.
 
 <a id="offer-edit"></a>
 
@@ -2820,7 +2835,7 @@ The review reads, at one block, `getOffer(id)`, `getOffersWithState([id])`, `get
 
 ### Auto-lend
 
-The Lend choice reads, at one block, the gates the borrow side's standing lenders read (`paused()`, the partial-fill and lender-intent switches, the keeper and aggregator pauses) and `getLenderIntent(wallet, lending, collateral)`; the Auto-lend option is closed while the protocol is paused, a switch is off, or an intent is active on the pair. The setup review reads at one block `getLenderIntent`, `getMinIntentFillNumeraire` (converted with `getAmountForNumeraireValue`, rounded up), `getMinTermsAgeSec`, the same gates, the wallet's balance and allowance, and the pair's risk-access need, then dry-runs `MulticallFacet.multicall` of `setLenderIntent(lending, collateral, maxExposure, minRateBps, maxInitLtvBps, maxDurationDays, minFillAmount, false, lendUntil, acceptsProRata, true, validUntil)` and `fundLenderIntent(lending, collateral, amount)`. While the allowance does not cover the amount, `setLenderIntent` is dry-run alone, and the batch again after an approval of exactly the amount. `maxExposure` defaults to the amount funded and `minFillAmount` to a tenth of it, at least the network floor; `lendUntil` is the end of the chosen local day and must be at least `now + getMinTermsAgeSec + 1 day`. The risk-access check runs at each fill, so the review offers that step before the setup. The finish card reads `LenderIntentSet` and `LenderIntentFunded` from the receipt and the token's transfer into the wallet's vault. Positions lists `getLenderIntentsByOwner` with the capital, the live principal and the state: stopped when inactive, ended once a day-long loan no longer fits before `lendUntil`. Fills come from the keeper's `matcher` pass or any other filler; the review says when the protocol's own is not running (#3624). The roll is `rollIntentLoan(loanId)`, which the protocol accepts from a keeper only with `getKeeperAccess` on and `KEEPER_ACTION_AUTO_ROLL` in `getKeeperActions(wallet, keeper)`; the review reads both for the network's keeper and says, when they are missing or unread, that repaid money comes back as a claim. `rollIntentLoan` refuses a VPFI lending asset (`LenderIntentVpfiRollUnsupported`), so the review reads `getVPFIToken` and says so whatever the keeper settings. A `minFillAmount` above the funding is refused before the dry run, and the default is a tenth of the lesser of the funding and `maxExposure`. The review reads `initRiskBounds(lending, collateral, minFill, 0)`, values the returned floor and the smallest loan with `getNumeraireValue`, and refuses a `maxInitLtvBps` above that bound (or any setup when the floor is `type(uint256).max`), since each fill posts collateral at the setup's ceiling and the match refuses one under the floor; an unread bound is stated. Positions labels `lenderIntentLivePrincipal` as counted against the most at once: it is released at claim or roll, not on a partial repayment. The keeper's roll pass also applies its gas floor (`ROLL_MIN_VALUE_TO_GAS`, 100): it rolls only a loan whose re-lent amount is worth at least a hundred times the roll's fee, both valued with `getNumeraireValue`, and none on a chain whose fee it cannot value; a skipped loan waits for the owner's claim, and the review says so. Positions reads the same fill gates as the review (`paused()`, `partialFillEnabled`, `lenderIntentEnabled`, the keeper pause) at the block of `getLenderIntentsByOwner` and states the posture above the cards whenever one is lending and the network does not fill now, or a gate is unread. Each card manages its intent. Adding sends `fundLenderIntent(lending, collateral, amount)` after an approval of exactly the amount, and is refused while the intent is stopped or ended, or either asset or the protocol is paused. Taking back sends `withdrawLenderIntentCapital(wallet, lending, collateral, amount)`, capped at `getLenderIntentCapital`; an asset's pause leaves it open and the protocol's pause closes it, and it pays through the vault outflow rule, so protected mode queues the payment or holds it in the vault. Stopping sends `cancelLenderIntent(lending, collateral)`, open even while the protocol is paused; a stop that takes back the money not lent batches both calls in `multicall` with `allowFailure` false. Each finish card reads `LenderIntentFunded`, `LenderIntentCapitalWithdrawn` and `LenderIntentCancelled` from the receipt with the token's transfers. Changing the limits sends `setLenderIntent` again on the same pair, keeping the recorded `maxExposure`, `minFillAmount` and `requiresKeeperAuth` unless they are typed, and money added goes after it as `fundLenderIntent` in one `multicall`; starting a stopped intent is the same call, which sets it active again. The call resets `termsSetAt`, so the `getMinTermsAgeSec` wait starts again, and clears the priority-routing opt-in, which the review reads with `getLenderIntentPriority` and says when it could not; open loans keep their terms. A `maxExposure` at or below `getLenderIntentLivePrincipal` is allowed and stated: no new loan is made until enough of those loans end. Above the cards, Positions sums `livePrincipal` and `availableCapital` from `getLenderIntentsByOwner` per lending asset over the listed intents, never across assets, with the share in loans rounded down; capital behind an inactive or ended intent is stated on its own as money that will not be lent, and a partial list says the figures cover only the listed intents (#3664). An intent with `active` false and no reserved capital leaves `getLenderIntentsByOwner` while its loans run on, and no on-chain per-owner list of those loans exists, so the figures always state that they cover only the listed intents and name the gap. `livePrincipal` stays on the originating intent after a sale (`releaseIntentExposure` releases it only at claim), so the figure is labelled as counted against the intent's limits, and a sold loan is stated to count though the wallet no longer owns it.
+The Lend choice reads, at one block, the gates the borrow side's standing lenders read (`paused()`, the partial-fill and lender-intent switches, the keeper and aggregator pauses) and `getLenderIntent(wallet, lending, collateral)`; the Auto-lend option is closed while the protocol is paused, a switch is off, or an intent is active on the pair. The setup review reads at one block `getLenderIntent`, `getMinIntentFillNumeraire` (converted with `getAmountForNumeraireValue`, rounded up), `getMinTermsAgeSec`, the same gates, the wallet's balance and allowance, and the pair's risk-access need, then dry-runs `MulticallFacet.multicall` of `setLenderIntent(lending, collateral, maxExposure, minRateBps, maxInitLtvBps, maxDurationDays, minFillAmount, false, lendUntil, acceptsProRata, true, validUntil)` and `fundLenderIntent(lending, collateral, amount)`. While the allowance does not cover the amount, `setLenderIntent` is dry-run alone, and the batch again after an approval of exactly the amount. `maxExposure` defaults to the amount funded and `minFillAmount` to a tenth of it, at least the network floor; `lendUntil` is the end of the chosen local day and must be at least `now + getMinTermsAgeSec + 1 day`. The risk-access check runs at each fill, so the review offers that step before the setup. The finish card reads `LenderIntentSet` and `LenderIntentFunded` from the receipt and the token's transfer into the wallet's vault. Positions lists `getLenderIntentsByOwner` with the capital, the live principal and the state: stopped when inactive, ended once a day-long loan no longer fits before `lendUntil`. Fills come from the keeper's `matcher` pass or any other filler; the review says when the protocol's own is not running (#3624). The roll is `rollIntentLoan(loanId)`. The slot's owner may always call it, and anyone may while the slot lends again what comes back; no keeper approval is read. `getRelendReturns(owner, lending, collateral, slot)` answers whether it does and whether the owner chose it: unset, a slot with no `lendUntil` answers yes and one with an end date no. The setup adds `setRelendReturns` to its batch only when the choice differs from that, and each active slot's card on Positions sends `setRelendReturns(lending, collateral, slot, enabled)` alone, dry-run before and again at signing and measured from `RelendReturnsSet`. The setting stays through `setLenderIntent` and is cleared by `cancelLenderIntent`. The review also says when the protocol's own keeper is not running the roll on the network. `rollIntentLoan` refuses a VPFI lending asset (`LenderIntentVpfiRollUnsupported`), so the review reads `getVPFIToken` and says so whatever the keeper settings. A `minFillAmount` above the funding is refused before the dry run, and the default is a tenth of the lesser of the funding and `maxExposure`. The review reads `initRiskBounds(lending, collateral, minFill, 0)`, values the returned floor and the smallest loan with `getNumeraireValue`, and refuses a `maxInitLtvBps` above that bound (or any setup when the floor is `type(uint256).max`), since each fill posts collateral at the setup's ceiling and the match refuses one under the floor; an unread bound is stated. Positions labels `lenderIntentLivePrincipal` as counted against the most at once: it is released at claim or roll, not on a partial repayment. The keeper's roll pass also applies its gas floor (`ROLL_MIN_VALUE_TO_GAS`, 100): it rolls only a loan whose re-lent amount is worth at least a hundred times the roll's fee, both valued with `getNumeraireValue`, and none on a chain whose fee it cannot value; a skipped loan waits for the owner's claim, and the review says so. Positions reads the same fill gates as the review (`paused()`, `partialFillEnabled`, `lenderIntentEnabled`, the keeper pause) at the block of `getLenderIntentsByOwner` and states the posture above the cards whenever one is lending and the network does not fill now, or a gate is unread. Each card manages its intent. Adding sends `fundLenderIntent(lending, collateral, amount)` after an approval of exactly the amount, and is refused while the intent is stopped or ended, or either asset or the protocol is paused. Taking back sends `withdrawLendingBalance(wallet, lending, amount, recipient)`, capped at the asset's unlent balance; an asset's pause leaves it open and the protocol's pause closes it until `isEscapeOpen()`. It runs the same withdrawal as the Vault page, so protected mode or the platform's withdrawal limit can queue the whole amount, and a locked account's stays free in its vault. Stopping sends `cancelLenderIntent(lending, collateral)`, open even while the protocol is paused; a stop that takes back the money not lent batches both calls in `multicall` with `allowFailure` false. Each finish card reads `LendingBalanceAdded`, `LendingBalanceWithdrawn` and `LenderIntentCancelled` from the receipt with the token's transfers. Changing the limits sends `setLenderIntent` again on the same pair, keeping the recorded `maxExposure`, `minFillAmount` and `requiresKeeperAuth` unless they are typed, and money added goes after it as `fundLenderIntent` in one `multicall`; starting a stopped intent is the same call, which sets it active again. The call resets `termsSetAt`, so the `getMinTermsAgeSec` wait starts again, and clears the priority-routing opt-in, which the review reads with `getLenderIntentPriority` and says when it could not; open loans keep their terms. A `maxExposure` at or below `getLenderIntentLivePrincipal` is allowed and stated: no new loan is made until enough of those loans end. Above the cards, Positions sums `livePrincipal` and `availableCapital` from `getLenderIntentsByOwner` per lending asset over the listed intents, never across assets, with the share in loans rounded down; capital behind an inactive or ended intent is stated on its own as money that will not be lent, and a partial list says the figures cover only the listed intents (#3664). An intent with `active` false and no reserved capital leaves `getLenderIntentsByOwner` while its loans run on, and no on-chain per-owner list of those loans exists, so the figures always state that they cover only the listed intents and name the gap. `livePrincipal` stays on the originating intent after a sale (`releaseIntentExposure` releases it only at claim), so the figure is labelled as counted against the intent's limits, and a sold loan is stated to count though the wallet no longer owns it.
 
 <a id="offers-price-guard"></a>
 
@@ -2879,7 +2894,7 @@ The app ships a web manifest (`/manifest.webmanifest`) with the four shortcuts a
 
 ### Rent: Renting an NFT
 
-The review reads the listing with `getOffer` (its `rentalBufferBpsAtCreate`), the protocol's verdict and daily fee from `previewAccept`, and `getRiskConfig` only for a listing that recorded no buffer. The total is `amount × durationDays` plus that share, rounded down as the protocol rounds it, and the dry run proves the two agree. The rental is `acceptOffer` with a signed `Accept` naming the NFT as the acknowledged illiquid leg and no collateral leg; the user right is read back from the owner's vault at the receipt's block with `vaultGetNFTUserOf`, or `vaultGetNFTQuantity` for an ERC-1155.
+The review reads the listing with `getOffer` (its `rentalBufferBpsAtCreate`), the protocol's verdict and daily fee from `previewAccept`, and `getRiskConfig` only for a listing that recorded no buffer. The total is `amount × durationDays` plus that share, rounded down as the protocol rounds it, and the dry run proves the two agree. The rental is `acceptOffer` with a signed `Accept` naming the NFT as the acknowledged illiquid leg and no collateral leg; the user right is read back from the owner's vault at the receipt's block with `vaultGetNFTUserOf`, or `vaultGetNFTQuantity` for an ERC-1155. The vault copies the renter to the collection with `setUser` only where the collection answers yes to ERC-165 `supportsInterface(0xad092b5c)` (ERC-4907), and never for an ERC-1155. Every rental review and the rental's page ask the same question: yes, no and not checked each have their own line, and none of them stops the rental. The copy on the collection lapses at the expiry set when the rental starts.
 
 <a id="rent-risks"></a>
 
@@ -2891,13 +2906,13 @@ You never own a rented NFT, and your right to use it ends when the rental ends. 
 
 ### Rent: Listing Your NFT for Rent
 
-The form reads the collection's standard with ERC-165 `supportsInterface` and the longest term from `getProtocolConfigBundle`. The review reads the token with `ownerOf`, `getApproved` and `isApprovedForAll` (`balanceOf` for an ERC-1155), the payment token's class from `getAssetPriceStatus` and the liquidity check, the buffer share from `getRiskConfig`, the grace period from `getEffectiveGraceSeconds` and the protocol's share from `getTreasuryFeeBps`, then dry-runs `createOffer` with `assetType` 1 or 2, `amount` and `amountMax` both the daily fee, every collateral and rate field zero and `prepayAsset` the payment token. Posting records `rentalBufferBpsAtCreate`; the outcome is read from the transaction's `OfferCreated` log and the NFT's own `Transfer` (or `TransferSingle`) log into the owner's vault.
+The form reads the collection's standard with ERC-165 `supportsInterface` and the longest term from `getProtocolConfigBundle`. The review reads whether the wallet or the vault has the token (`ownerOf`, or `balanceOf` for an ERC-1155, and the vault's free balance), the payment token's class from `getAssetPriceStatus` and the liquidity check, the buffer share from `getRiskConfig`, the grace period from `getEffectiveGraceSeconds` and the protocol's share from `getTreasuryFeeBps`, then dry-runs `createOffer` with `assetType` 1 or 2, `amount` and `amountMax` both the daily fee, every collateral and rate field zero and `prepayAsset` the payment token. Posting records `rentalBufferBpsAtCreate`; the outcome is read from the transaction's `OfferCreated` log and the NFT's own `Transfer` (or `TransferSingle`) log into the owner's vault.
 
 <a id="rent-list-risks"></a>
 
 ### Rent: Risks of Listing
 
-The NFT stays in your vault while the listing is open and while it is rented, and you cannot withdraw it until the listing or the rental ends. While nobody has rented it, you can cancel the listing from its page after its first five minutes. Once rented, the renter holds the right to use the NFT until the rental ends, and you cannot take that right back early. Rent reaches your vault, less the protocol's share, as each finished day is settled; anyone may settle one. Once every agreed day is settled, the rental closes by itself and the renter can claim the buffer back. Before that, the renter can close it, or after the grace period anyone can close it as a default. When the renter closes it, you can claim the rent not yet settled and any late fee, less the protocol's share, and the rest of the buffer goes back to the renter. On a default you can claim the rent left, less that share, and the buffer goes to the protocol. A pause stops daily settling and moves the late-fee and default dates later, but never lengthens the renter's use. A listing that lapses keeps the NFT in your vault until it is closed.
+The NFT stays in your vault while the listing is open and while it is rented, and you cannot withdraw it until the listing or the rental ends. While nobody has rented it, you can cancel the listing from its page after its first few seconds. Once rented, the renter holds the right to use the NFT until the rental ends, and you cannot take that right back early. Rent reaches your vault, less the protocol's share, as each finished day is settled; anyone may settle one. Once every agreed day is settled, the rental closes by itself and the renter can claim the buffer back. Before that, the renter can close it, or after the grace period anyone can close it as a default. When the renter closes it, you can claim the rent not yet settled and any late fee, less the protocol's share, and the rest of the buffer goes back to the renter. On a default you can claim the rent left, less that share, and the buffer goes to the protocol. A pause stops daily settling and moves the late-fee and default dates later, but never lengthens the renter's use. A listing that lapses keeps the NFT in your vault until it is closed.
 
 <a id="rent-request"></a>
 
@@ -2909,13 +2924,13 @@ The form reads the collection's standard with ERC-165 `supportsInterface` and th
 
 ### Rent: Risks of a Rental Request
 
-The rent and buffer stay in your vault while the request is open, and you cannot withdraw them until you cancel it or it ends. While no owner has taken it, you can cancel the request from its page after its first five minutes, and they go back to your own vault, free to use or withdraw. An owner who takes it starts the rental at once on exactly these terms: you hold the right to use the NFT, never the NFT itself. Once every agreed day has been settled, which anyone may do, the rental closes by itself and your buffer is yours to claim; until then, close it from its position page. Closing late costs a late fee from the buffer, and if it defaults the rent goes to the owner and the buffer to the protocol. A request that lapses keeps the rent and buffer in your vault until it is closed. The buffer share is the protocol's setting when the request lands: if it changes after your review, a higher one is refused when your wallet approved exactly this amount and taken when an earlier approval covers it, and the outcome states what moved.
+The rent and buffer stay in your vault while the request is open, and you cannot withdraw them until you cancel it or it ends. While no owner has taken it, you can cancel the request from its page after its first few seconds, and they go back to your own vault, free to use or withdraw. An owner who takes it starts the rental at once on exactly these terms: you hold the right to use the NFT, never the NFT itself. Once every agreed day has been settled, which anyone may do, the rental closes by itself and your buffer is yours to claim; until then, close it from its position page. Closing late costs a late fee from the buffer, and if it defaults the rent goes to the owner and the buffer to the protocol. A request that lapses keeps the rent and buffer in your vault until it is closed. The buffer share is the protocol's setting when the request lands: if it changes after your review, a higher one is refused when your wallet approved exactly this amount and taken when an earlier approval covers it, and the outcome states what moved.
 
 <a id="rent-take"></a>
 
 ### Rent: Taking a Renter's Request
 
-The review reads the request with `getOffer` (its `rentalBufferBpsAtCreate`), the protocol's verdict from `previewAccept`, both sides' risk settings, the grace period from `getEffectiveGraceSeconds`, the protocol's share from `getTreasuryFeeBps`, and `getRiskConfig` only for a request that recorded no buffer. `previewAccept` does not check who holds the NFT, so the app reads that with `ownerOf`, `getApproved` and `isApprovedForAll` (`balanceOf` and `isApprovedForAll` for an ERC-1155). Taking it is `acceptOffer` with a signed `Accept`: the protocol pulls the NFT from the owner's wallet into the owner's vault and records the renter as its user until the term ends. The outcome is read from the transaction's logs (the rental opened from this request and the NFT's `Transfer` or `TransferSingle` into the owner's vault) and from `vaultGetNFTUserOf` at the receipt's block. Each finished day is paid by `autoDeductDaily(loanId)`, which anyone may call while the protocol is not paused, into the vault of whoever holds the owner position NFT; the rest is claimed at close.
+The review reads the request with `getOffer` (its `rentalBufferBpsAtCreate`), the protocol's verdict from `previewAccept`, both sides' risk settings, the grace period from `getEffectiveGraceSeconds`, the protocol's share from `getTreasuryFeeBps`, and `getRiskConfig` only for a request that recorded no buffer. `previewAccept` does not check who holds the NFT, so the app reads that with `ownerOf` (`balanceOf` for an ERC-1155) and the vault's free balance. Taking it is `acceptOffer` with a signed `Accept`: the owner first sends the NFT to their own vault with `safeTransferFrom`, naming the commitment of exactly this acceptance, or signs for one already free there, and the protocol records the renter as its user until the term ends. The outcome is read from the transaction's logs (the rental opened from this request and the NFT's `Transfer` or `TransferSingle` into the owner's vault) and from `vaultGetNFTUserOf` at the receipt's block. Each finished day is paid by `autoDeductDaily(loanId)`, which anyone may call while the protocol is not paused, into the vault of whoever holds the owner position NFT; the rest is claimed at close.
 
 <a id="rent-take-risks"></a>
 
@@ -3003,7 +3018,7 @@ The protocol fills an offer or request only once its terms have stood `getMinTer
 
 ### Rate Desk: Own Offers, Fills Tape and Executed-Rate Chart
 
-Your offers are the ladder's offers whose creator is your wallet, each with `amountFilled` against its upper amount, as the index filed them. The tape reads the index's `/loans/recent` scoped to the market with `excludeSaleVehicles`, the 20 newest loans, and shows each loan's opening snapshot: `initRateBps` and `initPrincipal`, never the live `interestRateBps` or `principal` that partial repayment and `LoanExtended` rewrite. An amount the ledger does not back shows as not confirmed. A loan belongs to a market only when the index places it there (`marketDurationDays`, the agreed term backed by the ledger); the pair's unplaced loans are counted, never guessed into a term, and an answer not scoped to the market is refused. The chart reads `/loans/rate-candles` in 1-hour steps over 7 days, 4-hour steps over 30 days, and daily steps over 90 days and all time. Each step carries the first, highest, lowest and last agreed rate, the loan count, and the amounts lent added up over loans whose amount is confirmed, with the others counted. Only steps with a loan are returned. The line joins only steps that follow one another, so an empty step stays a gap, and when the index scanned only the newest loans the chart says its oldest steps are not drawn. The dashed reference is the ladder's derived middle rate; no change figure is shown.
+Your offers are the ladder's offers whose creator is your wallet, each with `amountFilled` against its upper amount, as the index filed them. The tape reads the index's `/loans/recent` scoped to the market with `excludeSaleVehicles`, the 20 newest loans, and shows each loan's opening snapshot: `initRateBps` and `initPrincipal`, never the live `interestRateBps` or `principal` that partial repayment and a change of terms (`LoanTermsChanged`) rewrite. An amount the ledger does not back shows as not confirmed. A loan belongs to a market only when the index places it there (`marketDurationDays`, the agreed term backed by the ledger); the pair's unplaced loans are counted, never guessed into a term, and an answer not scoped to the market is refused. The chart reads `/loans/rate-candles` in 1-hour steps over 7 days, 4-hour steps over 30 days, and daily steps over 90 days and all time. Each step carries the first, highest, lowest and last agreed rate, the loan count, and the amounts lent added up over loans whose amount is confirmed, with the others counted. Only steps with a loan are returned. The line joins only steps that follow one another, so an empty step stays a gap, and when the index scanned only the newest loans the chart says its oldest steps are not drawn. The dashed reference is the ladder's derived middle rate; no change figure is shown.
 
 <a id="desk-history"></a>
 
@@ -3045,7 +3060,7 @@ Read from the settings: `partialFillEnabled`, `lenderIntentEnabled` and `periodi
 
 ### Recover: How an Adoption Is Checked and Signed
 
-The figure is `untrackedHolding(user, asset, tokenId)` (token 0 for an ERC-20), read at one block with `vaultBannedSource`, the wallet's own screen, its protection mode, `paused()`, `getSanctionsOracle()`, `adoptionAckTextHash()` and `adoptionNonce`. The standard is the one the contract claims through ERC-165. The wallet signs EIP-712 typed data on the domain `Vaipakam Vault Adoption`, version `1`: `AdoptionAcknowledgment(user, asset, kind, tokenId, declaredSource, amount, nonce, deadline, ackTextHash)`, where `ackTextHash` is the keccak-256 of the declaration's exact bytes; the app asks for no signature when the protocol binds a different hash. `adoptUntracked` then checks, in order: the caller's sanctions screen, that a replacement has not retired the wallet, the deadline, that the signature recovers to the caller (so a contract account cannot adopt), a vault, the amount against the uncounted figure, and the declared source against the screen, refusing when no screen is set or it cannot answer. A flagged source emits `VaultBannedFromAdoption` and sets `vaultBannedSource` without reverting; otherwise `UntrackedAdopted` records the credit. The finish card reads the outcome from those events in the receipt.
+The figure is `untrackedHolding(user, asset, tokenId)` (token 0 for an ERC-20), read at one block with `vaultBannedSource`, the wallet's own screen, its protection mode, `paused()`, `getSanctionsOracle()`, `adoptionAckTextHash()` and `adoptionNonce`. The standard is the one the contract claims through ERC-165. The wallet signs EIP-712 typed data on the domain `Vaipakam Vault Adoption`, version `1`: `AdoptionAcknowledgment(user, asset, kind, tokenId, declaredSource, amount, nonce, deadline, ackTextHash)`, where `ackTextHash` is the keccak-256 of the declaration's exact bytes; the app asks for no signature when the protocol binds a different hash. `adoptUntracked` then checks, in order: the caller's sanctions screen, that a replacement has not retired the wallet, the deadline, that the signature recovers to the caller (so a contract account cannot adopt), a vault, the amount against the uncounted figure, and the declared source against the screen, refusing when no screen is set or it cannot answer. The screen is asked twice: `listedByOwnList` for the platform's own list, then `isSanctioned` for the whole screen. A source only a second screen flags is refused with `SanctionedAddress`, and nothing is recorded. A source the own list flags emits `VaultBannedFromAdoption` and sets `vaultBannedSource` without reverting; otherwise `UntrackedAdopted` records the credit. The finish card reads the outcome from those events in the receipt.
 
 <a id="recover-disown"></a>
 

@@ -15,7 +15,8 @@
 import type { Abi, Log, PublicClient } from 'viem';
 import { parseEventLogs } from 'viem';
 import { DAYS_PER_YEAR } from '../offers/model';
-import { ConfigFacetABI, EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import { BasketFacetABI, ConfigFacetABI, EarlyWithdrawalSettleFacetABI, LoanClockFacetABI, LoanFacetABI, PositionWorthFacetABI, SaleAdmissionFacetABI, SellerClaimFacetABI } from '@vaipakam/contracts/abis';
+import { graceSecondsFromBuckets, type GraceBucket } from '@vaipakam/lib/loanClock';
 import { readPositionOwnerFor } from '../positions/positionNft';
 
 type Hex = `0x${string}`;
@@ -27,9 +28,30 @@ const WORTH = PositionWorthFacetABI as Abi;
 const ADMISSION = SaleAdmissionFacetABI as Abi;
 const SETTLE = EarlyWithdrawalSettleFacetABI as Abi;
 const SELLER = SellerClaimFacetABI as Abi;
+const BASKET = BasketFacetABI as Abi;
 
 /** `LibVaipakam.LoanStatus.Active`. */
 const LOAN_ACTIVE = 0;
+/** `LibVaipakam.CollateralKind`. */
+const COLLATERAL_SINGLE = 0;
+const COLLATERAL_BASKET = 1;
+
+/** One asset of a basket loan's collateral, as the protocol reads it now. */
+export interface SaleLeg {
+  asset: Hex;
+  amount: bigint;
+  /** Its value now (1e18 numeraire), or null when its price was not read. */
+  value: bigint | null;
+  /** The share of its value that counted toward borrowing when the loan
+   *  opened, in basis points, as recorded on the loan then; it does not
+   *  change while the loan runs. */
+  openingCapBps: number;
+}
+
+/** What the loan holds: one asset, or a basket stated asset by asset. A
+ *  basket has no single asset or amount (the protocol reports those as
+ *  zero), so the two shapes are never read as each other. */
+export type SaleCollateral = { kind: 'single'; asset: Hex; amount: bigint } | { kind: 'basket'; legs: readonly SaleLeg[] };
 
 export interface SaleFacts {
   loanId: bigint;
@@ -51,16 +73,16 @@ export interface SaleFacts {
   /** The loan's own term, in days, from its start. The buyer's signature
    *  binds this, not the listing's remaining days. */
   durationDays: bigint;
-  collateralAsset: Hex;
-  /** The collateral the loan holds now (`getLoanDetails`): the floor the
-   *  buyer's signature binds. */
-  collateralAmount: bigint;
-  /** The treasury's share of the interest this loan pays its lender side,
-   *  in bps: the loan's own snapshot from when it opened
-   *  (`treasuryFeeBpsAtInit`, a zero stamp reading the frozen legacy 1%,
-   *  as `LibVaipakam.effectiveTreasuryFeeBps` does), never today's setting.
-   *  A sale keeps it. */
+  /** The collateral the loan holds now. A single asset's amount
+   *  (`getLoanDetails`) is the floor the buyer's signature binds. */
+  collateral: SaleCollateral;
+  /** The treasury's share of the interest this loan pays its lender side
+   *  after a sale now, in bps (`SaleAdmissionFacet.saleFees`): the lower of
+   *  the loan's own and the one in force. */
   treasuryFeeBps: bigint;
+  /** The most that share can be if the sale happens later: above
+   *  `treasuryFeeBps` only while a rise is announced. */
+  mostTreasuryFeeBps: bigint;
   /** The loan-to-value at which the loan can be liquidated, fixed when it
    *  opened (`liquidationLtvBpsAtInit`); null when the stamp is zero. */
   liquidationLtvBps: bigint | null;
@@ -74,9 +96,9 @@ export interface SaleFacts {
    *  sale as owing no interest. */
   dueAt: number;
   graceEnd: number;
-  /** The running loan's grace period, in seconds: today's setting for the
-   *  loan's own term (`ConfigFacet.getEffectiveGraceSeconds`), the figure
-   *  the loan clock adds to the due date. Read on its own, never as
+  /** The running loan's grace period, in seconds: its own term by the grace
+   *  schedule it recorded when it opened, never the schedule for new loans.
+   *  The loan clock adds it to the due date. Read on its own, never as
    *  `graceEnd - dueAt`, because a sequencer outage can move the grace end
    *  later (#3410) and the difference would then overstate the period. */
   graceSeconds: bigint;
@@ -89,13 +111,19 @@ export interface SaleFacts {
   /** Interest earlier holders earned and were not yet paid: it is paid
    *  first from the borrower's later interest, before the buyer's share. */
   sellerClaimsAhead: bigint;
-  /** Interest the seller (the current holder) has earned and not been paid,
-   *  as of this read (`SellerClaimFacet.getInterestLedger`). The sale turns
+  /** Interest the seller (the current holder) has earned that the borrower
+   *  has not paid, as of this read (`SellerClaimFacet.getInterestLedger`: what
+   *  the holder earned less the part already paid and held). The sale turns
    *  it into one more claim ahead of the buyer, and it keeps growing with
    *  the loan's interest until the fill, so the claim the fill records is at
    *  least this. */
   sellerEarnedNow: bigint;
-  /** Funds held for the lender on this loan now, which move to the buyer. */
+  /** Interest the borrower has paid already that waits in the held funds,
+   *  after the platform's fee: the sale pays it to the seller's vault at once
+   *  (`heldInterestNet`). */
+  sellerPaidAtSale: bigint;
+  /** Funds held for the lender on this loan that move to the buyer: the held
+   *  balance less `sellerPaidAtSale`. */
   heldNow: bigint;
   /** An advance against the position is open (what it is owed is paid
    *  first from what reaches the position). */
@@ -121,17 +149,16 @@ interface LoanRow {
   collateralAmount: bigint;
   lenderTokenId: bigint;
   borrowerTokenId: bigint;
-  treasuryFeeBpsAtInit: number;
+  graceSchedule: number;
   liquidationLtvBpsAtInit: number;
 }
-
-/** `LibVaipakam.LEGACY_TREASURY_FEE_BPS`: what a zero fee stamp reads as. */
-const LEGACY_TREASURY_FEE_BPS = 100n;
 
 interface WorthRow {
   status: number;
   collateralAsset: Hex;
   collateralAmount: bigint;
+  collateralKind: number;
+  collateralLegs: readonly { asset: Hex; amount: bigint; value: bigint; valueKnown: boolean; tier: number }[];
   owedNow: bigint;
   owedKnown: boolean;
   ltvBps: bigint;
@@ -145,23 +172,77 @@ interface WorthRow {
   advanceOwed: bigint;
 }
 
+/** One asset of a basket as the loan records it (`getLoanCollateral`). */
+interface RecordedLeg {
+  asset: Hex;
+  amount: bigint;
+  openingCapBps: number;
+}
+
+/** The loan's collateral from the position read, and for a basket from the
+ *  loan's own record of it. A kind this app does not know, a basket with no
+ *  asset stated, or one the two reads disagree on is an unread loan: it is
+ *  never shown as holding nothing. */
+export function saleCollateral(
+  worth: Pick<WorthRow, 'collateralKind' | 'collateralAsset' | 'collateralLegs'>,
+  loanAmount: bigint,
+  recorded: readonly RecordedLeg[] = [],
+): SaleCollateral {
+  const kind = Number(worth.collateralKind);
+  if (kind === COLLATERAL_SINGLE) return { kind: 'single', asset: worth.collateralAsset, amount: loanAmount };
+  const unread = () => new Error('the loan’s collateral could not be read');
+  if (kind !== COLLATERAL_BASKET || worth.collateralLegs.length === 0 || recorded.length !== worth.collateralLegs.length) throw unread();
+  return {
+    kind: 'basket',
+    legs: worth.collateralLegs.map((l, i) => {
+      const own = recorded[i]!;
+      // A recorded limit of zero is no record: signed, zero means "any".
+      if (own.asset.toLowerCase() !== l.asset.toLowerCase() || own.amount !== l.amount || Number(own.openingCapBps) === 0) throw unread();
+      return { asset: l.asset, amount: l.amount, value: l.valueKnown ? l.value : null, openingCapBps: Number(own.openingCapBps) };
+    }),
+  };
+}
+
+/** The single collateral amount a buyer's signature binds: the loan's, or
+ *  zero for a basket, whose assets are bound one by one beside it
+ *  (`signedBasketLegs`). */
+export function signedSaleCollateral(f: Pick<SaleFacts, 'collateral'>): bigint {
+  return f.collateral.kind === 'single' ? f.collateral.amount : 0n;
+}
+
+/** Every asset the loan holds, for naming them. */
+export const saleCollateralAssets = (c: SaleCollateral): Hex[] => (c.kind === 'single' ? [c.asset] : c.legs.map((l) => l.asset));
+
 /** The position a sale listing sells, read at one block. */
 export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigint, blockNumber?: bigint): Promise<SaleFacts> {
   const at = blockNumber === undefined ? {} : { blockNumber };
   const loan = (await c.readContract({ address: diamond, abi: LOAN, functionName: 'getLoanDetails', args: [loanId], ...at })) as LoanRow;
-  const [worth, bounds, ledger, deadlines, borrowerHolder, graceSeconds] = await Promise.all([
+  const [worth, bounds, ledger, deadlines, borrowerHolder, graceRows, fees] = await Promise.all([
     c.readContract({ address: diamond, abi: WORTH, functionName: 'positionWorth', args: [loan.lenderTokenId], ...at }) as Promise<WorthRow>,
     c.readContract({ address: diamond, abi: ADMISSION, functionName: 'getSaleListingBounds', args: [loanId], ...at }) as Promise<
       readonly [boolean, bigint, bigint, bigint, bigint]
     >,
-    c.readContract({ address: diamond, abi: SELLER, functionName: 'getInterestLedger', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, number, readonly unknown[]]>,
+    c.readContract({ address: diamond, abi: SELLER, functionName: 'getInterestLedger', args: [loanId], ...at }) as Promise<
+      readonly [bigint, bigint, bigint, readonly unknown[], bigint, bigint]
+    >,
     c.readContract({ address: diamond, abi: LOAN_CLOCK, functionName: 'getLoanDeadlines', args: [loanId], ...at }) as Promise<readonly [bigint, bigint, bigint, bigint]>,
     // Owners live at the PositionNFT, not the Diamond (#3205): the one door
     // reads it there, refusing a retired token.
     readPositionOwnerFor(c, diamond, loan.borrowerTokenId, blockNumber) as Promise<Hex>,
-    c.readContract({ address: diamond, abi: CONFIG, functionName: 'getEffectiveGraceSeconds', args: [BigInt(loan.durationDays)], ...at }) as Promise<bigint>,
+    c.readContract({ address: diamond, abi: CONFIG, functionName: 'getGraceSchedule', args: [loan.graceSchedule], ...at }) as Promise<readonly GraceBucket[]>,
+    c.readContract({ address: diamond, abi: ADMISSION, functionName: 'saleFees', args: [loanId], ...at }) as Promise<
+      readonly [unknown, { interestShareBps: number }, bigint]
+    >,
   ]);
-  const [recorded, minSellerNet, maxHeld, expiry, heldNow] = bounds;
+  const basketRecord =
+    Number(worth.collateralKind) === COLLATERAL_BASKET
+      ? ((await c.readContract({ address: diamond, abi: BASKET, functionName: 'getLoanCollateral', args: [loanId], ...at })) as readonly [number, readonly RecordedLeg[]])[1]
+      : [];
+  const [recorded, minSellerNet, maxHeld, expiry, heldBalance] = bounds;
+  const [holderEarned, , , , heldInterestGross, heldInterestNet] = ledger;
+  // The contract holds both within what they are part of; an answer that does
+  // not is unread, never a negative figure.
+  if (heldInterestGross > holderEarned || heldInterestNet > heldBalance) throw new Error('the loan’s interest could not be read');
   const [, pauseCredit, maturity, graceEnd] = deadlines;
   // The position read takes its dates from the same clock and reports zero
   // when it could not read it: a zero or a disagreement is an unread clock,
@@ -176,20 +257,21 @@ export async function readSaleFacts(c: PublicClient, diamond: Hex, loanId: bigin
     principal: loan.principal,
     loanRateBps: BigInt(loan.interestRateBps),
     durationDays: BigInt(loan.durationDays),
-    collateralAsset: worth.collateralAsset,
-    collateralAmount: loan.collateralAmount,
-    treasuryFeeBps: Number(loan.treasuryFeeBpsAtInit) === 0 ? LEGACY_TREASURY_FEE_BPS : BigInt(loan.treasuryFeeBpsAtInit),
+    collateral: saleCollateral(worth, loan.collateralAmount, basketRecord),
+    treasuryFeeBps: BigInt(fees[1].interestShareBps),
+    mostTreasuryFeeBps: fees[2],
     liquidationLtvBps: Number(loan.liquidationLtvBpsAtInit) === 0 ? null : BigInt(loan.liquidationLtvBpsAtInit),
     owedNow: worth.owedKnown ? worth.owedNow : null,
     risk: worth.riskKnown ? { ltvBps: BigInt(worth.ltvBps), healthFactor: worth.healthFactor } : null,
     dueAt: Number(maturity),
     graceEnd: Number(graceEnd),
-    graceSeconds,
+    graceSeconds: graceSecondsFromBuckets(graceRows, BigInt(loan.durationDays)),
     pastDue: worth.pastDue,
     pauseCredit,
     sellerClaimsAhead: worth.sellerClaimsAhead,
-    sellerEarnedNow: ledger[0],
-    heldNow,
+    sellerEarnedNow: holderEarned - heldInterestGross,
+    sellerPaidAtSale: heldInterestNet,
+    heldNow: heldBalance - heldInterestNet,
     advance: worth.advanceOpen ? { owed: worth.advanceOwed } : null,
     bounds: recorded ? { minSellerNet, maxHeld, expiry: Number(expiry) } : null,
   };
@@ -228,7 +310,9 @@ export function saleInterestToDue(f: Pick<SaleFacts, 'principal' | 'loanRateBps'
 export function saleFactsKey(f: SaleFacts | null): string {
   if (f === null) return 'unread';
   const b = f.bounds === null ? 'none' : `${f.bounds.minSellerNet}:${f.bounds.maxHeld}:${f.bounds.expiry}`;
-  return [f.loanId, f.lenderTokenId, f.active, f.borrower, f.borrowerHolder, f.principal, f.loanRateBps, f.durationDays, f.collateralAmount, f.treasuryFeeBps, f.liquidationLtvBps ?? 'none', f.dueAt, f.sellerClaimsAhead, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
+  // A basket's values move with prices, so its assets and amounts are the key.
+  const held = f.collateral.kind === 'single' ? f.collateral.amount : f.collateral.legs.map((l) => `${l.asset.toLowerCase()}:${l.amount}:${l.openingCapBps}`).join(',');
+  return [f.loanId, f.lenderTokenId, f.active, f.borrower, f.borrowerHolder, f.principal, f.loanRateBps, f.durationDays, held, f.treasuryFeeBps, f.mostTreasuryFeeBps, f.liquidationLtvBps ?? 'none', f.dueAt, f.sellerClaimsAhead, f.sellerPaidAtSale, f.heldNow, f.advance?.owed ?? 'none', b].join('|');
 }
 
 /** Whether this transaction completed the sale of `loanId` to `buyer`, from

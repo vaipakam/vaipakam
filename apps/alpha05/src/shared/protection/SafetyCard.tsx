@@ -17,17 +17,17 @@ import { useNow } from '../ui/useNow';
 import { PayoutQueue } from './PayoutQueue';
 import { usePasskeyRecoveryRefusal } from '../passkey/usePasskeyRecoveryRefusal';
 import { answerFits, hasRecovery, parseRecoveryProof, recoveryAddressProblem, recoveryRequestLink } from './recovery';
-import { changeText, dueChanges, pendingChanges, readSafetyFacts, safetyClock, type SafetyAction, type SafetyDraft, type SafetyFacts, type SafetyMode } from './safety';
+import { changeState, changeText, pendingChanges, readSafetyFacts, safetyClock, type PendingChange, type SafetyAction, type SafetyDraft, type SafetyFacts, type SafetyMode } from './safety';
 import { SafetyActionFlow, useSafetyHeld } from './SafetyAction';
 
 const DAY = 86_400;
 
 /**
  * ACC-36 (Basic face) — the Vault page's safety card: whether the account
- * runs protected mode, its delay, whether it is locked and by whom, what
- * waits in its payout queue, and every change still pending, read at one
+ * runs protected mode, its delay, whether it is locked and by whom (a vault
+ * can be locked with protected mode on or off), what waits in its payout queue, and every change still pending, read at one
  * block; with the safety actions Basic mode offers (turn it on, lock now,
- * ask to unlock, apply the changes that are due). A Diamond without the
+ * ask to unlock, apply a change that has waited, each on its own). A Diamond without the
  * feature says "unavailable", never "off"; an unread mode offers no control.
  * The full Protection page (destinations, signers, replacement) is Advanced
  * and comes later; the card says so.
@@ -108,12 +108,24 @@ export function SafetyCard({ own, chain }: { own: OwnStateClient; chain: Support
           now={now}
           openRows={f.openRows}
           wallet={wallet}
+          hasVault={f.vault !== null}
           busy={held.choice !== null}
           choosing={choosing}
           recoveryReady={f.recovery !== null && hasRecovery(f.recovery)}
           onChoose={() => setChoosing(true)}
           onAction={open}
+          onApply={(change) => held.open({ action: 'apply', draft: null, change })}
         />
+        {f.platformWaits === true && held.choice === null && (
+          <div data-testid="vault-safety-platform">
+            <p className="tier-a">{text(m.locked ? 'safety.platformWaitsLocked' : 'safety.platformWaits')}</p>
+            <div className="row-actions">
+              <button type="button" className="btn" onClick={() => open('platform')} data-testid="vault-safety-platform-apply">
+                {text('safety.platformApply')}
+              </button>
+            </div>
+          </div>
+        )}
         <RecoverySection facts={f} chainId={chain.chainId} diamond={diamond} enabled={m.enabled} busy={held.choice !== null} onCancel={() => open('recoveryCancel')} />
       </>
     );
@@ -164,24 +176,48 @@ interface StateProps {
   now: number | null;
   openRows: number | null;
   wallet: `0x${string}`;
+  /** Whether the account has a vault: without one nothing can be locked. */
+  hasVault: boolean;
   busy: boolean;
   choosing: boolean;
   /** Whether a recovery address is set or pending: switching on needs one. */
   recoveryReady: boolean;
   onChoose: () => void;
   onAction: (a: SafetyAction) => void;
+  onApply: (change: PendingChange) => void;
 }
 
 /** What the account's mode is, in words, and the actions it allows now. */
-function SafetyState({ mode: m, now, openRows, wallet, busy, choosing, recoveryReady, onChoose, onAction }: StateProps) {
+function SafetyState({ mode: m, now, openRows, wallet, hasVault, busy, choosing, recoveryReady, onChoose, onAction, onApply }: StateProps) {
   const { text, format } = useCopy();
+  const lockText = m.locked
+    ? format('safety.stateLocked', { at: formatUtc(m.lockedAt), by: m.lockedBy.toLowerCase() === wallet.toLowerCase() ? text('safety.byYou') : shortAddress(m.lockedBy) })
+    : null;
   if (!m.enabled) {
     return (
       <>
+        {lockText !== null && (
+          <p className="tier-a" data-testid="vault-safety-locked">
+            {lockText}
+          </p>
+        )}
         <p className="tier-a" data-testid="vault-safety-state" data-state="off">
-          {text('safety.stateOff')}
+          {text(m.locked ? 'safety.stateOffLocked' : 'safety.stateOff')}
         </p>
         <p className="tier-b">{text('safety.offLead')}</p>
+        {m.nftLock === true && (
+          <p className="tier-a" data-testid="vault-safety-nfts-own-lock">
+            {text('safety.nftsStillLocked')}
+          </p>
+        )}
+        <WaitingChanges mode={m} now={now} busy={busy} onApply={onApply} />
+        {hasVault && !m.locked && <p className="tier-b">{format('safety.offLock', { delay: formatSpan(m.unlockWait) })}</p>}
+        {!busy && !choosing && (
+          <div className="row-actions">
+            <LockButtons mode={m} now={now} hasVault={hasVault} onAction={onAction} />
+            <UnlockNfts mode={m} now={now} onAction={onAction} />
+          </div>
+        )}
         {!recoveryReady && (
           <p className="tier-b" data-testid="vault-safety-recovery-first">
             {text('recovery.first')}
@@ -195,15 +231,12 @@ function SafetyState({ mode: m, now, openRows, wallet, busy, choosing, recoveryR
       </>
     );
   }
-  const pending = pendingChanges(m);
-  const due = now === null ? [] : dueChanges(m, now);
-  const lockedBy = m.lockedBy.toLowerCase() === wallet.toLowerCase() ? text('safety.byYou') : shortAddress(m.lockedBy);
   return (
     <>
       <p className="tier-a" data-testid="vault-safety-state" data-state={m.locked ? 'locked' : 'on'}>
-        {m.locked ? format('safety.stateLocked', { at: formatUtc(m.lockedAt), by: lockedBy }) : format('safety.stateOn', { delay: formatSpan(m.delaySeconds) })}
+        {lockText ?? format('safety.stateOn', { delay: formatSpan(m.delaySeconds) })}
       </p>
-      {m.nftLock === false && (
+      {m.nftLock === false && m.nftVault === 'free' && (
         <p className="tier-a" data-testid="vault-safety-nfts-unlocked">
           {text('safety.nftsNotLocked')}
         </p>
@@ -218,48 +251,91 @@ function SafetyState({ mode: m, now, openRows, wallet, busy, choosing, recoveryR
           {m.nftLock === null
             ? text('safety.nftsUnread')
             : !m.nftLock
-              ? text('safety.nftsOff')
-              : m.nftUnlockAt !== 0
-                ? format('safety.nftsUnlocking', { at: formatUtc(m.nftUnlockAt) })
-                : text('safety.nftsOn')}
+              ? text(m.nftVault === 'holds' ? 'safety.nftsVaultHolds' : m.nftVault === 'unread' ? 'safety.nftsVaultUnread' : 'safety.nftsOff')
+              : text('safety.nftsOn')}
         </dd>
         <dt>{text('safety.factQueued')}</dt>
         <dd data-testid="vault-safety-queued">{openRows === null ? text('safety.queuedUnread') : format('safety.payoutCount', { count: String(openRows) })}</dd>
       </dl>
-      {pending.length > 0 && (
-        <ul className="rows" data-testid="vault-safety-pending">
-          {pending.map((p) => (
-            <li key={p.change} data-testid={`vault-safety-pending-${p.change}`}>
-              {format(now !== null && now >= p.at ? 'safety.pendingDue' : 'safety.pendingAt', { change: changeText(p.change, m, { text, format }), at: formatUtc(p.at) })}
-            </li>
-          ))}
-        </ul>
-      )}
+      <WaitingChanges mode={m} now={now} busy={busy} onApply={onApply} />
       {!busy && (
         <div className="row-actions">
-          {!m.locked && (
-            <button type="button" className="btn btn-danger" onClick={() => onAction('lock')} data-testid="vault-safety-lock">
-              {text('safety.lockNow')}
-            </button>
-          )}
-          {m.nftLock === false && (
+          <LockButtons mode={m} now={now} hasVault={hasVault} onAction={onAction} />
+          {(m.nftLock === false || m.nftUnlockAt !== 0) && (
             <button type="button" className="btn" onClick={() => onAction('lockNfts')} data-testid="vault-safety-lock-nfts">
               {text('safety.lockNftsNow')}
             </button>
           )}
-          {m.locked && m.pendingUnlockAt === 0 && (
-            <button type="button" className="btn" onClick={() => onAction('unlock')} data-testid="vault-safety-unlock">
-              {text('safety.requestUnlock')}
-            </button>
-          )}
-          {due.length > 0 && (
-            <button type="button" className="btn btn-primary" onClick={() => onAction('finalize')} data-testid="vault-safety-finalize">
-              {text('safety.applyDue')}
-            </button>
-          )}
+          <UnlockNfts mode={m} now={now} onAction={onAction} />
         </div>
       )}
     </>
+  );
+}
+
+/** Locking the account, or asking to unlock it while no request can still be
+ *  applied: offered with protected mode on or off. */
+function LockButtons({ mode: m, now, hasVault, onAction }: Pick<StateProps, 'mode' | 'now' | 'hasVault' | 'onAction'>) {
+  const { text } = useCopy();
+  if (!hasVault) return null;
+  if (!m.locked)
+    return (
+      <button type="button" className="btn btn-danger" onClick={() => onAction('lock')} data-testid="vault-safety-lock">
+        {text('safety.lockNow')}
+      </button>
+    );
+  const asked = pendingChanges(m).find((p) => p.change === 'unlock');
+  if (asked !== undefined && (now === null || changeState(asked, now) !== 'expired')) return null;
+  return (
+    <button type="button" className="btn" onClick={() => onAction('unlock')} data-testid="vault-safety-unlock">
+      {text('safety.requestUnlock')}
+    </button>
+  );
+}
+
+/** Every change waiting on the account, with its two dates, each ready one
+ *  with its own apply button. */
+function WaitingChanges({ mode: m, now, busy, onApply }: Pick<StateProps, 'mode' | 'now' | 'busy' | 'onApply'>) {
+  const { text, format } = useCopy();
+  const pending = pendingChanges(m);
+  if (pending.length === 0) return null;
+  return (
+    <ul className="rows" data-testid="vault-safety-pending">
+      {pending.map((p) => {
+        const state = now === null ? null : changeState(p, now);
+        const change = changeText(p.change, m, { text, format });
+        return (
+          <li key={p.change} data-testid={`vault-safety-pending-${p.change}`} data-state={state ?? 'unknown'}>
+            {state === 'expired'
+              ? format('safety.pendingLapsed', { change, at: formatUtc(p.lapsesAt) })
+              : state === 'ready'
+                ? format('safety.pendingReady', { change, by: formatUtc(p.lapsesAt) })
+                : format('safety.pendingAt', { change, at: formatUtc(p.at), by: formatUtc(p.lapsesAt) })}
+            {state === 'ready' && !busy && (
+              <div className="row-actions">
+                <button type="button" className="btn btn-primary" onClick={() => onApply(p.change)} data-testid={`vault-safety-apply-${p.change}`}>
+                  {format('safety.applyChange', { change })}
+                </button>
+              </div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Asking to unlock the position tokens: offered while only their own lock
+ *  holds them and no request can still be applied. */
+function UnlockNfts({ mode: m, now, onAction }: Pick<StateProps, 'mode' | 'now' | 'onAction'>) {
+  const { text } = useCopy();
+  const asked = pendingChanges(m).find((p) => p.change === 'nftUnlock');
+  if (m.nftLock !== true || m.nftVault === 'holds') return null;
+  if (asked !== undefined && (now === null || changeState(asked, now) !== 'expired')) return null;
+  return (
+    <button type="button" className="btn" onClick={() => onAction('unlockNfts')} data-testid="vault-safety-unlock-nfts">
+      {text('safety.unlockNftsNow')}
+    </button>
   );
 }
 

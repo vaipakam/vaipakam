@@ -39,6 +39,7 @@ type Chain = {
   claims: { seller: Address; grossOwed: bigint }[];
   claimAsset: Address;
   held: Record<string, bigint>;
+  waiting?: Record<string, bigint>;
   simulate: unknown;
 };
 
@@ -47,11 +48,12 @@ function clientFor(chain: Chain) {
   const client = {
     readContract: vi.fn(async ({ functionName, args }: { functionName: string; args: unknown[] }) => {
       if (functionName === 'getLoanDetails') return { status: 0, principalAsset: USDC };
-      if (functionName === 'getInterestLedger') return [0n, 0n, 0, chain.claims];
+      if (functionName === 'getInterestLedger') return [0n, 0n, 0, chain.claims, 0n, 0n];
       if (functionName === 'getClaimable') return [chain.claimAsset, 0n, false];
       if (functionName === 'getSellerInterestHeld') {
         heldReads.push(args);
-        return chain.held[(args[2] as string).toLowerCase()] ?? 0n;
+        const key = (args[2] as string).toLowerCase();
+        return [chain.held[key] ?? 0n, chain.waiting?.[key] ?? 0n];
       }
       throw new Error(`unexpected read ${functionName}`);
     }),
@@ -122,11 +124,24 @@ describe('readSellerClaim', () => {
       principalAsset: USDC,
       owedGross: 42n,
       held: [{ asset: USDC, amount: 5n }],
+      waiting: [],
       withdraw: { kind: 'ready' },
     });
     // The principal asset and, as a separate asset, the lender claim's own.
     expect(heldReads.map((a) => a[2])).toEqual([USDC, WETH]);
     expect(heldReads.every((a) => a[0] === 12n && a[1] === SELLER)).toBe(true);
+  });
+
+  it('keeps a row whose only amount is a share still waiting elsewhere', async () => {
+    const { client } = clientFor({
+      claims: [],
+      claimAsset: ZERO,
+      held: {},
+      waiting: { [USDC.toLowerCase()]: 7n },
+      simulate: null,
+    });
+    const row = await readSellerClaim({ client, diamond: DIAMOND, seller: SELLER }, 12);
+    expect(row).toMatchObject({ owedGross: 0n, held: [], waiting: [{ asset: USDC, amount: 7n }] });
   });
 
   it('reads the principal asset once when the lender claim is in it or empty', async () => {

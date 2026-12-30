@@ -6,7 +6,7 @@ import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
 import { parseAbi, isAddressEqual } from 'viem'
 import { takeOutcome } from './receipt.ts'
-import { ownerRoute } from './planning.ts'
+import { payoutReview } from './planning.ts'
 import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
@@ -21,9 +21,12 @@ import warnings from '@vaipakam/contracts/abis/RateLinkFacet.json'
 import legal from '@vaipakam/contracts/abis/LegalFacet.json'
 import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
 import { localTime } from './waitTime.ts'
-import { accessAt, clients, diamond, type Progress } from './protocol.ts'
+import { delivery } from './delivery.ts'
+import { nameVersion } from './vaultVersion.ts'
+import { accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import { stopNotice, openSlot, openingLimit, ruleCapacity, priceWait } from './planning.ts'
+import { openingRange } from './ltv.ts'
+import { stopNotice, openSlot, ruleCapacity, priceWait } from './planning.ts'
 
 const protection = parseAbi([
   'function protectionCore() view returns (bool,bool,uint32,address,bool)',
@@ -137,15 +140,12 @@ async function snapshot(key: Key) {
         return
       }
       try {
-        const [[cap], tier, thresholds, tiered, hf, stamp] = await Promise.all([
-          read<[bigint]>('newLoanInitLtvCapBps', other),
-          read<number>('getEffectiveLiquidityTier', other),
-          read<bigint[]>('getTierLiquidationLtvBps'),
-          read<boolean>('getDepthTieredLtvEnabled'),
-          read<bigint>('getMinHealthFactor'),
-          read<[number,number]>("getOpeningStamp", other).catch(() => undefined),
+        const [figures, stamp] = await Promise.all([
+          read<{capBps:number; healthFloor:bigint}>('newLoanFigures', other, asset),
+          read<[number,number]>('getOpeningStamp', other, asset),
         ])
-        limits[other.toLowerCase()] = openingLimit(cap, tier, thresholds, tiered, hf)
+        const range = openingRange(BigInt(figures.capBps), stamp[0], false, figures.healthFloor)
+        if (range) limits[other.toLowerCase()] = Number(range.upper)
         if (stamp?.[0]) lines[other.toLowerCase()] = stamp[0]
       } catch {
         /* Keep wind-down available when an oracle cannot quote the pair. */
@@ -333,9 +333,8 @@ async function check(data: Data, action: Action) {
     const amount = action.amount
     if (amount <= 0n) throw Error('Enter an amount.')
     if (action.kind === 'Take back') {
-      const [[proxy, cosign], ids, paused] = await Promise.all([
+      const [[proxy, cosign], paused] = await Promise.all([
         read<[Address, boolean, bigint]>('getProtection', account),
-        read<bigint[]>('getPendingPayoutIds', account),
         read<boolean>('paused'),
       ])
       if (paused)
@@ -349,24 +348,15 @@ async function check(data: Data, action: Action) {
       ])
       if (!isAddressEqual(account, owner) || retired || recovery[3])
         throw Error('Replaced or recovered accounts require the recovery flow.')
-      const path = ownerRoute(enabled, locked, ids.length)
-      extra = json([proxy, cosign, enabled, locked, delay, owner, recovery, path])
-      route =
-        path === 'wallet'
-          ? 'Protection off · Immediate wallet transfer to ' + owner
-          : path === 'queue'
-            ? 'Protected payout to ' +
-              owner +
-              ' · Minimum delay ' +
-              delay +
-              ' seconds' +
-              (cosign ? ' · Co-signature required' : '')
-            : 'Protected account · Funds stay in vault ' +
-              proxy +
-              (locked ? ' while locked.' : ' because the queue is full.')
+      extra = json([proxy, cosign, enabled, locked, delay, owner, recovery])
+      route = 'Recipient · ' + owner
+      if (enabled) {
+        route += ' · Minimum delay ' + delay + ' seconds' + (cosign ? ' · Co-signature required' : '')
+        if (locked) route += ' · Locked vault ' + proxy
+      }
       if (recovery[0] !== zeroAddress) route += ' · Emergency recovery destination ' + recovery[0]
       functionName = 'withdrawLendingBalance'
-      args = [account, asset, amount]
+      args = [account, asset, amount, account, amount]
     } else {
       if (!now.enabled || !(await read<boolean>('isTermsCurrent', account)))
         throw Error('Check matching availability and accept the current terms first.')
@@ -398,7 +388,24 @@ async function check(data: Data, action: Action) {
       args = token ? [diamond, debit] : []
     }
   }
-  const review = { gate, warning, tokenWarning, extra, debit, token, fee, route, vault }
+  const review = { queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
+    version: functionName === 'addLendingBalance' ? await vaultVersion(client, account, blockNumber) : 0n,
+    minimum: undefined as bigint|undefined, payable: undefined as bigint|undefined }
+  if (action.kind === 'Take back') {
+    review.payable = await read<bigint>('lendingBalancePayableNow',account,asset)
+    const {simulation,least} = await delivery(asset,action.amount,minimum => client.simulateContract({
+      account, blockNumber,address:diamond,abi,functionName:'withdrawLendingBalance',
+      args:[account,asset,action.amount,account,minimum],
+    }))
+    const [outcome,payoutId] = simulation.result as [number,bigint]
+    if (![0,1,2].includes(outcome) || (outcome===1) !== (payoutId>0n) || (outcome!==0 && least!==action.amount))
+      throw Error('Check the payout route again.')
+    review.queued = outcome === 1
+    review.route = payoutReview(outcome, route ?? '')
+    if (least<action.amount) review.minimum = least
+    await guard()
+    return {wallet,client,guard,request:simulation.request,review}
+  }
   if (functionName === 'addLendingBalance') {
     await guard()
     return { wallet, client, guard, request: undefined, review }
@@ -434,7 +441,8 @@ export async function sendAuto(
       window => lendingBalanceCommitment(add,window),()=>progress('Sign the addition to your lending balance'))
     const live = await check(d,a)
     if (live.request || json(live.review) !== json(expected)) throw Error('The preview changed. Review again.')
-    request = (await client.simulateContract({account:d.account,address:diamond,abi,functionName:'addLendingBalance',args:[...lendingBalanceArgs(add),proof]})).request
+    const step = nameVersion(abi,'addLendingBalance',[...lendingBalanceArgs(add),proof],d.account,live.review.version)
+    request = (await client.simulateContract({account:d.account,address:diamond,...step})).request
   }
   await guard()
   progress('Confirm in your wallet')

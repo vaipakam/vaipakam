@@ -22,12 +22,6 @@
  *  - the loan really is defaultable after the warp
  *    (`isLoanDefaultable`), so a grace bucket longer than the warp
  *    fails here instead of downstream as a confusing UI mismatch.
- *  - there is NO internal-match candidate for the loan
- *    (`hasInternalMatchCandidate`). The contract dispatches such a
- *    match before the swap branch, so a fork carrying an opposing
- *    position would legitimately put the card on the internal-match
- *    arm — WITH a button — and every assertion below would fail on a
- *    wording mismatch instead of naming the reason.
  *
  *  It also DRIVES the close-out (#2463): the fixture registers the
  *  testnet `MockSwapAdapter` and records it in the deployment bundle, so
@@ -79,7 +73,7 @@ const FACET_ADDRESS_SELECTOR = toFunctionSelector('function facetAddress(bytes4)
  *  The first version of this spec warped a flat 2 days on the reasoning
  *  that a 9-day loan draws the compiled 1-day bucket. `isLoanDefaultable`
  *  was still false, so that reasoning was wrong somewhere. It ran against
- *  a fork of live Base Sepolia at the time, whose `s.graceBuckets` need
+ *  a fork of live Base Sepolia at the time, whose grace schedule need
  *  not match the compiled ladder, which is the likely cause; the run
  *  proved the warp insufficient, not why. The chain is now built from
  *  source (#2334), and the stepping stays because it does not depend on
@@ -205,30 +199,7 @@ test('the close-out card tracks the grace boundary for the lender', async ({
   // rather than downstream as a puzzling UI mismatch.
   expect(defaultable).toBe(true);
 
-  // Precondition 3 — NO internal-match candidate for this loan.
-  //
-  // Added by an adversarial self-review of the round 31 change rather
-  // than by a failure, which is the point of stating it: the assertions
-  // below expect the `ready-needs-route` arm, and `triggerDefault`
-  // dispatches an internal match BEFORE it ever reaches the swap
-  // branch. So a chain carrying an opposing position for this pair would
-  // put the card on the internal-match copy WITH a submit button, and
-  // the two assertions below would fail on a wording mismatch and a
-  // stray button — telling the next reader nothing about the cause.
-  //
-  // Earlier specs in the run open loans on this same chain, so whether
-  // such a counterparty exists is not something this spec controls. It
-  // asks the chain the same question the contract asks, and fails here
-  // with a named reason if the answer ever changes.
-  const [matchCandidate] = (await pub.readContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'hasInternalMatchCandidate',
-    args: [loanId],
-  })) as readonly [boolean, bigint];
-  expect(matchCandidate).toBe(false);
-
-  // Precondition 4 — both legs still priced after the warp (#4474). A
+  // Precondition 3 — both legs still priced after the warp (#4474). A
   // leg without a price sends the default into the fallback without a
   // sale, which is a different card arm.
   for (const asset of [opened.collateralAsset, opened.principalAsset]) {
@@ -344,33 +315,6 @@ test('the close-out card tracks the grace boundary for the lender', async ({
     'ready-needs-route',
   );
   await expectDeclaredBlock(cardAfter, pub);
-
-  // The match-race sentence agrees with the deployment's switch (#2082).
-  // `ready-needs-route` is a state a match could still overtake, so the
-  // card says so — unless internal matching is switched off here, when
-  // it says THAT instead, since the possibility is foreclosed. Asked of
-  // the chain rather than assumed, so a fixture that flips the switch
-  // moves the expectation with it instead of failing on wording.
-  const [matchingOn] = (await pub.readContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getInternalMatchConfigBundle',
-  })) as readonly [boolean, bigint, bigint, boolean];
-  const shown = matchingOn ? 'forced-close-match-may-appear' : 'forced-close-matching-off';
-  const hidden = matchingOn ? 'forced-close-matching-off' : 'forced-close-match-may-appear';
-  await expect(cardAfter.getByTestId(shown)).toBeVisible({ timeout: 30_000 });
-  await expect(cardAfter.getByTestId(hidden)).toHaveCount(0);
-  // The matcher-incentive line exists only where a match can happen.
-  await expect(cardAfter.getByTestId('forced-close-match-race-incentive')).toHaveCount(
-    matchingOn ? 1 : 0,
-  );
-  // #4131 — the reader holds the lender position, so it is a party to any
-  // match and the line says the fee is never theirs; it never promises it.
-  if (matchingOn) {
-    await expect(cardAfter.getByTestId('forced-close-match-race-incentive')).toContainText(
-      'never paid to a party to the match',
-    );
-  }
 
   // ---- The lender closes it out, with a route the app built ----
   //

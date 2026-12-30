@@ -23,14 +23,14 @@ describe("a flow's clean-up legs", () => {
     expect(unwound).toBe(false);
     expect(legs.map((l) => l.label)).toEqual(['revoked']);
   });
-  it('states a step that threw as not done, and still runs the next one', async () => {
+  it('states a step that threw as unknown, and still runs the next one', async () => {
     const legs = await cleanUpAfterNoEffect({
       unwind: async () => {
         throw new Error('rpc down');
       },
       release: async () => leg('revoked'),
     });
-    expect(legs).toEqual([{ status: 'not-done', label: 'clean-up', reason: 'rpc down' }, leg('revoked')]);
+    expect(legs).toEqual([{ status: 'unknown', label: 'clean-up', reason: 'rpc down' }, leg('revoked')]);
   });
   it('adds nothing for a flow with no steps, or a step with nothing to do', async () => {
     expect(await cleanUpAfterNoEffect({})).toEqual([]);
@@ -42,6 +42,6 @@ describe('a clean-up result as a leg', () => {
   it('keeps all three states, so missing evidence is never read as a failure', () => {
     expect(cleanUpLeg({ status: 'done', sentence: 's' }, 'L')).toEqual({ status: 'done', label: 'L' });
     expect(cleanUpLeg({ status: 'unknown', sentence: 's' }, 'L')).toEqual({ status: 'unknown', label: 'L', reason: 's' });
-    expect(cleanUpLeg({ status: 'not-done', sentence: 's' }, 'L')).toEqual({ status: 'not-done', label: 'L', reason: 's' });
+    expect(cleanUpLeg({ status: 'not-done', sentence: 's' }, 'L')).toEqual({ status: 'not-done', label: 'L', reason: 's', proof: 'read-back' });
   });
 });

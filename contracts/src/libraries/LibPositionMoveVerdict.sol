@@ -68,11 +68,14 @@ library LibPositionMoveVerdict {
             }
         }
         // #3526 / #3246 part 2 — a retired wallet moves only to its manager;
-        // a recovered account moves nothing (read from the account's own
-        // record, not the core's holder lock).
+        // a recovered account moves nothing, and a locked one nothing while
+        // it is locked (read from the account's own record, not the core's
+        // holder lock).
         LibProtectedAccount.Core memory c = LibProtectedAccount.core(from);
-        if (c.enabled && c.locked && LibProtectedAccount.isRecovered(from)) {
-            out[n++] = abi.encodeWithSelector(VaipakamNFTFacet.TransferFromRecoveredAccount.selector, from, to);
+        if (c.locked) {
+            out[n++] = LibProtectedAccount.isRecovered(from)
+                ? abi.encodeWithSelector(VaipakamNFTFacet.TransferFromRecoveredAccount.selector, from, to)
+                : abi.encodeWithSelector(LibProtectedAccount.ProtectedVaultLocked.selector, from);
         }
         if (c.retired && to != c.manager) {
             out[n++] = abi.encodeWithSelector(VaipakamNFTFacet.TransferFromRetiredAccount.selector, from, to);

@@ -1,10 +1,11 @@
 import { useState, type ChangeEvent, type FormEvent } from 'react';
 import { useAccount } from 'wagmi';
 import { useCopy } from '../../shared/copy/useCopy';
-import { addContacts, checkContact, contactsStored, exportText, NICKNAME_MAX, previewImport, removeContact, renameContact, useContacts, type ImportPreview } from '../../shared/contacts/contacts';
+import { addContacts, checkContact, contactsStored, exportText, NICKNAME_MAX, previewImport, removeContact, renameContact, startNewContacts, useContactsRecord, type ImportPreview } from '../../shared/contacts/contacts';
 import { refusalText, skippedText } from '../../shared/contacts/contactText';
 import { ListReview, listProblemText } from '../../shared/contacts/ListReview';
 import { readListFile, type SignedList } from '../../shared/contacts/sharedList';
+import { DeviceListNotice } from '../../shared/device/DeviceListNotice';
 import { SharedLists } from './SharedLists';
 import { FormField } from '../../shared/ui/FormField';
 import { formatUtcDate } from '../../shared/ui/format';
@@ -27,7 +28,9 @@ type Hex = `0x${string}`;
 export function Contacts() {
   const copy = useCopy();
   const { text, format } = copy;
-  const list = useContacts();
+  const record = useContactsRecord();
+  const list = record.value;
+  const unread = record.state === 'unreadable';
   const { address: own } = useAccount();
   const [address, setAddress] = useState('');
   const [nickname, setNickname] = useState('');
@@ -50,7 +53,7 @@ export function Contacts() {
     setTried(true);
     setAdded(null);
     if (!check.ok) return;
-    addContacts([check.contact]);
+    if (!addContacts([check.contact])) return;
     setAdded(check.contact.address);
     setAddress('');
     setNickname('');
@@ -108,7 +111,7 @@ export function Contacts() {
     // saved a contact since the file was read.
     const fresh = previewImport(exportText(preview.add.map((c) => ({ ...c, savedAt: 0 }))), list, (own as Hex | undefined) ?? null);
     const rows = fresh?.add ?? [];
-    addContacts(rows);
+    if (!addContacts(rows)) return;
     setImported(rows.length);
     setPreview(null);
   };
@@ -121,7 +124,8 @@ export function Contacts() {
           <Notice tone="warn" tier="A">{text('contacts.visitOnly')}</Notice>
         </div>
       )}
-      {list.length === 0 ? (
+      <DeviceListNotice of="contacts" record={record} onStartNew={startNewContacts} />
+      {unread ? null : list.length === 0 ? (
         <p className="tier-b" data-testid="contacts-none">{text('contacts.none')}</p>
       ) : (
         <ul className="contacts-list" data-testid="contacts-list">
@@ -188,7 +192,7 @@ export function Contacts() {
           </div>
         )}
         <p className="actions">
-          <button type="submit" className="btn btn-primary" data-testid="contacts-save">{text('contacts.add')}</button>
+          <button type="submit" className="btn btn-primary" disabled={unread} data-testid="contacts-save">{text('contacts.add')}</button>
         </p>
         {added !== null && <p className="tier-b" role="status" data-testid="contacts-added">{text('contacts.added')}</p>}
       </form>
@@ -229,7 +233,7 @@ export function Contacts() {
             </>
           )}
           <p className="actions">
-            {preview.add.length > 0 && <button type="button" className="btn btn-primary" onClick={saveImport} data-testid="contacts-import-save">{text('contacts.importSave')}</button>}
+            {preview.add.length > 0 && <button type="button" className="btn btn-primary" disabled={unread} onClick={saveImport} data-testid="contacts-import-save">{text('contacts.importSave')}</button>}
             <button type="button" className="btn" onClick={() => setPreview(null)}>{text('contacts.importCancel')}</button>
           </p>
         </div>

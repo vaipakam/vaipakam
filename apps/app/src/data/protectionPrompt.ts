@@ -22,6 +22,7 @@ import { useQuery } from '@tanstack/react-query';
 import type { PublicClient } from 'viem';
 import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { LIQUIDITY_ANSWER, liquidNow } from '@vaipakam/lib/liquidityAnswer';
 import {
   offerProtectionAtDeposit,
   PROTECTION_REMINDER_THRESHOLD_NUMERAIRE,
@@ -111,15 +112,15 @@ export async function readRowValue(c: PublicClient, diamond: Hex, token: Hex, am
       args: [token],
     })) as readonly [number, bigint, number];
     if (Number(status) === PRICE_DISTRUSTED) return null;
-    const liquidity = Number(
-      await c.readContract({
-        address: diamond,
-        abi: DIAMOND_ABI_VIEM,
-        functionName: 'checkLiquidityOnActiveNetwork',
-        args: [token],
-      }),
-    );
-    if (liquidity !== 0) return 0n;
+    const answer = await c.readContract({
+      address: diamond,
+      abi: DIAMOND_ABI_VIEM,
+      functionName: LIQUIDITY_ANSWER,
+      args: [token],
+    });
+    const liquid = liquidNow(answer);
+    if (liquid === null) return null;
+    if (!liquid) return 0n;
     return (await c.readContract({
       address: diamond,
       abi: DIAMOND_ABI_VIEM,

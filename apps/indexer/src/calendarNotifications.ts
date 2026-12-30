@@ -26,7 +26,7 @@
  *
  * Correctness notes:
  *   - The ORIGINAL maturity is computed from the LIVE `start_time + duration_days`
- *     columns (never the immutable `init_*` history): the LoanExtended
+ *     columns (never the immutable `init_*` history): the LoanTermsChanged
  *     handler rewrites both, so the milestone windows re-derive
  *     correctly after an extension. Partial repays do NOT move the
  *     maturity: since #641 every partial path (ERC-20 RepayFacet,
@@ -46,33 +46,31 @@
  *   - Maturity is the EFFECTIVE one (#2808): the original due date
  *     moved by the protocol's paused time since the loan's start, the
  *     D2 loan clock (#668 / #935, `LibLoanClock`), read from the pause
- *     log the config refresh snapshots beside the grace schedule
- *     (`pause_intervals_json`). The dedup key embeds it, so a pause that
+ *     log the config refresh snapshots (`pause_intervals_json`). The dedup key embeds it, so a pause that
  *     moves a due date re-arms its milestones for the new date, as an
  *     extension does. While a pause is in force every deadline moves
  *     with the clock, so nothing approaches and nothing is keyed: the
  *     sweep waits until the pause has ended on both clocks, and an
- *     unknown log defers it like an unknown grace schedule.
- *   - Grace length mirrors `LibVaipakam.gracePeriod` EXACTLY (Codex
- *     #1298 r1): when governance has set custom `graceBuckets`, the
- *     sweep consults the snapshotted array (the `protocol_config`
- *     row's `grace_buckets_json`, refreshed on `GraceBucketsUpdated`
- *     + the 6h backstop — see configSnapshot.ts); an empty/absent
- *     array means the compile-time default schedule, which is what
- *     the retail deploy runs.
+ *     unknown log defers it.
+ *   - A loan's grace is the one in the numbered schedule it opened with
+ *     (`loans.grace_schedule`, `grace_schedules`; `LibGraceSchedule`),
+ *     for its whole life. The schedule in force now never dates an open
+ *     loan. A loan whose schedule is not known here still gets its
+ *     due-date reminders, and no grace row.
  */
 
 import {
-  defaultGraceSeconds as defaultGraceSecondsRule,
-  graceSecondsFromBuckets,
+  loanGraceSeconds,
   loanMaturity,
   outageMoved,
   pausedSecondsAt,
   pauseLogFromJson,
+  type GraceBucket,
+  type GraceSchedules,
   type OutageWindow,
   type PauseLog,
 } from '@vaipakam/lib/loanClock';
-import { graceBucketsFromJson, readOutageWindowSnapshot } from '@vaipakam/lib/loanClockSnapshot';
+import { readGraceSchedules, readOutageWindowSnapshot } from '@vaipakam/lib/loanClockSnapshot';
 import {
   insertNotificationRows,
   recipientFor,
@@ -82,105 +80,58 @@ import {
 } from './notifications';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 
-/** One governance grace bucket as snapshotted (decimal strings — the
- *  bigint-safe serialization `configSnapshot.serializeTuple` writes). */
-export interface GraceBucketJson {
-  maxDurationDays: string;
-  graceSeconds: string;
-}
-
-/** LibVaipakam.gracePeriod's zero-bucket default schedule — the one copy
- *  in `@vaipakam/lib/loanClock` (#2808), in this module's number units. */
-export function defaultGraceSeconds(durationDays: number): number {
-  return Number(defaultGraceSecondsRule(BigInt(durationDays)));
-}
-
-/**
- * The EFFECTIVE grace for a duration — LibVaipakam.gracePeriod's exact
- * semantics (Codex #1298 r1): no buckets → the compile-time default;
- * else walk in array order, `maxDurationDays == 0` is the catch-all,
- * the first bucket whose threshold strictly exceeds durationDays wins,
- * defensive fallback to the last entry.
- */
-export function effectiveGraceSeconds(
-  durationDays: number,
-  buckets: GraceBucketJson[] | null,
-): number {
-  // The walk itself is the shared rule (#2808); only the snapshot's
-  // decimal strings are converted here. A malformed bucket means the
-  // default schedule, exactly as `graceCaseSql` falls back, so the SQL
-  // filter and the planner can never disagree.
-  const parsed: { maxDurationDays: bigint; graceSeconds: bigint }[] = [];
-  for (const b of buckets ?? []) {
-    const maxD = Number(b.maxDurationDays);
-    const g = Number(b.graceSeconds);
-    if (!Number.isFinite(maxD) || !Number.isFinite(g) || maxD < 0 || g < 0) {
-      return defaultGraceSeconds(durationDays);
-    }
-    parsed.push({ maxDurationDays: BigInt(Math.floor(maxD)), graceSeconds: BigInt(Math.floor(g)) });
-  }
-  return Number(graceSecondsFromBuckets(parsed, BigInt(durationDays)));
-}
-
 const DAY = 86_400;
-/** The widest DEFAULT grace bucket. The sweep's "recently matured" SQL
- *  window bound uses max(this, widest configured bucket) so a custom
- *  longer-than-30d grace can't fall out of the window early. */
+/** The longest grace in schedule 0. The sweep's "recently matured" SQL
+ *  window bound uses max(this, the longest stored grace) so a grace longer
+ *  than 30 days can't fall out of the window early. */
 const MAX_DEFAULT_GRACE_SECONDS = 30 * DAY;
 
-/** The widest grace across the effective schedule — bounds the sweep's
+/** The longest grace any stored schedule gives — bounds the sweep's
  *  look-back so every loan still inside ANY possible grace window is
  *  selected. */
-export function maxGraceSeconds(buckets: GraceBucketJson[] | null): number {
-  if (!buckets || buckets.length === 0) return MAX_DEFAULT_GRACE_SECONDS;
-  let max = 0;
-  for (const b of buckets) max = Math.max(max, Number(b.graceSeconds));
-  // Defensive: a malformed/empty-values array must never shrink the
-  // window below the default (missing a live grace loan is worse than
-  // scanning a few extra aged-out rows).
-  return Math.max(max, MAX_DEFAULT_GRACE_SECONDS);
+export function maxGraceSeconds(schedules: GraceSchedules): number {
+  let max = MAX_DEFAULT_GRACE_SECONDS;
+  for (const rows of schedules.values()) {
+    for (const r of rows) max = Math.max(max, Number(r.graceSeconds));
+  }
+  return max;
+}
+
+/** One schedule as SQL over `duration_days`: `graceSecondsFromBuckets`, row
+ *  by row. The figures are bigints, so they are inlined as integers. */
+function scheduleCaseSql(rows: readonly GraceBucket[]): string {
+  const whens: string[] = [];
+  let otherwise = rows[rows.length - 1].graceSeconds;
+  for (const r of rows) {
+    if (r.maxDurationDays === 0n) {
+      otherwise = r.graceSeconds; // the row for every longer term
+      break;
+    }
+    whens.push(`WHEN loans.duration_days < ${r.maxDurationDays} THEN ${r.graceSeconds}`);
+  }
+  return whens.length === 0 ? `${otherwise}` : `CASE ${whens.join(' ')} ELSE ${otherwise} END`;
 }
 
 /**
- * The effective schedule as a SQL CASE over `duration_days` — so the
- * sweep's window predicate is PER-LOAN-grace-aware (Codex #1298 r2): a
- * loan past its OWN grace end emits nothing and must not occupy a
- * LIMIT slot (with the default 3d grace, 30d loans 4–30 days overdue
- * would otherwise fill the soonest-due prefix and starve the emitting
- * tail on every tick). Every number is validated (`Number.isFinite`)
- * before interpolation; any malformed bucket falls back to the default
- * CASE — the same values `effectiveGraceSeconds` computes in JS, so the
- * SQL filter and the planner can never disagree.
+ * Each loan's grace as SQL: `loanGraceSeconds`, a CASE over the schedule
+ * number the loan opened with — so the sweep's window predicate is
+ * PER-LOAN-grace-aware (Codex #1298 r2): a loan past its OWN grace end emits
+ * nothing and must not occupy a LIMIT slot (with a 3-day grace, 30-day loans
+ * 4–30 days overdue would otherwise fill the soonest-due prefix and starve
+ * the emitting tail on every tick). NULL for a loan whose schedule is not
+ * known.
  */
-export function graceCaseSql(buckets: GraceBucketJson[] | null): string {
-  const DEFAULT_CASE =
-    `CASE WHEN duration_days < 7 THEN 3600 ` +
-    `WHEN duration_days < 30 THEN 86400 ` +
-    `WHEN duration_days < 90 THEN 259200 ` +
-    `WHEN duration_days < 180 THEN 604800 ` +
-    `WHEN duration_days < 365 THEN 1209600 ` +
-    `ELSE 2592000 END`;
-  if (!buckets || buckets.length === 0) return DEFAULT_CASE;
-  const whens: string[] = [];
-  let catchAll: number | null = null;
-  for (const b of buckets) {
-    const maxD = Number(b.maxDurationDays);
-    const g = Number(b.graceSeconds);
-    if (!Number.isFinite(maxD) || !Number.isFinite(g) || maxD < 0 || g < 0) {
-      return DEFAULT_CASE; // malformed snapshot → default (never inject)
-    }
-    if (maxD === 0) {
-      catchAll = g; // the schedule's catch-all marker
-    } else {
-      whens.push(`WHEN duration_days < ${Math.floor(maxD)} THEN ${Math.floor(g)}`);
-    }
-  }
-  // Defensive fallback mirrors effectiveGraceSeconds: a schedule with no
-  // 0-marker uses the last entry's grace as the ELSE.
-  const elseG =
-    catchAll ?? Number(buckets[buckets.length - 1].graceSeconds);
-  if (whens.length === 0) return `${Math.floor(elseG)}`; // constant grace
-  return `CASE ${whens.join(' ')} ELSE ${Math.floor(elseG)} END`;
+export function graceCaseSql(schedules: GraceSchedules): string {
+  const arms = [
+    `WHEN 0 THEN CASE WHEN loans.duration_days < 7 THEN 3600 ` +
+      `WHEN loans.duration_days < 30 THEN 86400 ` +
+      `WHEN loans.duration_days < 90 THEN 259200 ` +
+      `WHEN loans.duration_days < 180 THEN 604800 ` +
+      `WHEN loans.duration_days < 365 THEN 1209600 ` +
+      `ELSE 2592000 END`,
+  ];
+  for (const [number, rows] of schedules) arms.push(`WHEN ${number} THEN ${scheduleCaseSql(rows)}`);
+  return `CASE loans.grace_schedule ${arms.join(' ')} END`;
 }
 
 /** Fail-loud sweep bound: the maturity window (matured within max-grace + the grace_ended week,
@@ -208,14 +159,21 @@ export interface CalendarLoanRow {
   borrower_current_owner: string | null;
   start_time: number;
   duration_days: number;
+  /** The number of the grace schedule the loan opened with; null = not
+   *  known, and then no grace row is written for the loan. */
+  grace_schedule: number | null;
 }
 
 interface Milestone {
   kind: NotifKind;
-  /** Window start relative to maturity (seconds; negative = before). */
-  fromOffset: (durationDays: number, buckets: GraceBucketJson[] | null) => number;
+  /** Whether either end of the window is the loan's grace end. A
+   *  loan whose grace end is not known has no such window. */
+  needsGrace: boolean;
+  /** Window start relative to maturity (seconds; negative = before), for a
+   *  loan with this much grace. */
+  fromOffset: (grace: number) => number;
   /** Window end relative to maturity (exclusive). */
-  toOffset: (durationDays: number, buckets: GraceBucketJson[] | null) => number;
+  toOffset: (grace: number) => number;
   recipients: 'borrower' | 'both';
   /** Which clock opens the window. A reminder (`wall`) is advice and may
    *  run on the Worker's clock; a lifecycle claim (`chain`) states what the
@@ -239,20 +197,21 @@ export const GRACE_ENDED_WINDOW_SECONDS = 7 * DAY;
  *  window closed one second before the contract agrees. The terminal row
  *  for an actual default arrives via the default/liquidation events. */
 const MILESTONES: Milestone[] = [
-  { kind: 'maturity_7d', fromOffset: () => -7 * DAY, toOffset: () => 0, recipients: 'borrower', clock: 'wall' },
-  { kind: 'maturity_1d', fromOffset: () => -1 * DAY, toOffset: () => 0, recipients: 'borrower', clock: 'wall' },
+  { kind: 'maturity_7d', needsGrace: false, fromOffset: () => -7 * DAY, toOffset: () => 0, recipients: 'borrower', clock: 'wall' },
+  { kind: 'maturity_1d', needsGrace: false, fromOffset: () => -1 * DAY, toOffset: () => 0, recipients: 'borrower', clock: 'wall' },
   {
     kind: 'grace_entered',
+    needsGrace: true,
     fromOffset: () => 0,
-    toOffset: (durationDays, buckets) => effectiveGraceSeconds(durationDays, buckets),
+    toOffset: (grace) => grace,
     recipients: 'both',
     clock: 'wall',
   },
   {
     kind: 'grace_ended',
-    fromOffset: (durationDays, buckets) => effectiveGraceSeconds(durationDays, buckets) + 1,
-    toOffset: (durationDays, buckets) =>
-      effectiveGraceSeconds(durationDays, buckets) + GRACE_ENDED_WINDOW_SECONDS,
+    needsGrace: true,
+    fromOffset: (grace) => grace + 1,
+    toOffset: (grace) => grace + GRACE_ENDED_WINDOW_SECONDS,
     recipients: 'both',
     // "Grace has ended" is the contract's own predicate, so it is read
     // against chain time: a wall clock that has run ahead of the chain (a
@@ -264,15 +223,15 @@ const MILESTONES: Milestone[] = [
 /**
  * Pure planner (exported for the unit test): which calendar rows are due
  * NOW for these active loans. `headBlock` stamps the rows' chain-order
- * position so the feed sorts them as current. `graceBuckets` is the
- * snapshotted governance schedule (null/empty = the default).
+ * position so the feed sorts them as current. `graceSchedules` are the
+ * chain's stored schedules; each loan names its own.
  */
 export function planCalendarRows(
   chainId: number,
   loans: CalendarLoanRow[],
   nowSec: number,
   headBlock: number,
-  graceBuckets: GraceBucketJson[] | null = null,
+  graceSchedules: GraceSchedules = new Map(),
   /** The settled head's block timestamp, for `chain`-clock milestones.
    *  `null` withholds them: no lifecycle claim without the chain's time. */
   chainNowSec: number | null = null,
@@ -299,6 +258,8 @@ export function planCalendarRows(
         BigInt(nowSec),
       ),
     );
+    const known = loanGraceSeconds(graceSchedules, loan.grace_schedule, BigInt(loan.duration_days));
+    const grace = known === null ? null : Number(known);
     const parties: LoanParties = {
       lender: loan.lender,
       borrower: loan.borrower,
@@ -310,12 +271,13 @@ export function planCalendarRows(
     for (const m of MILESTONES) {
       const clockNow = m.clock === 'chain' ? chainNowSec : nowSec;
       if (clockNow === null) continue;
-      let from = maturity + m.fromOffset(loan.duration_days, graceBuckets);
-      let to = maturity + m.toOffset(loan.duration_days, graceBuckets);
+      if (m.needsGrace && grace === null) continue;
+      let from = maturity + m.fromOffset(grace ?? 0);
+      let to = maturity + m.toOffset(grace ?? 0);
       // #3525 — the grace stages run to and from the OUTAGE-MOVED grace end.
-      if (m.kind === 'grace_entered' || m.kind === 'grace_ended') {
+      if (m.needsGrace) {
         if (m.kind === 'grace_ended' && outage === null) continue;
-        const unmoved = maturity + effectiveGraceSeconds(loan.duration_days, graceBuckets);
+        const unmoved = maturity + (grace ?? 0);
         const shift =
           outage === null ? 0 : Number(outageMoved(BigInt(unmoved), outage)) - unmoved;
         to += shift;
@@ -502,11 +464,13 @@ export function calendarWindowSql(
   // The loan's LAST emittable moment, so a loan that can emit nothing more
   // never takes a LIMIT slot (Codex #4514 r2): the end of the grace_ended week
   // past the moved grace end, or, with the window unknown, the unmoved grace
-  // end itself, past which the planner emits neither grace stage.
+  // end itself, past which the planner emits neither grace stage. A loan whose
+  // schedule is not known has a NULL grace end and gets no grace row, so its
+  // last moment is its due date.
   const lastEmittableLeg =
     outage === null
-      ? `${unmovedGraceEnd} > ?`
-      : `(${graceEnd} + ${GRACE_ENDED_WINDOW_SECONDS}) > ?`;
+      ? `COALESCE(${unmovedGraceEnd}, ${effective}) > ?`
+      : `COALESCE(${graceEnd} + ${GRACE_ENDED_WINDOW_SECONDS}, ${effective}) > ?`;
   const stageKind = `(CASE WHEN ${endedArm} THEN 'grace_ended'
                       WHEN ${effective} <= ? THEN 'grace_entered'
                       WHEN ${effective} - ? <= 86400 THEN 'maturity_1d'
@@ -514,7 +478,7 @@ export function calendarWindowSql(
   const borrowerRcpt = `LOWER(COALESCE(loans.borrower_current_owner, loans.borrower))`;
   const lenderRcpt = `LOWER(COALESCE(loans.lender_current_owner, loans.lender))`;
   return `SELECT loan_id, lender, borrower, lender_current_owner,
-                borrower_current_owner, start_time, duration_days
+                borrower_current_owner, start_time, duration_days, grace_schedule
            FROM loans
           WHERE loans.chain_id = ?
             AND status = 'active'
@@ -590,38 +554,19 @@ export async function sweepCalendarNotifications(
   chainNowSec: number | null = null,
 ): Promise<CalendarSweepResult> {
   try {
-    // The effective grace schedule — snapshotted governance buckets
-    // (configSnapshot.ts refreshes on GraceBucketsUpdated + the 6h
-    // backstop); null/absent column or empty array = the compile-time
-    // default (Codex #1298 r1).
     const cfg = await db
       .prepare(
-        `SELECT grace_buckets_json, pause_intervals_json FROM protocol_config WHERE chain_id = ?`,
+        `SELECT pause_intervals_json FROM protocol_config WHERE chain_id = ?`,
       )
       .bind(chainId)
-      .first<{ grace_buckets_json: string | null; pause_intervals_json: string | null }>();
-    // UNKNOWN vs DEFINITIVE (Codex #1298 r5): a missing row or a NULL
-    // column means the schedule was never successfully read (pre-0039
-    // row, or the isolated getGraceBuckets read is still failing) — on
-    // a chain with custom buckets the default schedule would be WRONG,
-    // and calendar rows are never retracted. Skip the sweep until the
-    // snapshot populates: the unpopulated-column force-refresh retries
-    // on every near-head/quiet tick, and reminders have hours-to-days
-    // of window, so the deferral costs nothing. A '[]' column is the
-    // DEFINITIVE no-buckets state (default schedule applies).
-    if (!cfg || cfg.grace_buckets_json === null) {
-      console.warn(
-        `[calendarNotifications] grace schedule not yet snapshotted for chain ${chainId} — sweep deferred`,
-      );
-      return EMPTY_SWEEP;
-    }
-    // THE PAUSE LOG, SAME DISCIPLINE (#2808). Every due date this sweep
-    // keys on is the loan clock's, and that needs the log: NULL (not read
-    // yet, or cleared after a pause event the refresh could not re-read)
-    // or a value that does not parse is unknown, and a reminder keyed on
+      .first<{ pause_intervals_json: string | null }>();
+    // THE PAUSE LOG (#2808). Every due date this sweep keys on is the loan
+    // clock's, and that needs the log: no row, NULL (not read yet, or
+    // cleared after a pause event the refresh could not re-read) or a value
+    // that does not parse is UNKNOWN, not "never paused" (Codex #1298 r5), and a reminder keyed on
     // the original date would be early and is never retracted.
     let pauseLog: PauseLog | null = null;
-    if (cfg.pause_intervals_json !== null) {
+    if (cfg && cfg.pause_intervals_json !== null) {
       try {
         pauseLog = pauseLogFromJson(JSON.parse(cfg.pause_intervals_json) as unknown);
       } catch {
@@ -631,7 +576,7 @@ export async function sweepCalendarNotifications(
     if (pauseLog === null) {
       console.warn(
         `[calendarNotifications] pause log ${
-          cfg.pause_intervals_json === null ? 'not yet snapshotted' : 'unreadable'
+          !cfg || cfg.pause_intervals_json === null ? 'not yet snapshotted' : 'unreadable'
         } for chain ${chainId} — sweep deferred`,
       );
       return EMPTY_SWEEP;
@@ -655,28 +600,12 @@ export async function sweepCalendarNotifications(
     const totalPaused = lastPause
       ? Number(lastPause.pausedBefore + (lastPause.end - lastPause.start))
       : 0;
-    // The stored schedule is read whole or not at all: a reminder sent on the
-    // default for a schedule that could not be read is never taken back. The
-    // refresh writes the column again, so a damaged one does not stay.
-    let stored: unknown;
-    try {
-      stored = JSON.parse(cfg.grace_buckets_json);
-    } catch {
-      stored = undefined;
-    }
-    if (graceBucketsFromJson(stored) === null) {
-      console.warn(
-        `[calendarNotifications] sweep skipped: the stored grace schedule for chain ${chainId} is damaged`,
-      );
-      return EMPTY_SWEEP;
-    }
-    const parsed = stored as GraceBucketJson[];
-    const graceBuckets = parsed.length > 0 ? parsed : null;
+    const graceSchedules = await readGraceSchedules(db, chainId);
 
     // Window: every real active loan whose maturity is within 7d ahead
     // (T-7d arm) or within the WIDEST possible grace plus the grace_ended
-    // week behind (grace arms — bucket-derived so a custom longer-than-30d
-    // grace can't fall out early). The arithmetic runs in SQLite so the
+    // week behind (grace arms — from the stored schedules, so a grace
+    // longer than 30 days can't fall out early). The arithmetic runs in SQLite so the
     // scan never loads the whole active set. Sale-vehicle/stub rows are
     // excluded (bookkeeping, not user loans); there is no loans-side
     // offset-vehicle flag — an offset acceptance re-originates a REAL
@@ -754,7 +683,7 @@ export async function sweepCalendarNotifications(
     const res = await db
       .prepare(
         calendarWindowSql(
-          graceCaseSql(graceBuckets),
+          graceCaseSql(graceSchedules),
           withQuarantine,
           pauseCreditSql(pauseLog),
           outage,
@@ -770,7 +699,7 @@ export async function sweepCalendarNotifications(
         // The floor is on the ORIGINAL due date, so it reaches back by the
         // most any loan can have been credited (#2808).
         windowClock -
-          maxGraceSeconds(graceBuckets) -
+          maxGraceSeconds(graceSchedules) -
           GRACE_ENDED_WINDOW_SECONDS -
           totalPaused -
           outageShift,
@@ -817,12 +746,21 @@ export async function sweepCalendarNotifications(
       );
     }
     if (eligible.length === 0) return EMPTY_SWEEP;
+    // A loan whose stored schedule is damaged or missing gets no grace
+    // reminder: one sent on another schedule's length is never taken back.
+    const unknownGrace = eligible.filter((l) => l.grace_schedule === null || (l.grace_schedule !== 0 && !graceSchedules.has(l.grace_schedule)));
+    if (unknownGrace.length > 0) {
+      console.warn(
+        `[calendarNotifications] chain ${chainId}: no grace reminder for loan(s) ` +
+          `${unknownGrace.map((l) => l.loan_id).join(', ')}: their grace schedule is missing or damaged`,
+      );
+    }
     const rows = planCalendarRows(
       chainId,
       eligible,
       nowSec,
       headBlock,
-      graceBuckets,
+      graceSchedules,
       chainNowSec,
       pauseLog,
       // #3525 — the window the chain pass stored this pass (null = unknown).

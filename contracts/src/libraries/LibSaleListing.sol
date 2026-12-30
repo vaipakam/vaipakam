@@ -7,6 +7,8 @@ import {LibMetricsHooks} from "./LibMetricsHooks.sol";
 import {LibFacet} from "./LibFacet.sol";
 import {LibLoanClock} from "./LibLoanClock.sol";
 import {LibEntitlement} from "./LibEntitlement.sol";
+import {LibProtectedAccount} from "./LibProtectedAccount.sol";
+import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "../facets/VaipakamNFTFacet.sol";
 
 /**
@@ -277,6 +279,52 @@ library LibSaleListing {
             LibEntitlement.proRataInterestSeconds(loan.principal, loan.interestRateBps, remainingSecs);
         uint256 saleRemaining = LibEntitlement.proRataInterestSeconds(loan.principal, saleRateBps, remainingSecs);
         return saleRemaining > originalRemaining ? saleRemaining - originalRemaining : 0;
+    }
+
+    /// @notice Why a fill of the listing `saleOfferId` on `loanId`, bringing
+    ///         `proceeds`, could not complete now, ABI-encoded; empty when it
+    ///         can. Checked in this order: the listing's route open on the
+    ///         lender position and the position unmoved since, the loan-terms
+    ///         floor of a seller whose positions are under the holder lock
+    ///         (#3339), then, while the listing's projection stands, the
+    ///         seller's least net and the most held for them (#1503 item 4),
+    ///         and last a rate shortfall the proceeds cannot cover.
+    /// @dev    The one rule: the completion reverts with it
+    ///         (`EarlyWithdrawalSettleFacet`) and the buyer's preview reports
+    ///         it (`SaleAdmissionFacet.previewListedLoan`), where `proceeds`
+    ///         is the live principal the accept binds the buyer to.
+    function completionRefusal(
+        LibVaipakam.Storage storage s,
+        uint256 loanId,
+        uint256 saleOfferId,
+        uint256 proceeds
+    ) internal view returns (bytes memory refusal) {
+        LibVaipakam.Loan storage loan = s.loans[loanId];
+        refusal = LibPositionNFT.unmovedRefusal(
+            loan.lenderTokenId, LibPositionNFT.RouteReason.EarlyWithdrawalSale
+        );
+        if (refusal.length != 0) return refusal;
+        uint256 shortfall = worstCaseSellerCost(s, loanId, s.offers[saleOfferId].interestRateBps, block.timestamp);
+        refusal = LibProtectedAccount.lockedSaleFloorRefusal(loan.lender, shortfall);
+        // With no proceeds escrowed the completion divides none: it takes the
+        // shortfall itself instead, and the bounds describe nothing.
+        if (refusal.length != 0 || proceeds == 0) return refusal;
+        // Ordinary time inside the listing window cannot trip the floor (the
+        // shortfall only shrinks); a principal movement the seller never
+        // reviewed can. Past the window the stale projection is not enforced.
+        if (s.saleListingBoundsRecorded[loanId] && block.timestamp <= s.saleListingBoundsExpiry[loanId]) {
+            uint256 sellerNet = proceeds > shortfall ? proceeds - shortfall : 0;
+            uint256 floorNet = s.saleListingMinSellerNet[loanId];
+            if (sellerNet < floorNet) {
+                return abi.encodeWithSelector(IVaipakamErrors.SaleBelowSellerFloor.selector, floorNet, sellerNet);
+            }
+            uint256 heldNow = s.heldForLender[loanId];
+            uint256 heldCeiling = s.saleListingMaxHeldTransfer[loanId];
+            if (heldNow > heldCeiling) {
+                return abi.encodeWithSelector(IVaipakamErrors.SaleAboveHeldCeiling.selector, heldCeiling, heldNow);
+            }
+        }
+        if (shortfall > proceeds) return abi.encodeWithSelector(IVaipakamErrors.RateShortfallTooHigh.selector);
     }
 
     /// @notice #1503 item 4 — clear the bounds with the listing they belong to.

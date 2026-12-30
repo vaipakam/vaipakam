@@ -20,7 +20,7 @@ vi.mock('../data/graceSale', async (real) => ({
   useGraceSale: () => ({
     isError: false,
     data: {
-      supported: true, enabled: true, allowed: true, optedOut: false, order: null, floorNow: 0n,
+      supported: true, enabled: true, allowed: true, optedOut: false, order: null, floorNow: 0n, holderOpensAt: 0,
       dueAt: 4_000_000_000, graceEnd: 4_100_000_000, anyoneDeadline: 4_099_990_000,
     },
   }),

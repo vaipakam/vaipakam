@@ -40,19 +40,22 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
  *         `LibCarried`), so `_acceptOffer` resolves the acceptor to the real
  *         caller (a match carries its counterparty the same way).
  *
- *         v0.5 is DIRECT counterparty accept = full consume (AON semantics);
- *         partial fills arrive with the matcher phase. `signedOfferFilled` is
- *         the order-hash-keyed replay/consume ledger (cumulative-shaped for
- *         that future phase).
+ *         A direct accept here ends the order; a keeper's match
+ *         (`SignedOfferMatchFacet`) may fill it in parts. Two records per
+ *         order hash: `signedOfferFilled`, the principal lent under it so
+ *         far, and `signedOfferEnded`, set by a direct accept or a cancel,
+ *         after which every route refuses it.
  */
 contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
-    /// @notice A signed offer filled into a loan.
+    /// @notice A signed offer filled into a loan of `amount` principal. The
+    ///         order ends here, also where it asked for more than `amount`.
     event SignedOfferFilled(
         bytes32 indexed orderHash,
         address indexed signer,
         address indexed acceptor,
         uint256 offerId,
-        uint256 loanId
+        uint256 loanId,
+        uint256 amount
     );
 
     // The fill refusals (consumed, expired, cancelled nonce or floor, fee
@@ -94,7 +97,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         (bool ok, ) = LibSignedOffer.verify(o, sig, set);
         if (!ok) revert LibSignedOffer.SignedOfferBadSignature();
         // Consume BEFORE any external interaction (CEI).
-        LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
+        uint256 amount = LibSignedOffer.bookDirectFill(o, orderHash);
         uint256 offerId = _materializeVault(o);
         // #662 — bind the acceptor's signed terms against the materialized
         // offer. `offerKey` is the signed-offer order hash (no offerId existed
@@ -103,7 +106,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
             offerId, orderHash, terms, acceptSig, msg.sender
         );
         loanId = _routeAccept(offerId, terms);
-        emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
+        emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId, amount);
     }
 
     /// @notice Fill a **wallet-backed** signed offer — the stake is pulled
@@ -134,14 +137,14 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         // The witness IS the order hash — Permit2 verifies the signer signed
         // over it; that is the terms binding (no separate offer signature).
         bytes32 orderHash = _vetSignedOffer(o, auth);
-        LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
+        uint256 amount = LibSignedOffer.bookDirectFill(o, orderHash);
         uint256 offerId = _materializeWallet(o, permit, orderHash, permitSig);
         // #662 — bind the acceptor's signed terms against the materialized offer.
         OfferAcceptTermsFacet(address(this)).verifyAndBindAccept(
             offerId, orderHash, terms, acceptSig, msg.sender
         );
         loanId = _routeAccept(offerId, terms);
-        emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId);
+        emit SignedOfferFilled(orderHash, o.signer, msg.sender, offerId, loanId, amount);
     }
 
     // ─── Cancellation + batch invalidation ───────────────────────────────
@@ -163,8 +166,9 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     error NotSignedOfferSigner();
 
     /// @notice Cancel a signed offer on-chain (the secure cancellation — a
-    ///         free off-chain delete only hides it). Marks the order hash
-    ///         consumed so no fill can bind it. Signer-only. Voiding a
+    ///         free off-chain delete only hides it). Ends the order hash, so
+    ///         no fill can bind it; what was already lent under it stays on
+    ///         record. Signer-only. Voiding a
     ///         signature stays open while the platform is paused (#3969,
     ///         VLT-183).
     function cancelSignedOffer(LibSignedOffer.SignedOffer calldata o)
@@ -172,7 +176,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
     {
         if (msg.sender != o.signer) revert NotSignedOfferSigner();
         bytes32 orderHash = LibSignedOffer.hashStruct(o);
-        LibVaipakam.storageSlot().signedOfferFilled[orderHash] = LibSignedOffer.ceilingOf(o);
+        LibSignedOffer.end(orderHash);
         emit SignedOfferCancelled(orderHash, o.signer);
     }
 
@@ -306,14 +310,22 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
         return LibSignedOffer.hashStruct(o);
     }
 
-    /// @notice Cumulative amount filled against an order hash (non-zero ⇒
-    ///         consumed / cancelled in v0.5).
+    /// @notice The principal lent under an order hash so far. Whether the
+    ///         order may still be filled is {isSignedOfferEnded}, then what is
+    ///         left of its ceiling.
     function signedOfferFilledAmount(bytes32 orderHash)
         external
         view
         returns (uint256)
     {
         return LibVaipakam.storageSlot().signedOfferFilled[orderHash];
+    }
+
+    /// @notice Whether an order hash was taken by a direct accept or
+    ///         cancelled, so that no route fills it again. An order matched to
+    ///         its ceiling is not marked: it has nothing left.
+    function isSignedOfferEnded(bytes32 orderHash) external view returns (bool) {
+        return LibVaipakam.storageSlot().signedOfferEnded[orderHash];
     }
 
     /// @notice Whether a signer's batch-cancel nonce has been invalidated.
@@ -365,7 +377,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
                 OfferMaterializeFacet.createSignedOfferVault.selector,
                 o.signer,
                 LibSignedOffer.toCreateOfferParams(o, filledBefore, fillAmount),
-                LibSignedOffer.makerFullFor(o, filledBefore, fillAmount) // #1949 — the slice's cumulative share
+                LibSignedOffer.makerSignedFor(o, filledBefore, fillAmount) // #1949 — the slice's cumulative share
             )
         );
         sliceOfferId = abi.decode(res, (uint256));
@@ -478,7 +490,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
                 OfferMaterializeFacet.createSignedOfferVault.selector,
                 o.signer,
                 params,
-                LibSignedOffer.makerFullFor(o, 0, LibSignedOffer.ceilingOf(o)) // #1949 — the whole order
+                LibSignedOffer.makerSignedFor(o, 0, LibSignedOffer.ceilingOf(o)) // #1949 — the whole order
             )
         );
         offerId = abi.decode(res, (uint256));
@@ -501,7 +513,7 @@ contract SignedOfferFacet is DiamondReentrancyGuard, DiamondPausable {
                 permit,
                 witness,
                 permitSig,
-                LibSignedOffer.makerFullFor(o, 0, LibSignedOffer.ceilingOf(o)) // #1949 — the whole order
+                LibSignedOffer.makerSignedFor(o, 0, LibSignedOffer.ceilingOf(o)) // #1949 — the whole order
             )
         );
         offerId = abi.decode(res, (uint256));

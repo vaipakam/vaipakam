@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "../libraries/LibFeeLevels.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibAccessControl} from "../libraries/LibAccessControl.sol";
 import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
@@ -337,7 +338,7 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address msgr = s.rewardMessenger;
         if (!s.isCanonicalVpfiChain || msgr == address(0)) revert TierPushNotConfigured();
-        uint16 version = s.tierTableVersion;
+        uint16 version = LibFeeLevels.tableVersion();
         if (version == 0) revert TierTableVersionUnset();
         IVaipakamRewardMessengerOutbound(msgr).sendVersionBumpedTo{value: msg.value}(
             destChainId, version, payable(msg.sender)
@@ -354,7 +355,7 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         address msgr = s.rewardMessenger;
         if (!s.isCanonicalVpfiChain || msgr == address(0)) revert TierPushNotConfigured();
-        uint16 version = s.tierTableVersion;
+        uint16 version = LibFeeLevels.tableVersion();
         if (version == 0) revert TierTableVersionUnset();
         return IVaipakamRewardMessengerOutbound(msgr).quoteSendVersionBumpedTo(destChainId, version);
     }
@@ -364,7 +365,7 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
     ///         `getCurrentTierTableVersion` is lower is owed
     ///         {broadcastTierTableVersionTo}.
     function getTierTableVersion() external view returns (uint16) {
-        return LibVaipakam.storageSlot().tierTableVersion;
+        return LibFeeLevels.tableVersion();
     }
 
     // ─── Internals ──────────────────────────────────────────────────────
@@ -405,7 +406,7 @@ contract ProtocolBroadcastFacet is DiamondReentrancyGuard, DiamondPausable {
         }
         uint40 expiry = s.tierExpirySec[user];
         if (expiry == 0) expiry = type(uint40).max; // never-rolled-up sentinel
-        uint16 version = s.tierTableVersion;
+        uint16 version = LibFeeLevels.tableVersion();
 
         // Tier 0 against a committed tier 0 is no news to any mirror,
         // whatever the version (a mirror reads tier 0 as no discount).

@@ -49,7 +49,7 @@ test('under a pause withdrawals are closed until the escape route opens, then a 
   await connectWallet(page);
   const notice = page.getByTestId('vault-escape');
   await expect(notice).toHaveAttribute('data-state', 'opensAt', { timeout: 60_000 });
-  await expect(notice).toContainText('withdrawals are closed. Its escape route opens at');
+  await expect(notice).toContainText('no withdrawal is paid. Its escape route opens at');
   await fitsWidth(page);
 
   await page.getByTestId(`vault-withdraw-open-${WETH_KEY}`).click({ timeout: 60_000 });

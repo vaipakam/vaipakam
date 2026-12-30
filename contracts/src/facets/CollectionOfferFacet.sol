@@ -9,6 +9,7 @@ import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibCollateralSet} from "../libraries/LibCollateralSet.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {LibMetricsHooks} from "../libraries/LibMetricsHooks.sol";
 import {LibIntentFill} from "../libraries/LibIntentFill.sol";
@@ -178,8 +179,9 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
     /// @param params       The terms of each loan; `amount` is per loan.
     /// @param set          The collateral set.
     /// @param loans        The number of loans the offer funds.
-    /// @param publishedIds A Listed set's full id list, when the lender
-    ///                     publishes it on-chain (at most 256; else empty).
+    /// @param publishedIds A Listed set's full id list, which the creation
+    ///                     event carries: required up to 256 ids, and empty
+    ///                     for a longer list and for every other kind.
     /// @param validUntil   The latest time this request may land.
     /// @return offerId     The parent offer id.
     function createCollectionOffer(
@@ -271,7 +273,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         loanId = abi.decode(
             LibFacet.crossFacetCallReturn(
                 abi.encodeWithSelector(
-                    OfferMatchFacet.matchCoreInternal.selector, slice, borrowerOfferId, uint256(0), msg.sender
+                    OfferMatchFacet.matchCoreInternal.selector, slice, borrowerOfferId, msg.sender
                 ),
                 bytes4(0)
             ),
@@ -365,6 +367,11 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         // parent offer's token, so the slice's own token is minted to it.
         address parentHolder = LibOfferRefund.holder(p);
         LibOfferRefund.bindSliceTokenTo(parentHolder);
+        // The parent was posted, not signed: of a signature's limits its slice
+        // carries only the standings the lender agreed to when it posted.
+        LibSignedOffer.MakerLimits memory posted;
+        posted.lendingAgreed = p.principalLiquidity;
+        posted.collateralAgreed = p.collateralLiquidity;
         bytes memory res = LibFacet.crossFacetCallReturn(
             abi.encodeWithSelector(
                 OfferMaterializeFacet.createCollectionSlice.selector,
@@ -373,10 +380,11 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
                 // #3744 — the parent's consent carries to the slice only while
                 // the wallet that gave it holds the parent's token; the slice
                 // records that holder as its consenter.
-                LibSignedOffer.MakerFull(
+                LibSignedOffer.MakerSigned(
                     LibFeeEntitlement.offerFullConsented(offerId, parentHolder),
                     p.creatorMaxCStar,
-                    p.creatorAllowFullDowngrade
+                    p.creatorAllowFullDowngrade,
+                    posted
                 )
             ),
             bytes4(0)
@@ -428,7 +436,7 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         if (left == 0) _closeSpent(s, offerId, s.offers[offerId]);
     }
 
-    /// @dev Every loan filled or reduced away: the parent leaves the book the
+    /// @dev The last loan is filled: the parent leaves the book the
     ///      way a fully filled lender offer does.
     function _closeSpent(LibVaipakam.Storage storage s, uint256 offerId, LibVaipakam.Offer storage p) private {
         LibFacet.crossFacetCall(
@@ -436,8 +444,13 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
             bytes4(0)
         );
         p.accepted = true;
-        delete s.offerIdByPositionTokenId[p.positionTokenId];
+        uint256 parentToken = p.positionTokenId;
+        delete s.offerIdByPositionTokenId[parentToken];
         LibMetricsHooks.onOfferAccepted(offerId);
+        // Nothing is left behind it, so the parent's own token closes with it.
+        LibFacet.crossFacetCall(
+            abi.encodeCall(VaipakamNFTFacet.retirePosition, (parentToken)), bytes4(0)
+        );
         emit LibOfferMatchExecute.OfferClosed(offerId, LibOfferMatchExecute.OfferCloseReason.FullyFilled);
     }
 
@@ -477,11 +490,11 @@ contract CollectionOfferFacet is DiamondReentrancyGuard, DiamondPausable, Diamon
         if (params.expiresAt == 0 || params.expiresAt > latest) {
             revert CollectionExpiryOutOfRange(params.expiresAt, latest);
         }
-        uint256 n = publishedIds.length;
-        if (
-            n != 0
-                && (set.kind != LibVaipakam.CollateralSetKind.Listed || n > MAX_PUBLISHED_IDS || n != set.listCount)
-        ) revert CollectionPublishedIdsInvalid();
+        // A listed set short enough to publish is published in full, so a
+        // borrower can check the offer's list from the chain alone; every other
+        // set publishes nothing.
+        bool published = set.kind == LibVaipakam.CollateralSetKind.Listed && set.listCount <= MAX_PUBLISHED_IDS;
+        if (publishedIds.length != (published ? set.listCount : 0)) revert CollectionPublishedIdsInvalid();
     }
 
     /// @dev The parent offer through the one creation rule: the principal of

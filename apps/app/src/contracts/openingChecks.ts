@@ -85,6 +85,13 @@ async function offerFacts(publicClient: PublicClient, diamond: Addr, offerId: bi
   return { parties: [creator, holder], assets };
 }
 
+/** Who holds offer `offerId` now, read live: the wallet its fill settles with.
+ *  Throws when the offer is gone or could not be read. */
+export async function readOfferHolderLive(publicClient: PublicClient, diamond: Addr, offerId: bigint): Promise<Addr> {
+  const { parties } = await offerFacts(publicClient, diamond, offerId);
+  return parties[1];
+}
+
 /** The addresses, each once. */
 function once(addresses: readonly Addr[]): Addr[] {
   return [...new Map(addresses.map((a) => [a.toLowerCase(), a])).values()];

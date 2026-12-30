@@ -1,104 +1,6 @@
 [
   {
     "type": "function",
-    "name": "bookBasketReduce",
-    "inputs": [
-      {
-        "name": "a",
-        "type": "tuple",
-        "internalType": "struct BasketReduceFacet.BookArgs",
-        "components": [
-          {
-            "name": "loanId",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "slice",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "need",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "proceeds",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "interestDue",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "keeper",
-            "type": "address",
-            "internalType": "address"
-          }
-        ]
-      },
-      {
-        "name": "sp",
-        "type": "tuple",
-        "internalType": "struct LibBasketSale.ReduceSplit",
-        "components": [
-          {
-            "name": "covers",
-            "type": "bool",
-            "internalType": "bool"
-          },
-          {
-            "name": "repaid",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "lateFee",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "bonus",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "fee",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "debtAfter",
-            "type": "uint256",
-            "internalType": "uint256"
-          },
-          {
-            "name": "hf",
-            "type": "uint256",
-            "internalType": "uint256"
-          }
-        ]
-      }
-    ],
-    "outputs": [
-      {
-        "name": "lenderPaid",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "hfAfter",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "previewBasketReduce",
     "inputs": [
       {
@@ -113,6 +15,48 @@
         "type": "tuple",
         "internalType": "struct BasketReduceFacet.ReducePreview",
         "components": [
+          {
+            "name": "form",
+            "type": "tuple",
+            "internalType": "struct ILiquidationForm.Verdict",
+            "components": [
+              {
+                "name": "form",
+                "type": "uint8",
+                "internalType": "enum ILiquidationForm.Form"
+              },
+              {
+                "name": "why",
+                "type": "uint8",
+                "internalType": "enum ILiquidationForm.Why"
+              },
+              {
+                "name": "healthFactor",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "closingLine",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "target",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "debt",
+                "type": "uint256",
+                "internalType": "uint256"
+              },
+              {
+                "name": "slice",
+                "type": "uint256",
+                "internalType": "uint256"
+              }
+            ]
+          },
           {
             "name": "reduce",
             "type": "tuple",
@@ -191,11 +135,6 @@
                 ]
               }
             ]
-          },
-          {
-            "name": "escalates",
-            "type": "bool",
-            "internalType": "bool"
           },
           {
             "name": "legAmounts",

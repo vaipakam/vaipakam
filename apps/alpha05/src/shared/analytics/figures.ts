@@ -11,7 +11,7 @@
  * the sum of the parts it lists plus the assets the rule could not value.
  */
 import { hexToString, type Abi, type PublicClient } from 'viem';
-import { AdminFacetABI, ConfigFacetABI, FeeLevelsFacetABI, MetricsFacetABI, NumeraireConfigFacetABI, NumeraireValueFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
+import { AdminFacetABI, ConfigFacetABI, FeeLevelsFacetABI, MetricsFacetABI, NumeraireConfigFacetABI, NumeraireValueFacetABI, TreasuryFacetABI, VaultPayoutFacetABI } from '@vaipakam/contracts/abis';
 import type { SupportedChain } from '../../chain/chains';
 import { isContractAnswer } from '../reads/answer';
 import { readTokenMeta, type TokenMetaMap } from '../reads/tokens';
@@ -27,6 +27,7 @@ const ADMIN = AdminFacetABI as Abi;
 const NUMERAIRE = NumeraireConfigFacetABI as Abi;
 const VALUE = NumeraireValueFacetABI as Abi;
 const PAYOUT = VaultPayoutFacetABI as Abi;
+const TREASURY = TreasuryFacetABI as Abi;
 
 const ZERO = '0x0000000000000000000000000000000000000000';
 
@@ -48,6 +49,9 @@ export interface ProtocolStats {
   /** Basis points of loans opened; meaningless while none were opened. */
   defaultRateBps: bigint;
   averageRateBps: bigint;
+  /** Per-asset amounts, over both value totals, that could not be valued:
+   *  above 0 each total is "at least". */
+  unvalued: bigint;
 }
 
 export interface LockedValue {
@@ -56,6 +60,8 @@ export interface LockedValue {
   erc20Collateral: bigint;
   /** A COUNT of open loans whose collateral is an NFT (valued at nothing). */
   nftCollateralLoans: bigint;
+  /** Amounts that could not be valued and are in neither total. */
+  unvalued: bigint;
 }
 
 export interface ProtocolHealth {
@@ -63,6 +69,9 @@ export interface ProtocolHealth {
   collateral: bigint;
   debt: bigint;
   paused: boolean;
+  /** Amounts missing from the collateral and debt figures: above 0 the
+   *  ratio compares partial sums. */
+  unvalued: bigint;
 }
 
 /** What the valuation rule answered for one amount at the read block. */
@@ -86,6 +95,9 @@ export interface TreasuryFigures {
   feesSinceStart: bigint;
   feesLastDay: bigint;
   feesLastWeek: bigint;
+  /** How many amounts each figure leaves out because they could not be
+   *  valued. */
+  unvalued: { held: bigint; sinceStart: bigint; lastDay: bigint; lastWeek: bigint };
 }
 
 export interface ConvertConfig {
@@ -184,7 +196,7 @@ export async function readProtocolFigures(c: PublicClient, chain: SupportedChain
       return text.length > 0 ? text : null;
     }),
     read<readonly bigint[]>(METRICS, 'getProtocolStats').then(
-      ([users, activeLoans, activeOffers, loansOpened, volumeLent, interestPaid, defaultRateBps, averageRateBps]): ProtocolStats => ({
+      ([users, activeLoans, activeOffers, loansOpened, volumeLent, interestPaid, defaultRateBps, averageRateBps, unvalued]): ProtocolStats => ({
         users: users!,
         activeLoans: activeLoans!,
         activeOffers: activeOffers!,
@@ -193,18 +205,21 @@ export async function readProtocolFigures(c: PublicClient, chain: SupportedChain
         interestPaid: interestPaid!,
         defaultRateBps: defaultRateBps!,
         averageRateBps: averageRateBps!,
+        unvalued: unvalued!,
       }),
     ),
-    read<readonly bigint[]>(METRICS, 'getProtocolTVL').then(([total, erc20Collateral, nftCollateralLoans]) => ({
+    read<readonly bigint[]>(METRICS, 'getProtocolTVL').then(([total, erc20Collateral, nftCollateralLoans, unvalued]) => ({
       total: total!,
       erc20Collateral: erc20Collateral!,
       nftCollateralLoans: nftCollateralLoans!,
+      unvalued: unvalued!,
     })),
-    read<readonly [bigint, bigint, bigint, boolean]>(METRICS, 'getProtocolHealth').then(([utilizationBps, collateral, debt, paused]) => ({
+    read<readonly [bigint, bigint, bigint, boolean, bigint, bigint]>(METRICS, 'getProtocolHealth').then(([utilizationBps, collateral, debt, paused, unvaluedCollateral, unvaluedDebt]) => ({
       utilizationBps,
       collateral,
       debt,
       paused,
+      unvalued: unvaluedCollateral + unvaluedDebt,
     })),
     Promise.all([read<boolean>(PAYOUT, 'isEscapeOpen'), read<bigint>(PAYOUT, 'escapeOpensAt')]).then(([open, opensAt]) => ({ open, opensAt })),
     read<readonly [bigint, bigint]>(METRICS, 'getGlobalCounts').then(([, offers]) => offers),
@@ -217,13 +232,17 @@ export async function readProtocolFigures(c: PublicClient, chain: SupportedChain
       treasuryShareBps,
       loanStartFee: lifTermsOf(lif),
     })),
-    read<readonly bigint[]>(METRICS, 'getTreasuryMetrics').then(([held, total, day, week]) => ({
-      heldOnOpenLoanAssets: held!,
-      feesSinceStart: total!,
-      feesLastDay: day!,
-      feesLastWeek: week!,
+    read<readonly [bigint, bigint, bigint, bigint, { balances: bigint; fees: bigint; feesLast24h: bigint; feesLast7d: bigint }]>(
+      METRICS,
+      'getTreasuryMetrics',
+    ).then(([held, total, day, week, unvalued]) => ({
+      heldOnOpenLoanAssets: held,
+      feesSinceStart: total,
+      feesLastDay: day,
+      feesLastWeek: week,
+      unvalued: { held: unvalued.balances, sinceStart: unvalued.fees, lastDay: unvalued.feesLast24h, lastWeek: unvalued.feesLast7d },
     })),
-    read<readonly [readonly { asset: Hex; bps: number }[], bigint, bigint, bigint]>(CONFIG, 'getTreasuryConvertConfig').then(
+    read<readonly [readonly { asset: Hex; bps: number }[], bigint, bigint, bigint]>(TREASURY, 'getTreasuryConvertConfig').then(
       ([targets, , , lastConversionAt]) => ({
         targets: targets.map((t) => ({ asset: t.asset, bps: Number(t.bps) })),
         lastConversionAt,

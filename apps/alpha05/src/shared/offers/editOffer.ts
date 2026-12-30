@@ -29,7 +29,7 @@ import { erc20Abi, parseEventLogs, type Abi, type Log, type PublicClient } from 
 import { AdminFacetABI, MetricsDashboardFacetABI, OfferMutateFacetABI } from '@vaipakam/contracts/abis';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { OfferModifyParams } from '../abi/contractStructs';
-import type { CopyAccess } from '../copy/useCopy';
+import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import { refusalFromError } from '../eligibility/refusal';
 import type { Refusal } from '../eligibility/types';
 import { MAX_RATE_BPS } from '../post/postModel';
@@ -39,12 +39,14 @@ import { answerOrNull } from '../reads/answer';
 import type { Receipt, ReceiptRow } from '../receipt/types';
 import { allowanceSteps } from '../tx/approval';
 import { chainValidUntil } from '../tx/deadline';
-import type { LegOutcome } from '../tx/outcome';
+import { missing, type LegOutcome } from '../tx/outcome';
 import { askThrough } from '../tx/simulate';
 import { formatBps, formatSpan } from '../ui/format';
 import { FILL_AON } from './acceptTerms';
 import { moved } from './acceptOutcome';
 import { offerState } from './myOffers';
+import { readOfferListing, type OfferListing } from './offerListing';
+import { readOfferCollateral, type OfferCollateral } from './offerCollateral';
 import { CONFIG, OFFER_CANCEL, mayChangeOffer, tokenAcceptsApproval, type OfferState } from './reads';
 import { offerTermNow } from '@vaipakam/lib/dueBy';
 
@@ -196,6 +198,9 @@ export function termsProblems(o: EditOfferRecord, next: EditTerms): TermsProblem
 export interface EditFacts {
   /** Null when the protocol no longer holds the offer's record. */
   offer: EditOfferRecord | null;
+  /** What the offer's collateral is; null without a record. Only an offer
+   *  with one collateral is changed here. */
+  collateral: OfferCollateral['collateralKind'] | null;
   state: OfferState | 'unknown';
   /** The running loan a sale or offset listing is tied to; null unread. */
   linkedLoanId: bigint | null;
@@ -209,6 +214,8 @@ export interface EditFacts {
    *  protocol's holder rule (the right follows the offer's token); null
    *  unread. */
   mayChange: boolean | null;
+  /** Where a sale listing posted on this offer stands. */
+  offerListing: OfferListing;
   chainNow: number | null;
   block: bigint;
 }
@@ -277,13 +284,18 @@ export async function readEditFacts(c: PublicClient, diamond: Hex, offerId: bigi
   const state = views === null || views.length !== 1 ? 'unknown' : offerState(Number(views[0]!.state));
   const record = raw === null ? null : recordFrom(raw);
   const offer = record !== null && record.id === offerId ? record : null;
-  const protection = offer === null ? null : await readProtection(c, diamond, offer.creator, block.number);
-  return { offer, state, linkedLoanId: linked, paused, protection, minTermsAgeSec: minAge, mayChange, chainNow: Number(block.timestamp), block: block.number };
+  const collateral = offer === null || raw === null ? null : (await readOfferCollateral(c, diamond, raw, at)).collateralKind;
+  const [protection, offerListing] =
+    offer === null ? [null, 'none' as const] : await Promise.all([readProtection(c, diamond, offer.creator, block.number), readOfferListing(c, diamond, offer, block.number)]);
+  return { offer, collateral, state, linkedLoanId: linked, paused, protection, minTermsAgeSec: minAge, mayChange, offerListing, chainNow: Number(block.timestamp), block: block.number };
 }
 
 export function isExpired(o: Pick<EditOfferRecord, 'expiresAt'>, now: number): boolean {
   return o.expiresAt !== 0n && BigInt(now) >= o.expiresAt;
 }
+
+/** What a recorded sale listing asks of the holder before a change. */
+const LISTING_LOCK = { live: 'offerEdit.saleLocked', ended: 'offerEdit.saleEnded', unread: 'offerEdit.saleUnread' } as const satisfies Record<Exclude<OfferListing, 'none'>, CopyKey>;
 
 const PROBLEM_KEY = {
   unchanged: 'offerEdit.unchanged',
@@ -318,11 +330,14 @@ export function editBlockers(r: Pick<EditReview, 'facts' | 'terms' | 'move' | 'b
   if (f.mayChange === null) return [text('offerEdit.unread')];
   if (!f.mayChange) return [text('offerEdit.notHolder')];
   if (!editable(f.offer)) return [text('offerEdit.rental')];
+  if (f.collateral === null || f.collateral === 'unread') return [text('offerEdit.unread')];
+  if (f.collateral !== 'single') return [text('offerEdit.severalCollaterals')];
   if (f.paused === null) return [text('offerEdit.pauseUnread')];
   if (f.paused) return [text('offerEdit.paused')];
   if (f.linkedLoanId === null) return [text('offerEdit.unread')];
   if (f.linkedLoanId !== 0n) return [text('offerEdit.linked')];
-  if (/^0x0*$/.test(f.offer.parallelSaleOrderHash) === false) return [text('offerEdit.saleLocked')];
+  // Any recorded listing locks the terms, one that has ended too.
+  if (f.offerListing !== 'none') return [text(LISTING_LOCK[f.offerListing])];
   const problems = termsProblems(f.offer, r.terms);
   if (problems.length > 0) return problems.map((p) => problemText(p, copy));
   if (r.move?.kind === 'pull') {
@@ -415,7 +430,7 @@ export function editChanged(a: EditReview, b: EditReview, copy: Pick<CopyAccess,
   const bo = b.facts.offer;
   if (a.facts.state !== b.facts.state || (ao === null) !== (bo === null) || (ao && bo && recordKey(ao) !== recordKey(bo))) return text('offerEdit.changedOffer');
   // The receipt states the fill wait the change restarts; a link blocks it.
-  if (a.facts.minTermsAgeSec !== b.facts.minTermsAgeSec || a.facts.linkedLoanId !== b.facts.linkedLoanId) return text('offerEdit.changedOffer');
+  if (a.facts.minTermsAgeSec !== b.facts.minTermsAgeSec || a.facts.linkedLoanId !== b.facts.linkedLoanId || a.facts.offerListing !== b.facts.offerListing) return text('offerEdit.changedOffer');
   if (routeChanged({ route: a.route, protection: a.facts.protection }, { route: b.route, protection: b.facts.protection })) return text('queue.changedAccount');
   if (a.facts.paused !== b.facts.paused) return text('offerEdit.changedPause');
   if (a.balance !== b.balance || a.allowance !== b.allowance || a.approvalSteps !== b.approvalSteps) return text('repay.changedFunds');
@@ -526,7 +541,7 @@ export function measureEdit(r: EditReview, logs: readonly Log[], diamond: Hex, v
   const events = parseEventLogs({ abi: OFFER_MUTATE, logs: [...own], strict: false }) as unknown as { eventName: string; args: Args }[];
   const ev = events.find((e) => e.eventName === 'OfferModified' && BigInt(e.args.offerId as bigint) === r.offerId);
   const label = format('offerEdit.legChanged', { id: r.offerId.toString() });
-  if (!ev) return [{ status: 'not-done', label, reason: text('offerEdit.notChanged') }];
+  if (!ev) return [missing(label, text('offerEdit.notChanged'))];
   const a = ev.args;
   const recorded: EditTerms = {
     amount: a.amount as bigint,
@@ -538,7 +553,7 @@ export function measureEdit(r: EditReview, logs: readonly Log[], diamond: Hex, v
     linkKind: Number(a.linkKind ?? 0),
     linkMarginBps: Number(a.linkMarginBps ?? 0),
   };
-  const legs: LegOutcome[] = [termsKey(recorded) === termsKey(r.terms) ? { status: 'done', label } : { status: 'not-done', label, reason: text('offerEdit.recordedOther') }];
+  const legs: LegOutcome[] = [termsKey(recorded) === termsKey(r.terms) ? { status: 'done', label } : { status: 'not-done', label, reason: text('offerEdit.recordedOther'), proof: 'stated' }];
   const m = r.move;
   if (m === null || m.kind === 'none') return legs;
   if (m.kind === 'pull') {
@@ -548,7 +563,7 @@ export function measureEdit(r: EditReview, logs: readonly Log[], diamond: Hex, v
       paid === m.amount
         ? { status: 'done', label: paidLabel }
         : {
-            status: paid === 0n ? 'not-done' : 'unknown',
+            status: 'unknown',
             label: paidLabel,
             reason: format('offerEdit.pulledOther', { amount: w(m.asset, paid, true), expected: w(m.asset, m.amount, true) }),
           },

@@ -84,6 +84,18 @@ export const ON_PLAN: Readonly<Record<OnPlanStep, { signature: string; pass: str
   reduce: { signature: 'ExitInstructionFacet.runReduce(uint256,struct:LibSwap.AdapterCall[],uint64)', pass: 'exitRunner' },
 };
 
+/** Steps the loan's page offers in a card of their own, which reads the
+ *  protocol's answer for them: the last sale's start (LastSaleCard, #3640)
+ *  and the overdue NFT's (NftSaleCard, #3334), shown to every reader as soon
+ *  as the protocol says it can start. */
+export const ON_OWN_CARD: Readonly<Record<string, string>> = {
+  'LastSaleFacet.startLastSale(uint256)': 'positionUpkeep',
+  // #3334 — the sale of an overdue loan's NFT (NftSaleCard). The keeper also
+  // renews its marketplace order with the same call; the page offers the
+  // start only, since the sale needs no order.
+  'NFTPrepayAutoListFacet.autoListAtFloorOnGrace(uint256)': 'prepayAutoList',
+};
+
 /** Steps on one loan that a later part of #4428 will offer. The in-place
  *  extension (#3934, K3) runs by rule inside its window and is open to
  *  anyone, so it belongs on the loan's page; until that part builds its
@@ -96,6 +108,20 @@ export const LATER: Readonly<Record<string, string>> = {
   // needs a signed order from a relay quote, which this page cannot build
   // yet, so it is listed here rather than offered.
   'GraceSaleFacet.postGraceSaleByAnyone(uint256,uint256,uint256,bytes)': 'graceSale',
+  // Payments a token refused, moved on to the lender side or the past lender
+  // they are for. Each waiting record is found in the protocol's own logs
+  // (whose vault holds it), which the loan's page doesn't read yet.
+  'SettlementLegFacet.releaseParkedHeldLeg(uint256,address)': 'positionUpkeep',
+  'SellerClaimFacet.releaseParkedSellerShare(uint256,address,address,address)': 'positionUpkeep',
+  // #4537 part D2 — the steps on a loan backed by several assets. Each one
+  // needs a route per asset, which this page does not build yet, and new loans
+  // of that kind are switched off on every network.
+  'BasketLiquidationFacet.triggerBasketDefault(uint256,uint256[],struct:LibSwap.AdapterCall[][])':
+    'graceDefault',
+  'BasketOpenStepFacet.settleBasketPeriodicInterest(uint256,struct:BasketSaleFacet.LegQuotes)':
+    'periodicSettle',
+  'BasketExitFacet.runBasketExit(uint256,struct:BasketSaleFacet.LegQuotes,uint64)': 'exitRunner',
+  'BasketExitFacet.runBasketReduce(uint256,struct:BasketSaleFacet.LegQuotes,uint64)': 'exitRunner',
 };
 
 /** Why a keeper-backed step is not offered on a loan's page. */
@@ -117,8 +143,8 @@ export type NotOfferedReason =
 /** Whole passes none of whose steps is offered. */
 export const NOT_OFFERED_PASSES: Readonly<Record<string, NotOfferedReason>> = {
   liquidator: 'liquidation',
-  prepayAutoList: 'platformUpkeep',
   expiredTeardown: 'platformUpkeep',
+  pauseRecord: 'platformUpkeep',
   protocolUpkeep: 'platformUpkeep',
   protectedAccount: 'platformUpkeep',
   dailyOracleSnapshot: 'platformUpkeep',
@@ -150,6 +176,13 @@ export const NOT_OFFERED_STEPS: Readonly<Record<string, NotOfferedReason>> = {
   // offer or a basket slot, as market making, not a step on one loan.
   'BasketMatchFacet.matchBasketOffers': 'matching',
   'BasketSlotMatchFacet.matchBasketSlot': 'matching',
+  // #3640: a record about an asset's price source, not a step on one loan.
+  'PriceGuard.noteSilence': 'platformUpkeep',
+  'PriceGuard.confirmSilence': 'platformUpkeep',
+  // #3384: a past day of an asset's price record, not a step on one loan.
+  'PriceRecordFacet.fillPriceDay': 'platformUpkeep',
+  // A fee share for the platform's treasury: no party is owed it.
+  'TreasuryParkFacet.releaseParkedTreasury': 'platformUpkeep',
   'LenderIntentFacet.recommitHeldToIntent': 'ownStepElsewhere',
   'LenderIntentFacet.rollIntentLoan': 'claimInstead',
 };

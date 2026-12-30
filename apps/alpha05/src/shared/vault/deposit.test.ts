@@ -15,6 +15,7 @@ import {
   type DepositDraft,
   type DepositReview,
 } from './deposit';
+import type { NftStake } from '../nft/nftStake';
 import { depositReceipt } from './depositReceipt';
 
 type Hex = `0x${string}`;
@@ -62,13 +63,25 @@ function erc20(p: Partial<DepositReview> = {}, h: Partial<{ balance: bigint; all
   };
 }
 
-function nft(owner: Hex | null, approvalSteps = 1): DepositReview {
-  return { ...erc20(), draft: nftDraft, holding: { kind: 'erc721', state: { owner, approved: null, approvedForAll: false, blockNumber: 1n }, approvalSteps } };
+function held(draft: DepositDraft, at: Partial<NftStake>): DepositReview {
+  const stake: NftStake = {
+    asset: draft.asset,
+    standard: draft.standard === 'erc1155' ? 'erc1155' : 'erc721',
+    tokenId: draft.tokenId,
+    quantity: draft.amount,
+    account: ME,
+    exists: true,
+    inWallet: draft.amount,
+    vault: VAULT,
+    inVault: 0n,
+    protection: OPEN,
+    blockNumber: 1n,
+    ...at,
+  };
+  return { ...erc20(), draft, vault: stake.vault, holding: { kind: 'nft', stake } };
 }
-
-function multi(balance: bigint, approvedForAll = false): DepositReview {
-  return { ...erc20(), draft: multiDraft, holding: { kind: 'erc1155', state: { balance, approvedForAll, blockNumber: 1n }, approvalSteps: approvedForAll ? 0 : 2 } };
-}
+const nft = (at: Partial<NftStake> = {}) => held(nftDraft, at);
+const multi = (inWallet: bigint, at: Partial<NftStake> = {}) => held(multiDraft, { inWallet, ...at });
 
 function depositLog(account: Hex, asset: Hex, kind: number, tokenId: bigint, amount: bigint, address: Hex = DIAMOND): Log {
   const topics = encodeEventTopics({ abi: VaultDepositoryFacetABI as Abi, eventName: 'VaultDeposited', args: { account, asset } });
@@ -76,51 +89,47 @@ function depositLog(account: Hex, asset: Hex, kind: number, tokenId: bigint, amo
 }
 
 describe('depositCall', () => {
-  it('passes the asset kind, a zero token id for an ERC-20 and one unit for an ERC-721', () => {
+  it('passes an ERC-20 with a zero token id and exactly the amount', () => {
     expect(depositCall(erc20Draft).args).toEqual([0, TOKEN, 0n, 100n]);
-    expect(depositCall(nftDraft).args).toEqual([1, NFT, 7n, 1n]);
-    expect(depositCall(multiDraft).args).toEqual([2, NFT, 2n, 5n]);
     expect(depositCall(erc20Draft).functionName).toBe('depositToVault');
   });
 });
 
 describe('depositBlockers', () => {
   it('open when the wallet holds enough and nothing closes the deposit', () => {
-    expect(depositBlockers(erc20(), ME, copy, short)).toEqual([]);
-    expect(depositBlockers(nft(ME), ME, copy, short)).toEqual([]);
-    expect(depositBlockers(multi(5n), ME, copy, short)).toEqual([]);
+    expect(depositBlockers(erc20(), copy, short)).toEqual([]);
+    expect(depositBlockers(nft(), copy, short)).toEqual([]);
+    expect(depositBlockers(multi(5n), copy, short)).toEqual([]);
   });
   it('the pause, a flagged wallet and a retired wallet stop it, in that order', () => {
-    expect(depositBlockers(erc20({ paused: true, opening: 'flagged', retired: true }), ME, copy, short)).toEqual(['vaultDeposit.paused']);
-    expect(depositBlockers(erc20({ opening: 'flagged', retired: true }), ME, copy, short)).toEqual(['vaultDeposit.flagged']);
-    expect(depositBlockers(erc20({ opening: 'unavailable', retired: true }), ME, copy, short)).toEqual(['vaultDeposit.screenUnavailable']);
-    expect(depositBlockers(erc20({ retired: true }), ME, copy, short)).toEqual(['vaultDeposit.retired']);
+    expect(depositBlockers(erc20({ paused: true, opening: 'flagged', retired: true }), copy, short)).toEqual(['vaultDeposit.paused']);
+    expect(depositBlockers(erc20({ opening: 'flagged', retired: true }), copy, short)).toEqual(['vaultDeposit.flagged']);
+    expect(depositBlockers(erc20({ opening: 'unavailable', retired: true }), copy, short)).toEqual(['vaultDeposit.screenUnavailable']);
+    expect(depositBlockers(erc20({ retired: true }), copy, short)).toEqual(['vaultDeposit.retired']);
   });
   it('an unread pause or retirement does not stop it: the dry run decides', () => {
-    expect(depositBlockers(erc20({ paused: null, retired: null }), ME, copy, short)).toEqual([]);
+    expect(depositBlockers(erc20({ paused: null, retired: null }), copy, short)).toEqual([]);
   });
   it('an unread screen stops it before the approval, whatever the asset', () => {
-    for (const r of [erc20({ opening: 'unknown' }), { ...nft(ME), opening: 'unknown' as const }, { ...multi(5n), opening: 'unknown' as const }])
-      expect(depositBlockers(r, ME, copy, short)).toEqual(['vaultDeposit.screenUnreadStop']);
+    for (const r of [erc20({ opening: 'unknown' }), { ...nft(), opening: 'unknown' as const }, { ...multi(5n), opening: 'unknown' as const }])
+      expect(depositBlockers(r, copy, short)).toEqual(['vaultDeposit.screenUnreadStop']);
   });
   it('states what the wallet is short of', () => {
-    expect(depositBlockers(erc20({}, { balance: 40n }), ME, copy, short)).toEqual(['short:60']);
-    expect(depositBlockers(multi(3n), ME, copy, short)).toEqual(['short:2']);
-    expect(depositBlockers(nft(null), ME, copy, short)).toEqual(['vaultDeposit.noToken']);
-    expect(depositBlockers(nft(OTHER), ME, copy, short)).toEqual(['vaultDeposit.notHeld']);
-    expect(depositShort(nft(OTHER), ME)).toBe(1n);
+    expect(depositBlockers(erc20({}, { balance: 40n }), copy, short)).toEqual(['short:60']);
+    expect(depositBlockers(multi(3n), copy, short)).toEqual(['short:2']);
+    expect(depositBlockers(nft({ exists: false, inWallet: 0n }), copy, short)).toEqual(['vaultDeposit.noToken']);
+    expect(depositBlockers(nft({ inWallet: 0n }), copy, short)).toEqual(['vaultDeposit.notHeld']);
+    expect(depositShort(nft({ inWallet: 0n }))).toBe(1n);
   });
 });
 
 describe('depositPromptCount', () => {
-  it('counts the approval steps, then the deposit', () => {
+  it('counts the approval steps, then the deposit; an NFT is sent, after a vault to create when there is none', () => {
     expect(depositPromptCount(erc20({}, { approvalSteps: 0 }))).toBe(1);
     expect(depositPromptCount(erc20({}, { approvalSteps: 2 }))).toBe(3);
-    expect(depositPromptCount(nft(ME, 0))).toBe(1);
-    expect(depositPromptCount(nft(ME, 1))).toBe(2);
-    // Granted for the deposit and taken back after it.
-    expect(depositPromptCount(multi(5n))).toBe(3);
-    expect(depositPromptCount(multi(5n, true))).toBe(1);
+    expect(depositPromptCount(nft())).toBe(1);
+    expect(depositPromptCount(nft({ vault: null }))).toBe(2);
+    expect(depositPromptCount(multi(5n))).toBe(1);
   });
 });
 
@@ -134,7 +143,7 @@ describe('depositChanged', () => {
     expect(depositChanged(erc20(), erc20({ opening: 'flagged' }), copy)).toBe('repay.changedVerdict');
     expect(depositChanged(erc20(), erc20({}, { allowance: 10n }), copy)).toBe('repay.changedFunds');
     expect(depositChanged(erc20(), erc20({}, { balance: 10n }), copy)).toBe('repay.changedFunds');
-    expect(depositChanged(nft(ME), nft(OTHER), copy)).toBe('repay.changedFunds');
+    expect(depositChanged(nft(), nft({ inWallet: 0n }), copy)).toBe('repay.changedFunds');
     expect(depositChanged(multi(5n), multi(4n), copy)).toBe('repay.changedFunds');
   });
   it('protected mode turning on, a lock, a new delay or a secondary signer is a change', () => {
@@ -170,10 +179,11 @@ describe('depositReceipt', () => {
     expect(r.consequences).toContain('vaultDeposit.approvalBack');
     expect(r.prompts).toBe(2);
   });
-  it('states an unread pause, and an ERC-1155 approval taken back', () => {
+  it('states an unread pause, and an NFT’s send with nothing approved', () => {
     const r = depositReceipt({ ...multi(5n), paused: null }, null, copy);
     expect(r.consequences).toContain('vaultDeposit.pauseUnread');
-    expect(r.consequences.some((c) => typeof c === 'string' && c.startsWith('vaultDeposit.approvalOperatorBack'))).toBe(true);
+    expect(r.rows.some((x) => x.label === 'nftSend.rowLabel')).toBe(true);
+    expect(r.consequences).not.toContain('vaultDeposit.approvalBack');
     expect(r.consequences).not.toContain('vaultDeposit.afterExact');
   });
   it('states how the deposit can leave again under the account’s protected mode', () => {

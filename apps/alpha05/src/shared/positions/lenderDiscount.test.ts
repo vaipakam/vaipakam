@@ -30,7 +30,6 @@ const VIEW = { entryHolder: ME, entryTier: 0, entryBps: 0, enteredAt: 1_800_000_
 const ANSWERS = {
   lenderHoldDiscountView: VIEW,
   getVPFIDiscountConsent: true,
-  getVPFIDiscountConfig: [0n, ZERO],
   getFeeEntitlement: { lenderMode: 2, borrowerMode: 0 },
 };
 
@@ -46,11 +45,10 @@ const view = (v: Partial<LenderHoldView>): LenderHoldView => ({
 });
 
 describe('readLenderDiscount', () => {
-  it('reads the protocol’s view, the setting, the delivery mode and the tariff at one block', async () => {
+  it('reads the protocol’s view, the setting, and the tariff at one block', async () => {
     await expect(readLenderDiscount(client(ANSWERS), DIAMOND, 3n, ME)).resolves.toEqual({
       hold: { entryHolder: ME, entryTier: 0, entryBps: 0, enteredAt: 1_800_000_000, nowTier: 1, nowBps: 1000, holdBps: 0 },
       consent: true,
-      mode: 'direct',
       fullTariff: true,
     });
   });
@@ -66,12 +64,12 @@ describe('readLenderDiscount', () => {
 
   it('states each side figure as unread when it alone fails', async () => {
     const r = await readLenderDiscount(
-      client({ ...ANSWERS, getVPFIDiscountConsent: outage, getVPFIDiscountConfig: outage, getFeeEntitlement: outage }),
+      client({ ...ANSWERS, getVPFIDiscountConsent: outage, getFeeEntitlement: outage }),
       DIAMOND,
       3n,
       ME,
     );
-    expect(r).toMatchObject({ consent: null, mode: null, fullTariff: null });
+    expect(r).toMatchObject({ consent: null, fullTariff: null });
     expect(r.hold).not.toBe('absent');
   });
 });

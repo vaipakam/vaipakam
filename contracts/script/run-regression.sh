@@ -25,7 +25,7 @@
 # USAGE:
 #   bash script/run-regression.sh              # full suite minus invariants
 #   bash script/run-regression.sh --invariants # ALSO run the invariant suites
-#   CHUNK_SIZE=20 bash script/run-regression.sh # smaller chunks if a chunk trips
+#   CHUNK_SIZE=8 bash script/run-regression.sh  # smaller chunks if a chunk trips
 #
 #   SHARDED (#2770) — the same chunks split across parallel machines:
 #   bash script/run-regression.sh --shard 2/4 --manifest shard-2.tsv
@@ -70,7 +70,10 @@ if ! "${PREFIX[@]}" true 2>/dev/null; then
   PREFIX=()
 fi
 
-CHUNK_SIZE="${CHUNK_SIZE:-25}"
+# 13, down from 25: by wave 10 a chunk of 25 suites could cost a 16 GB runner
+# its connection while solc ran, even with a swap file (runs 52508363958 and
+# 52523832714). Half the suites is about half the generated code in one unit.
+CHUNK_SIZE="${CHUNK_SIZE:-13}"
 
 RUN_INVARIANTS=0
 FORGE_ARGS=()

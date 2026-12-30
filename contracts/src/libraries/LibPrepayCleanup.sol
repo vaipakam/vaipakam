@@ -64,19 +64,7 @@ library LibPrepayCleanup {
     ///         configured singletons that don't re-enter today;
     ///         this is defense-in-depth.
     function clearActiveListing(LibVaipakam.Loan storage loan, uint256 loanId) internal {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-
-        // T-086 Round-7 (Issue #355) — reset the per-loan auto-list
-        // state on every terminal regardless of whether there's a live
-        // listing right now. The opt-out flag is sticky and may have
-        // been set by an earlier `cancelPrepayListing` mid-grace
-        // BEFORE this terminal cleanup runs; without an unconditional
-        // reset here the flag would persist into a future re-use of
-        // the loanId slot. The nonce is similarly per-loan and gets
-        // returned to its zero baseline. Both writes are idempotent
-        // (zero → zero is a cheap no-op SSTORE).
-        delete s.prepayListingAutoListOptedOut[loanId];
-        delete s.prepayListingAutoListNonce[loanId];
+        resetAutoList(loanId);
 
         // T-086 Round-8 (#358) Codex round-4 P2 #4 + Raja round-5 P2 —
         // tear down any carried-through PARALLEL-SALE binding on the
@@ -93,7 +81,7 @@ library LibPrepayCleanup {
         // loan terminal regardless of whether a loan-keyed listing
         // also exists. Idempotent (early-returns inside if no offer-
         // keyed binding).
-        _clearOfferListing(uint96(loan.offerId), true);
+        clearOfferListing(uint96(loan.offerId));
 
         clearLoanListing(loan, loanId);
     }
@@ -110,6 +98,32 @@ library LibPrepayCleanup {
      *         terms (#3318 Codex r3).
      */
     function clearLoanListing(LibVaipakam.Loan storage loan, uint256 loanId) internal returns (bytes32 orderHash) {
+        return _clearLoanListing(loan, loanId, true);
+    }
+
+    /// @notice The same for the listing whose own fill just closed the loan,
+    ///         with the loan's auto-list state.
+    /// @dev    The executor isn't told: it is the caller, still reads its
+    ///         record of this order, and clears it after the settlement. Told
+    ///         here, it would ask Seaport to cancel the order being filled.
+    function clearFilledLoanListing(LibVaipakam.Loan storage loan, uint256 loanId) internal {
+        resetAutoList(loanId);
+        _clearLoanListing(loan, loanId, false);
+    }
+
+    /// @notice Return a loan's auto-list state to its baseline: the opt-out a
+    ///         cancel may have set and the nonce. Every end of a loan does it,
+    ///         with a live listing or without.
+    function resetAutoList(uint256 loanId) internal {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        delete s.prepayListingAutoListOptedOut[loanId];
+        delete s.prepayListingAutoListNonce[loanId];
+    }
+
+    function _clearLoanListing(LibVaipakam.Loan storage loan, uint256 loanId, bool tellExecutor)
+        private
+        returns (bytes32 orderHash)
+    {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         orderHash = s.prepayListingOrderHash[loanId];
         if (orderHash == bytes32(0)) return orderHash; // no live listing — no-op.
@@ -125,7 +139,7 @@ library LibPrepayCleanup {
         // Executor clear — guarded for the unusual case where the
         // pinned executor is zero (should be impossible by the
         // post/update invariant, but defensive).
-        if (pinnedExecutor != address(0)) {
+        if (tellExecutor && pinnedExecutor != address(0)) {
             IListingExecutorRecorder(pinnedExecutor).clearOrder(orderHash);
         }
 
@@ -138,14 +152,14 @@ library LibPrepayCleanup {
             // #3205 part 2 — an ERC-721 listing holds no approval between
             // transactions (the fill's hooks grant and close it), so there
             // is none to revoke; an ERC-1155 lot comes back from its escrow
-            // (nothing, after a fill). The orderHash binding is what a stale
-            // fill would need, and it goes here.
-            if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
-                LibListingEscrow.close(
-                    vaultAddr, LibLoanCollateral.asset(loan), LibLoanCollateral.tokenId(loan), LibListingEscrow.key(false, loanId)
-                );
-            }
+            // (nothing, after a fill). The vault stops answering for the order
+            // here; an order validated on Seaport before needs no answer, and
+            // the executor's cleared record is what refuses it.
+            // The record goes first: the lot's return calls its token.
             vault.revokeListingOrderHash(orderHash);
+            if (LibLoanCollateral.assetType(loan) == LibVaipakam.AssetType.ERC1155) {
+                LibListingEscrow.close(vaultAddr, LibListingEscrow.key(false, loanId));
+            }
         }
 
     }
@@ -193,34 +207,12 @@ library LibPrepayCleanup {
     ///             on the borrower's wallet, not the borrower-position
     ///             NFT inside the diamond).
     ///           - There are no per-loan auto-list slots to reset.
-    ///           - The vault `setCollateralOperatorApproval` revoke
-    ///             is NOT run (the pre-loan path doesn't grant
-    ///             per-token approval the same way; the
-    ///             `revokeListingOrderHash` invalidation is the
-    ///             authoritative safety primitive).
-    /// @notice Convenience wrapper: clears the listing AND revokes the
-    ///         ERC721 conduit approval. Use for the borrower-driven
-    ///         destructive paths (releaseParallelSaleLock, cancelOffer).
-    ///         Codex round-4 P1 #1 fix carved out the parameterized
-    ///         entry below so the sale-fill path can SKIP the revoke
-    ///         (Seaport needs the approval alive long enough to finish
-    ///         the NFT transfer).
+    ///
+    ///         What stops a later fill is step 4: the executor is the order's
+    ///         zone and refuses an order it has no record of. Step 5 ends the
+    ///         vault's signature too, but Seaport never asks for it again once
+    ///         somebody validated the order there.
     function clearOfferListing(uint96 offerId) internal {
-        _clearOfferListing(offerId, true);
-    }
-
-    /// @notice Sale-fill variant: clears listing state but DOES NOT
-    ///         revoke the ERC721 conduit approval. Used by
-    ///         PrepayListingFacet.markOfferConsumedBySale because the
-    ///         executor's `validateOrder` runs BEFORE Seaport finishes
-    ///         the NFT transfer — revoking would break the transfer.
-    ///         Once the transfer completes, the NFT is no longer in
-    ///         the vault, so the stale approval is meaningless.
-    function clearOfferListingPostFill(uint96 offerId) internal {
-        _clearOfferListing(offerId, false);
-    }
-
-    function _clearOfferListing(uint96 offerId, bool revokeConduitApproval) private {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
 
         bytes32 orderHash = s.offerPrepayListingOrderHash[offerId];
@@ -232,6 +224,13 @@ library LibPrepayCleanup {
         // storage at this point (clearOfferListing is called BEFORE
         // any `s.offers[offerId]` delete in the destructive paths).
         address borrower = s.offers[uint256(offerId)].creator;
+        // The listing's route stands on the loan's borrower token once a loan
+        // has opened from the offer, on the offer's token before.
+        uint256 listedLoan = s.offerIdToLoanId[offerId];
+        LibPositionNFT.closeRouteIfHeldBy(
+            listedLoan == 0 ? s.offers[offerId].positionTokenId : s.loans[listedLoan].borrowerTokenId,
+            LibPositionNFT.RouteReason.OfferSaleListing
+        );
 
         // 1. Effects — clear all three diamond-side mirror slots.
         //    Round-3.8 against Codex round-8 P2 line 5074 + round-3.9
@@ -248,44 +247,21 @@ library LibPrepayCleanup {
             IListingExecutorRecorder(pinnedExecutor).clearOfferOrder(orderHash);
         }
 
-        // 3. Vault clear — ERC-1271 returns INVALID for the now-
-        //    cancelled hash, AND for ERC721 we also revoke the per-
-        //    token conduit approval the post path granted (mirror of
-        //    {clearActiveListing}'s ERC721 approval revoke). Without
-        //    this, releaseParallelSaleLock / cancelOffer leave the
-        //    Seaport conduit's transfer authority alive on the NFT
-        //    inside the vault — harmless under Seaport's normal flow
-        //    (a different orderHash can't fill against the executor
-        //    without a fresh recorded binding), but unnecessary
-        //    standing authority and a deviation from the loan-keyed
-        //    cleanup posture. Raja round-3 review finding.
-        //
-        //    ERC1155 keeps the operator-wide setApprovalForAll
-        //    operator approval in place — same convention
-        //    {clearActiveListing} uses: orderHash invalidation via
-        //    `revokeListingOrderHash` is the authoritative safety
-        //    primitive for ERC1155, matching the standard Seaport
-        //    ERC1155 conduit pattern.
-        //
-        //    Defensive guard for a borrower whose vault never existed
-        //    (should be impossible if a listing was posted, but
-        //    defensive).
+        // 3. Vault clear — the vault stops answering for the order, and an
+        //    ERC-1155 lot comes back from its locker. Guarded for a borrower
+        //    whose vault never existed (impossible for a posted listing).
         if (borrower != address(0)) {
             address vaultAddr = s.userVaipakamVaults[borrower];
             if (vaultAddr != address(0)) {
                 VaipakamVaultImplementation vault = VaipakamVaultImplementation(vaultAddr);
                 // #3205 part 2 — no ERC-721 approval outlives a fill (its
-                // hooks grant and close it), so nothing is revoked here
-                // whichever path tears the listing down; an ERC-1155 lot
-                // comes back from its escrow (nothing, after a fill).
-                revokeConduitApproval;
+                // hooks grant and close it), so none is revoked; an ERC-1155
+                // lot comes back from its escrow (nothing, after a fill).
                 LibVaipakam.Offer storage offer = s.offers[uint256(offerId)];
-                if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC1155) {
-                    LibListingEscrow.close(
-                        vaultAddr, LibLoanCollateral.asset(offer), LibLoanCollateral.tokenId(offer), LibListingEscrow.key(true, offerId)
-                    );
-                }
                 vault.revokeListingOrderHash(orderHash);
+                if (LibLoanCollateral.assetType(offer) == LibVaipakam.AssetType.ERC1155) {
+                    LibListingEscrow.close(vaultAddr, LibListingEscrow.key(true, offerId));
+                }
             }
         }
     }

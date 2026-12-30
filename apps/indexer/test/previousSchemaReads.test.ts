@@ -77,14 +77,14 @@ const READS = [
 /** The reads whose own figure is over a new column, and the migration that
  *  brings it. */
 const NEEDS: Partial<Record<(typeof READS)[number], string>> = {
+  [`/statements/${WALLET}/lender-share?chainId=${CHAIN}&${PERIOD}`]: '0161',
   [`/offers/active?chainId=${CHAIN}&${PAIR}&durationDays=30`]: '0163',
   [`/offers/1/nearest?chainId=${CHAIN}`]: '0165',
   [`/signed-offers?chainId=${CHAIN}&${PAIR}&durationDays=30`]: '0165',
   [`/signed-offers/status?chainId=${CHAIN}&orderHash=${HASH}`]: '0165',
   [`/lenders/wait?chainId=${CHAIN}&${PAIR}`]: '0162',
-  [`/market/lend-book?chainId=${CHAIN}&${PAIR}`]: '0165',
-  [`/market/asset-depth?chainId=${CHAIN}&${PAIR}`]: '0165',
-  [`/statements/${WALLET}/lender-share?chainId=${CHAIN}&${PERIOD}`]: '0165',
+  [`/market/lend-book?chainId=${CHAIN}&${PAIR}`]: '0161',
+  [`/market/asset-depth?chainId=${CHAIN}&${PAIR}`]: '0161',
   [`/offers/kept-amounts/${WALLET}?chainId=${CHAIN}`]: '0169',
 };
 

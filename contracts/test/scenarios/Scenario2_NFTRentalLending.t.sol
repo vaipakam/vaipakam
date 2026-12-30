@@ -3,11 +3,13 @@
 pragma solidity ^0.8.29;
 
 import {LibTestCollateralCut} from "../helpers/LibTestCollateralCut.sol";
+import {LibTestLiquidationFormCut} from "../helpers/LibTestLiquidationFormCut.sol";
 import {LibTestTermsCut} from "../helpers/LibTestTermsCut.sol";
 import {LibTestAcceptTermsCut} from "../helpers/LibTestAcceptTermsCut.sol";
 import {LibTestLoanOpenRecordCut} from "../helpers/LibTestLoanOpenRecordCut.sol"; // #3851
 import {LibTestCadenceAdmissionCut} from "../helpers/LibTestCadenceAdmissionCut.sol"; // #4475
 import {LibTestRateLinkCut} from "../helpers/LibTestRateLinkCut.sol";
+import {ConsolidationFacet} from "../../src/facets/ConsolidationFacet.sol";
 import {LibTestClaimViewCut} from "../helpers/LibTestClaimViewCut.sol";
 import {LibTestProtectedCut} from "../helpers/LibTestProtectedCut.sol";
 import {LibTestPositionNFT} from "../helpers/LibTestPositionNFT.sol";
@@ -129,6 +131,11 @@ contract Scenario2_NFTRentalLending is Test {
             abi.encodeWithSelector(OracleFacet.checkLiquidity.selector, asset),
             abi.encode(status)
         );
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.liquidityAnswer.selector, asset),
+            abi.encode(status, address(0))
+        );
     }
 
     function mockOraclePrice(address asset, uint256 price, uint8 decimals) internal {
@@ -179,10 +186,10 @@ contract Scenario2_NFTRentalLending is Test {
         addCollateralFacet = AddCollateralFacet(ArtifactDeploy.deploy(type(AddCollateralFacet).name));
         accessControlFacet = AccessControlFacet(ArtifactDeploy.deploy(type(AccessControlFacet).name));
         helperTest = new HelperTest();
-        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.none(), LibTestVaultEndpoints.codeSet());
+        vaultImpl = new VaipakamVaultImplementation(address(0), LibTestVaultEndpoints.treasuryOnly(), LibTestVaultEndpoints.codeSet());
 
         // Cut all facets into diamond
-        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](28);
+        IDiamondCut.FacetCut[] memory cuts = new IDiamondCut.FacetCut[](29);
         cuts[0] = IDiamondCut.FacetCut({facetAddress: address(offerCreateFacet), action: IDiamondCut.FacetCutAction.Add, functionSelectors: helperTest.getOfferCreateFacetSelectors()});
         cuts[15] = IDiamondCut.FacetCut({
             facetAddress: address(offerAcceptFacet),
@@ -306,7 +313,15 @@ contract Scenario2_NFTRentalLending is Test {
             action: IDiamondCut.FacetCutAction.Add,
             functionSelectors: helperTest.getVpfiDiscountAccumulatorFacetSelectors()
         });
+        // A default asks ConsolidationFacet which side can move to its holder,
+        // through a self-call, so this Diamond routes it.
+        cuts[28] = IDiamondCut.FacetCut({
+            facetAddress: ArtifactDeploy.deploy(type(ConsolidationFacet).name),
+            action: IDiamondCut.FacetCutAction.Add,
+            functionSelectors: helperTest.getConsolidationFacetSelectors()
+        });
         cuts = LibTestCollateralCut.withCollateralHosts(cuts); // #3685
+        cuts = LibTestLiquidationFormCut.withLiquidationForm(cuts);
         cuts = LibTestCadenceAdmissionCut.withCadenceHost(cuts); // #4475
         cuts = LibTestLoanOpenRecordCut.withLoanOpenRecordHost(LibTestAcceptTermsCut.withAcceptTermsHost(
             LibTestRateLinkCut.withRateLinkHost(LibTestTermsCut.withTermsHost(cuts))
@@ -382,7 +397,7 @@ contract Scenario2_NFTRentalLending is Test {
 
         // Risk params for USDC collateral
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
 
         // Create vaults for both parties (must happen before vault approvals)
         lenderVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(lender);
@@ -605,7 +620,7 @@ contract Scenario2_NFTRentalLending is Test {
         );
 
         // Step 2: Warp past duration + grace period
-        // For 7-day loans, grace period = 1 day (from LibVaipakam.gracePeriod: durationDays < 30 => 1 day)
+        // For 7-day loans, grace period = 1 day (from LibGraceSchedule.period: durationDays < 30 => 1 day)
         uint256 endTime = loan.startTime + DURATION_DAYS * 1 days;
         uint256 gracePeriod = 1 days; // For durationDays >= 7 and < 30
         vm.warp(endTime + gracePeriod + 1); // Past grace

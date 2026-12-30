@@ -46,6 +46,15 @@ contract SyntheticReadPool {
     }
 }
 
+/// @dev The read asset, holding for each pool what it was given.
+contract SyntheticAsset {
+    mapping(address => uint256) public balanceOf;
+
+    function set(address pool, uint256 amount) external {
+        balanceOf[pool] = amount;
+    }
+}
+
 struct ReadingOut {
     uint8 tier;
     uint8 tierAtMost;
@@ -71,7 +80,7 @@ contract NewReadingHarness is ConfidenceReadingFacet {
         view
         returns (ReadingOut memory o)
     {
-        (o.tier, o.tierAtMost, o.liveTier, o.pools, o.stopped, o.unread, o.lead) =
+        (o.tier, o.tierAtMost, o.liveTier, o.pools, o.stopped, o.unread, o.lead,) =
             this.readPools(asset, slots, marks);
     }
 }
@@ -83,54 +92,58 @@ contract LegacyReadingHarness is LegacyConfidenceReadingFacet {
         view
         returns (ReadingOut memory o)
     {
-        (o.tier, o.tierAtMost, o.liveTier, o.pools, o.stopped, o.unread, o.lead) =
+        (o.tier, o.tierAtMost, o.liveTier, o.pools, o.stopped, o.unread, o.lead,) =
             this.readPools(asset, slots, marks);
     }
 }
 
 /// @title ReadingWholeChangeDifferentialTest
-/// @notice #4510 review: the whole change, end to end through the reading
-///         facet. The reading as it stood on the base before #4510 (its tick
-///         price, path walk, quote-balance gate, shared read bound and
-///         capped and live tallies) against today's, on fuzzed synthetic
-///         pools: one to four pools, every spacing in use, prices on and off
-///         the admission band, sparse and dense ticks, and quote balances
-///         either side of the least payments.
+/// @notice Today's reading, end to end through the reading facet, against
+///         the reading as it stood before #4510, which read a sale alone
+///         (row 60b). Selling the asset into a pool and buying it out of the
+///         pool are the same walk the two ways, so the old facet is asked
+///         twice: for the sale, and for a sale of the quote asset, each
+///         pool's side turned round, its quote balance replaced by what it
+///         holds of the asset, and the sizes at their quote value. Today's
+///         tiers must be the lower of the two readings' tiers, on fuzzed
+///         synthetic pools: one to four pools, every spacing in use, prices
+///         on and off the admission band, sparse and dense ticks on both
+///         sides, and balances either side of the least payments.
 ///
-///         What is intended to differ, and nothing else:
-///         - A walk that ends once its sizes are decided leaves its unspent
-///           reads to the pools after it, so a size the base left undecided
-///           for lack of reads may now be decided, only from reads (the
-///           reading gas ruling, PRC-553). The shown tier can only rise, the
-///           highest it might be and the live figure can only fall, and a
-///           pool now stopped was stopped before.
-///         - A pool the base did not reach for lack of reads, now read, can
-///           refuse the reading as PRC-552 says.
-///         - The tick price moves by a few parts in 10^30
-///           (TickPriceTableTest); no fuzzed case sits that close to a
-///           cutoff.
-///         Where the base stopped no pool, the two readings are equal in
-///         every output.
+///         Where no pool stopped at a read bound the two agree in every
+///         tier, the lead and the pools found (one that either direction could
+///         not read is named unread). Where one did, the two may have
+///         read different pools (today's reading shares one total between
+///         the directions), so their ranges must overlap: neither shows
+///         clearing what the other shows failing.
+///
+///         The tick price moves by a few parts in 10^30
+///         (TickPriceTableTest); no fuzzed case sits that close to a cutoff.
 contract ReadingWholeChangeDifferentialTest is Test {
-    address private constant ASSET = address(0xA55E7);
+    SyntheticAsset private asset;
     IReadingHarness private legacy;
     IReadingHarness private current;
 
     function setUp() public {
+        asset = new SyntheticAsset();
         legacy = IReadingHarness(address(new LegacyReadingHarness()));
         current = IReadingHarness(address(new NewReadingHarness()));
     }
 
-    function _pool(uint256 s, uint256 amountScale) private returns (address pool, uint256[4] memory mark) {
+    function _pool(uint256 s, uint256 amountScale, int24 price) private returns (address pool, uint256[4] memory mark) {
         int24[4] memory spacings = [int24(1), int24(10), int24(60), int24(200)];
         uint24[4] memory fees = [uint24(100), uint24(500), uint24(3000), uint24(10000)];
         int24 spacing = spacings[s % 4];
         uint24 fee = fees[(s >> 8) % 4];
         bool down = (s >> 16) & 1 == 1;
-        // forge-lint: disable-next-line(unsafe-typecast)
-        int24 mean = int24(int256((s >> 24) % 4001) - 2000);
+        // One price of the asset for every pool of a case, whichever side it
+        // is on, so one set of quote sizes is every pool's.
+        int24 mean = down ? price : -price;
         // Mostly within the admission band (300 ticks), now and then off it.
         uint256 off = (s >> 40) % 5 == 0 ? (s >> 44) % 600 : (s >> 44) % 250;
+        // The band is 3% of the price now, 304 ticks, and was 300 ticks: the
+        // two readings differ on purpose between them.
+        if (off > 300 && off < 305) off = 305;
         // forge-lint: disable-next-line(unsafe-typecast)
         int24 cur = (s >> 56) & 1 == 1 ? mean + int24(int256(off)) : mean - int24(int256(off));
         uint256 avgLiq = 1e15 + (s >> 64) % 1e24;
@@ -138,9 +151,9 @@ contract ReadingWholeChangeDifferentialTest is Test {
         SyntheticReadPool p = new SyntheticReadPool(spacing);
         pool = address(p);
         // Sparse ticks, or dense ones that strain the per-pool and total
-        // read bounds, between the present tick and the average and along
-        // the sale's side out past the range.
-        uint256 n = (s >> 150) % 3 == 0 ? 120 + (s >> 152) % 160 : (s >> 152) % 40;
+        // read bounds, between the present tick and the average and out past
+        // the range on both sides of it.
+        uint256 n = (s >> 150) % 3 == 0 ? 200 + (s >> 152) % 160 : (s >> 152) % 60;
         uint256 range = LibPoolRange.saleRangeTicks(200);
         for (uint256 i; i < n; ++i) {
             uint256 r = uint256(keccak256(abi.encode(s, i)));
@@ -151,9 +164,9 @@ contract ReadingWholeChangeDifferentialTest is Test {
                 int256 span = cur < mean ? int256(mean) - int256(cur) : int256(cur) - int256(mean);
                 t = lo + int256((r >> 8) % uint256(span + 1));
             } else {
-                // On the sale's side of the average.
+                // On the sale's side of the average, or the purchase's.
                 int256 dist = int256((r >> 8) % (range + 200)) + 1;
-                t = down ? int256(mean) - dist : int256(mean) + dist;
+                t = (r >> 112) % 2 == 0 ? int256(mean) - dist : int256(mean) + dist;
             }
             t = (t / spacing) * spacing;
             // A net within half the shallower level, either sign.
@@ -170,16 +183,20 @@ contract ReadingWholeChangeDifferentialTest is Test {
         // A quote balance below some least payments, or ample.
         mark[2] = (s >> 200) % 3 == 0 ? (s >> 204) % (amountScale * 4) : type(uint128).max;
         mark[3] = (s >> 216) % 1e30;
+        // The same of what it holds of the asset.
+        asset.set(pool, (s >> 232) % 3 == 0 ? (s >> 236) % (amountScale * 4) : type(uint128).max);
     }
 
     function _case(uint256 seed) private returns (address[] memory slots, uint256[] memory marks) {
         uint256 k = 1 + seed % 4;
         uint256 scale = 1e15 + (seed >> 8) % 1e22;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        int24 price = int24(int256((seed >> 128) % 4001) - 2000);
         slots = new address[](k);
         marks = new uint256[](4 * k + 4);
         for (uint256 i; i < k; ++i) {
             uint256[4] memory m;
-            (slots[i], m) = _pool(uint256(keccak256(abi.encode(seed, "pool", i))), scale);
+            (slots[i], m) = _pool(uint256(keccak256(abi.encode(seed, "pool", i))), scale, price);
             for (uint256 j; j < 4; ++j) marks[4 * i + j] = m[j];
         }
         for (uint256 j; j < 4; ++j) {
@@ -200,60 +217,96 @@ contract ReadingWholeChangeDifferentialTest is Test {
     uint8 private constant REFUSED = 2;
     uint8 private constant NOW_REFUSED = 3;
 
+    /// @dev The old facet's marks for the purchase side of the same pools.
+    function _turned(address[] memory slots, uint256[] memory marks) private view returns (uint256[] memory m) {
+        uint256 k = slots.length;
+        m = new uint256[](marks.length);
+        for (uint256 i; i < k; ++i) {
+            m[4 * i] = marks[4 * i] ^ (uint256(1) << 24);
+            m[4 * i + 1] = marks[4 * i + 1];
+            m[4 * i + 2] = asset.balanceOf(slots[i]);
+            m[4 * i + 3] = m[4 * i + 2];
+        }
+        bool down = (marks[0] >> 24) & 1 == 1;
+        // forge-lint: disable-next-line(unsafe-typecast)
+        uint160 sqrtMean = LibPoolRange.sqrtPriceX96AtTick(int24(uint24(marks[0] >> 56)));
+        for (uint256 j; j < 4; ++j) {
+            uint256 amount = marks[4 * k + j];
+            if (amount != 0) m[4 * k + j] = LibPoolRange.leastPayment(amount, sqrtMean, down, 0);
+        }
+    }
+
+    function _try(IReadingHarness h, address[] memory slots, uint256[] memory marks)
+        private
+        view
+        returns (bool ok, ReadingOut memory out, bytes memory err)
+    {
+        try h.read(address(asset), slots, marks) returns (ReadingOut memory o) {
+            (ok, out) = (true, o);
+        } catch (bytes memory e) {
+            err = e;
+        }
+    }
+
+    function _min(uint8 a, uint8 b) private pure returns (uint8) {
+        return a < b ? a : b;
+    }
+
     /// @dev Compares the two readings and returns which case it was.
     function _compare(address[] memory slots, uint256[] memory marks) private view returns (uint8) {
-        ReadingOut memory o0;
-        ReadingOut memory o1;
-        bytes memory e0;
-        bytes memory e1;
-        bool ok0;
-        bool ok1;
-        try legacy.read(ASSET, slots, marks) returns (ReadingOut memory o) {
-            (o0, ok0) = (o, true);
-        } catch (bytes memory e) {
-            e0 = e;
-        }
-        try current.read(ASSET, slots, marks) returns (ReadingOut memory o) {
-            (o1, ok1) = (o, true);
-        } catch (bytes memory e) {
-            e1 = e;
-        }
-        if (!ok0) {
-            assertFalse(ok1, "a reading the base refused is refused");
-            assertEq(bytes4(e1), bytes4(e0), "for the same reason");
+        (bool okS, ReadingOut memory sale, bytes memory eS) = _try(legacy, slots, marks);
+        (bool okB, ReadingOut memory buy,) = _try(legacy, slots, _turned(slots, marks));
+        (bool ok, ReadingOut memory o, bytes memory e) = _try(current, slots, marks);
+        if (!ok) {
+            assertEq(bytes4(e), ConfidenceReadingFacet.ReadingRefused.selector, "refused only as PRC-552 says");
+            if (okS && okB) {
+                // Only a pool the old readings left unread for lack of reads.
+                address pool;
+                assembly ("memory-safe") {
+                    pool := mload(add(e, 68))
+                }
+                assertTrue(
+                    _contains(sale.stopped, pool) || _contains(buy.stopped, pool), "a pool the base did not finish"
+                );
+                return NOW_REFUSED;
+            }
             return REFUSED;
         }
-        if (!ok1) {
-            // Only a pool the base left unread for lack of reads.
-            assertEq(bytes4(e1), ConfidenceReadingFacet.ReadingRefused.selector, "refused only as PRC-552 says");
-            address pool;
-            assembly ("memory-safe") {
-                pool := mload(add(e1, 68))
+        assertLe(o.tier, o.tierAtMost);
+        assertLe(o.tier, o.liveTier, "what clears capped clears as it stands");
+        if (!okS) {
+            assertEq(bytes4(eS), ConfidenceReadingFacet.ReadingRefused.selector);
+            assertGt(o.stopped.length, 0, "a refusing pool is missed only for lack of reads");
+            return BASE_STOPPED;
+        }
+        // A purchase is not read where no sale could pass.
+        if (!okB) {
+            assertTrue(o.stopped.length != 0 || o.liveTier < 3, "the purchase side was cut short");
+            return BASE_STOPPED;
+        }
+        if (o.stopped.length == 0 && sale.stopped.length == 0 && buy.stopped.length == 0) {
+            assertEq(o.tier, _min(sale.tier, buy.tier), "tier");
+            assertEq(o.tierAtMost, _min(sale.tierAtMost, buy.tierAtMost), "tier at most");
+            assertEq(o.liveTier, _min(sale.liveTier, buy.liveTier), "live tier");
+            assertEq(o.lead, sale.lead, "lead");
+            // Every pool found is named once: unread when either direction
+            // could not read it, else read.
+            assertEq(
+                o.pools.length + o.unread.length, sale.pools.length + sale.unread.length, "every pool found is named"
+            );
+            for (uint256 i; i < o.unread.length; ++i) {
+                assertTrue(
+                    _contains(sale.unread, o.unread[i]) || _contains(buy.unread, o.unread[i]),
+                    "unread only where a direction left it so"
+                );
             }
-            assertTrue(_contains(o0.stopped, pool), "a pool the base did not finish");
-            return NOW_REFUSED;
-        }
-        assertEq(o1.pools.length, o0.pools.length, "the same pools read");
-        for (uint256 i; i < o1.stopped.length; ++i) {
-            assertTrue(_contains(o0.stopped, o1.stopped[i]), "a pool stopped now was stopped before");
-        }
-        if (o0.stopped.length == 0) {
-            assertEq(o1.tier, o0.tier, "tier");
-            assertEq(o1.tierAtMost, o0.tierAtMost, "tier at most");
-            assertEq(o1.liveTier, o0.liveTier, "live tier");
-            assertEq(o1.lead, o0.lead, "lead");
-            assertEq(o1.stopped.length, 0, "nothing stopped");
-            assertEq(o1.unread.length, o0.unread.length, "unread");
-            for (uint256 i; i < o0.unread.length; ++i) {
-                assertTrue(_contains(o1.unread, o0.unread[i]), "the same pools unread");
+            for (uint256 i; i < sale.unread.length; ++i) {
+                assertTrue(_contains(o.unread, sale.unread[i]), "the sale's unread pools stay named");
             }
             return SAME;
         }
-        assertGe(o1.tier, o0.tier, "the shown tier only rises");
-        assertLe(o1.tierAtMost, o0.tierAtMost, "the highest it might be only falls");
-        assertLe(o1.liveTier, o0.liveTier, "the live figure only falls");
-        assertLe(o1.tier, o1.tierAtMost);
-        if (o0.tier == o0.tierAtMost) assertEq(o1.tier, o0.tier, "a decided tier is decided the same way");
+        assertLe(o.tier, _min(sale.tierAtMost, buy.tierAtMost), "never clears what the base shows failing");
+        assertLe(_min(sale.tier, buy.tier), o.tierAtMost, "never fails what the base shows clearing");
         return BASE_STOPPED;
     }
 
@@ -263,9 +316,8 @@ contract ReadingWholeChangeDifferentialTest is Test {
     }
 
     /// @notice The fixture reaches every case the comparison tells apart: a
-    ///         reading both refuse, one where the base stopped no pool (and
-    ///         the two are equal), and one where the base was stopped by a
-    ///         read bound.
+    ///         reading both refuse, one where no pool stopped (and the two are
+    ///         equal), and one where a read bound stopped a pool.
     function test_fixtureReachesEveryCase() public {
         uint256[4] memory seen;
         for (uint256 seed; seed < 120; ++seed) {
@@ -283,36 +335,37 @@ contract ReadingWholeChangeDifferentialTest is Test {
 }
 
 /// @title ReadingBudgetGasTest
-/// @notice #4510 review: a whole reading that spends the shared read bound,
-///         measured, under the production settings (2% slippage bound, 3%
-///         admission band, {LibPoolRange.TOTAL_READ_CEILING} reads). Four
-///         spacing-1 pools, each with an initialized tick on every tick of
-///         the sale's side, and sizes no stretch absorbs before the price
-///         has moved near the bound: the first pool's walk crosses about
-///         170 ticks before its sizes are shown to fail, the second spends
-///         the rest of the total on crossings, and the last two are not
-///         reached. Each tick record is four
-///         storage slots, read cold, as on a v3 pool. The reading must stay
-///         under 75% of the 2^24 gas a transaction may carry.
+/// @notice #4510 review, row 60b: a whole reading that spends the shared
+///         read bound, measured, under the production settings (2% slippage
+///         bound, 3% admission band, {LibPoolRange.TOTAL_READ_CEILING}
+///         reads). Four spacing-1 pools, each with an initialized tick on
+///         every tick either side of the average, and sizes no stretch
+///         absorbs before the price has moved near the bound: each
+///         direction's first pool spends that direction's whole share on
+///         crossings, and the others are not reached. Each tick record is
+///         four storage slots, read cold, as on a v3 pool. The reading must
+///         stay under 75% of the 2^24 gas a transaction may carry.
 contract ReadingBudgetGasTest is Test {
     uint256 private constant FIT_LINE = (uint256(1) << 24) * 3 / 4;
-    address private constant ASSET = address(0xA55E7);
+    SyntheticAsset private asset;
     IReadingHarness private current;
-    IReadingHarness private legacy;
     address[] private slots;
     uint256[] private marks;
 
     function setUp() public {
         current = IReadingHarness(address(new NewReadingHarness()));
-        legacy = IReadingHarness(address(new LegacyReadingHarness()));
+        asset = new SyntheticAsset();
         uint256 liq = 1e24;
         for (uint256 i; i < 4; ++i) {
             SyntheticReadPool p = new SyntheticReadPool(1);
-            // The sale goes down from the average tick 0.
+            // The sale goes down from the average tick 0, the purchase up.
             for (uint256 j; j < 400; ++j) {
                 // forge-lint: disable-next-line(unsafe-typecast)
                 p.setTick(-int24(int256(j)), 1);
+                // forge-lint: disable-next-line(unsafe-typecast)
+                if (j != 0) p.setTick(int24(int256(j)), 1);
             }
+            asset.set(address(p), type(uint128).max - i);
             slots.push(address(p));
             // fee 3000, down, present and average tick 0.
             marks.push(uint256(3000) | (uint256(1) << 24));
@@ -328,26 +381,17 @@ contract ReadingBudgetGasTest is Test {
     }
 
     function test_readingThatSpendsTheSharedBound() public {
-        // The base code first, for the record: the same pools and reads.
-        uint256 g = gasleft();
-        legacy.read(ASSET, slots, marks);
-        uint256 usedBase = g - gasleft();
-        // Every pool's storage cold again, as in a fresh transaction.
+        // Every pool's storage cold, as in a fresh transaction.
         for (uint256 i; i < slots.length; ++i) vm.cool(slots[i]);
         vm.cool(address(current));
-        g = gasleft();
-        ReadingOut memory o = current.read(ASSET, slots, marks);
+        vm.cool(address(asset));
+        uint256 g = gasleft();
+        ReadingOut memory o = current.read(address(asset), slots, marks);
         uint256 used = g - gasleft();
         emit log_named_uint("reading gas at the total bound", used);
-        emit log_named_uint("base reading gas, same pools", usedBase);
-        // The first pool's sizes are shown to fail after about 170 of its
-        // reads; the second spends the rest of the total and stops at it;
-        // the last two are named because no read is left for them.
-        assertEq(o.stopped.length, 3, "the total bound was spent");
-        assertEq(o.stopped[0], slots[1]);
-        assertEq(o.stopped[1], slots[2]);
-        assertEq(o.stopped[2], slots[3]);
+        assertEq(o.stopped.length, 4, "both shares were spent");
+        assertEq(o.tier, 0, "nothing is shown to clear");
+        assertGt(o.liveTier, 0, "and nothing to fail");
         assertLt(used, FIT_LINE, "under 75% of 2^24");
-        assertLt(used, usedBase, "cheaper than the base");
     }
 }

@@ -1,50 +1,16 @@
 [
   {
     "type": "function",
-    "name": "attemptInternalMatchAutoDispatch",
+    "name": "requireInternalMatchLeg",
     "inputs": [
       {
         "name": "loanId",
         "type": "uint256",
         "internalType": "uint256"
-      },
-      {
-        "name": "matcher",
-        "type": "address",
-        "internalType": "address"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "dispatched",
-        "type": "bool",
-        "internalType": "bool"
-      }
-    ],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
-    "name": "executeAutoDispatchMatch",
-    "inputs": [
-      {
-        "name": "loanId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "candidateId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "matcher",
-        "type": "address",
-        "internalType": "address"
       }
     ],
     "outputs": [],
-    "stateMutability": "nonpayable"
+    "stateMutability": "view"
   },
   {
     "type": "function",

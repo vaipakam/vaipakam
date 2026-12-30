@@ -16,6 +16,8 @@ import { buildCommitLabel, buildSourceTime } from '@vaipakam/lib/buildTime';
 import { walletModulesReachedFrom, type ChunkInfo } from './src/view/walletFree.ts';
 // #4587 — each page's text loads with the page.
 import { copyBlocksPlugin } from './src/content/copyBlocks.ts';
+// The first screen loads the error catalogue, so only the fields shown are bundled.
+import { errorCatalogueBundlePlugin } from '@vaipakam/lib/errorCatalogueBundle';
 // #3921 — build.json, the commit this build names, read into the build history.
 import { buildFilePlugin } from '@vaipakam/lib/buildFile';
 
@@ -101,6 +103,10 @@ function copyBlocks(): Plugin {
   return copyBlocksPlugin(path.join(HERE, 'src', 'content', 'copy.ts'), path.join(HERE, 'src', 'shared', 'copy', 'tiers.ts'));
 }
 
+function errorCatalogue(): Plugin {
+  return errorCatalogueBundlePlugin(() => fs.readFileSync(path.join(HERE, '..', '..', 'packages', 'contracts', 'src', 'errorCatalogue.json'), 'utf8'));
+}
+
 // ACC-11 — the service worker is written from the files this build emitted,
 // so it can keep copies of those and nothing else (the rule and the worker
 // are src/shared/install/serviceWorkerSource.ts). Its store is named by a
@@ -156,10 +162,11 @@ export default defineConfig(({ mode, command }) => {
       ),
     },
     plugins: process.env.APP_E2E
-      ? [e2eDeploymentsBundle(), react(), copyBlocks()]
+      ? [e2eDeploymentsBundle(), react(), copyBlocks(), errorCatalogue()]
       : [
           react(),
           copyBlocks(),
+          errorCatalogue(),
           serviceWorkerPlugin(),
           walletFreeViewPlugin(),
           buildFilePlugin() as Plugin,

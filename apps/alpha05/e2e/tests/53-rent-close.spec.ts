@@ -17,11 +17,11 @@ import type { Page } from '@playwright/test';
 import { createOfferSigned } from '@vaipakam/anvil-harness/offerPost';
 import { acceptPostedOffer } from '@vaipakam/anvil-harness/lending';
 import { increaseTime, mine } from '../lib/anvil';
-import { scenario, txDeadline } from '../lib/chain';
+import { scenario, sendNftToVault, txDeadline } from '../lib/chain';
 import { accountFor } from '../lib/wallets';
 import { connectWallet, expect, test } from '../lib/wallet';
 
-const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)', 'function approve(address to, uint256 tokenId)']);
+const NFT_ABI = parseAbi(['function mint(address to, uint256 tokenId)']);
 const TOKEN_ABI = parseAbi(['function mint(address to, uint256 amount)', 'function approve(address spender, uint256 amount)']);
 const ZERO: Hex = '0x0000000000000000000000000000000000000000';
 
@@ -46,7 +46,7 @@ test('a renter closes a rental: nothing from the wallet, the rent and claim stat
   // The owner lists an NFT for rent: 2 tokens a day for 5 days, pro-rata.
   const tokenId = freshId(testInfo.project.name);
   await sc.write('lender', nft, NFT_ABI, 'mint', [owner, tokenId]);
-  await sc.write('lender', nft, NFT_ABI, 'approve', [sc.diamond, tokenId]);
+  await sendNftToVault(sc, 'lender', nft, tokenId);
   const fee = parseEther('2');
   const created = await createOfferSigned(sc, 'lender',
     {

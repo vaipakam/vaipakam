@@ -9,7 +9,7 @@ import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { readProtocolConfigBundle, type ProtocolBundleValue } from '@vaipakam/lib/protocolKnobs';
 import { fetchFreshConfigValues } from './indexer';
-import { readGraceSecondsLive } from '../contracts/preflights';
+import { readOpeningGraceSecondsLive } from '../contracts/preflights';
 import { defaultGraceSeconds, formatGraceSeconds } from '../lib/grace';
 import {
   autoRefinancePostureFrom,
@@ -90,9 +90,9 @@ export function useRentalBufferBps(): { bps: number; ready: boolean } {
   return { bps: data ?? RENTAL_BUFFER_BPS_DEFAULT, ready: data !== undefined };
 }
 
-/** LIVE grace label for receipts — governance can override the
- *  default schedule with buckets, and the shown grace must match the
- *  window repayment is actually judged against. The label falls back
+/** LIVE grace label for receipts of a loan not opened yet — governance can
+ *  set another schedule for new loans, and the shown grace must be the one
+ *  the loan will record and be held to. The label falls back
  *  to the default-schedule wording while loading (identical on
  *  deploys with no buckets configured) so DISPLAY can proceed, but
  *  `ready` stays false until the live bucket answer lands — SIGNING
@@ -107,11 +107,11 @@ export function useGraceLabel(durationDays: number): {
   const { readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
   const { data, isError, refetch } = useQuery({
-    queryKey: ['graceSeconds', readChain.chainId, durationDays],
+    queryKey: ['openingGrace', readChain.chainId, durationDays],
     enabled: Boolean(publicClient) && durationDays > 0,
     staleTime: 5 * 60_000,
     queryFn: () =>
-      readGraceSecondsLive({
+      readOpeningGraceSecondsLive({
         publicClient: publicClient!,
         diamondAddress: readChain.diamondAddress,
         durationDays,

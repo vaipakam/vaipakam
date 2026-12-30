@@ -7,10 +7,12 @@ import {LibServiceCapacity} from "../libraries/LibServiceCapacity.sol";
 import {LibIntentTerms} from "../libraries/LibIntentTerms.sol";
 import {LibMetricsTypes} from "../libraries/LibMetricsTypes.sol";
 import {LibMarketLedger} from "../libraries/LibMarketLedger.sol";
+import {LibScanPage} from "../libraries/LibScanPage.sol";
 import {LibAssetKind} from "../libraries/LibAssetKind.sol";
 import {LibPriceGuard} from "../libraries/LibPriceGuard.sol";
 import {LenderIntentFacet} from "./LenderIntentFacet.sol";
 import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
+import {LibLiquidityRead} from "../libraries/LibLiquidityRead.sol";
 import {EnumerableSet} from "@openzeppelin/contracts/utils/structs/EnumerableSet.sol";
 
 /**
@@ -98,7 +100,14 @@ contract LenderIntentViewFacet {
     ///                        basket slot, whose assets
     ///                        `BasketFacet.requireBasketLegsAdmitted` checks.
     /// @param minFillAmount   The slot's smallest fill.
-    function requireSlotAdmitted(address lendingAsset, address collateralAsset, uint256 minFillAmount) external view {
+    /// @return lendingLiquidity    The lending asset's standing now, which the
+    ///                             slot records as what its owner agrees to.
+    /// @return collateralLiquidity The collateral's; Liquid for a basket slot.
+    function requireSlotAdmitted(address lendingAsset, address collateralAsset, uint256 minFillAmount)
+        external
+        view
+        returns (LibVaipakam.LiquidityStatus lendingLiquidity, LibVaipakam.LiquidityStatus collateralLiquidity)
+    {
         LibPriceGuard.requireNotRatePricedLending(lendingAsset); // #3683
         LibAssetKind.requireFungible(lendingAsset);
         NumeraireValueFacet values = NumeraireValueFacet(address(this));
@@ -109,6 +118,8 @@ contract LenderIntentViewFacet {
         uint256 value = values.getNumeraireValue(lendingAsset, minFillAmount, false);
         uint256 minimum = LibVaipakam.cfgMinIntentFillNumeraire();
         if (value < minimum) revert LenderIntentFacet.LenderIntentFillBelowMinimum(value, minimum);
+        lendingLiquidity = LibLiquidityRead.classOf(lendingAsset, true);
+        if (collateralAsset != address(0)) collateralLiquidity = LibLiquidityRead.classOf(collateralAsset, true);
     }
 
     /// @notice Read a standing intent. `active == false` ⇒ none / cancelled.
@@ -160,11 +171,11 @@ contract LenderIntentViewFacet {
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         total = s.fundedBalanceKeys.length();
-        uint256 end = offset >= total ? offset : (limit > total - offset ? total : offset + limit);
-        uint256 n = end - offset;
+        (uint256 start, uint256 end) = LibScanPage.window(total, offset, limit);
+        uint256 n = end - start;
         rows = new LibMetricsTypes.FundedBalance[](n);
         for (uint256 i; i < n; ++i) {
-            LibVaipakam.BalanceKey storage k = s.balanceKeyTuple[s.fundedBalanceKeys.at(offset + i)];
+            LibVaipakam.BalanceKey storage k = s.balanceKeyTuple[s.fundedBalanceKeys.at(start + i)];
             rows[i] = LibMetricsTypes.FundedBalance({
                 owner: k.owner,
                 lendingAsset: k.lendingAsset,
@@ -226,8 +237,7 @@ contract LenderIntentViewFacet {
         if (offset >= total) {
             return (new LibMetricsTypes.RollableIntentLoan[](0), total);
         }
-        uint256 endExcl = offset + limit;
-        if (endExcl > total) endExcl = total;
+        (, uint256 endExcl) = LibScanPage.window(total, offset, limit);
         uint256 window = endExcl - offset;
         // Filter to Repaid (the roll candidates); over-allocate to the window,
         // then truncate to the matched count.
@@ -294,8 +304,7 @@ contract LenderIntentViewFacet {
         if (offset >= total) {
             return (new LibMetricsTypes.OwnerLenderIntentSummary[](0), total);
         }
-        uint256 endExcl = offset + limit;
-        if (endExcl > total) endExcl = total;
+        (, uint256 endExcl) = LibScanPage.window(total, offset, limit);
         uint256 size = endExcl - offset;
         intents = new LibMetricsTypes.OwnerLenderIntentSummary[](size);
         for (uint256 i = 0; i < size; i++) {

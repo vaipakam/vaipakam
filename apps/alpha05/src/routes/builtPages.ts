@@ -30,6 +30,7 @@ const OfferPage = page(() => import('../pages/offers/OfferPage'), 'OfferPage');
 const OffersPage = page(() => import('../pages/offers/OffersPage'), 'OffersPage');
 const PrivatePage = page(() => import('../pages/private/PrivatePage'), 'PrivatePage');
 const MovePage = page(() => import('../pages/move/MovePage'), 'MovePage');
+const SetupLendingPage = page(() => import('../pages/lend/SetupLendingPage'), 'SetupLendingPage');
 const ListPage = page(() => import('../pages/list/ListPage'), 'ListPage');
 const PositionPage = page(() => import('../pages/position/PositionPage'), 'PositionPage');
 const PositionsPage = page(() => import('../pages/positions/PositionsPage'), 'PositionsPage');
@@ -81,5 +82,6 @@ export const BUILT_PAGES: Readonly<Record<string, ComponentType>> = {
   '/private': PrivatePage,
   '/list': ListPage,
   '/move': MovePage,
+  '/lend/setup': SetupLendingPage,
   '/checkup': CheckupPage,
 };

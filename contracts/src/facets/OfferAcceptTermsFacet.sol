@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibSettingsVersion} from "../libraries/LibSettingsVersion.sol";
 import {LibDueBy} from "../libraries/LibDueBy.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
@@ -124,7 +125,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         //     vault earlier in this transaction (a smart account's batch), or
         //     be a contract wallet whose ERC-1271 answer approves the digest
         //     with an empty signature.
-        IVaultCommitmentsOpen(LibFacet.getOrCreateVault(acceptor)).openCommitted(
+        IVaultCommitmentsOpen(LibFacet.vaultOf(acceptor)).openCommitted(
             LibVaultCommitmentTypes.KIND_ACCEPT,
             LibAcceptTerms.commitmentTerms(terms),
             LibVaultLienTypes.NONE,
@@ -176,6 +177,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
                 || t.acknowledgedIlliquidCollateralAsset != address(0)
                 || (uint256(t.minLiquidationLtvBps) | t.maxLiqDiscountBps) != 0
         ) revert OfferTermsMismatch(5);
+        LibBasketAcceptTerms.requireShape(basket.legs, t.lendingAsset);
         _openAccept(t, acceptor);
         _bindTermsToOffer(offerId, offerKey, t, LibVaipakam.storageSlot(), true);
         // The acceptor's VAULT checks the acceptor's `BasketAccept`
@@ -183,7 +185,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // borrower acceptor's) holds the legs for the loan's basket
         // collateral lien, which opens under it later in this transaction,
         // as for a single acceptance (#4537 part B).
-        IVaultCommitmentsOpen(LibFacet.getOrCreateVault(acceptor)).openCommitted(
+        IVaultCommitmentsOpen(LibFacet.vaultOf(acceptor)).openCommitted(
             LibVaultCommitmentTypes.KIND_BASKET_ACCEPT,
             LibBasketAcceptTerms.commitmentTerms(basket),
             LibVaultLienTypes.NONE,
@@ -194,7 +196,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         _inject(t);
     }
 
-    /// @dev Steps 1-3 of every acceptance, single or basket: the signing
+    /// @dev The first steps of every acceptance, single or basket: the signing
     ///      window, the digest bound to the funds-mover, and the single-use
     ///      nonce from the one nonce space ({LibAcceptTerms.consumeNonce}).
     function _openAccept(LibAcceptTerms.AcceptTerms calldata terms, address acceptor) private {
@@ -207,6 +209,11 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         }
         // 3 — single-use nonce (replay protection).
         LibAcceptTerms.consumeNonce(terms.acceptor, terms.nonce);
+        // 4 — VLT-752: the acceptor's vault is paid the loan or pledges for
+        // it, so the acceptor signs the version of its settings it was
+        // shown, whoever sends the acceptance. The caller's next step has the
+        // vault check the signature.
+        LibSettingsVersion.requireSigned(acceptor, terms.settingsVersion);
     }
 
     /// @dev The last step of every acceptance, single or basket: inject the
@@ -279,9 +286,10 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         // live position and #662's anti-phishing guarantee now protects against
         // loan drift. Bound to IMMUTABLE/DISCRETE facts only, never remaining
         // term: principal `==` live (a repay between view and mine forces a
-        // correct re-sign), duration `==` the loan's ORIGINAL immutable
-        // `durationDays` (fixed maturity = startTime + durationDays; remaining is
-        // derived + shown live, never bound), collateral `>=`-style (a reduction
+        // correct re-sign), duration `==` the loan's `durationDays` and due
+        // date `==` the loan's by its clock, signed in `dueBy` (the days alone
+        // don't fix the end: an extension or a handover restarts the term;
+        // what remains is derived + shown live, never bound), collateral `>=`-style (a reduction
         // fails the buyer's floor; a harmless top-up only improves the position).
         // Rate stays bound to the seller's offer ask (genuinely immutable there).
         uint256 saleLoanId = s.saleOfferToLoanId[offerId];
@@ -295,7 +303,13 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         if (saleLoanId != 0) {
             LibVaipakam.Loan storage saleLoan = s.loans[saleLoanId];
             if (t.amount != saleLoan.principal) revert OfferTermsMismatch(6);
-            if (LibLoanCollateral.amount(saleLoan) < t.collateralAmount) revert OfferTermsMismatch(7);
+            // A basket's floor is per leg, checked where its legs are read
+            // ({BasketLoanFacet.takeBasketCollateralIn}).
+            if (!basket && LibLoanCollateral.amount(saleLoan) < t.collateralAmount) revert OfferTermsMismatch(7);
+            {
+                uint256 dueAt = LibLoanClock.maturity(saleLoan);
+                if (t.dueBy != dueAt) revert SaleLoanDueDateDiffers(saleLoanId, t.dueBy, dueAt);
+            }
             if (t.durationDays != saleLoan.durationDays) revert OfferTermsMismatch(9);
         } else {
             if (t.amount != roleAmount) revert OfferTermsMismatch(6);
@@ -332,8 +346,9 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         uint256 linked = saleLoanId;
         if (linked == 0) linked = s.offsetOfferToLoanId[offerId];
         if (t.linkedLoanId != linked) revert OfferTermsMismatch(24);
-        // #4734 — the acceptor signs the request's due-by date (0 = none).
-        if (t.dueBy != o.dueBy) revert OfferTermsMismatch(25);
+        // #4734 — the acceptor signs the request's due-by date (0 = none). A
+        // loan sale's date is the loan's, bound above.
+        if (saleLoanId == 0 && t.dueBy != o.dueBy) revert OfferTermsMismatch(25);
     }
 
     /// @notice Diamond-internal: refuses an offer whose stored state does not
@@ -349,6 +364,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
     /// @param amountFilled The offer's filled amount, from the accepted value.
     /// @param expiresAt    The offer's expiry (0 = good till cancelled).
     /// @param termsSetAt   When the offer's terms were last set.
+    /// @param refinanceTargetLoanId The open loan the offer asks to refinance (0 = none).
     /// @param assetType    The offer's lending asset type.
     /// @param prepayAsset  The rental prepay asset (rentals only).
     /// @param isMatch      True when the accept is a match leg.
@@ -358,6 +374,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         uint256 amountFilled,
         uint64 expiresAt,
         uint64 termsSetAt,
+        uint256 refinanceTargetLoanId,
         LibVaipakam.AssetType assetType,
         address prepayAsset,
         bool isMatch
@@ -422,7 +439,7 @@ contract OfferAcceptTermsFacet is IVaipakamErrors {
         }
         // #3443 — the offer's terms must have stood the minimum age, so an
         // offer cannot be created or re-priced and taken in the same block.
-        LibTiming.requireTermsAged(offerId, termsSetAt);
+        LibTiming.requireOfferAged(offerId, termsSetAt, refinanceTargetLoanId);
         // #1503 PR-A (Codex #1505 r1 P1) — a sale VEHICLE's fill must also
         // respect the linked loan's LIVE maturity, enforced HERE, before any
         // value moves. Post-upgrade vehicles are covered by the expiry gate

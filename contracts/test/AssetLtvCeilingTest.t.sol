@@ -9,6 +9,7 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestStorageSlots} from "./helpers/LibTestStorageSlots.sol";
 
 /// @title AssetLtvCeilingTest
 /// @notice #2696: the per-asset init-LTV value is an OPTIONAL ceiling. Any
@@ -21,10 +22,6 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 contract AssetLtvCeilingTest is SetupTest {
     uint256 internal constant PRINCIPAL = 1000 ether;
 
-    /// @dev `Storage.assetRiskParams` is slot 22 of the Diamond's namespace
-    ///      (region 22 of the vaipakam namespace in the storage-layout golden file).
-    uint256 internal constant ASSET_RISK_PARAMS_SLOT = 22;
-
     function setUp() public {
         setupHelper();
     }
@@ -35,9 +32,7 @@ contract AssetLtvCeilingTest is SetupTest {
     ///      cannot write a zero ceiling, so a fresh deployment's row is only
     ///      reachable by clearing storage.
     function _clearCeiling(address asset) internal {
-        bytes32 row = keccak256(
-            abi.encode(asset, uint256(LibVaipakam.VANGKI_STORAGE_POSITION) + ASSET_RISK_PARAMS_SLOT)
-        );
+        bytes32 row = LibTestStorageSlots.assetRiskParams(asset);
         vm.store(address(diamond), row, bytes32(0)); // loanInitMaxLtvBps
     }
 
@@ -139,19 +134,19 @@ contract AssetLtvCeilingTest is SetupTest {
     ///      refused even though its health factor would pass.
     function test_setCeiling_stillTightens() public {
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 4000, 300);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 4000);
         vm.prank(lender);
         vm.expectPartialRevert(LibOfferBounds.MinCollateralBelowFloor.selector);
         LibTestOfferPost.poster().createOffer(address(diamond), _params(2000 ether), type(uint64).max);
     }
 
-    /// @dev The setter takes no reserve factor any more (retired, #2696), and
-    ///      its event carries only the two values it stores.
-    function test_setter_emitsTwoValues() public {
+    /// @dev The setter takes the ceiling alone: the reserve factor is retired
+    ///      (#2696) and the reward limit is its own fee setting (#4525).
+    function test_setter_emitsTheCeiling() public {
         vm.expectEmit(address(diamond));
-        emit RiskFacet.RiskParamsUpdated(mockCollateralERC20, 7000, 200);
+        emit RiskFacet.RiskParamsUpdated(mockCollateralERC20, 7000);
         vm.prank(owner);
-        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 7000, 200);
+        RiskFacet(address(diamond)).updateRiskParams(mockCollateralERC20, 7000);
         (bool set, uint256 bps) = _profile(mockCollateralERC20);
         assertTrue(set);
         assertEq(bps, 7000);

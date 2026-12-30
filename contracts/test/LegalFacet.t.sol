@@ -397,6 +397,25 @@ contract LegalFacetTest is SetupTest {
         assertTrue(_l().isTermsCurrent(alice));
     }
 
+    /// What reading a wallet's accepted versions costs follows the versions it
+    /// accepted: a network may start at any number, also the largest ones.
+    function test_AcceptedVersions_HighNumbers_ReadAtOnce() public {
+        uint32 first = type(uint32).max - 1;
+        _l().publishTos(first, H1);
+        _l().announceTos(first + 1, H2, uint64(block.timestamp + 7 days));
+        // The announced one first, then the one in force: still ascending.
+        vm.startPrank(alice);
+        _l().acceptTerms(first + 1, H2);
+        _l().acceptTerms(first, H1);
+        _l().acceptTerms(first, H1);
+        vm.stopPrank();
+        uint32[] memory mine = _l().getUserAcceptedTosVersions{gas: 100_000}(alice);
+        assertEq(mine.length, 2, "each once");
+        assertEq(mine[0], first);
+        assertEq(mine[1], first + 1);
+        assertEq(_l().getUserAcceptedTosVersions(bob).length, 0);
+    }
+
     /// Accepting through the wallet's own multicall works while paused.
     function test_MulticallAcceptWhilePaused() public {
         _v1Now();

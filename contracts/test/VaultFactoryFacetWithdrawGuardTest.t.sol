@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {VaultOutflowTypes} from "../src/vault/VaultOutflowTypes.sol";
 import {VaultOutflowFacet} from "../src/facets/VaultOutflowFacet.sol";
 import {LibTestOutflow} from "./helpers/LibTestOutflow.sol";
 import {SetupTest} from "./SetupTest.t.sol";
@@ -309,17 +310,19 @@ contract VaultFactoryFacetWithdrawGuardTest is SetupTest {
         );
     }
 
-    /// @notice External-EOA call to `vaultWithdrawERC20` still reverts
-    ///         with `OnlyDiamondInternal` — the guard is layered ON
-    ///         TOP of the existing access gate, not a replacement.
-    function test_vaultWithdrawERC20_externalCallStillRevertsOnlyDiamondInternal() public {
-        // Lien state is irrelevant — the outer modifier should fire
-        // before the guard.
+    /// @notice An account cannot call the payment host itself: only the
+    ///         Diamond's own steps reach it, whatever the balance or the liens.
+    function test_vaultOutflow_externalCallRevertsOnlyDiamondInternal() public {
+        VaultOutflowTypes.Outflow memory o;
+        o.kind = VaultOutflowTypes.AssetKind.ERC20;
+        o.asset = mockCollateralERC20;
+        o.amount = 1 ether;
+        o.to = borrower;
         vm.prank(borrower);
-        vm.expectRevert(VaultFactoryFacet.OnlyDiamondInternal.selector);
-        LibTestOutflow.withdrawERC20(address(diamond), borrower,
-            mockCollateralERC20,
-            borrower,
-            1 ether);
+        vm.expectRevert(VaultOutflowFacet.OnlyDiamondInternal.selector);
+        VaultOutflowFacet(address(diamond)).vaultOutflow(borrower, o);
+        vm.prank(borrower);
+        vm.expectRevert(VaultOutflowFacet.OnlyDiamondInternal.selector);
+        VaultOutflowFacet(address(diamond)).vaultOutflowToOwner(borrower, 0, mockCollateralERC20, 0, 1 ether, address(0), 1 ether, 0);
     }
 }

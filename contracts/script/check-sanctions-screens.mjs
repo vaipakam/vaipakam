@@ -198,9 +198,19 @@ export const LENIENT_SITES = [
     reason: "A cure of an open loan, from the wallet or the vault (#4211), which must stay possible on an outage.",
   },
   {
+    site: "src/facets/AddCollateralFacet.sol:AddCollateralFacet._addToLeg",
+    uses: 1,
+    reason: "As _addCollateral, for one asset of a basket loan: a cure of an open loan.",
+  },
+  {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.gather",
     uses: 1,
     reason: "Groups an existing loan under standing instructions; every run that opens (extension, refinance) asks the strict screen itself.",
+  },
+  {
+    site: "src/facets/BorrowingFacet.sol:BorrowingFacet.groupOpenedLoans",
+    uses: 1,
+    reason: "Groups loans whose own openings asked the strict screen in this transaction; opens no position, and moves nothing.",
   },
   {
     site: "src/facets/BorrowingFacet.sol:BorrowingFacet.openBorrowing",
@@ -218,9 +228,19 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/ClaimFacet.sol:ClaimFacet.runClaim",
+    site: "src/facets/ClaimFacet.sol:ClaimFacet._runClaim",
     uses: 2,
-    reason: "A collection of what a loan owes, run for its holder under the holder's allowance (#4736): the caller and the holder are screened as on the holder's own collection.",
+    reason: "A collection of what a loan owes, run for its holder under the holder's allowance (#4736) or signed message (#4973): the sender and the holder are screened as on the holder's own collection.",
+  },
+  {
+    site: "src/facets/SafetyStepFacet.sol:SafetyStepFacet.previewSafetyAddCollateral",
+    uses: 1,
+    reason: "A view: the screen the top-up it previews makes of the signer (#4973).",
+  },
+  {
+    site: "src/facets/SafetyStepFacet.sol:SafetyStepFacet.previewSafetyClaim",
+    uses: 1,
+    reason: "A view: the screens the claim it previews makes (#4973).",
   },
   {
     site: "src/facets/ClaimFacet.sol:ClaimFacet.claimHeldForBorrower",
@@ -251,11 +271,6 @@ export const LENIENT_SITES = [
     site: "src/facets/LenderIntentFacet.sol:LenderIntentFacet.setLenderIntentPriority",
     uses: 1,
     reason: "Ordering only, no new commitment.",
-  },
-  {
-    site: "src/facets/NFTPrepayAutoListFacet.sol:NFTPrepayAutoListFacet.autoListAtFloorOnGrace",
-    uses: 1,
-    reason: "The position holder, not the sender: whether to list for it. The fill asks the remembering rule again before anything is paid.",
   },
   {
     site: "src/facets/NFTPrepayDutchListingFacet.sol:NFTPrepayDutchListingFacet.postPrepayDutchListing",
@@ -293,11 +308,6 @@ export const LENIENT_SITES = [
     reason: "A collection of a cancelled offer's refund.",
   },
   {
-    site: "src/facets/OfferCancelFacet.sol:OfferCancelFacet.refundOfferEscrow",
-    uses: 1,
-    reason: "Routing of a cancelled offer's refund, not a refusal.",
-  },
-  {
     site: "src/facets/OfferParallelSaleFacet.sol:OfferParallelSaleFacet._syncRecipientFlag",
     uses: 1,
     reason: "Records the recipient's screen state for routing, raw by design.",
@@ -311,6 +321,11 @@ export const LENIENT_SITES = [
     site: "src/facets/PartialWithdrawalFacet.sol:PartialWithdrawalFacet.partialWithdrawCollateral",
     uses: 1,
     reason: "A wallet's own withdrawal of surplus collateral.",
+  },
+  {
+    site: "src/facets/PartialWithdrawalFacet.sol:PartialWithdrawalFacet.withdrawBasketCollateral",
+    uses: 1,
+    reason: "A wallet's own withdrawal of surplus collateral, one asset of a basket loan.",
   },
   {
     site: "src/facets/PayrollFacet.sol:PayrollFacet.withdrawSalary",
@@ -363,9 +378,19 @@ export const LENIENT_SITES = [
     reason: "A collection of what a loan owes.",
   },
   {
-    site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet.fundBorrowingReserve",
+    site: "src/facets/SharedTopUpFacet.sol:SharedTopUpFacet._runSkip",
     uses: 1,
-    reason: "Funds a reserve that pays an open loan: helps it end.",
+    reason: "Skip reason of a top-up between one owner's open loans, which cures a loan (as _dueTopUps).",
+  },
+  {
+    site: "src/facets/SharedTopUpFacet.sol:SharedTopUpFacet.setSharedTopUp",
+    uses: 2,
+    reason: "An instruction that cures an open loan (as setStandingInstructions).",
+  },
+  {
+    site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet._fundReserve",
+    uses: 1,
+    reason: "Funds a reserve that backs or pays an open loan, from the wallet or the own vault (#4534): helps it end.",
   },
   {
     site: "src/facets/StandingInstructionFacet.sol:StandingInstructionFacet.setStandingInstructions",
@@ -378,7 +403,7 @@ export const LENIENT_SITES = [
     reason: "A wallet's own withdrawal.",
   },
   {
-    site: "src/facets/StandingInstructionPlanFacet.sol:StandingInstructionPlanFacet._topUpPlan",
+    site: "src/facets/StandingInstructionPlanFacet.sol:StandingInstructionPlanFacet._dueTopUps",
     uses: 1,
     reason: "Plan of a top-up that cures an open loan.",
   },
@@ -423,29 +448,9 @@ export const LENIENT_SITES = [
     reason: "Strict: a co-signature counts only while its signer reads Clean, so an unreadable list counts nobody. The row keeps its place and another signer may sign.",
   },
   {
-    site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLocked",
+    site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.noteLocked",
     uses: 1,
-    reason: "Routing: locks proceeds for a flagged recipient.",
-  },
-  {
-    site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLockedFrom",
-    uses: 1,
-    reason: "Routing: locks proceeds for a flagged recipient.",
-  },
-  {
-    site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.depositLockedFromVault",
-    uses: 1,
-    reason: "Routing: locks proceeds for a flagged recipient.",
-  },
-  {
-    site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.end",
-    uses: 1,
-    reason: "Routing at a lock's end.",
-  },
-  {
-    site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.getOrCreateVaultLocked",
-    uses: 1,
-    reason: "Routing: the vault of a locked recipient.",
+    reason: "The one emitter of the lock event.",
   },
   {
     site: "src/libraries/LibSanctionedLock.sol:LibSanctionedLock.mustFreezeParty",

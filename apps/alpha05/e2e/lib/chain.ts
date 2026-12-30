@@ -6,11 +6,12 @@
  * same wallets the app is connected with.
  */
 import fs from 'node:fs';
-import type { Hex } from 'viem';
+import { parseAbi, type Hex } from 'viem';
 import { anvilControl } from '@vaipakam/anvil-harness/rpc';
 import { stampFixtureConfidence } from '@vaipakam/anvil-harness/fixture';
 import { txValidUntil } from '@vaipakam/lib/txDeadline';
-import { ScenarioChain, type ChainFixture } from '@vaipakam/anvil-harness/scenarioChain';
+import { ScenarioChain, type ChainFixture, type Party } from '@vaipakam/anvil-harness/scenarioChain';
+import { vaultOf } from '@vaipakam/anvil-harness/offerPost';
 import { ANVIL_URL } from './anvil';
 import { FIXTURE_FILE } from './artifacts';
 import { CHAIN_ID } from './wallet';
@@ -57,19 +58,33 @@ export async function installPlatformToken(sc: ScenarioChain, token?: Hex): Prom
 }
 
 /**
- * #4083 — hold `token` one confidence step below the top, for a spec about
- * the risk access level a pair needs. Global setup proves the fixture's tokens
- * at the top tier, under which tLIQ's deep pools read as blue-chip
- * (`LibRiskAccess._isBlueChip`: effective tier 3) and every vault's level
- * covers WETH/tLIQ. Held and proven at tier 2, tLIQ is a liquid asset that is
- * not blue-chip, so the pair needs the broad-liquid level. Returns the
- * effective tier read back (1 or 2). The chain is reverted after each test,
+ * #4083 — hold `token` below the tiers the first risk level admits, for a
+ * spec about the risk access level a pair needs. Global setup proves the
+ * fixture's tokens at the top tier, and the first level admits an asset at
+ * either of the top two (`RiskAccessFacet.assetRiskLevel`, PRC-661), so every
+ * vault's level covers WETH/tLIQ. Held and proven at tier 1, tLIQ is a liquid
+ * asset the first level leaves out, so the pair needs the second. Returns the
+ * effective tier read back (1). The chain is reverted after each test,
  * so no other spec sees it; a clock move in the same test stamps the top
  * tier again (`lib/anvil.ts`), so call it after any.
  */
 export async function holdBelowBlueChip(sc: ScenarioChain, token: Hex): Promise<number> {
-  await stampFixtureConfidence(sc.node.url, sc.diamond, [token], 2);
+  await stampFixtureConfidence(sc.node.url, sc.diamond, [token], 1);
   const tier = Number(await sc.read('getEffectiveLiquidityTier', [token]));
-  if (tier < 1 || tier > 2) throw new Error(`[e2e] ${token} reads effective tier ${tier}, not a liquid asset below blue-chip`);
+  if (tier !== 1) throw new Error(`[e2e] ${token} reads effective tier ${tier}, not a liquid asset the first risk level leaves out`);
   return tier;
+}
+
+const SEND_721 = parseAbi(['function safeTransferFrom(address from, address to, uint256 tokenId)']);
+const SEND_1155 = parseAbi(['function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes data)']);
+
+/** `who` puts an NFT it holds into its own vault the one way there is: its
+ *  own send. `quantity` makes it a multi-token's. It then rests there free,
+ *  and an offer posted with a signature sets it aside. */
+export async function sendNftToVault(sc: ScenarioChain, who: Party, nft: Hex, tokenId: bigint, quantity?: bigint): Promise<Hex> {
+  const vault = await vaultOf(sc, who);
+  const from = sc.address(who);
+  if (quantity === undefined) await sc.write(who, nft, SEND_721, 'safeTransferFrom', [from, vault, tokenId]);
+  else await sc.write(who, nft, SEND_1155, 'safeTransferFrom', [from, vault, tokenId, quantity, '0x']);
+  return vault;
 }

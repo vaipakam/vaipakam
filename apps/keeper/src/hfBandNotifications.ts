@@ -142,6 +142,8 @@ function jsonChunks(items: readonly unknown[]): string[] {
 export interface HfReading {
   id: bigint;
   hf: bigint;
+  /** The loan holds a basket: `hf` is `basketHealthFactor`'s. */
+  basket?: true;
 }
 
 export interface HfBandResult {

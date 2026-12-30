@@ -2,15 +2,17 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibLenderYieldFeeHost} from "../libraries/LibLenderYieldFeeHost.sol";
+import {LibRentSplit} from "../libraries/LibRentSplit.sol";
 import {OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibVaultOutflow} from "../libraries/LibVaultOutflow.sol";
 import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
 import {LibRefinanceRequest} from "../libraries/LibRefinanceRequest.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
-import {LibGraceSale} from "../libraries/LibGraceSale.sol";
-import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibLiveOrder} from "../libraries/LibLiveOrder.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibRepayWindow} from "../libraries/LibRepayWindow.sol";
 import {LibAuth} from "../libraries/LibAuth.sol";
 import {ConsolidationFacet} from "./ConsolidationFacet.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
@@ -26,7 +28,6 @@ import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
 import {LibRepaymentPayer} from "../libraries/LibRepaymentPayer.sol";
 import {LibFallbackCustody} from "../libraries/LibFallbackCustody.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
-import {LibVPFIDiscount} from "../libraries/LibVPFIDiscount.sol";
 import {LibInteractionRewards} from "../libraries/LibInteractionRewards.sol";
 import {LibPeriodicInterest} from "../libraries/LibPeriodicInterest.sol";
 import {LibPrepayCleanup} from "../libraries/LibPrepayCleanup.sol";
@@ -38,12 +39,10 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {SettlementLegFacet} from "./SettlementLegFacet.sol";
-import {StandingInstructionFacet} from "./StandingInstructionFacet.sol";
+import {StandingInstructionStepFacet} from "./StandingInstructionStepFacet.sol";
 import {VaultRepayFacet} from "./VaultRepayFacet.sol";
 import {VaultAssetRepayFacet} from "./VaultAssetRepayFacet.sol";
-import {VPFIDiscountFacet} from "./VPFIDiscountFacet.sol";
 import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
-
 
 /**
  * @title RepayFacet
@@ -70,11 +69,13 @@ import {LibPartialRepay} from "../libraries/LibPartialRepay.sol";
  *      For ERC-20 loans the settlement math is computed atomically by
  *      {LibSettlement.computeRepayment}.
  *
- *      Grace-period enforcement: repay is allowed up to the loan's
- *      effective grace end ({LibLoanClock.graceEnd}: maturity plus
- *      `gracePeriod(durationDays)`, both moved by any global pause since
- *      the loan started); after that, {DefaultedFacet} is the only
- *      resolution path.
+ *      When a loan may still be repaid ({LibRepayWindow}): a loan of tokens
+ *      in full until a default or another close has gone through, also after
+ *      its effective grace end ({LibLoanClock.graceEnd}: maturity plus
+ *      the grace its schedule gives its term, both moved by any global pause since
+ *      the loan started); a rental, and every part repayment, up to that
+ *      end, except that a loan priced at opening takes part repayments
+ *      while it waits for a price or its last sale runs.
  *
  *      FallbackPending cure: {repayLoan} accepts the FallbackPending
  *      status and transitions to Repaid. #1566 slice 2 — the fallback
@@ -190,6 +191,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
     error RepaymentPastGracePeriod();
     error InsufficientPrepay();
     error InsufficientPartialAmount();
+    /// @notice A rental's part payment names more days than the rental has left.
+    error PartialAboveRemainingDays();
     /// @notice Reverted when {repayPartial} is asked to retire the full
     ///         remaining ERC-20 principal (`partialAmount >= loan.principal`).
     ///         #921 item 3 — the partial path only decrements principal; it does
@@ -215,7 +218,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
      *      For NFT, deducts accrued rental from prepay, refunds unused + buffer.
      *      Distributes fees: 99% lender, 1% treasury.
      *      Releases collateral/resets renter, burns NFTs, sets status Repaid.
-     *      Reverts if past grace. For NFT rentals, reverts if not borrower
+     *      A loan of tokens is repaid in full until a default or another
+     *      close has gone through. A rental reverts past its grace, or if not borrower
      *      (rental fees are deducted from borrower's vaulted prepayment).
      *      For ERC-20 loans, any address may repay on the borrower's behalf
      *      EXCEPT the loan's lender or the current owner of the lender-side
@@ -247,9 +251,8 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // intent-based swap-to-repay commit is live: its lot is promised
         // to a live LOP order that may still fill, so closing the loan
         // here would settle collateral that order can still take.
-        // #3334 — a keeper-posted grace-period sale at the floor is torn down
-        // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
+        // A live order on the collateral gives way or refuses ({LibLiveOrder}).
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.RepaidInFull, payer);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = s.loans[loanId];
         // #594 — full repay is a BOTH-SIDE close-out: it deposits lender
@@ -313,15 +316,12 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             LibAuth.requireRepaymentPayer(loan, payer);
         }
 
-        uint256 graceEnd = LibLoanClock.graceEnd(loan);
-        // #1000 (S2) — the grace gate blocks an ORDINARY (Active) repayment past
-        // graceEnd (that loan must go through DefaultedFacet). But a
-        // FallbackPending CURE only exists past graceEnd (a time-based default
-        // fires there), and the spec twice promises the borrower may still fully
-        // repay to cancel the fallback before the lender claim executes. So a
-        // cure is exempt: it fully compensates the lender (principal + interest
-        // incl. grace accrual + late fees), so there is no lender-side harm.
-        if (!curingFallback && block.timestamp > graceEnd) {
+        // Row 68 — a loan of tokens is repaid in full until a default or
+        // another close lands, a loan that waits after a failed sale too: the
+        // lender gets all of it (principal, interest to this moment and the
+        // late fee). Only a rental's window ends with its grace
+        // ({LibRepayWindow}).
+        if (LibRepayWindow.closedInFull(loan)) {
             revert RepaymentPastGracePeriod();
         }
 
@@ -352,25 +352,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // #1832 — terminal seam of the lifetime interest counter.
             LibMetricsHooks.onInterestPaid(loan, plan.interest + plan.lateFee);
 
-            // Lender Yield Fee discount (Tokenomics §6): when the lender has
-            // platform-level VPFI-discount consent AND holds >= the required
-            // VPFI in vault, the 1% treasury cut is paid in VPFI from the
-            // lender's vault and the lender keeps 100% of interest+lateFee
-            // in the lending asset. tryApplyYieldFee returns (false, 0) on
-            // any precondition failure — we then fall through to the normal
-            // ERC-20 split.
-            // #1354 §F2 / #1383 — eligibility is `consent OR lenderMode ==
-            // Full`; the resolve host runs the whole VPFI-payment-then-direct-
-            // reduction delivery and emits the analytics passthrough itself.
-            // Keyed on the CURRENT lender-NFT holder (not `loan.lender`): the
-            // terminal consolidation is skip-not-block, so keying on the live
-            // `ownerOf(lenderTokenId)` resolves the discount + any VPFI debit for
-            // the right party even when consolidation was skipped (Codex #1387
-            // P1). Routing through the host (rather than inlining
-            // `LibVPFIDiscount.resolveLenderYieldFee`) keeps the delivery
-            // bytecode off this at-EIP-170 facet — headroom the repayPartial
-            // secondary path below also needs (#1383).
-            (uint256 lenderExtra, uint256 newTreasury) = _hostResolveLenderYieldFee(
+            // The lender's discount, by the one host every settlement uses
+            // (#1383), for the CURRENT holder of the lender position: the
+            // terminal consolidation may decline, so `loan.lender` can be the
+            // previous one (Codex #1387 P1).
+            (uint256 lenderExtra, uint256 newTreasury) = LibLenderYieldFeeHost.resolve(
                 loan.id,
                 LibPositionNFT.ownerOf(loan.lenderTokenId),
                 plan.interest + plan.lateFee,
@@ -392,7 +378,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // The treasury share's floor is cut from the interest (#3649
             // stage 3), so a parked share keeps it.
             ITreasuryFeeHost.FeeBasis memory basis =
-                LibFeeFloor.interest(plan.interest + plan.lateFee, LibVaipakam.effectiveTreasuryFeeBps(loan));
+                LibFeeFloor.interest(plan.interest + plan.lateFee, loan.treasuryFeeBps);
             // #3268 — the lender's due repays the loan, principal first.
             LibVaipakam.LegTerms memory leg = LibVaipakam.LegTerms(
                 loanId,
@@ -406,7 +392,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 LibFacet.crossFacetCallReturn(
                     source == LibRepaymentPayer.FROM_RESERVE
                         ? abi.encodeCall(
-                            StandingInstructionFacet.payRepaymentFromReserve, (leg, payer, plan.treasuryShare, basis)
+                            StandingInstructionStepFacet.payRepaymentFromReserve, (leg, payer, plan.treasuryShare, basis)
                         )
                         : source == LibRepaymentPayer.FROM_VAULT
                             ? abi.encodeCall(VaultRepayFacet.payRepaymentFromVault, (leg, payer, plan.treasuryShare, basis))
@@ -432,15 +418,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 claimed: false
             }));
 
-            // Record borrower's claimable (collateral stays in borrower's vault)
-            s.borrowerClaims[loanId] = LibVaipakam.ClaimInfo({
-                asset: LibLoanCollateral.asset(loan),
-                amount: LibLoanCollateral.amount(loan),
-                assetType: LibLoanCollateral.assetType(loan),
-                tokenId: LibLoanCollateral.tokenId(loan),
-                quantity: LibLoanCollateral.quantity(loan),
-                claimed: false
-            });
+            // The collateral goes back to the borrower position: a claim row,
+            // or a basket's assets returned in kind (one host for both).
+            LibFacet.crossFacetCall(
+                abi.encodeCall(EncumbranceMutateFacet.returnBorrowerCollateral, (loanId)), bytes4(0)
+            );
             // #998 S10 (#1006 / #1132) — the returned collateral is claim-gated
             // (`claimAsBorrower`); repay is a Tier-2 close-out that completes even
             // for a flagged borrower holder. The fail-closed borrower marker is
@@ -455,18 +437,15 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 plan.lenderShare
             );
 
-            // #1383 — the yield-fee VPFI-discount analytics event is now emitted
-            // by the resolve host (`_hostResolveLenderYieldFee`), so no separate
-            // passthrough is needed here.
-
             // Phase-2 reward accrual close (docs/TokenomicsTechSpec.md §4).
-            // Borrower side is CLEAN only on in-grace full repayment; a
+            // Borrower side is CLEAN only on in-grace full repayment: one after
+            // the grace is late for good, whatever delayed the default. A
             // FallbackPending cure is a post-grace recovery, not a clean
             // term. Lender never forfeits via the repay path — the
             // early-withdrawal sale path is the only lender-forfeit route.
             LibInteractionRewards.closeLoan(
                 loanId,
-                /* borrowerClean */ !curingFallback,
+                /* borrowerClean */ !curingFallback && !LibLoanClock.pastGrace(loan),
                 /* lenderForfeit */ false
             );
         } else {
@@ -519,10 +498,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 revert InsufficientPrepay();
             }
 
-            (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(
-                loan,
-                totalDue
-            );
+            (uint256 treasuryShare, uint256 lenderShare) = LibRentSplit.split(loan, totalDue);
 
             // The rental's lien keeps only the refund, for the borrower
             // position's claim.
@@ -718,11 +694,13 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         uint256 loanId,
         uint256 partialAmount
     ) external nonReentrant {
-        // T-090 v1.1 (#389) §5.8 — partial repay still pulls from
-        // `loan.borrower`'s vault; block while a v1.1 commit is live.
-        // #3334 — a keeper-posted grace-period sale at the floor is torn down
-        // by a repayment or cure; any other live order still refuses.
-        LibGraceSale.clearAnyoneOrderOrRequireNoIntent(loanId);
+        // #4211 — a vault-paid part repayment is the same body, bound to the
+        // payer whose own free vault balance pays (VaultRepayFacet, ERC-20
+        // loans only).
+        (address payer, uint8 source) = _takeBoundPayer(loanId);
+        if (payer == address(0)) payer = msg.sender;
+        // A live order on the collateral gives way or refuses ({LibLiveOrder}).
+        LibLiveOrder.makeWay(loanId, LibLiveOrder.OrderEnd.RepaidInPart, payer);
         // #2407 — refused while a live refinance request targets the loan.
         LibRefinanceRequest.assertNone(loanId);
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -739,11 +717,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         // full one: anyone not on the lender's side, a payer other than the
         // borrower position's holder screened. A rental's fees come from the
         // renter's own prepaid amount, so only the renter settles it.
-        // #4211 — a vault-paid part repayment is the same body, bound to the
-        // payer whose own free vault balance pays (VaultRepayFacet, ERC-20
-        // loans only).
-        (address payer, uint8 source) = _takeBoundPayer(loanId);
-        if (payer == address(0)) payer = msg.sender;
         if (loan.assetType == LibVaipakam.AssetType.ERC20) LibAuth.requireRepaymentPayer(loan, payer);
         else LibAuth.requireBorrower(loan);
         // #3299 — the loan-level refusals (status, the lender's consent, the
@@ -782,7 +755,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // lender payout below reads the increased `lenderShare` and the
             // treasury transfer the reduced `treasuryShare`. Dark until cut-over.
             {
-                (uint256 lenderExtra, uint256 newTreasury) = _hostResolveLenderYieldFee(
+                (uint256 lenderExtra, uint256 newTreasury) = LibLenderYieldFeeHost.resolve(
                     loan.id,
                     LibPositionNFT.ownerOf(loan.lenderTokenId),
                     accrued,
@@ -807,7 +780,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // #4211 — a vault-paid part repayment moves the same two legs out
             // of the payer's own free vault balance, through one host.
             ITreasuryFeeHost.FeeBasis memory basis =
-                LibFeeFloor.interest(accrued, LibVaipakam.effectiveTreasuryFeeBps(loan));
+                LibFeeFloor.interest(accrued, loan.treasuryFeeBps);
             // #3268 — the partial amount is the principal it repays.
             LibVaipakam.LegTerms memory leg = LibVaipakam.LegTerms(
                 loan.id,
@@ -842,12 +815,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                     ),
                     bytes4(0)
                 );
-                // #1383 — a yield-fee discount can drive `treasuryShare` to 0
-                // on the VPFI-payment path; the shared pull is a no-op at zero.
+                // A zero `treasuryShare` is a no-op in the shared pull.
                 // #1281-011 — and it refuses a short arrival by name.
                 // #3396 — a refused treasury share waits in the payer's vault
                 // (wallet source 0).
-                LibFacet.treasuryShareOrPark(0, payer, loan.principalAsset, treasuryShare, basis);
+                LibFacet.treasuryShareOrPark(0, payer, loanId, loan.principalAsset, treasuryShare, basis);
             }
 
             // #1808 — through the ledger's single writer (checkpoint first).
@@ -883,26 +855,7 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
             // were checked by {LibPartialRepay.refusal} above.
             accrued = loan.principal * partialAmount; // Daily fee * days
 
-            (uint256 treasuryShare, uint256 lenderShare) = LibEntitlement.splitTreasury(
-                loan,
-                accrued
-            );
-
-            // #1383 — honor the lender Full/hold discount for the CURRENT
-            // lender-NFT holder (rentals skip the eager consolidation, so
-            // `loan.lender` can be stale). Shift is treasury→lender.
-            {
-                (uint256 lenderExtra, uint256 newTreasury) = _hostResolveLenderYieldFee(
-                    loan.id,
-                    LibPositionNFT.ownerOf(loan.lenderTokenId),
-                    accrued,
-                    treasuryShare
-                );
-                if (lenderExtra > 0) {
-                    lenderShare += lenderExtra;
-                    treasuryShare = newTreasury;
-                }
-            }
+            (uint256 treasuryShare, uint256 lenderShare) = LibRentSplit.split(loan, accrued);
 
             // The rent paid now leaves the rental's lien before the vault.
             LibRentLien.set(loan.id, loan.prepayAmount + loan.bufferAmount - accrued);
@@ -927,15 +880,11 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
                 bytes4(0)
             );
 
-            // #821 (Codex #832 r3 P1) — the treasury deduction also pulls the
-            // prepay from the payer's own vault; arm the move-out exemption so a
-            // borrower flagged after init can still service the partial rental.
-            // #1383 — a yield-fee discount can drive `treasuryShare` to 0 on the
-            // VPFI-payment path; the fee leg skips a zero amount.
-            LibSanctionedLock.beginMoveOut(LibVaipakam.storageSlot(), loan.borrower);
+            // The treasury deduction also leaves the payer's own vault; the
+            // treasury leg keeps it open to a listed payer (#821).
+            // The fee leg skips a zero amount.
             // #2440 — the treasury accrues what reached it.
-            LibFacet.treasuryShareOrPark(1, loan.borrower, loan.prepayAsset, treasuryShare); // #3396
-            LibSanctionedLock.endMoveOut(LibVaipakam.storageSlot());
+            LibFacet.treasuryShareOrPark(1, loan.borrower, loanId, loan.prepayAsset, treasuryShare); // #3396
 
             // Pass-2 D1 (#1188) — keep `durationDays` immutable (fixed
             // maturity); advance `lastDeductTime` by the days paid so
@@ -1041,44 +990,6 @@ contract RepayFacet is DiamondReentrancyGuard, IVaipakamErrors {
         }
 
         totalDue += lateFee;
-    }
-
-    /// @dev #1383 — resolve the lender yield-fee discount for `settlingLender`
-    ///      via the `VPFIDiscountFacet` host (delivery bytecode stays off this
-    ///      at-EIP-170 facet). `repayPartial` does NOT reliably consolidate
-    ///      `loan.lender` (the #597 `heldForLender` exclusion), so its call
-    ///      sites pass the CURRENT `ownerOf(lenderTokenId)`. Returns the deltas
-    ///      to fold in (`lenderShare += lenderExtra; treasuryShare = newTreasury`).
-    function _hostResolveLenderYieldFee(
-        uint256 loanId,
-        address settlingLender,
-        uint256 interestForQuote,
-        uint256 treasuryShare
-    ) private returns (uint256 lenderExtra, uint256 newTreasury) {
-        // #1383 — short-circuit the ineligible/dark case with an INLINED
-        // eligibility read (`consent OR Full`, no cross-facet routing) before
-        // the host call. This keeps the resolve a strict no-op for every
-        // unstamped/no-consent loan — including test diamonds that don't cut
-        // `VPFIDiscountFacet` — and only routes to the host when a discount can
-        // actually apply.
-        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
-        if (
-            treasuryShare == 0 ||
-            !LibVPFIDiscount.lenderYieldFeeEligible(loan, settlingLender)
-        ) {
-            return (0, treasuryShare);
-        }
-        bytes memory ret = LibFacet.crossFacetCallReturn(
-            abi.encodeWithSelector(
-                VPFIDiscountFacet.resolveLenderYieldFeeFor.selector,
-                loanId,
-                settlingLender,
-                interestForQuote,
-                treasuryShare
-            ),
-            bytes4(0)
-        );
-        (lenderExtra, newTreasury, ) = abi.decode(ret, (uint256, uint256, uint256));
     }
 
     /// @dev Consolidate both sides to their current holders, by one self-call

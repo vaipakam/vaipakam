@@ -24,6 +24,7 @@ import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
+import {LibTestFees} from "./helpers/LibTestFees.sol";
 
 /// @title FeeSlicesTest — #4226
 /// @notice The opening fee's fixed slices, end to end through a third-party
@@ -31,9 +32,9 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 ///         fee the borrower is charged: the matcher takes 20% of `C`, the
 ///         integrator 20%, the inviter 10% during the referral period, and the
 ///         remainder (never under half of `C`) goes half to the treasury and
-///         half to the reserve. These are the card's own examples: $10,000 for
-///         30 days, not invited (charged 20: 4 / 4 / 6 / 6) and invited
-///         (charged 18: 3.60 / 3.60 / 1.80 / 4.50 / 4.50).
+///         half to the reserve. Two examples run at the default fee ($10,000
+///         for 30 days: 9.86, the yearly limit by the day), not invited and
+///         invited; the rest at a pinned fee of exactly 10.
 contract FeeSlicesTest is SetupTest {
     uint256 internal constant PRINCIPAL = 10_000 ether;
 
@@ -48,9 +49,18 @@ contract FeeSlicesTest is SetupTest {
         LibTestVaultBeacon.setTreasury(address(diamond), treasury);
         integ = makeAddr("integrator");
         payout = makeAddr("integratorPayout");
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(payout); // a registration needs it
         inviter = makeAddr("inviter");
         IntegratorFacet(address(diamond)).setIntegrator(integ, payout, 0, "Acme", new address[](0));
         ConfigFacet(address(diamond)).setPartialFillEnabled(true); // the match entry's switch
+    }
+
+    /// @dev A fee of exactly 10 for these loans (0.1% for 30 days), so each
+    ///      slice is a whole figure. The two example tests keep the default,
+    ///      which the yearly limit brings to a fraction.
+    function _wholeFee() internal {
+        vm.prank(owner);
+        LibTestFees.setLoanInitiationFee(address(diamond), 10, 30, 80, 180);
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────
@@ -155,39 +165,50 @@ contract FeeSlicesTest is SetupTest {
 
     // ── The card's examples ──────────────────────────────────────────────
 
-    /// Not invited: charged 20; matcher 4, integrator 4, treasury 6, reserve 6.
+    /// @dev The default fee on 10,000 for 30 days: 0.2% is above what the
+    ///      yearly limit of 1.2% gives for 30 days, so the limit is charged.
+    function _defaultFee() internal pure returns (uint256) {
+        return (PRINCIPAL * 120 * 30) / (365 * 10_000);
+    }
+
+    /// Not invited: charged 9.863; matcher and integrator a fifth each, the
+    /// rest half to the treasury and half to the reserve.
     function test_example_notInvited() public {
         (uint256 lo, uint256 bo) = _offers();
         Paid memory p = _matchAndRead(lo, bo);
-        assertEq(p.charged, 20 ether, "charged");
-        assertEq(p.matcher, 4 ether, "matcher");
-        assertEq(p.integrator, 4 ether, "integrator");
+        uint256 fee = _defaultFee();
+        assertEq(fee, 9863013698630136986, "the default fee, worked out by hand");
+        assertEq(p.charged, fee, "charged");
+        assertEq(p.matcher, fee / 5, "matcher");
+        assertEq(p.integrator, fee / 5, "integrator");
         assertEq(p.inviter, 0, "no inviter");
-        assertEq(p.treasury, 6 ether, "treasury");
-        assertEq(p.reserve, 6 ether, "reserve");
+        uint256 kept = fee - 2 * (fee / 5);
+        assertEq(p.reserve, kept / 2, "reserve");
+        assertEq(p.treasury, kept - kept / 2, "treasury");
         assertEq(
             p.matcher + p.integrator + p.inviter + p.treasury + p.reserve, p.charged, "every unit of the fee is placed"
         );
         assertEq(
             FeeEntitlementFacet(address(diamond)).getFeeEntitlement(p.loanId).keptFeeOpen,
-            12 ether,
+            kept,
             "the kept fee is the remainder"
         );
     }
 
-    /// Invited: charged 18; matcher 3.60, integrator 3.60, inviter 1.80,
-    /// treasury 4.50, reserve 4.50.
+    /// Invited: a tenth is not charged; the inviter takes a tenth of what is.
     function test_example_invited() public {
         vm.prank(borrower);
         ReferralFacet(address(diamond)).bindInviter(inviter);
         (uint256 lo, uint256 bo) = _offers();
         Paid memory p = _matchAndRead(lo, bo);
-        assertEq(p.charged, 18 ether, "charged");
-        assertEq(p.matcher, 3.6 ether, "matcher");
-        assertEq(p.integrator, 3.6 ether, "integrator");
-        assertEq(p.inviter, 1.8 ether, "inviter");
-        assertEq(p.treasury, 4.5 ether, "treasury");
-        assertEq(p.reserve, 4.5 ether, "reserve");
+        uint256 charged = _defaultFee() - _defaultFee() / 10;
+        assertEq(p.charged, charged, "charged");
+        assertEq(p.matcher, charged / 5, "matcher");
+        assertEq(p.integrator, charged / 5, "integrator");
+        assertEq(p.inviter, charged / 10, "inviter");
+        uint256 kept = charged - 2 * (charged / 5) - charged / 10;
+        assertEq(p.reserve, kept / 2, "reserve");
+        assertEq(p.treasury, kept - kept / 2, "treasury");
     }
 
     /// The charge agrees with the preview to the unit.
@@ -203,22 +224,24 @@ contract FeeSlicesTest is SetupTest {
     /// With every slice at the edge of the 50% sum, the remainder is still
     /// at least half of the fee charged.
     function test_remainderAtLeastHalf_withEveryPayeePresent() public {
+        _wholeFee();
         IntegratorFacet(address(diamond)).setIntegratorDefaultRate(1000);
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(3000); // 30 + 10 + 10 = 50
         vm.prank(borrower);
         ReferralFacet(address(diamond)).bindInviter(inviter);
         (uint256 lo, uint256 bo) = _offers();
         Paid memory p = _matchAndRead(lo, bo);
-        assertEq(p.charged, 18 ether);
-        assertEq(p.matcher, 5.4 ether, "30% of 18");
-        assertEq(p.integrator, 1.8 ether, "10% of 18");
-        assertEq(p.inviter, 1.8 ether, "10% of 18");
+        assertEq(p.charged, 9 ether);
+        assertEq(p.matcher, 2.7 ether, "30% of 9");
+        assertEq(p.integrator, 0.9 ether, "10% of 9");
+        assertEq(p.inviter, 0.9 ether, "10% of 9");
         assertGe(p.treasury + p.reserve, p.charged / 2, "the remainder is at least half");
-        assertEq(p.treasury + p.reserve, 9 ether);
+        assertEq(p.treasury + p.reserve, 4.5 ether);
     }
 
     /// A refused matcher slice stays in the remainder and the loan opens.
     function test_refusedMatcherSlice_staysInTheRemainder_loanOpens() public {
+        _wholeFee();
         (uint256 lo, uint256 bo) = _offers();
         vm.mockCallRevert(
             address(diamond), abi.encodeWithSelector(OfferAcceptFeeFacet.deliverMatcherSlice.selector), "no"
@@ -226,30 +249,32 @@ contract FeeSlicesTest is SetupTest {
         Paid memory p = _matchAndRead(lo, bo);
         assertGt(p.loanId, 0, "the loan opens");
         assertEq(p.matcher, 0);
-        assertEq(p.integrator, 4 ether);
-        assertEq(p.treasury + p.reserve, 16 ether, "the matcher's 4 stays in the remainder");
-        assertEq(p.reserve, 8 ether);
+        assertEq(p.integrator, 2 ether);
+        assertEq(p.treasury + p.reserve, 8 ether, "the matcher's 2 stays in the remainder");
+        assertEq(p.reserve, 4 ether);
     }
 
     /// The matcher's slice is stated once, with the loan, the matcher, the
     /// asset, the accepted offer (the borrower's, in a match), the amount and
     /// whether it arrived.
     function test_matcherSliceSettled_statesTheDeliveredSlice() public {
+        _wholeFee();
         (uint256 lo, uint256 bo) = _offers();
         vm.recordLogs();
         Paid memory p = _matchAndRead(lo, bo);
-        _assertOneMatcherSlice(p.loanId, bo, 4 ether, true);
+        _assertOneMatcherSlice(p.loanId, bo, 2 ether, true);
     }
 
     /// A refused slice is stated too, as not delivered.
     function test_matcherSliceSettled_statesARefusedSlice() public {
+        _wholeFee();
         (uint256 lo, uint256 bo) = _offers();
         vm.mockCallRevert(
             address(diamond), abi.encodeWithSelector(OfferAcceptFeeFacet.deliverMatcherSlice.selector), "no"
         );
         vm.recordLogs();
         Paid memory p = _matchAndRead(lo, bo);
-        _assertOneMatcherSlice(p.loanId, bo, 4 ether, false);
+        _assertOneMatcherSlice(p.loanId, bo, 2 ether, false);
     }
 
     /// With the matcher slice at zero there is no slice, so nothing is stated.
@@ -289,13 +314,14 @@ contract FeeSlicesTest is SetupTest {
 
     /// With no payee at all the remainder is the whole fee.
     function test_noPayee_remainderIsTheWholeFee() public {
+        _wholeFee();
         IntegratorFacet(address(diamond)).setIntegratorDefaultRate(0);
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(0);
         (uint256 lo, uint256 bo) = _offers();
         Paid memory p = _matchAndRead(lo, bo);
         assertEq(p.matcher + p.integrator + p.inviter, 0);
         assertEq(p.treasury + p.reserve, p.charged);
-        assertEq(p.reserve, 10 ether);
+        assertEq(p.reserve, 5 ether);
     }
 
     /// A flagged wallet cannot make a fill, so no matcher slice reaches it.
@@ -315,7 +341,7 @@ contract FeeSlicesTest is SetupTest {
         uint256 kept = FeeEntitlementFacet(address(diamond)).getFeeEntitlement(p.loanId).keptFeeOpen;
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(0);
         FeeLevelsFacet(address(diamond)).setTreasuryFeeSplit(7500, 0);
-        FeeLevelsFacet(address(diamond)).setLoanInitiationFee(50, 7, 200);
+        LibTestFees.setLoanInitiationFee(address(diamond), 30, 7, 120, 180);
         assertEq(FeeEntitlementFacet(address(diamond)).getFeeEntitlement(p.loanId).keptFeeOpen, kept);
         assertEq(_vaultBal(borrower), PRINCIPAL - p.charged);
     }
@@ -325,12 +351,14 @@ contract FeeSlicesTest is SetupTest {
     /// @dev Hand offer `offerId`'s position token to `to`, as a holder does.
     function _move(uint256 offerId, address to) internal {
         uint256 tokenId = OfferCancelFacet(address(diamond)).getOffer(offerId).positionTokenId;
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(to); // a payment never makes it
         LibTestPositionNFT.move(address(diamond), tokenId, to);
     }
 
     /// @dev `who` matches; it is paid no matcher slice, no slice is stated,
-    ///      and the slice stays in the remainder (treasury 8, reserve 8).
+    ///      and the slice stays in the remainder (treasury 4, reserve 4).
     function _matchAsPartyExpectingNoSlice(address who, uint256 lo, uint256 bo) internal {
+        _wholeFee();
         uint256 w0 = _bal(who);
         uint256 r0 = _reserveHeld();
         vm.recordLogs();
@@ -344,7 +372,7 @@ contract FeeSlicesTest is SetupTest {
             );
         }
         assertEq(_bal(who), w0, "no matcher slice to a party");
-        assertEq(_reserveHeld() - r0, 8 ether, "the slice stays in the remainder");
+        assertEq(_reserveHeld() - r0, 4 ether, "the slice stays in the remainder");
     }
 
     /// The lender offer's token moved before the fill: its holder owns the
@@ -383,24 +411,26 @@ contract FeeSlicesTest is SetupTest {
     /// The integrator came to hold the lender side: it is a party, so the
     /// integrator slice is not paid (the matcher's still is).
     function test_integratorSlice_notPaidWhenTheIntegratorHoldsTheLenderSide() public {
+        _wholeFee();
         (uint256 lo, uint256 bo) = _offers();
         _move(lo, integ);
         Paid memory p = _matchAndRead(lo, bo);
         assertEq(p.integrator, 0, "no integrator slice to a party");
-        assertEq(p.matcher, 4 ether, "the third-party matcher is still paid");
-        assertEq(p.reserve, 8 ether);
+        assertEq(p.matcher, 2 ether, "the third-party matcher is still paid");
+        assertEq(p.reserve, 4 ether);
     }
 
     /// #4409 r7 — the same party rule on the borrower side: the integrator
     /// came to hold the borrower offer it was named on, so its slice is not
     /// paid (the matcher's still is).
     function test_integratorSlice_notPaidWhenTheIntegratorHoldsTheBorrowerSide() public {
+        _wholeFee();
         (uint256 lo, uint256 bo) = _offers();
         _move(bo, integ);
         Paid memory p = _matchAndRead(lo, bo);
         assertEq(p.integrator, 0, "no integrator slice to a party");
-        assertEq(p.matcher, 4 ether, "the third-party matcher is still paid");
-        assertEq(p.reserve, 8 ether);
+        assertEq(p.matcher, 2 ether, "the third-party matcher is still paid");
+        assertEq(p.reserve, 4 ether);
     }
 
     // ── Settings ─────────────────────────────────────────────────────────
@@ -434,7 +464,7 @@ contract FeeSlicesTest is SetupTest {
         vm.expectRevert(
             abi.encodeWithSelector(LibFeeShares.SlicesAboveLimit.selector, uint256(2000), uint256(2000), uint256(1100), uint256(5000))
         );
-        ReferralFacet(address(diamond)).setReferralRates(1000, 1100);
+        ReferralFacet(address(diamond)).setInviterShareBps(1100);
         // Lowering one slice makes room for another.
         IntegratorFacet(address(diamond)).setIntegratorDefaultRate(1000);
         FeeLevelsFacet(address(diamond)).setLifMatcherFeeBps(3000);

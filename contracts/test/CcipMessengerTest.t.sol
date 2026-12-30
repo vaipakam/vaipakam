@@ -11,11 +11,14 @@ import {CCIPReceiver} from "@chainlink/contracts-ccip/contracts/applications/CCI
 import {Client} from "@chainlink/contracts-ccip/contracts/libraries/Client.sol";
 
 import {CcipMessenger} from "../src/crosschain/CcipMessenger.sol";
+import {GuardianRole} from "../src/crosschain/GuardianRole.sol";
 import {GuardianPausable} from "../src/crosschain/GuardianPausable.sol";
+import {LibClosing} from "../src/crosschain/LibClosing.sol";
 import {ICrossChainMessenger} from "../src/crosschain/ICrossChainMessenger.sol";
 import {MockCcipRouter} from "./mocks/MockCcipRouter.sol";
 import {MockCrossChainRecipient} from "./mocks/MockCrossChainRecipient.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 
 /**
  * @title CcipMessengerTest
@@ -283,8 +286,13 @@ contract CcipMessengerTest is Test {
         handlerA.send{value: fee}(
             address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS
         );
-        vm.prank(owner);
+        // A handler is cleared during a stop; the stop ends before the
+        // message lands.
+        vm.startPrank(owner);
+        messengerB.pause();
         messengerB.registerChannel(CHANNEL, address(0));
+        messengerB.unpause();
+        vm.stopPrank();
 
         vm.expectRevert(
             abi.encodeWithSelector(
@@ -361,7 +369,7 @@ contract CcipMessengerTest is Test {
         vm.prank(stranger);
         vm.expectRevert(
             abi.encodeWithSelector(
-                GuardianPausable.NotGuardianOrOwner.selector, stranger
+                GuardianRole.NotGuardianOrOwner.selector, stranger
             )
         );
         messengerA.pause();
@@ -560,135 +568,6 @@ contract CcipMessengerTest is Test {
         messengerB.setChainSelector(CHAIN_A, 4242);
     }
 
-    // ─── Upgrade migration for the reverse peer index (#1680 r4) ────────────
-    //
-    // The reverse map is appended by this change, so an already-deployed
-    // proxy carries a populated forward map and an empty reverse one. The
-    // messenger is live on three testnets, so this transition is real.
-
-    function test_BackfillChannelPeerIndex_PopulatesReverseMap() public {
-        vm.prank(owner);
-        messengerB.backfillChannelPeerIndex(
-            _channels(CHANNEL), _chains(CHAIN_A)
-        );
-        assertEq(
-            messengerB.channelOfPeer(CHAIN_A, address(handlerA)),
-            CHANNEL,
-            "existing forward binding must be indexed in reverse"
-        );
-    }
-
-    function test_BackfillChannelPeerIndex_IsIdempotent() public {
-        vm.startPrank(owner);
-        messengerB.backfillChannelPeerIndex(
-            _channels(CHANNEL), _chains(CHAIN_A)
-        );
-        vm.stopPrank();
-        // A second run would revert on the reinitializer, which is the
-        // point: the migration is once-only. Re-stating a pair WITHIN one
-        // run is what has to be inert, so that a re-derived list overlapping
-        // an earlier partial migration does not fail.
-        assertEq(
-            messengerB.channelOfPeer(CHAIN_A, address(handlerA)),
-            CHANNEL,
-            "index intact"
-        );
-    }
-
-    function test_BackfillChannelPeerIndex_RevertWhen_PairUnconfigured()
-        public
-    {
-        bytes32 ghost = keccak256("never-configured");
-        vm.prank(owner);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                CcipMessenger.NoChannelPeer.selector, ghost, CHAIN_A
-            )
-        );
-        messengerB.backfillChannelPeerIndex(_channels(ghost), _chains(CHAIN_A));
-    }
-
-    function test_BackfillChannelPeerIndex_RevertWhen_LengthsDiffer() public {
-        bytes32[] memory ids = new bytes32[](2);
-        ids[0] = CHANNEL;
-        ids[1] = CHANNEL;
-        vm.prank(owner);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                CcipMessenger.ArrayLengthMismatch.selector, uint256(2),
-                uint256(1)
-            )
-        );
-        messengerB.backfillChannelPeerIndex(ids, _chains(CHAIN_A));
-    }
-
-    function test_BackfillChannelPeerIndex_RevertWhen_ListEmpty() public {
-        // An empty list would consume the one-shot `reinitializer(2)`
-        // without migrating anything, leaving the proxy permanently
-        // un-indexed with no way to re-run (#1680 r5 P1).
-        vm.prank(owner);
-        vm.expectRevert(CcipMessenger.EmptyMigration.selector);
-        messengerB.backfillChannelPeerIndex(
-            new bytes32[](0), new uint256[](0)
-        );
-    }
-
-    function test_BackfillChannelPeerIndex_OnlyOwner() public {
-        vm.prank(stranger);
-        vm.expectRevert(
-            abi.encodeWithSelector(
-                OwnableUpgradeable.OwnableUnauthorizedAccount.selector, stranger
-            )
-        );
-        messengerB.backfillChannelPeerIndex(
-            _channels(CHANNEL), _chains(CHAIN_A)
-        );
-    }
-
-    function test_ClearPeer_DoesNotStealAnotherChannelsReverseEntry() public {
-        // The un-backfilled window: channel X's forward binding exists with
-        // no reverse entry, so channel Y is admitted onto the same address.
-        // Clearing X must not then delete Y's reverse binding — an
-        // unconditional delete did exactly that (#1680 r4 P1).
-        bytes32 other = keccak256("other-channel");
-        vm.startPrank(owner);
-        messengerB.setChannelPeer(CHANNEL, CHAIN_A, address(0));
-        messengerB.setChannelPeer(other, CHAIN_A, address(handlerA));
-        vm.stopPrank();
-
-        // `other` now legitimately owns the reverse entry. Re-create the
-        // un-migrated shape the upgrade produces — a forward binding with
-        // NO reverse entry of its own — by writing `channelPeerOf` (slot 5)
-        // directly. The public setter cannot reach this state on a fresh
-        // deployment, which is the point: it exists only on a proxy carrying
-        // pre-upgrade configuration, and that is where the bug lives.
-        vm.store(
-            address(messengerB),
-            keccak256(
-                abi.encode(
-                    CHAIN_A, keccak256(abi.encode(CHANNEL, uint256(5)))
-                )
-            ),
-            bytes32(uint256(uint160(address(handlerA))))
-        );
-        assertEq(
-            messengerB.channelPeerOf(CHANNEL, CHAIN_A),
-            address(handlerA),
-            "precondition: two channels share a peer, only one indexed"
-        );
-
-        // Clearing OUR channel must not touch the entry `other` owns.
-        // An unconditional `delete channelOfPeer[chain][current]` did.
-        vm.prank(owner);
-        messengerB.setChannelPeer(CHANNEL, CHAIN_A, address(0));
-
-        assertEq(
-            messengerB.channelOfPeer(CHAIN_A, address(handlerA)),
-            other,
-            "another channel's reverse binding must survive our clear"
-        );
-    }
-
     // ─── Peer rotation is recoverable, not permanent (#1680 r4) ────────────
 
     function test_PeerRotation_StrandedMessageRecoverableByRollback() public {
@@ -729,24 +608,6 @@ contract CcipMessengerTest is Test {
             1,
             "the stranded message is recoverable by rolling the peer back"
         );
-    }
-
-    function _channels(bytes32 id)
-        internal
-        pure
-        returns (bytes32[] memory ids)
-    {
-        ids = new bytes32[](1);
-        ids[0] = id;
-    }
-
-    function _chains(uint256 chainId)
-        internal
-        pure
-        returns (uint256[] memory chains)
-    {
-        chains = new uint256[](1);
-        chains[0] = chainId;
     }
 
     // ─── Originator verification on receive (#1650) ─────────────────────────
@@ -866,5 +727,256 @@ contract CcipMessengerTest is Test {
         handlerA.send{value: fee}(
             address(messengerA), CHAIN_B, abi.encode("x"), dup, RECIPIENT_GAS
         );
+    }
+
+    // ─── Closing one lane or one channel ────────────────────────────────────
+
+    function _send() internal {
+        handlerA.send{value: fee}(address(messengerA), CHAIN_B, abi.encode("x"), _noTokens(), RECIPIENT_GAS);
+    }
+
+    function test_CloseLane_RefusesBothWaysByName_AndADeliveryRunsAfterTheOpening() public {
+        _send();
+        vm.prank(guardian);
+        vm.expectEmit(address(messengerB));
+        emit CcipMessenger.LaneClosedOff(CHAIN_A, 1, guardian);
+        messengerB.closeLane(CHAIN_A);
+        (bool closed, uint64 count) = messengerB.laneClosing(CHAIN_A);
+        assertTrue(closed);
+        assertEq(count, 1);
+
+        bytes memory no = abi.encodeWithSelector(CcipMessenger.LaneClosed.selector, CHAIN_A, uint64(1));
+        vm.expectRevert(no);
+        router.deliver(0, SEL_A);
+        vm.expectRevert(no);
+        handlerB.send{value: fee}(address(messengerB), CHAIN_A, abi.encode("x"), _noTokens(), RECIPIENT_GAS);
+        vm.expectRevert(no);
+        handlerB.quote(address(messengerB), CHAIN_A, abi.encode("x"), _noTokens(), RECIPIENT_GAS);
+
+        vm.prank(owner);
+        vm.expectEmit(address(messengerB));
+        emit CcipMessenger.LaneOpened(CHAIN_A, 1);
+        messengerB.openLane(CHAIN_A, 1);
+        router.deliver(0, SEL_A);
+        assertEq(handlerB.receivedCount(), 1, "the kept message lands once open");
+    }
+
+    function test_CloseLane_LeavesOtherLanesOpen() public {
+        vm.prank(guardian);
+        messengerA.closeLane(CHAIN_A);
+        _send();
+        assertEq(router.pendingCount(), 1);
+    }
+
+    function test_CloseChannel_RefusesBothWaysByName_AndLeavesOtherChannelsOpen() public {
+        bytes32 other = keccak256("other-channel");
+        vm.prank(guardian);
+        messengerA.closeChannel(other);
+        _send();
+
+        vm.prank(guardian);
+        vm.expectEmit(address(messengerB));
+        emit CcipMessenger.ChannelClosedOff(CHANNEL, 1, guardian);
+        messengerB.closeChannel(CHANNEL);
+        bytes memory no = abi.encodeWithSelector(CcipMessenger.ChannelClosed.selector, CHANNEL, uint64(1));
+        vm.expectRevert(no);
+        router.deliver(0, SEL_A);
+        vm.expectRevert(no);
+        handlerB.send{value: fee}(address(messengerB), CHAIN_A, abi.encode("x"), _noTokens(), RECIPIENT_GAS);
+        vm.expectRevert(no);
+        handlerB.quote(address(messengerB), CHAIN_A, abi.encode("x"), _noTokens(), RECIPIENT_GAS);
+
+        vm.prank(owner);
+        messengerB.openChannel(CHANNEL, 1);
+        (bool closed, uint64 count) = messengerB.channelClosing(CHANNEL);
+        assertFalse(closed);
+        assertEq(count, 1);
+        router.deliver(0, SEL_A);
+        assertEq(handlerB.receivedCount(), 1);
+    }
+
+    /// @notice An opening names the closing it ends, and a repeated closing
+    ///         counts, so an opening approved for an earlier one is refused.
+    function test_Opening_NamesItsClosing() public {
+        vm.startPrank(owner);
+        vm.expectRevert(LibClosing.NotClosed.selector);
+        messengerA.openLane(CHAIN_B, 0);
+        messengerA.closeLane(CHAIN_B);
+        messengerA.closeLane(CHAIN_B);
+        vm.expectRevert(abi.encodeWithSelector(LibClosing.ClosingCountMoved.selector, uint64(1), uint64(2)));
+        messengerA.openLane(CHAIN_B, 1);
+        messengerA.openLane(CHAIN_B, 2);
+
+        messengerA.closeChannel(CHANNEL);
+        messengerA.closeChannel(CHANNEL);
+        vm.expectRevert(abi.encodeWithSelector(LibClosing.ClosingCountMoved.selector, uint64(1), uint64(2)));
+        messengerA.openChannel(CHANNEL, 1);
+        messengerA.openChannel(CHANNEL, 2);
+        vm.stopPrank();
+        _send();
+    }
+
+    /// @notice The closing is its own record: setting the lane or channel up
+    ///         again does not open it.
+    function test_Closing_SurvivesTheSettings() public {
+        vm.startPrank(owner);
+        messengerA.closeLane(CHAIN_B);
+        messengerA.setRemoteMessenger(CHAIN_B, address(0));
+        messengerA.setRemoteMessenger(CHAIN_B, address(messengerB));
+        messengerA.setChainSelector(CHAIN_B, 0);
+        messengerA.setChainSelector(CHAIN_B, SEL_B);
+        messengerA.registerChannel(CHANNEL, address(handlerA));
+        vm.stopPrank();
+        vm.expectRevert(abi.encodeWithSelector(CcipMessenger.LaneClosed.selector, CHAIN_B, uint64(1)));
+        _send();
+    }
+
+    function test_Closing_WhoMay() public {
+        vm.startPrank(stranger);
+        bytes memory notEither = abi.encodeWithSelector(GuardianRole.NotGuardianOrOwner.selector, stranger);
+        vm.expectRevert(notEither);
+        messengerA.closeLane(CHAIN_B);
+        vm.expectRevert(notEither);
+        messengerA.closeChannel(CHANNEL);
+        vm.stopPrank();
+
+        vm.startPrank(guardian);
+        messengerA.closeLane(CHAIN_B);
+        messengerA.closeChannel(CHANNEL);
+        bytes memory notOwner =
+            abi.encodeWithSelector(OwnableUpgradeable.OwnableUnauthorizedAccount.selector, guardian);
+        vm.expectRevert(notOwner);
+        messengerA.openLane(CHAIN_B, 1);
+        vm.expectRevert(notOwner);
+        messengerA.openChannel(CHANNEL, 1);
+        vm.stopPrank();
+
+        vm.startPrank(owner);
+        vm.expectRevert(CcipMessenger.ZeroChainId.selector);
+        messengerA.closeLane(0);
+        vm.expectRevert(CcipMessenger.ZeroChannelId.selector);
+        messengerA.closeChannel(bytes32(0));
+        vm.stopPrank();
+    }
+
+    /// @notice A refused send moves no token and takes no fee.
+    function test_ClosedLane_SendMovesNothing() public {
+        token.mint(address(handlerA), 5e18);
+        handlerA.approve(address(token), address(messengerA), 5e18);
+        uint256 before = address(handlerA).balance;
+        vm.prank(guardian);
+        messengerA.closeLane(CHAIN_B);
+        vm.expectRevert(abi.encodeWithSelector(CcipMessenger.LaneClosed.selector, CHAIN_B, uint64(1)));
+        handlerA.send{value: fee}(
+            address(messengerA), CHAIN_B, abi.encode("x"), _oneToken(address(token), 5e18), RECIPIENT_GAS
+        );
+        assertEq(token.balanceOf(address(handlerA)), 5e18);
+        assertEq(address(handlerA).balance, before);
+    }
+
+    // ─── Changes that need a stop ───────────────────────────────────────────
+
+    function test_HandlerChange_NeedsAStop() public {
+        MockCrossChainRecipient next = new MockCrossChainRecipient();
+        vm.startPrank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(CcipMessenger.HandlerChangeWhileOpen.selector, CHANNEL, address(handlerB))
+        );
+        messengerB.registerChannel(CHANNEL, address(0));
+
+        messengerB.closeChannel(CHANNEL);
+        messengerB.registerChannel(CHANNEL, address(0));
+        messengerB.registerChannel(CHANNEL, address(next));
+        messengerB.openChannel(CHANNEL, 1);
+        vm.stopPrank();
+        _send();
+        router.deliver(0, SEL_A);
+        assertEq(next.receivedCount(), 1);
+    }
+
+    function test_Upgrade_AnotherRouterNeedsAPause() public {
+        MockCcipRouter otherRouter = new MockCcipRouter();
+        CcipMessenger same = new CcipMessenger(address(router));
+        CcipMessenger other = new CcipMessenger(address(otherRouter));
+        uint256 wire = same.WIRE_GENERATION();
+        vm.startPrank(owner);
+        messengerA.upgradeToAndCall(address(same), "");
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                CcipMessenger.UpgradeNeedsPause.selector, address(router), address(otherRouter), wire, wire
+            )
+        );
+        messengerA.upgradeToAndCall(address(other), "");
+        messengerA.pause();
+        messengerA.upgradeToAndCall(address(other), "");
+        vm.stopPrank();
+        assertEq(messengerA.getRouter(), address(otherRouter));
+    }
+
+    function test_Upgrade_AnotherWireVersionNeedsAPause() public {
+        CcipMessenger next = new CcipMessenger(address(router));
+        uint256 wire = next.WIRE_GENERATION();
+        vm.mockCall(address(next), abi.encodeCall(CcipMessenger.WIRE_GENERATION, ()), abi.encode(wire + 1));
+        vm.startPrank(owner);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                CcipMessenger.UpgradeNeedsPause.selector, address(router), address(router), wire, wire + 1
+            )
+        );
+        messengerA.upgradeToAndCall(address(next), "");
+        messengerA.pause();
+        messengerA.upgradeToAndCall(address(next), "");
+        vm.stopPrank();
+    }
+
+    // ─── What moved is stated, measured ─────────────────────────────────────
+
+    function test_Events_NameTokenAmountHandlerAndFee() public {
+        token.mint(address(handlerA), 7e18);
+        handlerA.approve(address(token), address(messengerA), 7e18);
+
+        vm.expectEmit(false, true, true, true, address(messengerA));
+        emit CcipMessenger.MessageSent(bytes32(0), CHANNEL, CHAIN_B, address(handlerA), fee);
+        vm.expectEmit(false, true, true, true, address(messengerA));
+        emit CcipMessenger.TokenSent(bytes32(0), address(token), address(handlerA), 7e18);
+        handlerA.send{value: fee + 1 ether}(
+            address(messengerA), CHAIN_B, abi.encode("x"), _oneToken(address(token), 7e18), RECIPIENT_GAS
+        );
+
+        vm.expectEmit(false, true, true, true, address(messengerB));
+        emit CcipMessenger.TokenDelivered(bytes32(0), address(token), address(handlerB), 7e18);
+        vm.expectEmit(false, true, true, true, address(messengerB));
+        emit CcipMessenger.MessageReceived(bytes32(0), CHANNEL, CHAIN_A, address(handlerA), address(handlerB));
+        router.deliver(0, SEL_A);
+    }
+
+    function _taxed() internal returns (FeeOnTransferERC20Mock taxed) {
+        taxed = new FeeOnTransferERC20Mock("Taxed", "TAX", 18);
+        taxed.setFeeBps(100);
+    }
+
+    /// @notice A token that arrives short is refused, not sent on for more
+    ///         than came in.
+    function test_SendMessage_RevertWhen_TokenPulledShort() public {
+        FeeOnTransferERC20Mock taxed = _taxed();
+        taxed.mint(address(handlerA), 1_000e18);
+        handlerA.approve(address(taxed), address(messengerA), 1_000e18);
+        vm.expectPartialRevert(CcipMessenger.TokenPulledShort.selector);
+        handlerA.send{value: fee}(
+            address(messengerA), CHAIN_B, abi.encode("x"), _oneToken(address(taxed), 1_000e18), RECIPIENT_GAS
+        );
+    }
+
+    // ─── The owner and the guardian can't be given up ───────────────────────
+
+    function test_OwnerAndGuardian_CannotBeGivenUp() public {
+        vm.startPrank(owner);
+        vm.expectRevert(GuardianRole.RenounceDisabled.selector);
+        messengerA.renounceOwnership();
+        vm.expectRevert(GuardianRole.ZeroGuardian.selector);
+        messengerA.setGuardian(address(0));
+        vm.stopPrank();
+        assertEq(messengerA.owner(), owner);
+        assertEq(messengerA.guardian(), guardian);
     }
 }

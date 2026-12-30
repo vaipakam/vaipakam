@@ -348,6 +348,10 @@
   //     pass, which submits the permissionless `triggerDefault` for
   //     past-grace loans and so sells or transfers the borrower's
   //     collateral. Needs no on-chain role. Arming it is an owner decision.
+  //   - GRACE_SETTLE_IN_KIND_ENABLED — 'true' lets the armed grace-default
+  //     pass also settle a loan in kind, once its sales failed and the
+  //     chain's window for that has opened. Off, it is no guarantee: a sale
+  //     that fails on the way may still settle in kind. Ships unset.
   //   - PERIODIC_SETTLE_ENABLED — 'true' arms the periodic-interest settler,
   //     which submits the permissionless `settlePeriodicInterest` once a
   //     period's grace is over and so sells part of the borrower's
@@ -365,6 +369,14 @@
   //     previewed (`previewBasketMatch`), simulated and matched with
   //     `matchBasketOffers`. The loan opens from the parties' own vaults; the
   //     keeper is paid the matcher's slice of the opening fee. Ships unset.
+  //   - BASKET_SERVICING_ENABLED — 'true' arms the basket form of four
+  //     collateral steps (#4537 D2): the liquidator's
+  //     `triggerBasketLiquidation`, graceDefault's `triggerBasketDefault`,
+  //     periodicSettle's `settleBasketPeriodicInterest` and exitRunner's
+  //     `runBasketExit` / `runBasketReduce`. Each needs its own pass armed
+  //     too. Arm it on a network BEFORE new basket loans are switched on
+  //     there; it keeps serving open ones after that switch goes off. Ships
+  //     unset.
   //   - BASKET_SLOT_FILL_ENABLED — 'true' arms the matcher's basket slot fill
   //     step (#4537 A3d-2): a borrower's basket offer is filled whole from a
   //     lender's basket Auto-lend slot that names every pledged asset, after
@@ -438,13 +450,10 @@
   //   - PLEDGE_COUNT_ENABLED — 'true' adds the #4399 count of the live liens
   //     (countPledged) for a short asset, or one whose count is running, to
   //     the armed upkeep pass. Moves no value. Ships unset.
-  //   - MATCH_AVAILABILITY_ENABLED — 'true' adds the #4142 internal match
-  //     availability record to the liquidator as a read-only last phase:
-  //     window episodes in the private database and a weekly report per
-  //     network to the ops chat. Sends nothing. Ships unset.
-  //   - PREPAY_AUTO_LIST_ENABLED — 'true' arms the #2984 grace auto-list
-  //     pass: autoListAtFloorOnGrace for NFT-collateral loans in grace, every
-  //     minute. Permissionless; it pays only gas and moves nothing to the
+  //   - PREPAY_AUTO_LIST_ENABLED — 'true' arms the #2984 grace NFT sale
+  //     pass: autoListAtFloorOnGrace starts the falling-price sale of an
+  //     overdue loan's NFT and renews its marketplace order, every minute.
+  //     Does nothing where the network's own sale switch is off. Permissionless; it pays only gas and moves nothing to the
   //     keeper. Ships unset. Needs no on-chain role. Arming it is an owner
   //     decision.
   //   - GRACE_SALE_ENABLED — 'true' arms the #3334 grace-period sale pass:
@@ -453,8 +462,7 @@
   //     gas and moves nothing to the keeper. Ships unset. Needs no on-chain
   //     role. Arming it is an owner decision.
   //   - PROTECTED_ACCOUNT_ENABLED — 'true' arms the #3088 protected account
-  //     pass: releasePayout for queued rows past their delay, and the finalize calls of matured protected-mode
-  //     changes, every minute. Permissionless; it pays only gas and moves
+  //     pass: releasePayout for queued rows past their delay, every minute. Permissionless; it pays only gas and moves
   //     nothing to the keeper. Ships unset. Needs no on-chain role. Arming it
   //     is an owner decision.
   //   - PROTECTED_LOCK_ENABLED — 'true' adds the #3088 Telegram LOCK step to
@@ -463,7 +471,7 @@
   //     owner who granted the keeper KEEPER_ACTION_LOCK_VAULT. Pays only gas.
   //     Ships unset.
   //   - PROTECTED_ALERTS_ENABLED — 'true' adds the #3088 owner alerts (a lock,
-  //     a queued payout, a proposed replacement) to the armed pass, on
+  //     a queued payout, each protection step, a change that can be applied) to the armed pass, on
   //     Telegram and Push. Sends nothing on chain. Ships unset.
   //   - STANDIN_REFRESH_ENABLED — 'true' arms the #3113 sanctions stand-in
   //     refresh pass: markUpdated() on the testnet stand-in the clearance
@@ -494,6 +502,10 @@
   //     LIQUIDATION_GAS gas (default 2500000) at the current fee, and a
   //     recovery message once it does. Read-only; sends no transaction.
   //     Ships unset.
+  //   - PRICE_CHANGE_DUE_ALERT_ENABLED — 'true' arms the alert to operators
+  //     about a waiting price-guard or price-feed change whose time to be
+  //     applied has come, or that is about to lapse. Read-only; sends no
+  //     transaction. Ships unset.
   //   - TERMS_ALERT_ENABLED — 'true' arms the #3734 Terms announcement
   //     alert, hourly: while a new version of the Terms is in its notice
   //     period, one alert (Telegram through the agent, and Push) to each
@@ -520,11 +532,12 @@
   //     Simulated first. Permissionless; moves no value and pays only gas.
   //     Ships unset.
   //   - SEQUENCER_RECORD_ENABLED — 'true' arms the #4003 sequencer record
-  //     pass, every minute: PriceGuard.recordSequencerState() when the
-  //     record would open or close an unreadable-sequencer episode (the feed
-  //     could not be read at its full bound, or reads again). Without it the
-  //     loan clock knows such an outage only from a default or liquidation
-  //     that recorded it. Simulated first. Permissionless; moves no value and
+  //     pass, every minute: SequencerOutageRecord.record() (the record the
+  //     price guard pins) when it would open or close an unreadable-sequencer
+  //     episode or take in a new round of the feed, and hourly on a quiet
+  //     feed (#4455). Without it the loan clock knows an unreadable time only
+  //     from a step that recorded it, and an outage only while the feed still
+  //     holds its rounds. Simulated first. Permissionless; moves no value and
   //     pays only gas. Ships unset.
   //   - EXIT_RUNNER_ENABLED — 'true' arms the #3752 exit-runner pass, every
   //     minute: for each active loan whose borrower set an exit instruction,
@@ -546,6 +559,28 @@
   //     finishFallbackInKind for loans past their end, simulated first: the
   //     recorded split lands as vault claims and the loan becomes Defaulted;
   //     pays only gas. Both ship unset.
+  //   - PARKED_RELEASE_ENABLED — 'true' arms the #3396 parked
+  //     release pass, hourly at :36 after the fallback-end pass: for each
+  //     payment a token refused and left waiting in a vault (a lender payment
+  //     on an open loan, a past lender's share, a treasury share), the
+  //     permissionless release once its simulation succeeds. Destination and
+  //     amount are the record's; pays only gas. Ships unset.
+  //   - PAUSE_RECORD_ENABLED — 'true' arms the #4230 pause record pass, once
+  //     an hour per chain: compares the record of manual pauses the vaults
+  //     read (PauseRecord) with the platform's pause log, calls the record's
+  //     note() when it is behind, and alerts the ops chat while the two
+  //     differ. Simulated first. Permissionless; moves no value and pays only
+  //     gas. Ships unset.
+  //   - PRICE_SILENCE_ENABLED — 'true' arms the #3640 price silence pass,
+  //     hourly at :36 after the parked release pass: it records on the price
+  //     guard that an asset's price source has gone silent, confirms the
+  //     record once its wait has counted, and starts the last sale of a loan
+  //     whose source has ended. Moves no funds; pays only gas. Ships unset.
+  //   - PRICE_DAY_FILL_ENABLED — 'true' arms the #3384 past price days pass,
+  //     hourly at :36 after the price silence pass: it fills the days before
+  //     an asset's own price record from its price source's past answers, up
+  //     to the 30 days a higher tier needs. Moves no funds; pays only gas.
+  //     Ships unset.
   //   - ASSET_RANKINGS_ENABLED — 'true' arms the #3446 asset rankings pass,
   //     hourly at :56: once a UTC day per source and mainnet chain, the top
   //     500 tokens by market-cap rank from two public market-data sources,
@@ -580,7 +615,7 @@
   //     DASHBOARD-OWNED (omitted here, therefore preserved). Losing one does
   //     not turn a duty off the way (a) does — but do NOT read that as "any
   //     default is fine", which this comment said until #2223:
-  //   - LIQ_* / SPLIT_* / PARTIAL_LIQ_* tuning knobs (see src/env.ts) —
+  //   - LIQ_* / SPLIT_* tuning knobs (see src/env.ts) —
   //     all optional, sensible defaults. These are the ones that genuinely
   //     just degrade tuning.
   //   - The REWARD_* knobs below are NOT in that class on a deployment that

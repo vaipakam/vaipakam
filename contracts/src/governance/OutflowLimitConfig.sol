@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step.sol";
+import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 import {IOutflowLimitConfig} from "../interfaces/IOutflowLimitConfig.sol";
+import {LibChangeLapse} from "../libraries/LibChangeLapse.sol";
+import {LibOutflowLimitBounds} from "./LibOutflowLimitBounds.sol";
+import {OwnerEpoch} from "./OwnerEpoch.sol";
 
 /**
  * @title  OutflowLimitConfig
@@ -14,79 +17,69 @@ import {IOutflowLimitConfig} from "../interfaces/IOutflowLimitConfig.sol";
  *         `OUTFLOW_LIMIT` pointer, whose own change waits the registry's
  *         delay.
  *
- *         It holds six settings: the threshold above which a vault's
+ *         It holds seven settings: the threshold above which a vault's
  *         withdrawals to a wallet in the trailing 24 hours wait, the length
  *         of that wait, the room one vault has per asset, the room all vaults
  *         together have per asset (both in the unit of account), how many
  *         NFTs one vault may send to a wallet (every room refilling over a
- *         stated time), and the unit of account the values are stated in. The limit can never be switched off: every value has a coded
- *         floor and ceiling, and zero is refused.
+ *         stated time), how many addresses one vault may trust, and the
+ *         longest further wait of a held withdrawal. The limit can never be
+ *         switched off: every value has a coded floor and ceiling
+ *         ({LibOutflowLimitBounds}), and zero is refused. An ERC-20 may also
+ *         be given rooms in its own units ({proposeUnitRoom}); it has none
+ *         until then. The unit of account the values are stated in is fixed at
+ *         construction, because the same figures in another unit are other
+ *         limits: a new unit is a new settings contract, which the registry
+ *         admits only in the price guard's own unit.
  *
- *         A change that TIGHTENS (a lower threshold, a longer wait, a smaller
- *         or slower room) applies when the owner sends it. A change that
+ *         A change that TIGHTENS (a lower threshold, a longer wait, a longer
+ *         last wait, fewer trusted addresses, a smaller or slower room) applies when the owner sends it. A change that
  *         LOOSENS waits {MIN_CONFIG_DELAY} more, during which the owner or the
- *         guardian may cancel it, and then anyone may apply it. The owner is
+ *         guardian may cancel it, and then anyone may apply it until it lapses
+ *         ({LibChangeLapse}). A loosening an earlier owner asked for is void
+ *         ({OwnerEpoch}). The owner is
  *         the governance owner in force (the Timelock), whose own delay stands
  *         in front of every call here; the guardian is the Pauser Safe.
  */
-contract OutflowLimitConfig is Ownable2Step, IOutflowLimitConfig {
+contract OutflowLimitConfig is OwnerEpoch, IOutflowLimitConfig {
     // ─── Constants ───────────────────────────────────────────────────────
 
     /// @notice The extra wait every loosening change takes, on top of the
     ///         owner's own delay. A constant, so no later setting can shorten it.
     uint256 public constant MIN_CONFIG_DELAY = 3 days;
 
-    /// @notice Threshold bounds, unit of account 1e18 (design §9).
-    uint256 public constant MIN_THRESHOLD = 100e18;
-    uint256 public constant MAX_THRESHOLD = 50_000e18;
-    /// @notice Wait bounds.
-    uint64 public constant MIN_DELAY = 12 hours;
-    uint64 public constant MAX_DELAY = 72 hours;
-    /// @notice One vault's room per asset: never below the highest threshold,
-    ///         so a withdrawal the threshold lets pass is never short of room.
-    uint128 public constant MIN_VAULT_CAP = 50_000e18;
-    uint128 public constant MAX_VAULT_CAP = 10_000_000e18;
-    /// @notice The platform room per asset.
-    uint128 public constant MIN_PLATFORM_CAP = 500_000e18;
-    uint128 public constant MAX_PLATFORM_CAP = 1_000_000_000e18;
-    /// @notice The platform room is never below two vault rooms, so one
-    ///         vault can never use the whole line (design ruling 2026-12-02,
-    ///         in place of the design's earlier ten, to fit the owner's
-    ///         numbers: $250k per vault, $500k for all vaults at the mainnet
-    ///         launch).
-    uint256 public constant PLATFORM_TO_VAULT_MIN_RATIO = 2;
-    /// @notice NFT count bounds per vault (design §9).
-    uint64 public constant MIN_NFT_CAP = 5;
-    uint64 public constant MAX_NFT_CAP = 500;
-    /// @notice A room refills from empty no faster than an hour and no slower
-    ///         than a week.
-    uint64 public constant MIN_REFILL = 1 hours;
-    uint64 public constant MAX_REFILL = 7 days;
-
     // ─── Types ───────────────────────────────────────────────────────────
-
-    /// @notice The six settings. A room's change carries its capacity and
-    ///         its refill time together.
-    enum Param {
-        Threshold,
-        Delay,
-        VaultRoom,
-        PlatformRoom,
-        Numeraire,
-        NftRoom
-    }
 
     /// @dev A proposed loosening. `executableAt` 0 means nothing is pending.
     struct Pending {
         uint256 a;
         uint256 b;
         uint64 executableAt;
+        /// @dev The {ownerEpoch} it was asked in.
+        uint64 epoch;
+    }
+
+    /// @dev A proposed loosening of one asset's rooms in its own units.
+    struct PendingUnitRoom {
+        UnitRoom room;
+        uint64 executableAt;
+        /// @dev The {ownerEpoch} it was asked in.
+        uint64 epoch;
     }
 
     // ─── Storage ─────────────────────────────────────────────────────────
 
     Limits private _limits;
-    mapping(Param => Pending) private _pending;
+    mapping(LibOutflowLimitBounds.Param => Pending) private _pending;
+
+    /// @notice How many trusted withdrawal addresses one vault may hold now.
+    ///         A lowering removes none a vault already trusts (VLT-098).
+    uint64 public trustedMost;
+
+    /// @dev The rooms an ERC-20 has in its own units, and the loosening that
+    ///      waits for it.
+    mapping(address => UnitRoom) private _unitRooms;
+    mapping(address => PendingUnitRoom) private _pendingUnitRooms;
 
     /// @notice The Pauser Safe: may cancel a pending loosening.
     address public guardian;
@@ -95,20 +88,35 @@ contract OutflowLimitConfig is Ownable2Step, IOutflowLimitConfig {
 
     /// @notice A loosening was proposed; anyone may apply it from `executableAt`.
     event LimitChangeProposed(uint8 indexed param, uint256 a, uint256 b, uint256 executableAt);
-    /// @notice A setting changed. For a room, `a` is the capacity and `b` the
-    ///         refill time; otherwise `b` is zero.
-    event LimitChangeExecuted(uint8 indexed param, uint256 a, uint256 b);
+    /// @notice A setting changed from (`oldA`, `oldB`) to (`a`, `b`). For a
+    ///         room, the first is the capacity and the second the refill time;
+    ///         otherwise the second is zero. At construction the old values
+    ///         are zero.
+    event LimitChangeExecuted(uint8 indexed param, uint256 oldA, uint256 oldB, uint256 a, uint256 b);
     /// @notice A pending loosening was cancelled.
     event LimitChangeCancelled(uint8 indexed param, address indexed by);
+    /// @notice A loosening of `asset`'s rooms in its own units was proposed (a
+    ///         room of all zeros removes them); anyone may apply it from
+    ///         `executableAt`.
+    event UnitRoomChangeProposed(
+        address indexed asset,
+        uint128 vaultCap,
+        uint64 vaultRefill,
+        uint128 platformCap,
+        uint64 platformRefill,
+        uint256 executableAt
+    );
+    /// @notice `asset`'s rooms in its own units changed; all zeros = none.
+    event UnitRoomChanged(
+        address indexed asset, uint128 vaultCap, uint64 vaultRefill, uint128 platformCap, uint64 platformRefill
+    );
+    /// @notice A pending loosening of `asset`'s rooms was cancelled.
+    event UnitRoomChangeCancelled(address indexed asset, address indexed by);
     event GuardianSet(address indexed oldGuardian, address indexed newGuardian);
 
     // ─── Errors ──────────────────────────────────────────────────────────
 
     error ZeroAddress();
-    /// @notice A value outside its coded floor and ceiling.
-    error LimitOutOfBounds(uint8 param, uint256 value, uint256 min, uint256 max);
-    /// @notice The platform room would be below two vault rooms.
-    error PlatformRoomBelowVaultRooms(uint256 platformCap, uint256 vaultCap);
     /// @notice The change equals the live value.
     error LimitUnchanged(uint8 param);
     /// @notice A loosening of this setting is already pending.
@@ -117,6 +125,16 @@ contract OutflowLimitConfig is Ownable2Step, IOutflowLimitConfig {
     error NoLimitChange(uint8 param);
     /// @notice The pending loosening cannot apply before `executableAt`.
     error LimitChangeTooEarly(uint8 param, uint256 executableAt);
+    /// @notice There is no token at `asset`.
+    error UnitRoomAssetInvalid(address asset);
+    /// @notice The rooms equal the live ones.
+    error UnitRoomUnchanged(address asset);
+    /// @notice A loosening of these rooms is already pending.
+    error UnitRoomChangePending(address asset, uint256 executableAt);
+    /// @notice Nothing is pending for this asset.
+    error NoUnitRoomChange(address asset);
+    /// @notice The pending loosening cannot apply before `executableAt`.
+    error UnitRoomChangeTooEarly(address asset, uint256 executableAt);
     error NotOwnerOrGuardian(address caller);
     error RenounceDisabled();
 
@@ -129,19 +147,13 @@ contract OutflowLimitConfig is Ownable2Step, IOutflowLimitConfig {
         if (guardian_ == address(0)) revert ZeroAddress();
         guardian = guardian_;
         emit GuardianSet(address(0), guardian_);
-        _check(Param.Threshold, initial.threshold, 0, initial);
-        _check(Param.Delay, initial.delay, 0, initial);
-        _check(Param.VaultRoom, initial.vaultCap, initial.vaultRefill, initial);
-        _check(Param.PlatformRoom, initial.platformCap, initial.platformRefill, initial);
-        _check(Param.Numeraire, uint256(initial.numeraire), 0, initial);
-        _check(Param.NftRoom, initial.nftCap, initial.nftRefill, initial);
+        LibOutflowLimitBounds.requireInside(initial);
         _limits = initial;
-        emit LimitChangeExecuted(uint8(Param.Threshold), initial.threshold, 0);
-        emit LimitChangeExecuted(uint8(Param.Delay), initial.delay, 0);
-        emit LimitChangeExecuted(uint8(Param.VaultRoom), initial.vaultCap, initial.vaultRefill);
-        emit LimitChangeExecuted(uint8(Param.PlatformRoom), initial.platformCap, initial.platformRefill);
-        emit LimitChangeExecuted(uint8(Param.Numeraire), uint256(initial.numeraire), 0);
-        emit LimitChangeExecuted(uint8(Param.NftRoom), initial.nftCap, initial.nftRefill);
+        trustedMost = LibOutflowLimitBounds.INITIAL_TRUSTED;
+        for (uint8 i; i <= uint8(type(LibOutflowLimitBounds.Param).max); ++i) {
+            (uint256 a, uint256 b) = _live(LibOutflowLimitBounds.Param(i));
+            emit LimitChangeExecuted(i, 0, 0, a, b);
+        }
     }
 
     // ─── Reads ───────────────────────────────────────────────────────────
@@ -151,55 +163,135 @@ contract OutflowLimitConfig is Ownable2Step, IOutflowLimitConfig {
         return _limits;
     }
 
-    /// @notice The pending loosening of `param`, if any (`executableAt` 0 = none).
-    function pending(Param param) external view returns (uint256 a, uint256 b, uint256 executableAt) {
+    /// @notice The pending loosening of `param`, if any (`executableAt` 0 =
+    ///         none; one that lapsed, or that an earlier owner asked for, is
+    ///         none).
+    function pending(LibOutflowLimitBounds.Param param) external view returns (uint256 a, uint256 b, uint256 executableAt) {
         Pending storage p = _pending[param];
-        return (p.a, p.b, p.executableAt);
+        if (_waits(p.executableAt, p.epoch)) return (p.a, p.b, p.executableAt);
+    }
+
+    /// @inheritdoc IOutflowLimitConfig
+    function unitRoom(address asset) external view returns (UnitRoom memory) {
+        return _unitRooms[asset];
+    }
+
+    /// @notice The pending loosening of `asset`'s rooms in its own units, if
+    ///         any (`executableAt` 0 = none; one that lapsed, or that an
+    ///         earlier owner asked for, is none).
+    function pendingUnitRoom(address asset) external view returns (UnitRoom memory room, uint256 executableAt) {
+        PendingUnitRoom storage p = _pendingUnitRooms[asset];
+        if (_waits(p.executableAt, p.epoch)) return (p.room, p.executableAt);
     }
 
     // ─── Changes ─────────────────────────────────────────────────────────
 
     /**
-     * @notice Change `param` to `a` (and, for a room, refill time `b`; for
-     *         the unit of account, `a` is its `bytes32` symbol). A tightening
-     *         applies now; a loosening waits {MIN_CONFIG_DELAY}. A change of
-     *         the unit of account always counts as a loosening.
+     * @notice Change `param` to `a` (and, for a room, refill time `b`; zero
+     *         for every other setting). A tightening applies now and ends a
+     *         pending loosening of the same setting; a loosening waits
+     *         {MIN_CONFIG_DELAY} and can then be applied until it lapses.
      */
-    function propose(Param param, uint256 a, uint256 b) external onlyOwner {
+    function propose(LibOutflowLimitBounds.Param param, uint256 a, uint256 b) external onlyOwner {
+        LibOutflowLimitBounds.requireValue(param, a, b);
         Limits memory next = _with(_limits, param, a, b);
-        _check(param, a, b, next);
+        LibOutflowLimitBounds.requireInside(next);
+        Pending memory old = _pending[param];
+        bool counts = _counts(old.executableAt, old.epoch);
         if (_tightens(param, a, b)) {
-            _limits = next;
-            emit LimitChangeExecuted(uint8(param), a, b);
+            // A later tightening ends an older loosening of the same setting.
+            if (counts) {
+                delete _pending[param];
+                _closeWait();
+                emit LimitChangeCancelled(uint8(param), msg.sender);
+            }
+            _apply(param, next, a, b);
             return;
         }
-        Pending storage p = _pending[param];
-        if (p.executableAt != 0) revert LimitChangePending(uint8(param), p.executableAt);
+        if (_waits(old.executableAt, old.epoch)) revert LimitChangePending(uint8(param), old.executableAt);
+        if (counts) _closeWait();
         uint64 at = uint64(block.timestamp + MIN_CONFIG_DELAY);
-        _pending[param] = Pending({a: a, b: b, executableAt: at});
+        _pending[param] = Pending({a: a, b: b, executableAt: at, epoch: _openWait()});
         emit LimitChangeProposed(uint8(param), a, b, at);
     }
 
     /// @notice Apply the pending loosening of `param`, from its time. Anyone.
     /// @dev    Checked again against the settings as they stand now, so a
     ///         tightening of another setting since cannot be undone by it.
-    function execute(Param param) external {
+    function execute(LibOutflowLimitBounds.Param param) external {
         Pending memory p = _pending[param];
         if (p.executableAt == 0) revert NoLimitChange(uint8(param));
+        _requireThisOwner(p.epoch);
         if (block.timestamp < p.executableAt) revert LimitChangeTooEarly(uint8(param), p.executableAt);
+        LibChangeLapse.requireOpen(p.executableAt);
         delete _pending[param];
+        _closeWait();
         Limits memory next = _with(_limits, param, p.a, p.b);
-        _check(param, p.a, p.b, next);
-        _limits = next;
-        emit LimitChangeExecuted(uint8(param), p.a, p.b);
+        LibOutflowLimitBounds.requireInside(next);
+        _apply(param, next, p.a, p.b);
     }
 
     /// @notice Cancel the pending loosening of `param`. The owner or the guardian.
-    function cancel(Param param) external {
+    function cancel(LibOutflowLimitBounds.Param param) external {
         if (msg.sender != owner() && msg.sender != guardian) revert NotOwnerOrGuardian(msg.sender);
-        if (_pending[param].executableAt == 0) revert NoLimitChange(uint8(param));
+        if (!_counts(_pending[param].executableAt, _pending[param].epoch)) revert NoLimitChange(uint8(param));
         delete _pending[param];
+        _closeWait();
         emit LimitChangeCancelled(uint8(param), msg.sender);
+    }
+
+    /**
+     * @notice Give the ERC-20 `asset` rooms in its own units, change them, or
+     *         remove them (all zeros). Giving or tightening them applies now
+     *         and ends a pending loosening of the same rooms; a loosening or a
+     *         removal waits {MIN_CONFIG_DELAY} and can then be applied until it
+     *         lapses. They bind a waiting withdrawal until its last date only.
+     */
+    function proposeUnitRoom(address asset, UnitRoom calldata next) external onlyOwner {
+        if (asset.code.length == 0) revert UnitRoomAssetInvalid(asset);
+        LibOutflowLimitBounds.requireUnitRoom(asset, next);
+        PendingUnitRoom memory old = _pendingUnitRooms[asset];
+        bool counts = _counts(old.executableAt, old.epoch);
+        if (_tightensUnitRoom(asset, next)) {
+            if (counts) {
+                delete _pendingUnitRooms[asset];
+                _closeWait();
+                emit UnitRoomChangeCancelled(asset, msg.sender);
+            }
+            _setUnitRoom(asset, next);
+            return;
+        }
+        if (_waits(old.executableAt, old.epoch)) revert UnitRoomChangePending(asset, old.executableAt);
+        if (counts) _closeWait();
+        uint64 at = uint64(block.timestamp + MIN_CONFIG_DELAY);
+        _pendingUnitRooms[asset] = PendingUnitRoom({room: next, executableAt: at, epoch: _openWait()});
+        emit UnitRoomChangeProposed(
+            asset, next.vaultCap, next.vaultRefill, next.platformCap, next.platformRefill, at
+        );
+    }
+
+    /// @notice Apply the pending loosening of `asset`'s rooms, from its time.
+    ///         Anyone.
+    function executeUnitRoom(address asset) external {
+        PendingUnitRoom memory p = _pendingUnitRooms[asset];
+        if (p.executableAt == 0) revert NoUnitRoomChange(asset);
+        _requireThisOwner(p.epoch);
+        if (block.timestamp < p.executableAt) revert UnitRoomChangeTooEarly(asset, p.executableAt);
+        LibChangeLapse.requireOpen(p.executableAt);
+        delete _pendingUnitRooms[asset];
+        _closeWait();
+        _setUnitRoom(asset, p.room);
+    }
+
+    /// @notice Cancel the pending loosening of `asset`'s rooms. The owner or
+    ///         the guardian.
+    function cancelUnitRoom(address asset) external {
+        if (msg.sender != owner() && msg.sender != guardian) revert NotOwnerOrGuardian(msg.sender);
+        PendingUnitRoom storage p = _pendingUnitRooms[asset];
+        if (!_counts(p.executableAt, p.epoch)) revert NoUnitRoomChange(asset);
+        delete _pendingUnitRooms[asset];
+        _closeWait();
+        emit UnitRoomChangeCancelled(asset, msg.sender);
     }
 
     /// @notice Set the guardian. The owner.
@@ -216,79 +308,80 @@ contract OutflowLimitConfig is Ownable2Step, IOutflowLimitConfig {
 
     // ─── Internals ───────────────────────────────────────────────────────
 
-    /// @dev `cur` with `param` set to (`a`, `b`).
-    function _with(Limits memory cur, Param param, uint256 a, uint256 b) private pure returns (Limits memory n) {
-        n = cur;
-        if (param == Param.Threshold) {
-            n.threshold = a;
-        } else if (param == Param.Delay) {
-            n.delay = uint64(a > type(uint64).max ? type(uint64).max : a);
-        } else if (param == Param.VaultRoom) {
-            n.vaultCap = uint128(a > type(uint128).max ? type(uint128).max : a);
-            n.vaultRefill = uint64(b > type(uint64).max ? type(uint64).max : b);
-        } else if (param == Param.PlatformRoom) {
-            n.platformCap = uint128(a > type(uint128).max ? type(uint128).max : a);
-            n.platformRefill = uint64(b > type(uint64).max ? type(uint64).max : b);
-        } else if (param == Param.NftRoom) {
-            n.nftCap = uint64(a > type(uint64).max ? type(uint64).max : a);
-            n.nftRefill = uint64(b > type(uint64).max ? type(uint64).max : b);
-        } else {
-            n.numeraire = bytes32(a);
-        }
+    function _setUnitRoom(address asset, UnitRoom memory r) private {
+        _unitRooms[asset] = r;
+        emit UnitRoomChanged(asset, r.vaultCap, r.vaultRefill, r.platformCap, r.platformRefill);
     }
 
-    /// @dev Refuse a value outside its bounds, and settings `n` whose platform
-    ///      room is below two vault rooms.
-    function _check(Param param, uint256 a, uint256 b, Limits memory n) private pure {
-        if (param == Param.Threshold) {
-            _bound(param, a, MIN_THRESHOLD, MAX_THRESHOLD);
-        } else if (param == Param.Delay) {
-            _bound(param, a, MIN_DELAY, MAX_DELAY);
-        } else if (param == Param.VaultRoom) {
-            _bound(param, a, MIN_VAULT_CAP, MAX_VAULT_CAP);
-            _bound(param, b, MIN_REFILL, MAX_REFILL);
-        } else if (param == Param.PlatformRoom) {
-            _bound(param, a, MIN_PLATFORM_CAP, MAX_PLATFORM_CAP);
-            _bound(param, b, MIN_REFILL, MAX_REFILL);
-        } else if (param == Param.NftRoom) {
-            _bound(param, a, MIN_NFT_CAP, MAX_NFT_CAP);
-            _bound(param, b, MIN_REFILL, MAX_REFILL);
-        } else if (a == 0) {
-            revert LimitOutOfBounds(uint8(param), a, 1, type(uint256).max);
-        }
+    /// @dev Whether `next` tightens `asset`'s rooms. No room is the loosest;
+    ///      one side up and another down loosens.
+    function _tightensUnitRoom(address asset, UnitRoom memory next) private view returns (bool) {
+        UnitRoom memory cur = _unitRooms[asset];
         if (
-            n.platformCap != 0 && n.vaultCap != 0
-                && uint256(n.platformCap) < uint256(n.vaultCap) * PLATFORM_TO_VAULT_MIN_RATIO
-        ) revert PlatformRoomBelowVaultRooms(n.platformCap, n.vaultCap);
+            cur.vaultCap == next.vaultCap && cur.vaultRefill == next.vaultRefill && cur.platformCap == next.platformCap
+                && cur.platformRefill == next.platformRefill
+        ) revert UnitRoomUnchanged(asset);
+        if (cur.vaultCap == 0) return true;
+        if (next.vaultCap == 0) return false;
+        return next.vaultCap <= cur.vaultCap && next.vaultRefill >= cur.vaultRefill
+            && next.platformCap <= cur.platformCap && next.platformRefill >= cur.platformRefill;
     }
 
-    function _bound(Param param, uint256 v, uint256 min, uint256 max) private pure {
-        if (v < min || v > max) revert LimitOutOfBounds(uint8(param), v, min, max);
+    /// @dev The one write of the live settings after construction, stated
+    ///      with the values it replaces.
+    function _apply(LibOutflowLimitBounds.Param param, Limits memory next, uint256 a, uint256 b) private {
+        (uint256 oldA, uint256 oldB) = _live(param);
+        if (param == LibOutflowLimitBounds.Param.TrustedMost) trustedMost = uint64(a);
+        else _limits = next;
+        emit LimitChangeExecuted(uint8(param), oldA, oldB, a, b);
+    }
+
+    /// @dev The live value of `param`: a room's capacity and refill time, or
+    ///      the value and zero.
+    function _live(LibOutflowLimitBounds.Param param) private view returns (uint256, uint256) {
+        Limits storage l = _limits;
+        if (param == LibOutflowLimitBounds.Param.Threshold) return (l.threshold, 0);
+        if (param == LibOutflowLimitBounds.Param.Delay) return (l.delay, 0);
+        if (param == LibOutflowLimitBounds.Param.VaultRoom) return (l.vaultCap, l.vaultRefill);
+        if (param == LibOutflowLimitBounds.Param.PlatformRoom) return (l.platformCap, l.platformRefill);
+        if (param == LibOutflowLimitBounds.Param.NftRoom) return (l.nftCap, l.nftRefill);
+        if (param == LibOutflowLimitBounds.Param.TrustedMost) return (trustedMost, 0);
+        return (l.lastWait, 0);
+    }
+
+    /// @dev `cur` with `param` set to (`a`, `b`), both already inside their
+    ///      bounds, so no cast here can shorten a value. The number of trusted
+    ///      addresses isn't one of {Limits}, so it leaves them as they are.
+    function _with(Limits memory cur, LibOutflowLimitBounds.Param param, uint256 a, uint256 b)
+        private
+        pure
+        returns (Limits memory n)
+    {
+        n = cur;
+        if (param == LibOutflowLimitBounds.Param.Threshold) {
+            n.threshold = a;
+        } else if (param == LibOutflowLimitBounds.Param.Delay) {
+            n.delay = uint64(a);
+        } else if (param == LibOutflowLimitBounds.Param.VaultRoom) {
+            (n.vaultCap, n.vaultRefill) = (uint128(a), uint64(b));
+        } else if (param == LibOutflowLimitBounds.Param.PlatformRoom) {
+            (n.platformCap, n.platformRefill) = (uint128(a), uint64(b));
+        } else if (param == LibOutflowLimitBounds.Param.LastWait) {
+            n.lastWait = uint64(a);
+        } else if (param == LibOutflowLimitBounds.Param.NftRoom) {
+            (n.nftCap, n.nftRefill) = (uint64(a), uint64(b));
+        }
     }
 
     /// @dev Whether (`a`, `b`) tightens `param` against the live value. An
     ///      unchanged value is refused; a mixed room change (one side up, one
     ///      down) loosens.
-    function _tightens(Param param, uint256 a, uint256 b) private view returns (bool) {
-        Limits storage l = _limits;
-        if (param == Param.Threshold) {
-            if (a == l.threshold) revert LimitUnchanged(uint8(param));
-            return a < l.threshold;
+    function _tightens(LibOutflowLimitBounds.Param param, uint256 a, uint256 b) private view returns (bool) {
+        (uint256 oldA, uint256 oldB) = _live(param);
+        if (a == oldA && b == oldB) revert LimitUnchanged(uint8(param));
+        if (param == LibOutflowLimitBounds.Param.Delay || param == LibOutflowLimitBounds.Param.LastWait) {
+            return a > oldA;
         }
-        if (param == Param.Delay) {
-            if (a == l.delay) revert LimitUnchanged(uint8(param));
-            return a > l.delay;
-        }
-        if (param == Param.VaultRoom || param == Param.PlatformRoom || param == Param.NftRoom) {
-            (uint256 cap, uint256 refill) = param == Param.VaultRoom
-                ? (uint256(l.vaultCap), uint256(l.vaultRefill))
-                : param == Param.PlatformRoom
-                    ? (uint256(l.platformCap), uint256(l.platformRefill))
-                    : (uint256(l.nftCap), uint256(l.nftRefill));
-            if (a == cap && b == refill) revert LimitUnchanged(uint8(param));
-            return a <= cap && b >= refill;
-        }
-        if (bytes32(a) == l.numeraire) revert LimitUnchanged(uint8(param));
-        return false;
+        return a <= oldA && b >= oldB;
     }
 }

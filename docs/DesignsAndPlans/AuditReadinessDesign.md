@@ -217,7 +217,7 @@ Paid notifications and priority routing (3 files, 188 lines) are the only later 
 
 _Added 2026-12-22, a correction to the table and not a new decision._ Two features reached main on 6 December 2026, after the lines of section 4.2 were counted, and no table named them. Both are on at a mainnet's launch (#3824), so both are in the first pass:
 
-- **The advance against a lender position** (`LenderCashOutDesign.md`, #3760): about 1,110 lines, in `LenderAdvanceFacet`, `LenderSideFacet`, `LibLenderSide` and `LibAdvance`. The slot's own loan-to-value limit and the takeover of an advance (#4530) come on top.
+- **The advance against a lender position** (`LenderCashOutDesign.md`, #3760): about 1,110 lines, in `LenderAdvanceFacet`, `LenderAdvanceRuleFacet`, `LenderSideFacet`, `LibLenderSide` and `LibAdvance`. The slot's own loan-to-value limit and the takeover of an advance (#4530) come on top.
 - **The Auto-lend slot that buys loans, and the holder's sale instruction** (`SecondaryDebtMarketDesign.md`, #3667 and #3790): about 450 lines, in `LenderCashOutFacet`, `LibSlotSale` and `LibSaleInstruction`. The sale itself runs in the takeover's file, which is counted already.
 
 With them phase 1 is about 76,500 to 80,500 lines. The phase manifest (#4111) gives the final count of every feature. The scope goes to the audit firm only with those figures.

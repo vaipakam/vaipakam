@@ -17,7 +17,7 @@ import {
 import { register } from 'node:module';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
-import { NO_COLLECTION, NO_RATE_LINK, NO_TAKER_LIST, SIGNED_OFFER_ADDED_FIELDS, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
+import { NO_COLLECTION, NO_RATE_LINK, NO_PRICE_LIMIT, NO_TAKER_LIST, SIGNED_OFFER_ADDED_FIELDS, canonicalOrderJson, signedOfferColumns } from '../../../packages/lib/src/signedOfferWire.mjs';
 import { createHash } from 'node:crypto';
 import { MIGRATIONS, asD1, insert, migrated } from './test-helpers/indexer-schema.mjs';
 import path from 'node:path';
@@ -484,6 +484,10 @@ function signedOrder(over = {}) {
     // #4475 — the borrower's bound on the opening stamp; "no bound".
     minLiquidationLtvBps: '0', maxLiqDiscountBps: '10000', dueBy: '0',
     ...NO_TAKER_LIST,
+    ...NO_PRICE_LIMIT,
+    settingsVersion: '0',
+    lendingAssetIlliquid: false,
+    collateralAssetIlliquid: false,
     ...over,
   };
 }
@@ -610,10 +614,10 @@ test('loan_orphans: an entry with the rental rows the move keeps since #3882 is 
 });
 
 const WITHDRAWAL_COLUMNS = ['chain_id', 'order_hash', 'withdrawn_at'];
-/** The row the release before this one stored: the 49-field order it signed. */
+/** The row the release before this one stored: the 55-field order it signed. */
 function previousOfferRow(over = {}, order = signedOrder()) {
   const older = Object.fromEntries(Object.entries(JSON.parse(canonicalOrderJson(order))).filter(([k]) => !SIGNED_OFFER_ADDED_FIELDS.includes(k)));
-  return { ...signedOfferRow({ order_hash: `0x${'9'.repeat(64)}` }, order), order_json: JSON.stringify(older), public_from: 0, min_term_days: null, ...over };
+  return { ...signedOfferRow({ order_hash: `0x${'9'.repeat(64)}` }, order), order_json: JSON.stringify(older), ...over };
 }
 const OLD_FORMAT = 'signed in an earlier release’s order format, which the contract no longer accepts';
 
@@ -623,17 +627,16 @@ test('signed_offers: an order the previous release stored is set aside and count
   assert.equal(batch.imported, 1);
   assert.deepEqual(batch.setAside, { [OLD_FORMAT]: 1 });
   assert.doesNotMatch(batch.sql, /0x9{64}/);
-  // One naming a wallet, whichever default its public_from was left at.
+  // One naming a wallet.
   const named = signedOrder({ allowedTaker: `0x${'e'.repeat(40)}` });
-  assert.equal(restore([previousOfferRow({ public_from: 0 }, named)]).imported, 0);
-  assert.equal(restore([previousOfferRow({ public_from: null }, named)]).imported, 0);
+  assert.equal(restore([previousOfferRow({ publication_signature: `0x${'a'.repeat(130)}` }, named)]).imported, 0);
   // Anything else is still refused: a current order without its figure, an
   // order missing only some of the new fields, a changed column, a bad field.
   assert.throws(() => restore([signedOfferRow({ min_term_days: null })]), /min_term_days is null but the order says 1/);
-  const { dueBy: _d, ...noDate } = JSON.parse(canonicalOrderJson(signedOrder()));
-  assert.throws(() => restore([signedOfferRow({ min_term_days: null, order_json: JSON.stringify(noDate) })]), /order_json lacks dueBy/);
+  const { settingsVersion: _d, ...noVersion } = JSON.parse(canonicalOrderJson(signedOrder()));
+  assert.throws(() => restore([signedOfferRow({ order_json: JSON.stringify(noVersion) })]), /order_json lacks settingsVersion/);
   assert.throws(() => restore([previousOfferRow({ amount: '9' })]), /refusing to restore it/);
-  assert.throws(() => restore([previousOfferRow({ min_term_days: 1 })]), /refusing to restore it/);
+  assert.throws(() => restore([previousOfferRow({ min_term_days: 7 })]), /refusing to restore it/);
   assert.throws(() => restore([previousOfferRow({ order_json: '{"amount":"1"}' })]), /refusing to restore it/);
   // A shape no route stores is not the earlier release's row either.
   assert.throws(() => restore([previousOfferRow({ signature: '0x1' })]), /refusing to restore it/);
@@ -1374,8 +1377,11 @@ async function preUpgradeArchive(orders) {
   return { version: 1, d1: { archive } };
 }
 const preUpgradeRow = (over) => {
-  const { public_from: _p, publication_signature: _s, min_term_days: _m, ...row } = previousOfferRow(over);
-  return row;
+  const { public_from: _p, publication_signature: _s, min_term_days: _m, ...row } = previousOfferRow();
+  // The order that release signed carried neither its successor's fields.
+  const order = JSON.parse(row.order_json);
+  for (const k of ['minLiquidationLtvBps', 'maxLiqDiscountBps', 'dueBy', 'takerRoot', 'listOpenAt', 'openToAllAt']) delete order[k];
+  return { ...row, order_json: JSON.stringify(order), ...over };
 };
 
 test('the last backup from before the upgrade is restored: its orders set aside and counted, the rest imported (#4944 r4)', async () => {
@@ -1409,7 +1415,11 @@ test('a current archive cut down to look like one from before the upgrade is ref
   const row = signedOfferRow();
   for (const c of ['public_from', 'publication_signature', 'min_term_days']) delete row[c];
   const withCurrent = await preUpgradeArchive([row]);
-  assert.throws(() => convert(withCurrent), /an order in the current format/);
+  assert.throws(() => convert(withCurrent), /an order signed after that upgrade/);
+  // One of the release between is as much a sign of a cut-down schema.
+  const between = preUpgradeRow({ order_json: previousOfferRow().order_json });
+  const withBetween = await preUpgradeArchive([between]);
+  assert.throws(() => convert(withBetween), /an order signed after that upgrade/);
   // It says 0161 ran, or that it could not tell.
   const stated = await preUpgradeArchive([preUpgradeRow()]);
   assert.throws(() => convert({ ...stated, d1: { ...stated.d1, migrations: MIGRATIONS } }), /truncated or hostile/);

@@ -12,6 +12,7 @@ const base: PartialRepayInputs = {
   allowsPartialRepay: true,
   borrowerHolder: BORROWER,
   graceEnd: 2_000n,
+  repayWindow: 'byDate',
   chainNow: 1_000n,
   borrowerLock: 0,
   refinanceLive: false,
@@ -20,6 +21,11 @@ const verdict = (over: Partial<PartialRepayInputs>, payer: `0x${string}` = BORRO
 const code = (over: Partial<PartialRepayInputs>, payer?: `0x${string}`) => verdict(over, payer).refusals[0]?.code;
 
 describe('partialRepayVerdict', () => {
+  it('takes the protocol’s own answer over the date, both ways (#3640)', () => {
+    expect(verdict({ repayWindow: 'waitsForPrice', chainNow: 9_999n }).state).toBe('open');
+    expect(verdict({ repayWindow: 'fullOnly', chainNow: 9_999n }).refusals[0]?.reason).toContain('partial.pastGrace');
+    expect(verdict({ repayWindow: 'closed', chainNow: 1n }).refusals[0]?.code).toBe('RepaymentPastGracePeriod');
+  });
   it('is open to the borrower holder on a running loan that allows it', () => {
     expect(verdict({}).state).toBe('open');
   });
@@ -35,7 +41,7 @@ describe('partialRepayVerdict', () => {
     expect(code({ assetType: 1 })).toBe('RentalNotHere');
   });
   it('is held by the holder’s own order, not by one anyone posted in the grace period', () => {
-    const at = (orderByAnyone: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderByAnyone });
+    const at = (orderGivesWay: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderGivesWay });
     expect(at(true).state).toBe('open');
     expect(at(false).refusals[0]?.code).toBe('LiveIntentCommit');
     expect(at(null).state).toBe('unknown');
@@ -50,6 +56,7 @@ describe('partialRepayVerdict', () => {
   });
   it('is unknown while an input it needs is unread', () => {
     expect(verdict({ borrowerHolder: null }).state).toBe('unknown');
+    expect(verdict({ repayWindow: null }).state).toBe('unknown');
     expect(verdict({ graceEnd: null }).state).toBe('unknown');
     expect(verdict({ refinanceLive: null }).state).toBe('unknown');
     expect(verdict({ borrowerLock: null }).state).toBe('unknown');

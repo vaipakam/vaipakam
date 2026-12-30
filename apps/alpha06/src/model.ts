@@ -194,12 +194,17 @@ export function snapshot(
     preview,
   }
 }
+// LibInitiationFee.rateFraction caps the unrounded fraction for the whole term.
+export function feeRate(days: number, settings: bigint[]) {
+  const [initial, period, annual, yearlyLimit] = settings
+  const d = BigInt(days)
+  const [num, den] = d <= period ? [initial * d, period] : [initial * 365n + annual * (d - period), 365n]
+  return yearlyLimit !== undefined && num * 365n > yearlyLimit * d * den
+    ? [yearlyLimit * d, 365n] : [num, den]
+}
 export function fees(amount: bigint, days: number, settings: bigint[]) {
-  const [initial, period, annual] = settings,
-    d = BigInt(days)
-  return d <= period
-    ? (amount * initial * d) / (period * 10000n)
-    : (amount * (initial * 365n + annual * (d - period))) / 3650000n
+  const [num, den] = feeRate(days, settings)
+  return (amount * num) / (den * 10000n)
 }
 export function confirmed(
   l: Loan,

@@ -1,3 +1,4 @@
+import { encodeErrorResult } from 'viem';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { StoredOffer } from '../offers/acceptTerms';
@@ -8,7 +9,7 @@ const slot = { minRateBps: 500n, maxDurationDays: 30, couldFill: 1000n, maxExpos
 
 const offer = (p: Partial<StoredOffer> = {}): StoredOffer =>
   ({ id: 7n, amount: 400n, amountMax: 0n, amountFilled: 0n, interestRateBps: 300n, interestRateBpsMax: 450n, durationDays: 60n, ...p }) as StoredOffer;
-const v = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 0n, matchAmount: 0n, reqCollateral: 0n, spendsPriorityCredit: false, ...p });
+const v = (p: Partial<IntentVerdict> = {}): IntentVerdict => ({ intentError: 0, matchError: 0, riskBlock: 0, matchRateBps: 0n, matchAmount: 0n, reqCollateral: 0n, spendsPriorityCredit: false, refusal: '0x', ...p });
 const req = (rank: number, p: Partial<SlotRequest> = {}): SlotRequest => ({ rank, offer: offer({ id: BigInt(rank + 1) }), state: 'open', fill: 1n, verdict: v(), ...p });
 const read = (requests: SlotRequest[]): WhyIntentRead => ({ block: 1n, requests, unread: 0 });
 
@@ -29,7 +30,7 @@ describe('intentGapOf', () => {
     expect(intentGapOf(slot, offer(), v({ intentError: 11 }))).toEqual({ kind: 'term', theirs: 60n, mine: 30 });
   });
   it('names every other refusal by its layer', () => {
-    expect(intentGapOf(slot, offer(), v({ intentError: 27 }))).toEqual({ kind: 'intent', code: 27 });
+    expect(intentGapOf(slot, offer(), v({ intentError: 27 }))).toEqual({ kind: 'intent', code: 27, refusal: '0x' });
     expect(intentGapOf(slot, offer({ interestRateBpsMax: 900n }), v({ matchError: 5 }))).toEqual({ kind: 'match', code: 5 });
     expect(intentGapOf(slot, offer(), v({ matchError: 9 }))).toEqual({ kind: 'match', code: 9 });
     expect(intentGapOf(slot, offer(), v({ riskBlock: 2 }))).toEqual({ kind: 'risk', code: 2 });
@@ -81,11 +82,19 @@ describe('refusal words', () => {
     expect([...INTENT_ERRORS]).toEqual(names);
   });
 
+  it('states the refusing step’s own error where a code covers several rules', () => {
+    const paused = encodeErrorResult({ abi: [{ type: 'error', name: 'AssetPaused', inputs: [{ type: 'address', name: 'asset' }] }], errorName: 'AssetPaused', args: [`0x${'a1'.repeat(20)}`] });
+    const said = intentRefusalText(INTENT_ERRORS.indexOf('LenderSideRefused'), copy, paused);
+    expect(said).toMatch(/paused/i);
+    expect(intentRefusalText(INTENT_ERRORS.indexOf('LenderCannotOpen'), copy, paused)).toBe('whyIntent.intentLenderLocked');
+  });
+
   it('words a refusal by its name', () => {
     const at = (name: (typeof INTENT_ERRORS)[number]) => intentRefusalText(INTENT_ERRORS.indexOf(name), copy);
     expect(at('CapitalInsufficient')).toBe('whyIntent.intentCapital');
     expect(at('PairNotCalm')).toBe('whyIntent.intentNotCalm');
-    expect(at('TakeoverOffer')).toBe('whyIntent.intentTakeover');
+    expect(at('LenderSideRefused')).toBe('whyIntent.intentLenderSide');
+    expect(at('RetiredTakeoverOffer')).toBe(`whyIntent.intentOther#${INTENT_ERRORS.indexOf('RetiredTakeoverOffer')}`);
     expect(at('DueByTooClose')).toBe('whyIntent.intentDueByClose');
     expect(at('RetiredVpfiLending')).toBe(`whyIntent.intentOther#${INTENT_ERRORS.indexOf('RetiredVpfiLending')}`);
   });

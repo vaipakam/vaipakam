@@ -61,14 +61,14 @@ describe('readProtocolFigures', () => {
     const blocks: (bigint | undefined)[] = [];
     const answers: Record<string, unknown> = {
       getNumeraireSymbol: '0x5553440000000000000000000000000000000000000000000000000000000000',
-      getProtocolStats: [3n, 1n, 2n, 4n, 500n * E18, 5n * E18, 2500n, 800n],
-      getProtocolTVL: [0n, 0n, 1n],
+      getProtocolStats: [3n, 1n, 2n, 4n, 500n * E18, 5n * E18, 2500n, 800n, 1n],
+      getProtocolTVL: [0n, 0n, 1n, 2n],
       getGlobalCounts: [5n, 9n],
       getLifetimeLendingAssets: [WETH, ODD],
       getTreasury: DIAMOND,
       getTreasuryFeeBps: 200n,
-      getLoanInitiationFeeBps: 20n,
-      getTreasuryMetrics: [1n, 2n, 3n, 4n],
+      getLoanInitiationFee: [20n, 30n, 80n, 120n, 0n, 0n, 0n, 0n, 0n],
+      getTreasuryMetrics: [1n, 2n, 3n, 4n, { balances: 5n, fees: 6n, feesLast24h: 7n, feesLast7d: 8n }],
       getTreasuryConvertConfig: [[{ asset: WETH, bps: 10000 }], 0n, 0n, 0n],
     };
     const client = {
@@ -97,6 +97,10 @@ describe('readProtocolFigures', () => {
     expect(f.health.ok).toBe(false);
     expect(f.health.ok ? null : f.health.reason).toBe('upstream timeout');
     expect(f.stats.ok && f.stats.value.defaultRateBps).toBe(2500n);
+    expect(f.stats.ok && f.stats.value.unvalued).toBe(1n);
+    expect(f.locked.ok && f.locked.value.unvalued).toBe(2n);
+    expect(f.treasury.ok && f.treasury.value.unvalued).toEqual({ held: 5n, sinceStart: 6n, lastDay: 7n, lastWeek: 8n });
+    expect(f.feeRates.ok && f.feeRates.value.loanStartFee.yearlyLimitBps).toBe(120n);
     expect(f.offersPosted).toEqual({ ok: true, value: 9n });
     expect(f.custody).toEqual({ ok: true, value: { kind: 'diamond', address: DIAMOND } });
     expect(f.convert.ok && f.convert.value.targets).toEqual([{ asset: WETH, bps: 10000 }]);

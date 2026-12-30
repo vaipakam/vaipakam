@@ -11,16 +11,16 @@
  * unknown; the finish card still shows the protocol's own figures after.
  */
 import type { Abi, PublicClient } from 'viem';
-import { CollateralConcentrationFacetABI, OracleFacetABI } from '@vaipakam/contracts/abis';
+import { OracleFacetABI } from '@vaipakam/contracts/abis';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
 import type { ReceiptRisk, ReceiptRow } from '../receipt/types';
 import { answerOrNull } from '../reads/answer';
 import { formatBps, formatScaled } from '../ui/format';
+import { readNewLoanFigures } from './loanFigures';
 
 type Hex = `0x${string}`;
 
 const ORACLE = OracleFacetABI as Abi;
-const CONCENTRATION = CollateralConcentrationFacetABI as Abi;
 const HF_ONE = 10n ** 18n;
 /** The pair is asked at a million times the debt, so a health factor worked
  *  out from the answer keeps its digits (the answer is whole basis points). */
@@ -128,15 +128,14 @@ export function openingRisk(ltvBps: bigint | null, lineBps: bigint, openLimitBps
   return { change, ltvBps, openLimitBps };
 }
 
-/** The highest loan-to-value a new loan on `collateral` may open at now;
- *  null when unread. Opening is held to a cap and to a health-factor floor:
- *  `regimeCapBps` holds both, `capBps` adds the cut for a concentrated
- *  collateral, so the lower of the two is the limit. Without a price the cut
- *  is not known, so neither is the limit. */
-export async function readOpenLimit(c: PublicClient, diamond: Hex, collateral: Hex, blockNumber?: bigint): Promise<bigint | null> {
+/** The highest loan-to-value a new loan on this pair may open at now; null
+ *  when unread. Opening is held to a cap and to a health-factor floor, so the
+ *  lower of the two is the limit. A cap of zero binds: no loan on the pair
+ *  may open. */
+export async function readOpenLimit(c: PublicClient, diamond: Hex, lending: Hex, collateral: Hex, at?: { blockNumber: bigint }): Promise<bigint | null> {
   try {
-    const r = (await c.readContract({ address: diamond, abi: CONCENTRATION, functionName: 'getConcentration', args: [collateral], blockNumber })) as { priced: boolean; regimeCapBps: bigint; capBps: bigint };
-    return r.priced ? lower(r.regimeCapBps, r.capBps) : null;
+    const f = await readNewLoanFigures(c, diamond, lending, collateral, at);
+    return lower(f.capBps, (f.lineBps * HF_ONE) / f.healthFloor);
   } catch {
     return null;
   }

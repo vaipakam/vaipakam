@@ -127,8 +127,7 @@ library LibPriceGuard {
     }
 
     /// @notice The chain's WETH, as the guard has it (zero while unset).
-    ///         The liquidity probe routes over it and the risk gate counts
-    ///         it as blue-chip.
+    ///         The liquidity probe routes over it.
     function weth() internal view returns (address) {
         return guard().weth();
     }
@@ -187,6 +186,9 @@ library LibPriceGuard {
     ///         probe (fail closed), the same verdict for every caller.
     uint256 internal constant VENUE_READ_GAS = 150_000;
 
+    /// @dev The furthest tick from zero a v3-style pool can stand at.
+    int256 private constant MAX_POOL_TICK = 887272;
+
     /// @notice A static call to an outside contract whose failure the caller
     ///         reads as a fact about that contract (no pool, no oracle
     ///         history, unreadable decimals). Reverts {PriceReadOutOfGas}
@@ -228,15 +230,27 @@ library LibPriceGuard {
         return (true, w);
     }
 
-    /// @notice Element `j` of the dynamic array whose head is word `head` of
-    ///         `ret`, with its offset and length bounded by the return.
-    function venueArrayWord(bytes memory ret, uint256 head, uint256 j) internal pure returns (bool ok, uint256 w) {
+    /// @notice The two elements of the two-element array whose head is word
+    ///         `head` of `ret`, a return of `heads` head words. Not-ok unless
+    ///         the array starts after the heads, holds exactly two elements
+    ///         and lies whole inside the return.
+    function venuePair(bytes memory ret, uint256 heads, uint256 head)
+        internal
+        pure
+        returns (bool ok, uint256 first, uint256 second)
+    {
         (bool hasHead, uint256 off) = venueWord(ret, head);
-        if (!hasHead || off % 32 != 0 || off >= ret.length) return (false, 0);
+        if (!hasHead || off % 32 != 0 || off < 32 * heads || off >= ret.length) return (false, 0, 0);
         uint256 base = off / 32;
         (bool hasLen, uint256 len) = venueWord(ret, base);
-        if (!hasLen || j >= len) return (false, 0);
-        return venueWord(ret, base + 1 + j);
+        if (!hasLen || len != 2) return (false, 0, 0);
+        (, first) = venueWord(ret, base + 1);
+        (ok, second) = venueWord(ret, base + 2);
+    }
+
+    /// @notice Whether `tick` is one a v3-style pool can stand at.
+    function isPoolTick(int256 tick) internal pure returns (bool) {
+        return tick >= -MAX_POOL_TICK && tick <= MAX_POOL_TICK;
     }
 
     /// @notice One word below `2^bits` returned by `target` for `data`
@@ -257,7 +271,7 @@ library LibPriceGuard {
     ///         words only, so every venue's layout of the rest reads the
     ///         same.
     ///         Not-ok unless the price is non-zero and below 2^160 and the
-    ///         tick is in int24 range.
+    ///         tick is one a pool can stand at ({isPoolTick}).
     function readSlot0(address pool) internal view returns (bool ok, uint160 sqrtPriceX96, int24 tick) {
         (bool called, bytes memory ret) = venueRead(pool, abi.encodeWithSignature("slot0()"));
         if (!called) return (false, 0, 0);
@@ -266,9 +280,97 @@ library LibPriceGuard {
         if (!hasPrice || !hasTick || p == 0 || p >> 160 != 0) return (false, 0, 0);
         // forge-lint: disable-next-line(unsafe-typecast)
         int256 ti = int256(t);
-        if (ti < type(int24).min || ti > type(int24).max) return (false, 0, 0);
+        if (!isPoolTick(ti)) return (false, 0, 0);
         // forge-lint: disable-next-line(unsafe-typecast)
         return (true, uint160(p), int24(ti));
+    }
+
+    /// @notice A v3-style pool's state over `twapWindow`: the one read the depth-tier route
+    ///         search and the confidence readings take, and the fork gas checks with them.
+    /// @dev `ok == false` on any malformed or failed read, an
+    ///      un-initialised pool, or a pool whose own oracle cannot answer
+    ///      for the whole `twapWindow` (`observe` reverts `OLD` on a
+    ///      low-cardinality pool).
+    ///
+    ///      #3354: the oracle read is REQUIRED, not best-effort. It yields
+    ///      the two time-weighted figures the route search needs: the
+    ///      window's mean tick (the recent-manipulation guard) and its
+    ///      harmonic-mean in-range liquidity, `window · 2¹²⁸ / Δ(seconds
+    ///      per liquidity)`. The second is what makes depth durable:
+    ///      liquidity that sits in the pool for one block contributes one
+    ///      block's worth of seconds to the window, so it barely moves the
+    ///      mean. Before #3354 a pool with no oracle history was searched
+    ///      on its current state alone, so liquidity added and removed
+    ///      around one transaction could make a token read Liquid.
+    ///      `liquidity` is the current in-range figure and may be zero (a
+    ///      pool just drained); the caller decides which figure it credits.
+    function readPoolState(address pool, uint32 twapWindow)
+        internal
+        view
+        returns (
+            bool ok,
+            uint160 sqrtPriceX96,
+            uint128 liquidity,
+            int24 currentTick,
+            int24 meanTick,
+            uint256 meanLiquidity
+        )
+    {
+        if (pool == address(0) || pool.code.length == 0 || twapWindow == 0) {
+            return (false, 0, 0, 0, 0, 0);
+        }
+        // Every word is read by position and range-checked (this library),
+        // never `abi.decode`d, so a venue whose slot0 lays out its tail
+        // differently or a word out of range reads as not-ok instead of reverting the verdict.
+        bool slotOk;
+        (slotOk, sqrtPriceX96, currentTick) = readSlot0(pool);
+        if (!slotOk) return (false, 0, 0, 0, 0, 0);
+        (bool liqOk, uint256 liq) = venueReadWord(pool, abi.encodeWithSignature("liquidity()"), 128);
+        if (!liqOk) return (false, 0, 0, 0, 0, 0);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        liquidity = uint128(liq);
+        int256 mean;
+        uint256 perLiquidity;
+        {
+            uint32[] memory secondsAgos = new uint32[](2);
+            secondsAgos[0] = twapWindow;
+            secondsAgos[1] = 0;
+            (bool obsOk, bytes memory obsData) = venueRead(
+                pool,
+                abi.encodeWithSignature("observe(uint32[])", secondsAgos)
+            );
+            if (!obsOk) return (false, 0, 0, 0, 0, 0);
+            bool read;
+            (read, mean, perLiquidity) = _observed(obsData, twapWindow);
+            if (!read) return (false, 0, 0, 0, 0, 0);
+        }
+        // forge-lint: disable-next-line(unsafe-typecast)
+        meanTick = int24(mean);
+        meanLiquidity = (uint256(twapWindow) << 128) / perLiquidity;
+        ok = true;
+    }
+
+    /// @dev The mean tick over `window` and the growth of the seconds per
+    ///      liquidity, from what `observe` returned: `(int56[]
+    ///      tickCumulatives, uint160[] secondsPerLiquidityCumulativeX128s)`.
+    ///      Not-ok unless both arrays are whole ({venuePair}), every element
+    ///      is in its type's range, the mean is a tick a pool can stand at,
+    ///      checked before it is narrowed, and the second accumulator grew,
+    ///      as a v3 pool's always does.
+    function _observed(bytes memory ret, uint32 window)
+        private
+        pure
+        returns (bool ok, int256 mean, uint256 perLiquidity)
+    {
+        (bool tOk, uint256 t0, uint256 t1) = venuePair(ret, 2, 0);
+        (bool sOk, uint256 s0, uint256 s1) = venuePair(ret, 2, 1);
+        if (!tOk || !sOk || s0 >> 160 != 0 || s1 >> 160 != 0 || s1 <= s0) return (false, 0, 0);
+        // forge-lint: disable-next-line(unsafe-typecast)
+        (int256 from, int256 to) = (int256(t0), int256(t1));
+        if (from < type(int56).min || from > type(int56).max) return (false, 0, 0);
+        if (to < type(int56).min || to > type(int56).max) return (false, 0, 0);
+        mean = (to - from) / int256(uint256(window));
+        return (isPoolTick(mean), mean, s1 - s0);
     }
 
     /// @notice {guard}, for a read the caller is about to make with
@@ -330,6 +432,14 @@ library LibPriceGuard {
     function guardForKeptRead() internal view returns (IPriceGuard g) {
         if (gasleft() < KEPT_READ_GAS) revert PriceReadOutOfGas();
         g = guard();
+    }
+
+    /// @notice {tryGuard}, for a best-effort read that is answered from a kept
+    ///         answer when there is one: {guardForKeptRead}'s check and its
+    ///         rule for a miss.
+    function tryGuardForKeptRead() internal view returns (bool ok, IPriceGuard g) {
+        if (gasleft() < KEPT_READ_GAS) revert PriceReadOutOfGas();
+        (ok, g) = tryGuard();
     }
 
     /// @notice Revert {PriceReadOutOfGas} unless a Diamond self-call made now

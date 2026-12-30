@@ -88,6 +88,7 @@ describe('pluckActivityRefs — references read from the ABI by one rule (#1794)
       newCollateralAmount: 10n,
       newHf: 2n,
       newLtv: 1n,
+      figuresRead: true,
     });
     expect(refs.loanId).toBe(31);
     expect(refs.offerId).toBeNull();

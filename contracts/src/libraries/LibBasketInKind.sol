@@ -3,6 +3,7 @@ pragma solidity 0.8.29;
 
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {LibFallback} from "./LibFallback.sol";
+import {ILastSale} from "../interfaces/ILastSale.sol";
 import {LibNumeraireValue} from "./LibNumeraireValue.sol";
 import {OracleFacet} from "../facets/OracleFacet.sol";
 import {IBasketSaleEvents} from "../interfaces/IBasketSaleEvents.sol";
@@ -49,31 +50,51 @@ library LibBasketInKind {
 
     /**
      * @notice The rate leg `asset` is split at, read once, as a single-asset
-     *         close-out reads its collateral's (#666): `priced` false when
-     *         either asset has no price at all (a missing feed, a zero price,
-     *         unreadable decimals), which the split's no-price rule handles.
-     *         A price the guard does not vouch for (its sources disagree) is
-     *         not a missing one: the whole step is refused naming the asset
-     *         ({IBasketSaleEvents.BasketLegPriceDistrusted}), and nothing moves.
-     *         The missing price wins where both apply, as it does for a single
-     *         asset.
+     *         close-out reads its collateral's (PRC-018): a basket loan opens
+     *         priced, so it closes out only at a price the guard vouches for.
+     *         Where either asset has no source the whole step is refused by
+     *         name ({LibFallback.CloseOutPriceMissing}), where a price is not
+     *         vouched for too ({IBasketSaleEvents.BasketLegPriceDistrusted}),
+     *         and nothing moves. The missing price is named first, as it is
+     *         for a single asset.
+     *         `priced` is false only past the grace period and for an asset
+     *         whose price source has ended ({ILastSale.closesWithoutPrice},
+     *         #3640); with an ended lending asset, for every leg. The sale
+     *         walk then sells no part of the leg and the split's no-price rule
+     *         handles it. The default reaches either only once the priced legs
+     *         cover the debt or the loan's last sale is over
+     *         (`LastSaleViewFacet.lastResortInKind`).
      */
     function legRate(uint256 loanId, address asset, address principalAsset)
         internal
         view
         returns (bool priced, LibFallback.Rate memory r)
     {
-        (bool decA,) = LibNumeraireValue.tryTokenDecimals(asset);
-        (bool decP,) = LibNumeraireValue.tryTokenDecimals(principalAsset);
         (OracleFacet.PriceStatus sa,,) = OracleFacet(address(this)).getAssetPriceStatus(asset);
         (OracleFacet.PriceStatus sp,,) = OracleFacet(address(this)).getAssetPriceStatus(principalAsset);
-        if (decA && decP && sa != OracleFacet.PriceStatus.Unavailable && sp != OracleFacet.PriceStatus.Unavailable) {
+        if (_endedWithout(loanId, asset, sa) || _endedWithout(loanId, principalAsset, sp)) return (false, r);
+        if (sa != OracleFacet.PriceStatus.Unavailable && sp != OracleFacet.PriceStatus.Unavailable) {
             if (sa == OracleFacet.PriceStatus.Divergent) revert IBasketSaleEvents.BasketLegPriceDistrusted(loanId, asset);
             if (sp == OracleFacet.PriceStatus.Divergent) {
                 revert IBasketSaleEvents.BasketLegPriceDistrusted(loanId, principalAsset);
             }
         }
-        return LibFallback.tryOracleRate(address(this), asset, principalAsset);
+        return (true, LibFallback.closeOutRate(address(this), asset, principalAsset));
+    }
+
+    /// @dev Whether `asset`, read as `status`, can't be valued now and is one
+    ///      the loan closes without. The guard's record is asked for only when
+    ///      it can't.
+    function _endedWithout(uint256 loanId, address asset, OracleFacet.PriceStatus status)
+        private
+        view
+        returns (bool)
+    {
+        if (status == OracleFacet.PriceStatus.Priced) {
+            (bool read,) = LibNumeraireValue.tryTokenDecimals(asset);
+            if (read) return false;
+        }
+        return ILastSale(address(this)).closesWithoutPrice(loanId, asset);
     }
 
     /**

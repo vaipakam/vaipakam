@@ -7,6 +7,7 @@
  * which must leave defaultability standing.
  */
 import { describe, expect, it } from 'vitest';
+import { rawCloseOutAnswer, rawCloseOutRefusal } from '../test/closeOutAnswers';
 import { LIQUIDITY_LIQUID } from '../contracts/preflights';
 import {
   CLOSE_OUT_REFUSED,
@@ -16,6 +17,7 @@ import {
   forcedCloseReadPlan,
   pairPriceOf,
   type ForcedCloseReadEntry,
+  ZERO_COLLATERAL_SELECTOR,
   type MulticallSlot,
 } from './forcedCloseReads';
 
@@ -49,6 +51,7 @@ const LOAN = {
   assetType: 0,
   collateralAssetType: 0,
   collateralAsset: ASSET,
+  collateralAmount: 5n,
   principalAsset: PRINCIPAL,
   collateralLiquidity: LIQUIDITY_LIQUID,
   principalLiquidity: LIQUIDITY_LIQUID,
@@ -74,10 +77,6 @@ function allGood(plan: readonly ForcedCloseReadEntry[]): MulticallSlot[] {
         return ok(false);
       case 'kyc':
         return ok([true, '0x']);
-      case 'match':
-        return ok([false, 0n]);
-      case 'matchConfig':
-        return ok([true, 0n, 0n]);
       case 'priceCollateral':
       case 'pricePrincipal':
         return ok(PRICED);
@@ -89,8 +88,10 @@ function allGood(plan: readonly ForcedCloseReadEntry[]): MulticallSlot[] {
       case 'closeOutCollateral':
       case 'closeOutPrincipal':
         return ok([2_000_00000000n, 8]);
+      case 'lastSale':
+        return ok({ phase: 0 });
       case 'ltv':
-        return ok(5_000n);
+        return ok([rawCloseOutAnswer('calculateLTV', 5_000n)]);
       case 'risk':
         return ok([11_000n, 0n]);
     }
@@ -130,22 +131,15 @@ describe('forcedCloseReadPlan', () => {
     const byKey = Object.fromEntries(planWith(ASSET).map((e) => [e.key, e.contract]));
     expect(byKey.loan.args).toEqual([7n]);
     expect(byKey.defaultable.args).toEqual([7n]);
-    expect(byKey.match.args).toEqual([7n]);
     expect(byKey.kyc.args).toEqual([7n]);
-    expect(byKey.ltv.args).toEqual([7n]);
+    // As the default itself would read it.
+    expect(byKey.ltv.functionName).toBe('previewAsCloseOut');
+    expect(byKey.ltv.args).toEqual([[{ id: 7n, kind: 1 }]]);
     expect(byKey.priceCollateral.args).toEqual([ASSET]);
     expect(byKey.pricePrincipal.args).toEqual([PRINCIPAL]);
     // `decimals()` is asked of each token itself.
     expect(byKey.decimalsCollateral.address).toBe(ASSET);
     expect(byKey.decimalsPrincipal.address).toBe(PRINCIPAL);
-  });
-
-  // #2082 — the switch behind the candidate answer, read in the same
-  // execution so "off" and "no candidate" carry one block.
-  it('asks the internal-match switch in the same aggregate', () => {
-    const byKey = Object.fromEntries(planWith(ASSET).map((e) => [e.key, e.contract]));
-    expect(byKey.matchConfig.functionName).toBe('getInternalMatchConfigBundle');
-    expect(byKey.matchConfig.args).toBeUndefined();
   });
 
   // #4474 — the route no longer reads live depth, so neither does the
@@ -241,10 +235,10 @@ describe('forcedCloseFacts', () => {
       sequencerHealthy: true,
       paused: false,
       lenderKycAdmitted: true,
-      internalMatchCandidate: false,
-      internalMatchEnabled: true,
+      collateralLeft: true,
       liquidAtOpening: true,
       pairPrice: 'priced',
+      lastSalePhase: 'none',
       ltvCollapsed: false,
     });
   });
@@ -256,6 +250,13 @@ describe('forcedCloseFacts', () => {
     expect(facts.ltvCollapsed).toBeUndefined();
     expect(facts.defaultable).toBe(true);
     expect(facts.block).toBe(46_725_021n);
+  });
+
+  it('reads a refused loan-to-value as unread, never as no collapse', () => {
+    const plan = planWith(ASSET);
+    const refused = ok([rawCloseOutRefusal('calculateLTV', '0xdeadbeef')]);
+    const slots = allGood(plan).map((s, i) => (plan[i].key === 'ltv' ? refused : s));
+    expect(forcedCloseFacts(plan, slots).ltvCollapsed).toBeUndefined();
   });
 
   // #2083 — the contract's own verdict on its lender-KYC gate.
@@ -277,7 +278,7 @@ describe('forcedCloseFacts', () => {
 
   it('reports a collapse against the resolved threshold', () => {
     const plan = planWith(ASSET);
-    const slots = allGood(plan).map((s, i) => (plan[i].key === 'ltv' ? ok(11_001n) : s));
+    const slots = allGood(plan).map((s, i) => (plan[i].key === 'ltv' ? ok([rawCloseOutAnswer('calculateLTV', 11_001n)]) : s));
     expect(forcedCloseFacts(plan, slots).ltvCollapsed).toBe(true);
   });
 
@@ -385,31 +386,20 @@ describe('forcedCloseFacts', () => {
     expect(facts.consentFromBoth).toBeUndefined();
   });
 
-  it('reads the match candidate off the tuple', () => {
+  it('reads what collateral is left off the loan, and an odd answer as unread', () => {
     const plan = planWith(ASSET);
-    const slots = allGood(plan).map((s, i) => (plan[i].key === 'match' ? ok([true, 42n]) : s));
-    expect(forcedCloseFacts(plan, slots).internalMatchCandidate).toBe(true);
+    const withAmount = (collateralAmount: unknown) =>
+      forcedCloseFacts(plan, allGood(plan).map((s, i) => (plan[i].key === 'loan' ? ok({ ...LOAN, collateralAmount }) : s)));
+    expect(withAmount(1n).collateralLeft).toBe(true);
+    expect(withAmount(0n).collateralLeft).toBe(false);
+    expect(withAmount(undefined).collateralLeft).toBeUndefined();
   });
 
-  // #2082 — a `false` candidate cannot say whether the book is empty or
-  // matching is switched off; the switch is its own fact, and only a
-  // well-formed answer counts as one.
-  it('reads the internal-match switch off its own tuple, independently of the candidate', () => {
+  it('reads collateral priced at nothing as handed over in kind', () => {
     const plan = planWith(ASSET);
-    const withConfig = (slot: MulticallSlot) =>
-      forcedCloseFacts(plan, allGood(plan).map((s, i) => (plan[i].key === 'matchConfig' ? slot : s)));
-    const off = withConfig(ok([false, 500n, 25n]));
-    expect(off.internalMatchEnabled).toBe(false);
-    expect(off.internalMatchCandidate).toBe(false);
-    expect(withConfig(ok([true, 0n, 0n])).internalMatchEnabled).toBe(true);
-    // A Diamond without the getter, or an answer of the wrong shape, is
-    // unread — never "off" — and touches nothing else.
-    const unread = withConfig(fail);
-    expect(unread.internalMatchEnabled).toBeUndefined();
-    expect(unread.defaultable).toBe(true);
-    expect(unread.block).toBe(46_725_021n);
-    expect(withConfig(ok([0n, 0n, 0n])).internalMatchEnabled).toBeUndefined();
-    expect(withConfig(ok(false)).internalMatchEnabled).toBeUndefined();
+    const worthless = ok([rawCloseOutRefusal('calculateLTV', ZERO_COLLATERAL_SELECTOR)]);
+    const slots = allGood(plan).map((s, i) => (plan[i].key === 'ltv' ? worthless : s));
+    expect(forcedCloseFacts(plan, slots).ltvCollapsed).toBe(true);
   });
 
   it('refuses a slot count that does not match the plan rather than mis-assigning fields', () => {
@@ -429,14 +419,23 @@ describe('pairPriceOf', () => {
     expect(at(priced, priced)).toBe('priced');
   });
 
-  it('reads a leg without a price, or a zero price, as unpriced', () => {
-    expect(at(unavailable, priced)).toBe('unpriced');
-    expect(at(priced, unavailable)).toBe('unpriced');
-    expect(at([0, 0n, 8], priced)).toBe('unpriced');
+  it('names the asset without a price, or with a zero one, collateral first', () => {
+    expect(at(unavailable, priced)).toBe('no-collateral-price');
+    expect(at(priced, unavailable)).toBe('no-principal-price');
+    expect(at(unavailable, unavailable)).toBe('no-collateral-price');
+    expect(at([0, 0n, 8], priced)).toBe('no-collateral-price');
+    expect(at(priced, [0, 0n, 8])).toBe('no-principal-price');
   });
 
-  it('reads decimals above the cap as unpriced', () => {
-    expect(at(priced, priced, 37)).toBe('unpriced');
+  it('names an asset with no source even when a token’s decimals did not read', () => {
+    expect(
+      pairPriceOf({ collateral: unavailable, principal: priced, collateralDecimals: undefined, principalDecimals: 6 }),
+    ).toBe('no-collateral-price');
+  });
+
+  it('reads decimals above the cap as no usable price for that asset', () => {
+    expect(at(priced, priced, 37)).toBe('no-collateral-price');
+    expect(at(priced, priced, 18, 37)).toBe('no-principal-price');
     expect(at(priced, priced, 18, 36)).toBe('priced');
   });
 
@@ -470,8 +469,8 @@ describe('pairPriceOf', () => {
       });
     expect(withCloseOut([5n, 8], CLOSE_OUT_REFUSED)).toBe('priced');
     expect(withCloseOut(CLOSE_OUT_REFUSED, [5n, 8], priced, divergent)).toBe('priced');
-    // A close-out price of zero is no price, as tryOracleRate reads it.
-    expect(withCloseOut([0n, 8], CLOSE_OUT_REFUSED)).toBe('unpriced');
+    // A close-out price of zero is no usable price.
+    expect(withCloseOut([0n, 8], CLOSE_OUT_REFUSED)).toBe('no-collateral-price');
     // One leg rescued, the other still refused: distrusted.
     expect(withCloseOut([5n, 8], CLOSE_OUT_REFUSED, divergent, divergent)).toBe('distrusted');
   });
@@ -491,9 +490,8 @@ describe('pairPriceOf', () => {
     expect(at(priced, priced)).toBe('priced');
   });
 
-  it('lets a missing price outrank a distrusted other leg, as tryOracleRate does', () => {
-    expect(at(divergent, unavailable)).toBe('unpriced');
-    expect(at(divergent, priced, 40)).toBe('unpriced');
+  it('lets an asset with no source outrank a distrusted other one, as closeOutRate does', () => {
+    expect(at(divergent, unavailable)).toBe('no-principal-price');
   });
 
   it('reads anything of an unexpected shape as unread', () => {

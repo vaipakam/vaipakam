@@ -35,6 +35,9 @@ probe() {                      # $1 = label, rest = command
 probe "pause-all-chains.sh (calldata)"  bash "$SCRIPT_DIR/pause-all-chains.sh" --self-test
 probe "pause-all-chains.sh (--check)"   bash "$SCRIPT_DIR/pause-all-chains.sh" --check
 probe "pause-all-chains.sh (--unpause)" bash "$SCRIPT_DIR/pause-all-chains.sh" --unpause-calldata
+probe "close-network.sh (calls)"         bash "$SCRIPT_DIR/close-network.sh" base-sepolia
+probe "close-network.sh (--check)"       bash "$SCRIPT_DIR/close-network.sh" base-sepolia --check
+probe "stop-sale-venue.sh (list)"       bash "$SCRIPT_DIR/stop-sale-venue.sh" base-sepolia
 probe "deploy-mainnet.sh (usage)"       bash "$SCRIPT_DIR/deploy-mainnet.sh"
 probe "deploy-testnet.sh (usage)"       bash "$SCRIPT_DIR/deploy-testnet.sh"
 probe "deploy-chain.sh (usage)"         bash "$SCRIPT_DIR/deploy-chain.sh"

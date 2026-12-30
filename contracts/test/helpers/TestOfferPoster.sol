@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibTestSettingsVersion} from "./LibTestSettingsVersion.sol";
 import {Vm, VmSafe} from "forge-std/Vm.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibVaultCommitmentTypes as T} from "../../src/vault/LibVaultCommitmentTypes.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
+import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {VaultCommitments} from "../../src/vault/VaultCommitments.sol";
 import {OfferPostCommit} from "../../script/lib/OfferPostCommit.sol";
 import {LendingBalanceFacet} from "../../src/facets/LendingBalanceFacet.sol";
@@ -12,6 +14,7 @@ import {StandingInstructionFacet} from "../../src/facets/StandingInstructionFace
 import {StandingInstructionPlanFacet} from "../../src/facets/StandingInstructionPlanFacet.sol";
 import {BorrowingFacet} from "../../src/facets/BorrowingFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
+import {LibTestNftSend} from "./LibTestNftSend.sol";
 
 /**
  * @title  TestOfferPoster
@@ -37,7 +40,7 @@ contract TestOfferPoster {
     {
         address creator = msg.sender;
         address vault;
-        try OfferCreateFacet(diamond).getUserVault(creator) returns (address v) {
+        try VaultFactoryFacet(diamond).getOrCreateUserVault(creator) returns (address v) {
             vault = v;
         } catch {
             // No vault can be made (a paused Diamond, a refused caller): the
@@ -47,6 +50,8 @@ contract TestOfferPoster {
             vm.prank(creator);
             return OfferCreateFacet(diamond).createOffer(p, validUntil, none);
         }
+        LibTestSettingsVersion.name(diamond, creator);
+        _giveStake(diamond, creator, p);
         uint256 n = ++nonce;
         uint256 deadline = block.timestamp + 1 days;
         // Built before the prank: the stake rule reads the Diamond (a rental's
@@ -76,7 +81,7 @@ contract TestOfferPoster {
     ) external returns (uint256 offerId) {
         address creator = msg.sender;
         address vault;
-        try OfferCreateFacet(diamond).getUserVault(creator) returns (address v) {
+        try VaultFactoryFacet(diamond).getOrCreateUserVault(creator) returns (address v) {
             vault = v;
         } catch {
             // As {createOffer}: no vault, so let the Diamond's refusal surface.
@@ -84,6 +89,8 @@ contract TestOfferPoster {
             vm.prank(creator);
             return OfferCreateFacet(diamond).createTakeoverOffer(loanId, p, validUntil, none);
         }
+        LibTestSettingsVersion.name(diamond, creator);
+        _giveStake(diamond, creator, p);
         uint256 n = ++nonce;
         uint256 deadline = block.timestamp + 1 days;
         // Built before the prank, as {createOffer}.
@@ -94,6 +101,18 @@ contract TestOfferPoster {
         offerId = OfferCreateFacet(diamond).createTakeoverOffer(
             loanId, p, validUntil, T.VaultProof({proof: T.PROOF_CALL, nonce: n, deadline: deadline, sig: ""})
         );
+    }
+
+    /// @dev An NFT the post sets aside is sent to the vault first, as its
+    ///      creator's wallet sends it.
+    function _giveStake(address diamond, address creator, LibVaipakam.CreateOfferParams memory p) private {
+        if (p.offerType == LibVaipakam.OfferType.Lender) {
+            LibTestNftSend.give(diamond, creator, p.assetType, p.lendingAsset, p.tokenId, p.quantity);
+        } else if (p.assetType == LibVaipakam.AssetType.ERC20) {
+            LibTestNftSend.give(
+                diamond, creator, p.collateralAssetType, p.collateralAsset, p.collateralTokenId, p.collateralQuantity
+            );
+        }
     }
 
     /// @notice #3379 B3 part 2c-3a — the caller adds `amount` of `asset` to
@@ -109,7 +128,7 @@ contract TestOfferPoster {
     ) external {
         address owner = msg.sender;
         T.VaultProof memory proof;
-        try OfferCreateFacet(diamond).getUserVault(owner) returns (address vault) {
+        try VaultFactoryFacet(diamond).getOrCreateUserVault(owner) returns (address vault) {
             proof = _authorize(
                 owner,
                 vault,
@@ -117,6 +136,7 @@ contract TestOfferPoster {
                 abi.encode(++nonce, block.timestamp + 1 days, asset, uint256(0), amount, renewCeiling, renewInterest, renewUntil)
             );
         } catch {}
+        LibTestSettingsVersion.name(diamond, owner);
         vm.prank(owner);
         LendingBalanceFacet(diamond).addLendingBalance(asset, amount, renewCeiling, renewInterest, renewUntil, proof);
     }
@@ -132,7 +152,7 @@ contract TestOfferPoster {
         address owner = msg.sender;
         T.VaultProof memory proof;
         address asset = _reserveAsset(diamond, borrowingId, loanId, kind);
-        try OfferCreateFacet(diamond).getUserVault(owner) returns (address vault) {
+        try VaultFactoryFacet(diamond).getOrCreateUserVault(owner) returns (address vault) {
             proof = _authorize(
                 owner,
                 vault,
@@ -140,6 +160,7 @@ contract TestOfferPoster {
                 abi.encode(++nonce, block.timestamp + 1 days, asset, uint256(0), amount, borrowingId, loanId, kind)
             );
         } catch {}
+        LibTestSettingsVersion.name(diamond, owner);
         vm.prank(owner);
         b = StandingInstructionFacet(diamond).fundBorrowingReserve(borrowingId, loanId, kind, amount, proof);
     }
@@ -209,7 +230,7 @@ library LibTestOfferPost {
         internal
         returns (T.VaultProof memory proof)
     {
-        address vault = OfferCreateFacet(diamond).getUserVault(creator);
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(creator);
         proof.proof = T.PROOF_SIG;
         proof.nonce = uint256(keccak256(abi.encode(creator, p, gasleft())));
         proof.deadline = block.timestamp + 1 days;
@@ -223,6 +244,14 @@ library LibTestOfferPost {
     ///         owner's `LendingBalance` commitment with no renewal.
     function addLendingBalance(address diamond, address asset, uint256 amount) internal {
         addLendingBalance(diamond, asset, amount, 0, false, 0);
+    }
+
+    /// @notice #3379 B3 part 2c-3b — as {addLendingBalance}, with the owner
+    ///         signing renewals of what its loans return (principal and
+    ///         interest) without a bound or an end date: for a test that rolls
+    ///         or re-commits a slot loan's returns.
+    function addLendingBalanceRenewing(address diamond, address asset, uint256 amount) internal {
+        addLendingBalance(diamond, asset, amount, type(uint256).max, true, type(uint64).max);
     }
 
     function addLendingBalance(
@@ -282,11 +311,44 @@ library LibTestOfferPost {
         );
     }
 
+    /// @notice A signed `LoanChange` (#4192): one side's agreement to new terms.
+    function signedLoanChange(address diamond, address owner, uint256 pk, bytes memory agreed)
+        internal
+        returns (T.VaultProof memory proof)
+    {
+        (uint256 n, uint256 d) = (uint256(keccak256(abi.encode(owner, agreed, gasleft()))), block.timestamp + 1 days);
+        bytes memory terms = abi.encodePacked(abi.encode(n, d, address(0), uint256(0), uint256(0)), agreed);
+        return _signed(diamond, owner, pk, T.KIND_LOAN_CHANGE, terms);
+    }
+
+    /// @notice #4534 step 3b — the owner's `ReserveRefill` commitment, signed,
+    ///         for `borrowingId`'s collateral reserve: `rule` is trigger,
+    ///         target, floor, most per refill, most per window, end date.
+    function signedRefillRule(
+        address diamond,
+        address owner,
+        uint256 pk,
+        address asset,
+        uint256 borrowingId,
+        uint256[6] memory rule
+    ) internal returns (T.VaultProof memory proof) {
+        (uint256 n, uint256 d) = (uint256(keccak256(abi.encode(owner, borrowingId, rule, gasleft()))), block.timestamp + 1 days);
+        return _signed(
+            diamond,
+            owner,
+            pk,
+            T.KIND_RESERVE_REFILL,
+            abi.encode(
+                n, d, uint256(0), uint256(0), uint256(0), borrowingId, asset, rule[0], rule[1], rule[2], rule[3], rule[4], rule[5]
+            )
+        );
+    }
+
     function _signed(address diamond, address owner, uint256 pk, uint8 kind, bytes memory terms)
         private
         returns (T.VaultProof memory proof)
     {
-        address vault = OfferCreateFacet(diamond).getUserVault(owner);
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(owner);
         (uint256 n, uint256 d,,,) = T.header(terms);
         (uint8 v, bytes32 r, bytes32 s_) = vm.sign(pk, OfferPostCommit.digest(vault, T.structHash(kind, terms)));
         proof = T.VaultProof({proof: T.PROOF_SIG, nonce: n, deadline: d, sig: abi.encodePacked(r, s_, v)});

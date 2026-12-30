@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {LibLegAttempt} from "../src/libraries/LibLegAttempt.sol";
 import {SetupTest} from "./SetupTest.t.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {OfferCreateFacet} from "../src/facets/OfferCreateFacet.sol";
@@ -16,6 +18,7 @@ import {MulticallFacet} from "../src/facets/MulticallFacet.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
 import {VaultOutflowTypes, OutflowReason} from "../src/vault/VaultOutflowTypes.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
+import {FeeOnTransferERC20Mock} from "./mocks/FeeOnTransferERC20Mock.sol";
 import {MockSanctionsList} from "./mocks/MockSanctionsList.sol";
 import {LibTestPositionNFT} from "./helpers/LibTestPositionNFT.sol";
 import {LibTestProtection} from "./helpers/LibTestProtection.sol";
@@ -143,7 +146,7 @@ contract PayoutDestinationRuleTest is SetupTest {
         uint256 creatorWallet0 = _wallet(lender);
         uint256 holderWallet0 = _wallet(newHolder);
         vm.expectEmit(true, true, true, true, address(diamond));
-        emit OfferCancelFacet.OfferEscrowReturned(offerId, _token(offerId), newHolder, mockERC20, 0, PRINCIPAL);
+        emit OfferCancelFacet.OfferEscrowReturned(offerId, _token(offerId), newHolder, mockERC20, 0, PRINCIPAL, PRINCIPAL);
         vm.prank(newHolder);
         OfferCancelFacet(address(diamond)).cancelOffer(offerId);
         assertEq(_free(newHolder), PRINCIPAL, "free in the holder's vault");
@@ -152,12 +155,73 @@ contract PayoutDestinationRuleTest is SetupTest {
         assertEq(_wallet(newHolder), holderWallet0, "holder wallet untouched");
     }
 
+    /// @dev Charges 1% on every transfer into `newHolder`'s vault, and says
+    ///      what arrives of `PRINCIPAL`.
+    function _holderVaultReceivesShort() internal returns (uint256 arrived) {
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newHolder);
+        vm.etch(mockERC20, address(new FeeOnTransferERC20Mock("FoT", "FOT", 18)).code);
+        FeeOnTransferERC20Mock(mockERC20).setFeeBps(100);
+        FeeOnTransferERC20Mock(mockERC20).setChargedReceiver(vault);
+        arrived = PRINCIPAL - (PRINCIPAL * 100) / 10_000;
+    }
+
+    /// @dev A return of the holder's own money pays what arrives, on the
+    ///      holder's own cancel and on a stranger's clearing alike, and the
+    ///      event says both figures.
+    function test_refund_shortToken_statesBothFigures() public {
+        uint64 deadline = uint64(block.timestamp + 2 hours);
+        uint256 offerId = _createLenderOffer(deadline);
+        uint256 token = _token(offerId);
+        LibTestPositionNFT.move(address(diamond), token, newHolder);
+        uint256 arrived = _holderVaultReceivesShort();
+        vm.warp(uint256(deadline) + 1);
+
+        address[2] memory callers = [newHolder, stranger];
+        for (uint256 i; i < callers.length; ++i) {
+            uint256 snap = vm.snapshotState();
+            vm.expectEmit(true, true, true, true, address(diamond));
+            emit OfferCancelFacet.OfferEscrowReturned(offerId, token, newHolder, mockERC20, 0, PRINCIPAL, arrived);
+            vm.prank(callers[i]);
+            OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+            assertEq(_free(newHolder), arrived, "free balance rose by what arrived");
+            assertEq(
+                OfferCancelFacet(address(diamond)).getOfferRefundHeld(token, mockERC20, 0), 0, "nothing waits"
+            );
+            vm.revertToState(snap);
+        }
+    }
+
+    /// @dev The same for a refund that waited: the whole hold is given up, the
+    ///      event says what was held and what arrived.
+    function test_collectedRefund_shortToken_statesBothFigures() public {
+        uint64 deadline = uint64(block.timestamp + 2 hours);
+        uint256 offerId = _createLenderOffer(deadline);
+        uint256 token = _token(offerId);
+        LibTestPositionNFT.move(address(diamond), token, newHolder);
+        uint256 arrived = _holderVaultReceivesShort();
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(newHolder, true);
+        vm.warp(uint256(deadline) + 1);
+        vm.prank(stranger);
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        m.setFlagged(newHolder, false);
+
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit OfferCancelFacet.OfferRefundCollected(token, newHolder, mockERC20, 0, PRINCIPAL, arrived);
+        vm.prank(newHolder);
+        OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
+        assertEq(_free(newHolder), arrived, "free balance rose by what arrived");
+        assertEq(OfferCancelFacet(address(diamond)).getOfferRefundHeld(token, mockERC20, 0), 0, "nothing left held");
+    }
+
     /// @dev #3744 — anyone may clear an expired offer, and the escrow goes to
     ///      the holder's vault, never to the cleaner.
     /// @custom:spec PLT-001 functional
     function test_expiredCleanup_afterTransfer_paysTheHolder() public {
         uint64 deadline = uint64(block.timestamp + 2 hours);
         uint256 offerId = _createLenderOffer(deadline);
+        VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newHolder);
         LibTestPositionNFT.move(address(diamond), _token(offerId), newHolder);
         vm.warp(uint256(deadline) + 1);
         vm.prank(stranger);
@@ -207,7 +271,7 @@ contract PayoutDestinationRuleTest is SetupTest {
 
         (uint256 stateBefore,,) = VaipakamNFTFacet(address(diamond)).positionState(token);
         vm.expectEmit(true, true, false, true, address(diamond));
-        emit OfferCancelFacet.OfferRefundCollected(token, newHolder, mockERC20, 0, PRINCIPAL);
+        emit OfferCancelFacet.OfferRefundCollected(token, newHolder, mockERC20, 0, PRINCIPAL, PRINCIPAL);
         vm.prank(newHolder);
         OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
         assertEq(_free(newHolder), PRINCIPAL, "collected into the holder's free balance");
@@ -215,7 +279,14 @@ contract PayoutDestinationRuleTest is SetupTest {
         // state number moves, so a price agreed for the old state fails.
         (uint256 stateAfter,, uint64 readyAt) = VaipakamNFTFacet(address(diamond)).positionState(token);
         assertEq(stateAfter, stateBefore + 1, "the collection marks the token");
-        assertGt(readyAt, block.timestamp, "and starts its wait");
+        (uint32 ownMoveWait,,) = VaipakamNFTFacet(address(diamond)).positionOwnMoveWaitSec();
+        (uint32 cooldown,,) = VaipakamNFTFacet(address(diamond)).positionTransferCooldownSec();
+        assertEq(
+            readyAt,
+            vm.getBlockTimestamp() + ownMoveWait,
+            "and starts the wait of the holder's own move, though its offer is gone"
+        );
+        assertGt(ownMoveWait, cooldown, "the longer of the two");
         assertEq(OfferCancelFacet(address(diamond)).getOfferRefundHeld(token, mockERC20, 0), 0, "nothing left held");
 
         vm.prank(newHolder);
@@ -223,6 +294,62 @@ contract PayoutDestinationRuleTest is SetupTest {
             abi.encodeWithSelector(OfferCancelFacet.NothingHeldForOfferToken.selector, token, mockERC20, uint256(0))
         );
         OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
+    }
+
+    /// @dev A token that refuses the holder's vault never blocks a step someone
+    ///      else triggers: the escrow is held for the token.
+    function test_expiredCleanup_tokenRefusesTheHolder_holdsForTheToken() public {
+        uint64 deadline = uint64(block.timestamp + 2 hours);
+        uint256 offerId = _createLenderOffer(deadline);
+        uint256 token = _token(offerId);
+        LibTestPositionNFT.move(address(diamond), token, newHolder);
+        address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(newHolder);
+        vm.mockCallRevert(mockERC20, abi.encodeWithSelector(IERC20.transfer.selector, vault), "refused");
+        vm.warp(uint256(deadline) + 1);
+        vm.expectEmit(true, true, true, true, address(diamond));
+        emit OfferCancelFacet.OfferRefundHeld(offerId, token, newHolder, mockERC20, 0, PRINCIPAL);
+        vm.prank(stranger);
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        assertEq(
+            OfferCancelFacet(address(diamond)).getOfferRefundHeld(token, mockERC20, 0), PRINCIPAL, "held for the token"
+        );
+
+        vm.clearMockedCalls();
+        vm.prank(newHolder);
+        OfferCancelFacet(address(diamond)).collectOfferRefund(token, 0, mockERC20, 0);
+        assertEq(_free(newHolder), PRINCIPAL, "collected once the token takes it");
+    }
+
+    /// @dev A cleanup sent with too little gas for the payout reverts: the
+    ///      escrow is never held because gas was withheld.
+    function test_expiredCleanup_shortOfGas_reverts() public {
+        uint64 deadline = uint64(block.timestamp + 2 hours);
+        uint256 offerId = _createLenderOffer(deadline);
+        LibTestPositionNFT.move(address(diamond), _token(offerId), newHolder);
+        vm.warp(uint256(deadline) + 1);
+        vm.prank(stranger);
+        vm.expectRevert(LibLegAttempt.SettlementAttemptOutOfGas.selector);
+        OfferCancelFacet(address(diamond)).cancelOffer{gas: 1_500_000}(offerId);
+    }
+
+    /// @dev The refund asks the closing rule for who may be paid: a wallet
+    ///      confirmed flagged stays barred while the list can't be read.
+    function test_expiredCleanup_confirmedFlagWhileListUnreadable_holds() public {
+        uint64 deadline = uint64(block.timestamp + 2 hours);
+        uint256 offerId = _createLenderOffer(deadline);
+        uint256 token = _token(offerId);
+        LibTestPositionNFT.move(address(diamond), token, newHolder);
+        MockSanctionsList m = new MockSanctionsList();
+        ProfileFacet(address(diamond)).setSanctionsOracle(address(m));
+        m.setFlagged(newHolder, true);
+        ProfileFacet(address(diamond)).refreshSanctionsFlag(newHolder);
+        m.setRevertOnRead(true);
+        vm.warp(uint256(deadline) + 1);
+        vm.prank(stranger);
+        OfferCancelFacet(address(diamond)).cancelOffer(offerId);
+        assertEq(
+            OfferCancelFacet(address(diamond)).getOfferRefundHeld(token, mockERC20, 0), PRINCIPAL, "held for the token"
+        );
     }
 
     /// @dev #3744 — the refund entry is the Diamond's own: an outside
@@ -333,7 +460,7 @@ contract PayoutDestinationRuleTest is SetupTest {
             allowFailure: false
         });
         calls[1] = MulticallFacet.Call({
-            callData: abi.encodeCall(VaultDepositoryFacet.withdrawCredited, (uint8(0), mockERC20, uint256(0))),
+            callData: abi.encodeCall(VaultDepositoryFacet.withdrawCredited, (uint8(0), mockERC20, uint256(0), lender, type(uint256).max)),
             allowFailure: false
         });
         vm.prank(lender);
@@ -383,7 +510,7 @@ contract PayoutDestinationRuleTest is SetupTest {
         VaultDepositoryFacet(address(diamond)).depositToVault(0, mockERC20, 0, 100 ether);
         uint256 wallet0 = _wallet(lender);
         vm.prank(lender);
-        (uint256 amount,) = VaultDepositoryFacet(address(diamond)).withdrawCredited(0, mockERC20, 0);
+        (uint256 amount,) = VaultDepositoryFacet(address(diamond)).withdrawCredited(0, mockERC20, 0, lender, type(uint256).max);
         assertEq(amount, 0);
         assertEq(_wallet(lender), wallet0);
         assertEq(_free(lender), 100 ether);
@@ -399,7 +526,7 @@ contract PayoutDestinationRuleTest is SetupTest {
             callData: abi.encodeCall(OfferCancelFacet.cancelOffer, (offerId)),
             allowFailure: false
         });
-        bytes memory w = abi.encodeCall(VaultDepositoryFacet.withdrawCredited, (uint8(0), mockERC20, uint256(0)));
+        bytes memory w = abi.encodeCall(VaultDepositoryFacet.withdrawCredited, (uint8(0), mockERC20, uint256(0), lender, type(uint256).max));
         calls[1] = MulticallFacet.Call({callData: w, allowFailure: false});
         calls[2] = MulticallFacet.Call({callData: w, allowFailure: false});
         uint256 wallet0 = _wallet(lender);

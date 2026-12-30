@@ -586,6 +586,7 @@ then deploy.
       | `HELD_RECOMMIT_ENABLED` | the matcher's roll pass does not re-commit held payments — a payment held for a lender whose slot lends again what comes back stays held, and unlent, until someone moves it | moving held lender payments back behind the owner's own Auto-lend slot (#3629); needs `KEEPER_ENABLED` too |
       | `SENDER_POOL_ENABLED` | every send uses `KEEPER_PRIVATE_KEY`, liquidations included, one after another | sending liquidations from the pool wallets in `KEEPER_SENDER_KEYS` (#4783); capture that secret with it, and leave it off until those keys are back and their wallets funded |
       | `GRACE_DEFAULT_ENABLED` | grace-default pass skips — past-grace loans stay Active until someone else closes them | autonomous `triggerDefault` on past-grace loans (#2483) |
+      | `GRACE_SETTLE_IN_KIND_ENABLED` | the grace-default pass skips a loan it could only settle in kind — it stays open until someone else closes it | the same pass's `triggerDefault` on such a loan, once the chain's window for it has opened |
       | `PERIODIC_SETTLE_ENABLED` | periodic settler skips — an overdue periodic-interest period stays open until someone else settles it, so its lender is not paid the period's interest | autonomous `settlePeriodicInterest` on periods past grace, selling only the collateral the contract sizes to the shortfall (#2795) |
       | `AUTO_EXTEND_ENABLED` | loan-extension pass skips — a loan whose borrower turned on automatic extension is not extended unless someone else (or the borrower) runs the extension, so it runs to its due date | autonomous `extendLoanInPlace` at the rule's rate and term (#3934 K3) |
       | `REWARD_SANCTIONS_KEEPER_ENABLED` | sanctions-hold observer skips — a held reward claimant goes unobserved, so its hold (and the custody-activation block it carries) can run past its window | observing held claimants, the owner settlement and resolving their held staging records (#2450) |
@@ -606,17 +607,16 @@ then deploy.
       | `PLEDGE_SHORT_ALERT_ENABLED` | the upkeep pass sends no alert for an asset whose pledged total is short; the stop on new loans in that asset still holds and is still stated in the app and the readings | telling operators an asset's new loans are stopped by a short pledged total (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `PLEDGE_COUNT_ENABLED` | the upkeep pass makes no count of the live liens, so a short asset stays stopped until someone runs `countPledged` by hand or governance sets the total | correcting a short pledged total so new loans in the asset can open again (#4399); needs `PROTOCOL_UPKEEP_ENABLED` too |
       | `CLAIM_RUN_ENABLED` | the upkeep pass's collection run step skips — a holder who allowed anyone to collect a repaid loan's claim for them must collect it themselves unless someone calls the permissionless `runClaim` by hand | collecting allowed claims into the holder's own vault (#4738); needs `PROTOCOL_UPKEEP_ENABLED` too |
-      | `MATCH_AVAILABILITY_ENABLED` | the liquidator's internal match availability record skips — no window episode is recorded and no weekly report is posted; read-only, so nothing on chain waits on it, and the weeks it missed stay unmeasured | the internal match availability record and its weekly report (#4142) |
-      | `PREPAY_AUTO_LIST_ENABLED` | grace auto-list pass skips — an NFT-collateral loan in its grace window is not put up for sale at the protocol floor, so the grace window can pass unsold and the lender takes the NFT in kind at default, unless someone makes the permissionless `autoListAtFloorOnGrace` call by hand | listing NFT collateral at the floor during grace (#2984) |
+      | `PREPAY_AUTO_LIST_ENABLED` | grace NFT sale pass skips — the falling-price sale of an overdue loan's NFT is not started and its marketplace order is not renewed, so the grace window can pass unsold and the lender takes the NFT in kind at default, unless someone makes the permissionless `autoListAtFloorOnGrace` call by hand | selling NFT collateral during grace (#2984, #3334) |
       | `GRACE_SALE_ENABLED` | grace-period sale pass skips — an ERC-20 loan on ERC-20 collateral in its grace period gets no sale order unless someone makes the permissionless `postGraceSaleByAnyone` call by hand, so the default at the grace end sells or moves the collateral without the earlier market attempt | posting the grace-period sale order of ERC-20 collateral (#3334) |
-      | `PROTECTED_ACCOUNT_ENABLED` | protected account pass skips — a protected payout or position transfer past its delay stays queued, and a matured protected-mode change (an unlock, a lowered delay, an allowlist or signer addition, a signer removal, a scheduled replacement) stays pending, until the owner, a signer or someone else makes the permissionless release or finalize call by hand (since #3379 Stage B2 a protected-mode change is finalized on the account's vault, whose finalizer applies the Diamond's side in the same transaction) | releasing protected payouts and applying matured protected-mode changes (#3088) |
+      | `PROTECTED_ACCOUNT_ENABLED` | protected account pass skips — a protected payout past its delay stays queued until the owner, a signer or someone else makes the permissionless release by hand; the LOCK step and the owner alerts stop with it. A waiting change of an account's protection does not depend on it: the owner applies it, or the new wallet a replacement | releasing protected payouts (#3088) |
       | `PROTECTED_LOCK_ENABLED` | the protected account pass's Telegram LOCK step skips — a `LOCK` an owner sends to the user bot is recorded by the agent but no lock is made, and the request expires unanswered after an hour, so the owner must lock from the app (or have a signer do it) | locking a protected vault from Telegram (#3088) |
-      | `PROTECTED_ALERTS_ENABLED` | the protected account pass's owner alerts skip — an owner hears nothing on Telegram or Push when their vault is locked, a payout is queued or a replacement is proposed, and learns of it only from the app (note: the lock and replacement alerts need the vaults' own events, which the indexer records; `/health/ingest` says under `vaultEvents` when a node refuses that read) | protected-mode owner alerts (#3088) |
+      | `PROTECTED_ALERTS_ENABLED` | the protected account pass's owner alerts skip — an owner hears nothing on Telegram or Push when their vault is locked, a payout is queued, a replacement is proposed or a change they asked for can be applied (it lapses one delay later, #5092), and learns of it only from the app (note: the lock and replacement alerts need the vaults' own events, which the indexer records; `/health/ingest` says under `vaultEvents` when a node refuses that read) | protected-mode owner alerts (#3088) |
       | `STANDIN_REFRESH_ENABLED` | the sanctions stand-in refresh pass skips — the testnet stand-in the clearance attestor reads is not re-published, so once it is older than the delisting timelocks' `oracleMaxAge` (7 days) their automated delisting route closes, until the admin calls `markUpdated()` by hand | keeping the testnet sanctions stand-in fresh (#3113) |
       | `POSITION_UPKEEP_ENABLED` | the position upkeep pass skips — no NFT rental's elapsed day is deducted, so a lender is paid the rent only when the renter repays, and a rental whose agreed days are all used is not closed until someone calls `autoDeductDaily` by hand | the daily NFT-rental deduction (#3097) |
       | `EXPIRED_TEARDOWN_ENABLED` | expired-teardown pass skips — a prepay listing past its loan's grace keeps the borrower position locked and its conduit approval live, a lender-sale listing past its expiry (or on a closed loan) keeps holding the borrower's partial repayment and collateral withdrawal, a swap-to-repay intent past its cancel grace keeps the position locked and the loan out of internal matching, and a listing, intent or vehicle offer (offset, sale, refinance request) whose position moved stays in place until cleared (#3336), unless someone makes the permissionless `cancelExpiredPrepayListing` / `teardownStaleSaleListing` / `cancelExpiredIntent` / `cancelOffer` call by hand (a closing path also clears a prepay listing or an intent) | tearing down expired listings and intents (#3097), and moved-position listings and vehicles (#3336) |
       | `VAULT_BEACON_UPKEEP_ENABLED` | vault-beacon upkeep pass skips — a Timelock current-version or revoke proposal past its delay, a vault owner's signed pin or unpin past its pin delay, and a signed pin-delay lowering past the current delay all stay pending (nothing lapses: each waits for whoever applies it), unless someone makes the permissionless `executeCurrentVersion` / `executeRevoke` / `executePin` / `executePinDelay` call by hand | applying VaultBeacon changes once their delay has passed (#3282) |
-      | `PRICE_CHECKPOINT_ENABLED` | price checkpoint pass skips — no hourly price checkpoint is written unless someone calls the permissionless `checkpointHourlyPrices` by hand, so the #3359 forced-sale floor reads no checkpoint and every forced sale uses the full liquidation slippage cap (the behaviour before #3359; nothing is lost, sales just keep the wider floor) | the hourly checkpoints the forced-sale floor's calm test reads (#3384) |
+      | `PRICE_CHECKPOINT_ENABLED` | price checkpoint pass skips — no hourly price checkpoint is written unless someone calls the permissionless `checkpointHourlyPrices` by hand, so the #3359 forced-sale floor reads no checkpoint and every forced sale uses the full liquidation slippage cap (the behaviour before #3359; sales just keep the wider floor). The same call writes each asset's daily price record, and a day with fewer than 20 recorded hours counts as missing: an asset with less than 30 days on record gets the first tier's loan figures at most, so a long gap lowers new loans' figures (open loans keep theirs) | the hourly checkpoints the forced-sale floor's calm test reads (#3384), and the daily price record new loans' figures read |
       | `RATE_RECORD_ENABLED` | the price checkpoint pass skips its rate record step: no rate-priced token's rate is recorded unless someone calls the permissionless `recordRate` by hand, so its accepted rate stops rising with honest growth and the collateral is valued too low (never too high) until a record lands. Nothing is lost | the hourly record of every rate binding a token has had (#3683) |
       | `CONFIDENCE_READING_ENABLED` | the confidence-tier pass sends no reading — readings and steps are recorded only by whoever calls the permissionless `recordReading` / `callStep` by hand, so no asset earns a step and a proven one can lapse | the hourly readings and the steps an asset's confidence tier is proven from (#4083); needs `KEEPER_ENABLED` too. Capture `CONFIDENCE_EXTRA_ASSETS` with it |
       | `LIQUIDITY_TIER_ENABLED` | the confidence-tier pass sends no hold — an asset keeps the tier the chain has proven even when the keeper's own check of the sale routes no longer supports it | `holdTier`, which can only lower a proven tier; needs `KEEPER_ENABLED` too |
@@ -626,10 +626,15 @@ then deploy.
       | `SEQUENCER_RECORD_ENABLED` | sequencer record pass skips — on a network with a sequencer feed, a time the feed could not be read is recorded only by a default or liquidation that meets it, or by someone calling the permissionless `recordSequencerState` by hand, so the loan clock can miss it | recording when the sequencer feed stops and starts reading (#4003); needs `KEEPER_ENABLED` too |
       | `CROSS_CHECK_READING_ENABLED` | cross-check reading pass skips — a silent cross-check price source is announced only by someone calling the permissionless `noteCrossCheckWait` by hand, so a close-out that needs a counting reading waits for one | announcing a silent cross-check source and recording a divergence (#4009); needs `KEEPER_ENABLED` too |
       | `EXIT_RUNNER_ENABLED` | exit runner skips — a borrower's exit instruction runs only if someone calls the permissionless `runExit` / `runReduce` by hand, so a loan whose health factor fell below the holder's level drifts on to an HF liquidation instead (never a wrong sale: the contract sizes it) | nothing (the pass keeps no state; the instructions are on-chain) (#3752) |
+      | `BASKET_SERVICING_ENABLED` | the liquidation, past-grace default, interest sale and exit steps pass over basket loans, so an open one is closed or settled only if someone calls the permissionless basket steps by hand; each due loan is named in the log and alerted once |
       | `STANDING_TOPUP_ENABLED` | the standing-instructions pass's top-up walk skips — a borrower's top-up walk runs only if someone calls the permissionless `runCollateralTopUp` by hand, so a loan under its trigger is not topped up (never a wrong amount: the contract plans each walk) | the top-up walk from the owner's reserve, and the pass's keeper-private cursor rows (its ledger rotation and its 30-minute holds); with them lost, the rotation starts again at the first row and a walk that moved nothing may land once more (#3681) |
       | `STANDING_PAYMENTS_ENABLED` | the same pass's payment walk skips — a due repayment or interest payment is not made from the reserve unless someone calls the permissionless `runPayments` by hand, so the loan goes late or defaults as without the instruction | the payment walk from the owner's reserve, with the same cursor rows (#3681) |
       | `FALLBACK_END_ENABLED` | fallback-end pass skips — no holder of a loan left in the fallback state is told its end date, a week before it or a day before it; the dated end itself still applies on-chain, and the loan can still be cured, claimed or finished by hand until and after it | the keeper-private `keeper_fallback_alert` record of which notices went (#3865); with it lost, holders may be told the current stage again |
       | `FALLBACK_FINISH_ENABLED` | the fallback-end pass reads and notifies but sends no `finishFallbackInKind`, so a fallback loan past its end stays FallbackPending (its collateral liened, its parts unclaimed as claims) until someone calls the permissionless finish by hand; nothing is lost | nothing of its own |
+      | `PARKED_RELEASE_ENABLED` | parked-payment release pass skips — a payment a token refused (a lender payment on an open loan, a past lender's share, a treasury share) keeps waiting in the vault it is in until someone else calls the release | autonomous `releaseParkedHeldLeg`, `releaseParkedSellerShare` and `releaseParkedTreasury` (#3396) |
+      | `PRICE_SILENCE_ENABLED` | price silence pass skips — a price source that stopped is not recorded, so its wait does not count, and a loan whose source has ended waits for its last sale until someone else records, confirms and starts it by hand; nothing is lost, only time | autonomous `noteSilence`, `confirmSilence` and `startLastSale` (#3640) |
+      | `PAUSE_RECORD_ENABLED` | pause record pass skips — a manual pause or unpause the platform could not write to its pause record stays unwritten until someone calls the permissionless `PauseRecord.note()` by hand (noted late, it only opens the vaults' escape later), and nobody is told when the record and the platform's pause log differ | nothing (the pass keeps no state; the record and the log are on-chain) (#4230) |
+      | `PRICE_DAY_FILL_ENABLED` | past price days pass skips — a newly listed asset has no filled days, so it stays at the lowest tier until it has 30 days of its own, unless someone else fills them; nothing is lost, only time | autonomous `fillPriceDay` (#3384) |
       | `AUTOMATION_NOTICE_ENABLED` | a borrower is not told when an automatic step they set has not run by the time the repayment steps open, or by the due date | the automatic-step notices of the pre-grace watcher (#4425); read-only on chain, but it sends real user messages |
       | `TERMS_ALERT_ENABLED` | a wallet with open offers, slots or instructions is not told that a new version of the Terms is announced and not yet accepted | the Terms announcement alert (#3734); it sends real user messages; needs `KEEPER_ENABLED` too |
       | `ASSET_RANKINGS_ENABLED` | asset rankings pass skips — no new market-cap ranking is written, so the app keeps showing each asset's tier from the last list written, with that list's date; nothing on-chain reads the rankings | the daily `asset_ranking` rows the app's asset trust tiers read (#3446) |
@@ -640,6 +645,7 @@ then deploy.
       | `REWARD_STAGING_UNWIND_ENABLED` | the reward staging upkeep pass's unwind step skips — a staging record or claim domain past its deadline that cannot be covered, or one the contract finds stale, keeps holding what it reserved until someone calls `unwindStagedDayPage` / `unwindDomainPage` by hand; the pass names each one it left | releasing stuck staging records (#3097) |
       | `KEEPER_FEE_BALANCE_ALERT_ENABLED` | operators are not told when the keeper wallet can no longer pay for its liquidation reserve | the keeper fee balance alert (#3365); read-only; needs `KEEPER_ENABLED` too |
       | `SANCTIONS_FRESHNESS_ALERT_ENABLED` | operators are not told when the sanctions list was last built from an old publication, or an update is only part applied | the sanctions freshness alert (#4319); read-only; needs `KEEPER_ENABLED` too |
+      | `PRICE_CHANGE_DUE_ALERT_ENABLED` | operators are not told when a change of a price feed or a price setting is due and nobody carried it out | the due price change alert; read-only; needs `KEEPER_ENABLED` too |
       | `OPS_STATUS_ENABLED` | no machine records its status row, so operators are not told when the standby is not ready or an updater has stopped | the private machine status and its alerts (#4795); read-only on chain, set on each machine of its own, and not behind `KEEPER_ENABLED` |
 
       The keeper's ops alert channel, `TG_OPS_BOT_TOKEN` + `TG_OPS_CHAT_ID`, is
@@ -650,7 +656,7 @@ then deploy.
       credentials — they are operator state that nothing else preserves.
       Any optional tuning knobs actually in use (`REWARD_REMIT_LOOKBACK_DAYS`,
       `REWARD_REMIT_LANE_CAP`, `REWARD_COMMIT_LOOKBACK_DAYS`, the `LIQ_*` /
-      `SPLIT_*` / `PARTIAL_LIQ_*` set) belong in that record too; unlike the
+      `SPLIT_*` set) belong in that record too; unlike the
       switches above, those have safe defaults, so an omission degrades tuning
       rather than turning a duty off.
 
@@ -1719,6 +1725,7 @@ DELETE FROM keeper_sanctions_screen; \
 DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
 DELETE FROM keeper_due_notice; \
+DELETE FROM keeper_sale_hold; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
 DELETE FROM safety_relayer_send; \
@@ -1767,6 +1774,7 @@ DELETE FROM offer_position_token; \
 DELETE FROM auto_lend_slot; \
 DELETE FROM lending_balance; \
 DELETE FROM basket_slot_assets; \
+DELETE FROM asset_pause_events; \
 DELETE FROM auction_holds; \
 DELETE FROM terms_change; \
 DELETE FROM terms_acceptance; \
@@ -1804,6 +1812,7 @@ DELETE FROM prepay_listing_match_breadcrumbs; \
 DELETE FROM keeper_commitment_reconciled; \
 DELETE FROM market_summary; \
 DELETE FROM protocol_config; \
+DELETE FROM grace_schedules; \
 DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
 DELETE FROM keeper_step_status; \
@@ -1996,6 +2005,9 @@ What the #1481 audit added to the shared command, and what each costs:
   a row for a market with no offers behind it would never be recomputed.
 - **`protocol_config`** is re-read from the chain on the next scan; a kept
   row could feed the reminder sweep an old grace schedule or pause log.
+- **`grace_schedules`** (each loan's own grace periods, by number) is written
+  again from the chain's events; a kept row could give a loan another
+  Diamond's grace.
 - **`webhook_deliveries`** only de-duplicates webhook hints; an empty table
   costs a duplicate forward.
 - **`keeper_runner_lease`** lives in the keeper's private database since
@@ -2243,8 +2255,9 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    `REWARD_REMIT_ACK_ENABLED`, `REWARD_COMMIT_ENABLED`,
    `REWARD_SANCTIONS_KEEPER_ENABLED`, `REWARD_HORIZON_HEARTBEAT_ENABLED`,
    `REWARD_DAY_CLOSE_ENABLED`, `GRACE_DEFAULT_ENABLED`,
+   `GRACE_SETTLE_IN_KIND_ENABLED`,
    `PERIODIC_SETTLE_ENABLED`, `HELD_RECOMMIT_ENABLED`,
-   `BASKET_MATCH_ENABLED`, `BASKET_SLOT_FILL_ENABLED`,
+   `BASKET_MATCH_ENABLED`, `BASKET_SERVICING_ENABLED`, `BASKET_SLOT_FILL_ENABLED`,
    `MATCH_BUNDLE_ENABLED`, `AUTO_EXTEND_ENABLED`,
    `REWARD_CLOSE_OUT_ENABLED`, `REWARD_ZEROED_DAY_ENABLED`,
    `REWARD_DELIVERY_CONFLICT_ENABLED`, `REWARD_RETURN_TRANSPORT_ENABLED`,
@@ -2256,12 +2269,13 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    `REWARD_STAGING_UPKEEP_ENABLED`, `REWARD_STAGING_UNWIND_ENABLED`,
    `EXPIRED_TEARDOWN_ENABLED`, `VAULT_BEACON_UPKEEP_ENABLED`,
    `KEEPER_FEE_BALANCE_ALERT_ENABLED`, `OPS_STATUS_ENABLED`,
-   `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `PRICE_CHECKPOINT_ENABLED`,
+   `SANCTIONS_FRESHNESS_ALERT_ENABLED`, `PRICE_CHANGE_DUE_ALERT_ENABLED`,
+   `PRICE_CHECKPOINT_ENABLED`,
    `RATE_RECORD_ENABLED`,
    `RATE_REFERENCE_UPDATE_ENABLED`, `SEQUENCER_RECORD_ENABLED`,
    `CROSS_CHECK_READING_ENABLED`, `EXIT_RUNNER_ENABLED`,
    `STANDING_TOPUP_ENABLED`, `STANDING_PAYMENTS_ENABLED`,
-   `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`,
+   `FALLBACK_END_ENABLED`, `FALLBACK_FINISH_ENABLED`, `PARKED_RELEASE_ENABLED`, `PRICE_SILENCE_ENABLED`, `PAUSE_RECORD_ENABLED`, `PRICE_DAY_FILL_ENABLED`,
    `AUTOMATION_NOTICE_ENABLED`, `TERMS_ALERT_ENABLED`,
    `ASSET_RANKINGS_ENABLED`, `MARKET_DATA_COINGECKO_ENABLED`,
    `MARKET_DATA_COINPAPRIKA_ENABLED`, `MARKET_DATA_DEFILLAMA_ENABLED`,
@@ -2271,7 +2285,7 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
    `TIER_EXCLUSION_REFRESH_ENABLED`, `REWARD_INDEX_COMPACT_ENABLED`,
    `SANCTIONS_FLAG_REFRESH_ENABLED`, `PLEDGE_SHORT_ALERT_ENABLED`,
    `PLEDGE_COUNT_ENABLED`, `CLAIM_RUN_ENABLED`,
-   `MATCH_AVAILABILITY_ENABLED`, `CONFIDENCE_READING_ENABLED`,
+   `CONFIDENCE_READING_ENABLED`,
    `SENDER_POOL_ENABLED`, `DISCOUNT_PATH_CHAIN_IDS`) empty — by editing the
    file (`sudo -e /etc/vaipakam/keeper.env`), never by assuming what it
    held.

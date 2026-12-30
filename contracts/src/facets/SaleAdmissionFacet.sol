@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibFeeLevels} from "../libraries/LibFeeLevels.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
+import {LibLoanFees} from "../libraries/LibLoanFees.sol";
+import {LibLoanFigures} from "../libraries/LibLoanFigures.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
+import {LibFacet} from "../libraries/LibFacet.sol";
+import {LibLoanClock} from "../libraries/LibLoanClock.sol";
+import {LibPositionNFT} from "../libraries/LibPositionNFT.sol";
+import {LibSaleSolvency} from "../libraries/LibSaleSolvency.sol";
+import {OfferAcceptFacet} from "./OfferAcceptFacet.sol";
 import {LibPriceRead} from "../libraries/LibPriceRead.sol";
 import {LibSaleListing} from "../libraries/LibSaleListing.sol";
+import {LibFallback} from "../libraries/LibFallback.sol";
+import {LibRiskMath} from "../libraries/LibRiskMath.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
+import {BasketFacet} from "./BasketFacet.sol";
+import {IBasketHealth} from "../interfaces/IBasketHealth.sol";
 
 /**
  * @title SaleAdmissionFacet
@@ -27,8 +39,9 @@ import {RiskFacet} from "./RiskFacet.sol";
  *         Every function here is `external view`: it makes no state write,
  *         emits no event and declares no local error. `LibSaleSolvency`
  *         reaches `saleAdmission` by self-call from every facet that inlines
- *         it (today `SaleExitVerdictFacet`, which both early-withdrawal
- *         facets self-call, `OfferAcceptFacet` and `OfferPreviewFacet`), so
+ *         it (today this facet's own `previewListedLoan`, `SaleExitVerdictFacet`, which both early-withdrawal
+ *         facets self-call, and `OfferAcceptFacet`; `OfferPreviewFacet`
+ *         asks `previewListedLoan`), so
  *         this facet is refreshed together with `RiskPreviewFacet` and those
  *         sale hosts, `EarlyWithdrawalFacet` and `EarlyWithdrawalDirectFacet`
  *         among them: a caller refreshed onto a Diamond that does not route
@@ -37,6 +50,94 @@ import {RiskFacet} from "./RiskFacet.sol";
  *         a grep for `LibSaleSolvency.`, not from this list.
  */
 contract SaleAdmissionFacet {
+    /**
+     * @notice What a standing sale listing's loan answers for a buyer now.
+     * @param loanId           The listed loan; 0 = the offer lists none, and
+     *                         every other field is empty.
+     * @param principal        The live principal the buyer pays for.
+     * @param collateralAmount The live collateral of a single-collateral loan;
+     *                         0 for a basket, whose assets
+     *                         `BasketLoanFacet.previewBasketAccept` states.
+     * @param basket           Whether the loan holds a basket.
+     * @param standing         The first of the loan's own refusals: it is not
+     *                         Active, it is past maturity, it is below its
+     *                         health floor, or no new lender is admitted for
+     *                         another reason. `None` = it may be sold.
+     * @param assetPaused      Whether any asset of the loan is paused.
+     * @param termsStale       Whether the listing's stated terms no longer
+     *                         match the loan's.
+     * @param borrowerHolder   Who holds the borrower position now; that wallet
+     *                         cannot buy the lender side.
+     * @param dueAt            The loan's due date by its clock: what the buyer
+     *                         signs in `AcceptTerms.dueBy`.
+     * @param completion       Why the sale could not complete in the accept,
+     *                         as the ABI-encoded error it would raise: the
+     *                         lender position moved since the listing, the
+     *                         seller's own limits, or a rate difference the
+     *                         price does not cover
+     *                         ({LibSaleListing.completionRefusal}). Empty
+     *                         when it can, and for a loan `standing` refuses.
+     */
+    struct ListedLoan {
+        uint256 loanId;
+        uint256 principal;
+        uint256 collateralAmount;
+        bool basket;
+        OfferAcceptFacet.AcceptError standing;
+        bool assetPaused;
+        bool termsStale;
+        address borrowerHolder;
+        uint256 dueAt;
+        bytes completion;
+    }
+
+    /**
+     * @notice Everything the accept preview asks about the loan behind sale
+     *         listing `offerId`, in one read.
+     * @dev    The one host of the listing half of
+     *         `OfferPreviewFacet.previewAccept`, which reports each answer at
+     *         the accept's own place in its order (#4537 moved it here: the
+     *         preview had no EIP-170 room left, and the solvency classifier it
+     *         asks lives here). The two are refreshed together. A loan that is
+     *         not Active, or is past maturity, is not measured.
+     * @param offerId The listing.
+     * @return l The answers; empty when `offerId` lists no loan.
+     */
+    function previewListedLoan(uint256 offerId) external view returns (ListedLoan memory l) {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        l.loanId = s.saleOfferToLoanId[offerId];
+        if (l.loanId == 0) return l;
+        LibVaipakam.Loan storage loan = s.loans[l.loanId];
+        LibVaipakam.Offer storage vehicle = s.offers[offerId];
+        l.principal = loan.principal;
+        l.dueAt = LibLoanClock.maturity(loan);
+        l.basket = LibLoanCollateral.isBasket(loan);
+        if (!l.basket) l.collateralAmount = LibLoanCollateral.amount(loan);
+        l.assetPaused = LibFacet.isLoanAssetPaused(loan);
+        l.termsStale = vehicle.allowsPartialRepay != loan.allowsPartialRepay
+            || vehicle.allowsPrepayListing != loan.allowsPrepayListing
+            || vehicle.useFullTermInterest != loan.useFullTermInterest
+            || vehicle.periodicInterestCadence != loan.periodicInterestCadence;
+        l.borrowerHolder = LibPositionNFT.core().holderOf(loan.borrowerTokenId);
+        if (loan.status != LibVaipakam.LoanStatus.Active) {
+            l.standing = OfferAcceptFacet.AcceptError.SaleLoanNotActive;
+        } else if (block.timestamp >= l.dueAt) {
+            l.standing = OfferAcceptFacet.AcceptError.SaleLoanPastMaturity;
+        } else if (s.parkedHeldCount[l.loanId] != 0) {
+            // A payment waits for the lender side: the sale completes only
+            // once it is released ({LibLenderSide.requireNothingWaiting}).
+            l.standing = OfferAcceptFacet.AcceptError.SaleAdmissionBlocked;
+        } else {
+            // Code 1 is a measured health shortfall. Every other code, the
+            // "could not be measured" sentinel included, is the neutral block:
+            // a health failure would tell the buyer something not known.
+            (uint8 code,,) = LibSaleSolvency.saleSolvency(l.loanId);
+            if (code == 1) l.standing = OfferAcceptFacet.AcceptError.SalePositionBelowSolvencyFloor;
+            else if (code != 0) l.standing = OfferAcceptFacet.AcceptError.SaleAdmissionBlocked;
+            else l.completion = LibSaleListing.completionRefusal(s, l.loanId, offerId, loan.principal);
+        }
+    }
+
     /**
      * @notice #1503 item 4 — the two bounds a listing made right now WOULD
      *         record, so the seller can be shown what they are agreeing to
@@ -145,14 +246,9 @@ contract SaleAdmissionFacet {
      *         it refuses UNCONDITIONALLY: the progressive-risk-access consent
      *         ladder classifies assets by identity and depth, never by live
      *         priceability, so it cannot be deferred to here (Codex r8);
-     *         7 the inherited TREASURY-FEE snapshot is higher than the rate a
-     *         loan originated today would carry, so the incoming lender would
-     *         net less than their own offer's terms imply (#1918). Same
-     *         one-directional inherited-terms rule as 2/3/4 — a LOWER
-     *         inherited fee stays sellable — but reported separately because
-     *         it is an economic term rather than a risk bound, and telling a
-     *         buyer their collateral bounds are weak when the objection is the
-     *         fee would describe the wrong position.
+     *         8 the lender's extra in a close-out in kind, as recorded, is
+     *         lower than today's. 7, 9 and 10 are retired and never reused:
+     *         no sale is refused for the fees a sale lowers ({saleFees}).
      * @return a The position's figure for the failing check (0 when code 0),
      *         except code 6, where it names the unpriceable leg — 0 collateral,
      *         1 principal — because a refusal for want of a measurement has no
@@ -167,6 +263,7 @@ contract SaleAdmissionFacet {
     {
         LibVaipakam.Storage storage st = LibVaipakam.storageSlot();
         LibVaipakam.Loan storage loan = st.loans[loanId];
+        if (LibLoanCollateral.isBasket(loan)) return _basketAdmission(loan);
 
         // Liquidity is judged RIGHT NOW, the same way origination judges it —
         // `OracleFacet.checkLiquidity`, the live fail-closed classifier
@@ -232,14 +329,10 @@ contract SaleAdmissionFacet {
             // unpriceable positions when the gate was on so the buyer-consent
             // gate could decide. That was wrong, and the reason generalises
             // (Codex #1635 r8): **the consent ladder classifies assets, not
-            // measurements.** `LibRiskAccess._isBlueChip` returns true for WETH
-            // and every configured PAA asset by IDENTITY, with no liquidity
-            // read, so `_assetRequiredLevel` yields `BlueChipOnly` — the level
-            // every vault holds by default. A WETH leg whose ETH/numeraire feed
-            // has gone stale, or whose sequencer check fails, is therefore
-            // unpriceable AND still blue-chip: the gate requires no opt-up and
-            // no pair consent, and would wave the position through to a
-            // default-tier buyer on both sale paths.
+            // measurements.** The level an asset needs says how risky its kind
+            // is, and an unpriced leg reads the third level, which a buyer may
+            // have consented to: the gate would then wave the position through
+            // at a health nothing measured.
             //
             // So the ladder cannot stand in for this check. It answers "how
             // risky is this class of asset", which is a property of the asset;
@@ -270,77 +363,34 @@ contract SaleAdmissionFacet {
         // without this the buyer can inherit a looser collateral-withdrawal
         // floor and a later liquidation point than they could be sold today.
         // One-directional on purpose: STRICTER than current is fine to sell.
-        // BRANCH-AWARE, mirroring `LoanFacet._snapshotRiskCaps` exactly: the
-        // depth-tiered regime admits at HF_LIQUIDATION_THRESHOLD (1e18) and
-        // only the non-tiered regime uses the tunable knob. Comparing a
-        // tiered-originated loan's 1e18 snapshot against the knob (>=1.2e18,
-        // 1.5e18 by default) would classify EVERY such loan as weaker and
-        // block it from both sale paths, which is a false positive rather
-        // than a tightening.
-        uint256 currentHf = LibVaipakam.admissionHealthFactorFloor();
+        // Every "today" figure is what a loan on this pair would open at now
+        // ({LibLoanFigures}): the floor by the loan's tier (none in either
+        // regime keeps the tunable floor; the depth-tiered regime admits a
+        // tier at 1e18), the line and the cap by its figure tier.
+        (uint8 tier, uint8 figureTier) = _tiersNow(LibLoanCollateral.asset(loan), loan.principalAsset);
+        uint256 currentHf = LibVaipakam.admissionHealthFactorFloor(tier);
         if (floor < currentHf) return (2, floor, currentHf);
 
-        uint8 effTier = _effectiveTierOrZero(LibLoanCollateral.asset(loan));
-
-        uint256 curLiqLtv = LibVaipakam.cfgTierLiquidationLtvBps(effTier);
+        uint256 curLiqLtv = LibVaipakam.cfgTierLiquidationLtvBps(figureTier);
         if (uint256(loan.liquidationLtvBpsAtInit) > curLiqLtv) {
             return (3, uint256(loan.liquidationLtvBpsAtInit), curLiqLtv);
         }
 
-        uint256 curCap = LibVaipakam.assetInitLtvCeilingBps(LibLoanCollateral.asset(loan));
-        if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
-            uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(effTier));
-            if (tierCap < curCap) curCap = tierCap;
-        }
+        uint256 curCap = _currentCap(LibLoanCollateral.asset(loan), figureTier);
         uint256 inheritedCap = LibVaipakam.effectiveLoanInitLtvCapBps(
             loan.initLtvCapBpsAtInit,
             curCap
         );
         if (inheritedCap > curCap) return (4, inheritedCap, curCap);
 
-        // #1918 (#1503 design item 18) — the inherited-terms rule applied to
-        // the loan's ECONOMIC snapshot, not just its risk ones. A running loan
-        // keeps `treasuryFeeBpsAtInit` when the lender migrates, and settlement
-        // keeps reading it, so a buyer whose standing offer assumed today's
-        // schedule can be swapped into an older loan that pays a higher cut to
-        // treasury and therefore yields them less. Nothing above sees it: the
-        // fee is not a risk bound, not a term the buyer authored, and not
-        // visible in a health or LTV reading.
-        //
-        // ONE-DIRECTIONAL, exactly as the risk snapshots above, and that is the
-        // spec's answer rather than a judgement call here. `ProjectDetailsREADME`
-        // draws the line explicitly: an inherited term must be "no weaker than a
-        // loan originated today would carry", and "a position on STRICTER terms
-        // than today's stays sellable, since its buyer inherits a better
-        // position than a fresh loan would give them". A lower inherited fee is
-        // that better position, so refusing it would block a sale that harms
-        // nobody.
-        //
-        // It is deliberately NOT the exact-match rule the direct route applies
-        // to behavioural terms. That rule governs "terms the buyer authored"
-        // and is exact because the listed route could never deliver a mismatch;
-        // this fee is authored by GOVERNANCE, appears in no offer, and is
-        // mirrored by neither route — so it belongs to the inherited family,
-        // whose test is directional.
-        //
-        // The snapshot itself is untouched, which is the other half of the same
-        // spec rule: "Snapshot semantics continue to govern the EXISTING loan's
-        // ongoing operation... Admission of a NEW lender is judged against
-        // current standards instead." A retune still never re-prices an open
-        // loan (§"Fee rates are fixed at loan origination") — it can only make
-        // the position temporarily unsellable while remaining perfectly valid
-        // to hold, repay or liquidate, which the spec names as the accepted
-        // consequence.
-        //
-        // Compared through `effectiveTreasuryFeeBps`, not the raw field, so the
-        // frozen `LEGACY_TREASURY_FEE_BPS` fallback for pre-#957 loans is the
-        // figure tested. Reading the raw `0` those loans carry would compare a
-        // sentinel against a rate and call every one of them cheaper than
-        // today's — right by accident at 1% vs 2%, wrong the moment governance
-        // moves the knob below the legacy value.
-        uint256 inheritedFee = LibVaipakam.effectiveTreasuryFeeBps(loan);
-        uint256 curFee = LibVaipakam.cfgTreasuryFeeBps();
-        if (inheritedFee > curFee) return (7, inheritedFee, curFee);
+        // PLT-133: a sale lowers the platform's share of interest, its handling
+        // fee and the caller's reward to today's figures where those are
+        // lower ({LibLoanFees.lowerAtSale}), so none of them refuses a sale.
+        // The lender's extra in a close-out in kind is the borrower's cost and
+        // stays as recorded; a buyer must not get less of it than a loan
+        // opened today would give, so that one still refuses.
+        (code, a, b) = _recordedRates(loan);
+        if (code != 0) return (code, a, b);
 
         // The LIVE LTV, not just the cap snapshots. Equal caps say nothing
         // about where the position actually sits: accrued interest or
@@ -359,6 +409,129 @@ contract SaleAdmissionFacet {
         if (liveLtv > inheritedCap) return (5, liveLtv, inheritedCap);
 
         return (0, 0, 0);
+    }
+
+    /**
+     * @notice The fees loan `loanId` carries now and the ones a sale would
+     *         leave on it, for a buyer to read before signing. The same for
+     *         every way a loan is sold: a listing, a direct sale into an
+     *         offer, a sale to an Auto-lend slot and a takeover at face value.
+     * @dev    One rule with the sale's own write ({LibLoanFees}), so the read
+     *         and the sale cannot disagree while the fees in force stay.
+     * @return own          What the loan has recorded.
+     * @return afterSale    What it would record if it were sold now: each the
+     *                      lower of its own figure and the one in force.
+     * @return mostShareBps The most the platform's share of interest can be
+     *                      if the sale happens later. More than
+     *                      `afterSale.interestShareBps` only while a rise of
+     *                      that share is announced, and never more than
+     *                      `own.interestShareBps`.
+     */
+    function saleFees(uint256 loanId)
+        external
+        view
+        returns (LibLoanFees.Figures memory own, LibLoanFees.Figures memory afterSale, uint256 mostShareBps)
+    {
+        LibVaipakam.Loan storage loan = LibVaipakam.storageSlot().loans[loanId];
+        own = LibLoanFees.figuresOf(loan);
+        (afterSale, mostShareBps) = LibLoanFees.atSale(loan);
+    }
+
+    /// @dev Code 8: the lender's extra in a close-out in kind, as the loan
+    ///      recorded it, is below what a loan opened today would record. A
+    ///      higher one stays sellable. Codes 7, 9 and 10 are retired and their
+    ///      numbers are not used again (PLT-133: a sale lowers those figures
+    ///      instead of refusing).
+    function _recordedRates(LibVaipakam.Loan storage loan)
+        private
+        view
+        returns (uint8 code, uint256 a, uint256 b)
+    {
+        a = LibFallback.lenderBonusBps(loan);
+        (b,) = LibFeeLevels.fallbackSplit();
+        if (a < b) return (8, a, b);
+        return (0, 0, 0);
+    }
+
+    /// @dev #4537 — {saleAdmission} for a basket loan: the same codes in the
+    ///      same order, each asked of the whole basket or of every leg. A leg
+    ///      that holds nothing is not asked. The figures of code 5 are the
+    ///      debt and the borrowing power, both over the value of the whole
+    ///      basket, in basis points: the loan's live loan-to-value and the most
+    ///      its own recorded caps and the weakest-leg limit allow. For codes 3
+    ///      and 4 the figures are the first leg's that fails.
+    function _basketAdmission(LibVaipakam.Loan storage loan)
+        private
+        view
+        returns (uint8 code, uint256 a, uint256 b)
+    {
+        LibVaipakam.BasketLeg[] memory legs = LibLoanCollateral.basketLegs(loan.id);
+        uint256 n = legs.length;
+        uint256[] memory amounts = new uint256[](n);
+        for (uint256 i; i < n; ++i) {
+            amounts[i] = legs[i].amount;
+            if (amounts[i] != 0 && _liveLiquidity(legs[i].asset) != LibVaipakam.LiquidityStatus.Liquid) {
+                return (6, 0, 0);
+            }
+        }
+        if (_measurable(loan.principalAsset, loan.principalLiquidity) != LibVaipakam.LiquidityStatus.Liquid) {
+            return (6, 1, 0);
+        }
+
+        (uint256 hf,, uint256 debtValue) = IBasketHealth(address(this)).basketHealthFactor(loan.id);
+        uint256 floor = LibVaipakam.effectiveLoanMinHealthFactor(loan.minHealthFactorAtInit);
+        if (hf < floor) return (1, hf, floor);
+        (uint8 lowest, uint8 legCode, uint256 x, uint256 y) = _legTerms(loan, legs);
+        uint256 currentHf = LibVaipakam.admissionHealthFactorFloor(lowest);
+        if (floor < currentHf) return (2, floor, currentHf);
+        if (legCode != 0) return (legCode, x, y);
+
+        (code, a, b) = _recordedRates(loan);
+        if (code != 0) return (code, a, b);
+
+        (uint256 power,) = BasketFacet(address(this)).basketBorrowingPowerOf(loan.id, amounts);
+        if (power < debtValue) {
+            (uint256 value,) = IBasketHealth(address(this)).basketValueOf(loan.id, amounts, 0);
+            return (5, LibRiskMath.ltvBps(debtValue, value), value == 0 ? 0 : power * LibVaipakam.BASIS_POINTS / value);
+        }
+    }
+
+    /// @dev Codes 3 and 4, leg by leg: the liquidation line and the opening
+    ///      cap recorded on the leg against what it would be given now beside
+    ///      the lent asset. Also the lowest tier of the legs that hold
+    ///      something, which the health floor is read at.
+    function _legTerms(LibVaipakam.Loan storage loan, LibVaipakam.BasketLeg[] memory legs)
+        private
+        view
+        returns (uint8 lowest, uint8 code, uint256 a, uint256 b)
+    {
+        LibVaipakam.BasketLegStamp[] memory stamps = BasketFacet(address(this)).getBasketLegStamps(loan.id);
+        uint8 lendingTier = LibLoanFigures.effectiveTier(loan.principalAsset);
+        lowest = type(uint8).max;
+        for (uint256 i; i < legs.length; ++i) {
+            if (legs[i].amount == 0) continue;
+            (uint8 tier, uint8 figureTier) = LibLoanFigures.tiersOf(
+                legs[i].asset, LibLoanFigures.effectiveTier(legs[i].asset), loan.principalAsset, lendingTier
+            );
+            if (tier < lowest) lowest = tier;
+            if (code != 0) continue;
+            uint256 line = LibVaipakam.cfgTierLiquidationLtvBps(figureTier);
+            uint256 cap = _currentCap(legs[i].asset, figureTier);
+            if (stamps[i].liquidationLineBps > line) (code, a, b) = (3, stamps[i].liquidationLineBps, line);
+            else if (legs[i].openingCapBps > cap) (code, a, b) = (4, legs[i].openingCapBps, cap);
+        }
+        if (lowest == type(uint8).max) lowest = 0;
+    }
+
+    /// @dev The opening loan-to-value cap `asset` would be given now at figure
+    ///      tier `tier`. The concentration response is left out on purpose: a
+    ///      sale adds nothing to it.
+    function _currentCap(address asset, uint8 tier) private view returns (uint256 cap) {
+        cap = LibVaipakam.assetInitLtvCeilingBps(asset);
+        if (LibVaipakam.cfgDepthTieredLtvEnabled()) {
+            uint256 tierCap = uint256(LibVaipakam.effectiveTierMaxInitLtvBps(tier));
+            if (tierCap < cap) cap = tierCap;
+        }
     }
 
     /// @dev Whether one leg is measurable for sale admission: `Liquid` only
@@ -403,16 +576,14 @@ contract SaleAdmissionFacet {
         return abi.decode(ret, (LibVaipakam.LiquidityStatus));
     }
 
-    /// @dev Mirrors `LoanFacet._snapshotRiskCaps`'s tier lookup, fallback and
-    ///      all, so the comparison above is like-for-like with what would be
-    ///      stamped on a loan originated right now.
-    function _effectiveTierOrZero(address asset) private view returns (uint8) {
-        (bool ok, bytes memory ret) = LibPriceRead.trySelfRead(
-            abi.encodeWithSelector(
-                OracleFacet.getEffectiveLiquidityTier.selector,
-                asset
-            )
+    /// @dev The tier a loan of `lendingAsset` on `collateral` would record
+    ///      now, and the tier its line and cap would be read at.
+    function _tiersNow(address collateral, address lendingAsset) private view returns (uint8, uint8) {
+        return LibLoanFigures.tiersOf(
+            collateral,
+            LibLoanFigures.effectiveTier(collateral),
+            lendingAsset,
+            LibLoanFigures.effectiveTier(lendingAsset)
         );
-        return ok && ret.length >= 32 ? abi.decode(ret, (uint8)) : 0;
     }
 }

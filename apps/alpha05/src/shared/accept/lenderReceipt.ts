@@ -13,7 +13,8 @@ import { lenderFigures, refinancePayoff } from '../offers/model';
 import { figured, textValue, type Receipt, type ReceiptText } from '../receipt/types';
 import { exactTokenAmount, tokenAmount, type TokenMetaMap } from '../reads/tokens';
 import { formatBps, formatSpan } from '../ui/format';
-import { cadenceText, needsApproval, promptCount, valueRows, ZERO, ZERO_HASH, type AcceptReview } from './acceptReview';
+import { counterpartyText } from '../offers/parties';
+import { cadenceText, makesVaultFor, needsApproval, parallelSaleText, promptCount, valueRows, ZERO, type AcceptReview } from './acceptReview';
 import { sourceLabel } from './acceptSource';
 import { loanRiskKey, settlementOf } from '../risk/keyRisks';
 import { whatIfSection } from '../whatIf/whatIf';
@@ -67,11 +68,12 @@ export function lenderReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: 
     // Not bound by the loan: the protocol reads the grace period from the
     // live configuration when it applies it, so this is today's figure.
     textRow('accept.rowGrace', format('accept.grace', { span: formatSpan(Number(r.graceSeconds)) }), false),
-    ...lenderTermRows(o, copy),
+    ...lenderTermRows(r, copy),
     textRow('lendAccept.rowRefinance', payoff === null ? text('accept.refinanceNone') : format('lendAccept.refinanceLoan', { id: payoff.toString() }), true),
     textRow('accept.rowLinked', r.linkedLoanId === 0n ? text('accept.linkedNone') : format('lendAccept.linkedSale', { id: r.linkedLoanId.toString() }), true),
     textRow('accept.rowVault', r.vault === ZERO ? text('accept.vaultNew') : r.vault, false),
-    textRow('lendAccept.rowBorrower', o.creator, false),
+    textRow('lendAccept.rowBorrower', counterpartyText(r.counterparty, copy), false),
+    ...(makesVaultFor(r) === null ? [] : [textRow('lendAccept.rowTheirVault', format('lendAccept.makesVault', { holder: makesVaultFor(r)! }), false)]),
     {
       label: text('accept.rowApproval'),
       value: {
@@ -132,8 +134,9 @@ export function lenderReceipt(r: AcceptReview, meta: TokenMetaMap | null, copy: 
  * funding a request and buying a listed loan (whose listing carries the
  * running loan's own terms).
  */
-export function lenderTermRows(o: AcceptReview['offer'], copy: Pick<CopyAccess, 'text' | 'format'>): Receipt['rows'] {
+export function lenderTermRows(r: Pick<AcceptReview, 'offer' | 'offerListing'>, copy: Pick<CopyAccess, 'text' | 'format'>): Receipt['rows'] {
   const { text, format } = copy;
+  const o = r.offer;
   const cadence = cadenceText(o.periodicInterestCadence, copy);
   const textRow = (label: CopyKey, value: ReceiptText, binding: boolean) => ({ label: text(label), value: textValue(value), binding });
   return [
@@ -147,19 +150,7 @@ export function lenderTermRows(o: AcceptReview['offer'], copy: Pick<CopyAccess, 
       text(!o.allowsPrepayListing ? 'accept.prepayListingNo' : o.collateralAssetType === ASSET_ERC20 ? 'accept.prepayListingNotNft' : 'lendAccept.prepayListingYes'),
       true,
     ),
-    textRow(
-      'accept.rowParallelSale',
-      text(
-        !o.allowsParallelSale
-          ? 'accept.parallelNo'
-          : o.collateralAssetType === ASSET_ERC20
-            ? 'accept.parallelNotNft'
-            : o.parallelSaleOrderHash === ZERO_HASH
-              ? 'accept.parallelYes'
-              : 'accept.parallelLive',
-      ),
-      true,
-    ),
+    textRow('accept.rowParallelSale', parallelSaleText(r, copy), true),
   ];
 }
 

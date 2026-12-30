@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
@@ -21,7 +22,7 @@ import { creditedPlan, loanClaimKnown, type ClaimMode, type ClaimWithdrawPlan } 
 import { measureLoanClaim, readClaimantVault, type OutcomeText } from './claimOutcome';
 import type { ClaimSide } from './loanClaim';
 import { loanClaimReceipt } from './loanClaimReceipt';
-import { claimAbi, loanClaimBlockers, loanClaimChanged, readLoanClaimReview, readPaidIncentives, type LoanClaimReview } from './loanClaimReview';
+import { CLAIM, loanClaimBlockers, loanClaimChanged, readLoanClaimReview, readPaidIncentives, type LoanClaimReview } from './loanClaimReview';
 
 type Hex = `0x${string}`;
 
@@ -29,15 +30,15 @@ type Hex = `0x${string}`;
  *  side, so the loan page and the Claims page share it (RB-CLAIM: one flow,
  *  many entry points). */
 export const LOAN_CLAIM_KEY_PREFIX = 'claim.loan.';
-export function loanClaimKey(loanId: bigint, side: ClaimSide): string {
-  return `${LOAN_CLAIM_KEY_PREFIX}${side}.${loanId.toString()}`;
+export function loanClaimKey(scope: FlowScope, loanId: bigint, side: ClaimSide): string {
+  return flowKey(`${LOAN_CLAIM_KEY_PREFIX}${side}`, scope, loanId);
 }
 
 /** The claim a store key names, or null when it names anything else: a
  *  claim's own follow-on steps (its withdrawals, #3631) keep entries under
  *  the claim's key as a prefix, and are not claims. */
 export function parseLoanClaimKey(key: string): { loanId: bigint; side: ClaimSide } | null {
-  const m = /^claim\.loan\.(lender|borrower)\.(\d+)$/.exec(key);
+  const m = /^claim\.loan\.(lender|borrower)\.(\d+)@[^:]+:[^:]+:[^:]+$/.exec(key);
   return m === null ? null : { side: m[1] as ClaimSide, loanId: BigInt(m[2]) };
 }
 
@@ -47,7 +48,8 @@ export function useLoanClaimHeld(
   loanId: bigint,
   side: ClaimSide,
 ): { held: boolean; open: boolean; setOpen: (v: boolean | null) => void; start: (mode: ClaimMode) => void } {
-  const key = loanClaimKey(loanId, side);
+  const flowScope = useFlowScope();
+  const key = loanClaimKey(flowScope, loanId, side);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   const [, setMode] = useStoredValue<ClaimMode>(`${key}:mode`);
@@ -89,7 +91,8 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
   const diamond = chain.diamondAddress;
   const account = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = loanClaimKey(loanId, side);
+  const flowScope = useFlowScope();
+  const flowKey = loanClaimKey(flowScope, loanId, side);
   const [review, setReview] = useStoredValue<LoanClaimReview>(`${flowKey}:review`);
   // Whether the claim credited the vault: the finish card then offers the
   // withdrawal.
@@ -128,10 +131,8 @@ export function LoanClaim({ loanId, side, chain, own, meta, onClose }: LoanClaim
       };
       // The dry run again, at send: the protocol's own verdict on this claim
       // now, which also screens the wallet.
-      // The call the review chose: the side's claim, or the lender's retry of
-      // basket shares a token refused (#4537 C4).
       const functionName = review.call;
-      const abi = claimAbi(functionName);
+      const abi = CLAIM;
       const dry = await askThrough(own, (c) => c.simulateContract({ address: diamond, abi, functionName, args: [loanId], account }));
       if (dry.kind === 'reverted') return stop(format('repay.dryRunRefused', { reason: refusalFromError(dry.error).reason }));
       if (dry.kind === 'unreadable') return stop(format('flow.unreadable', { reason: dry.reason }));

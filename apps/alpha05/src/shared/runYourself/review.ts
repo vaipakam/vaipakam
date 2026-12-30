@@ -31,13 +31,14 @@ import {
 import type { AdapterCall } from '@vaipakam/lib/swapRoutes';
 import type { OwnStateClient } from '../../chain/ownRail';
 import type { CopyAccess, CopyKey } from '../copy/useCopy';
-import { refusalFromError } from '../eligibility/refusal';
+import { refusalFromError, revertArgs } from '../eligibility/refusal';
 import { STATUS_ACTIVE } from '../eligibility/repay';
 import type { Refusal } from '../eligibility/types';
+import { askCloseOut } from '../reads/closeOut';
 import { figured, textValue, type Receipt, type ReceiptRow, type ReceiptValue } from '../receipt/types';
 import type { LegOutcome } from '../tx/outcome';
 import { isRevert } from '../tx/simulate';
-import { formatUtc } from '../ui/format';
+import { formatUtc, shortAddress } from '../ui/format';
 import { buildRoute, quoteOrigin, readRouteStanding } from './route';
 import { overdueAt, type RunStep } from './steps';
 import { readSenderBar, senderBarText, type SenderBar } from './sender';
@@ -65,17 +66,30 @@ export interface RunLoan {
 /** The two steps this part offers (the in-kind finish has its own card). */
 export type SaleStep = Extract<RunStep, 'default' | 'settle'>;
 
+/** The protocol's refusal to size a sale. `waitsFor` is the asset whose
+ *  usable price (or decimals) the step waits for, where the refusal names
+ *  one. */
+export interface Unsized {
+  refusal: Refusal;
+  waitsFor: { what: 'price' | 'decimals'; asset: Hex } | null;
+}
+
 /** What the step is sent with. `route` is the venues' answer for a sale;
  *  `none` means no sale is due, so nothing is quoted; `not-offered` is a
  *  loan whose default moves assets this page does not describe (an NFT
- *  rental), so it is not sent from here. */
+ *  rental), and `basket` one with several collateral assets, each sold by its
+ *  own plan: neither is sent from here. `refused` is a sale the protocol
+ *  would not size now (`unsized` says why), such as one waiting for a price:
+ *  nothing about the loan has changed, and it is asked again on each read. */
 export interface RunQuote {
   step: SaleStep;
   loanId: bigint;
   /** The collateral the call is told it sells; 0 when no sale is due. */
   sell: bigint;
   calls: readonly AdapterCall[];
-  route: 'none' | 'found' | 'not-found' | 'not-swappable' | 'not-offered';
+  route: 'none' | 'found' | 'not-found' | 'not-swappable' | 'not-offered' | 'basket' | 'refused';
+  /** Why the protocol would not size the sale. Set only for `refused`. */
+  unsized?: Unsized;
   /** Why no route was found, as the shared builder decides it, and what
    *  this deployment could ask at all. Set only for `not-found`. */
   noQuote?: NoQuoteReason;
@@ -141,9 +155,24 @@ export function runCall(q: Pick<RunQuote, 'step' | 'loanId' | 'sell' | 'calls'>)
     : { abi: PERIODIC, functionName: 'settlePeriodicInterest' as const, args: [q.loanId, q.sell, q.calls] as const };
 }
 
-/** The forced-sale kind each step sells under. */
-function saleKind(step: SaleStep) {
-  return step === 'default' ? FORCED_SALE_KIND.TimeBasedDefault : FORCED_SALE_KIND.PeriodicSettlement;
+/** The step's sale plan: a default's as a close-out would read it, a period
+ *  settlement's from its ordinary view. 'basket' for a loan with several
+ *  collateral assets, whose plan is not one sale. */
+async function readSalePlan(c: PublicClient, diamond: Hex, step: SaleStep, loanId: bigint, blockNumber?: bigint): Promise<ForcedSalePlan | 'basket'> {
+  if (step === 'settle') return readForcedSalePlan({ client: c, diamond, loanId, kind: FORCED_SALE_KIND.PeriodicSettlement, blockNumber });
+  const r = await askCloseOut(c, diamond, 'DefaultSale', loanId, blockNumber);
+  return r.view === 'previewBasketSale' ? 'basket' : r.value;
+}
+
+/** The refusals that name the asset a close-out waits for: a loan priced at
+ *  opening closes only at a usable price. */
+const WAITS_FOR: Readonly<Record<string, 'price' | 'decimals'>> = { CloseOutPriceMissing: 'price', TokenDecimalsUnreadable: 'decimals' };
+
+export function unsizedFrom(e: unknown): Unsized {
+  const refusal = refusalFromError(e);
+  const what = WAITS_FOR[refusal.code];
+  const asset = what ? revertArgs(e)?.[0] : undefined;
+  return { refusal, waitsFor: what && typeof asset === 'string' ? { what, asset: asset as Hex } : null };
 }
 
 /** Whether a plan has a sale due: the time-based default sells when its plan
@@ -165,11 +194,18 @@ export async function readRunQuote(own: OwnStateClient, diamond: Hex, loan: RunL
   }
   const { plan, periodEnd } = await own
     .read(async (c) => ({
-      plan: await readForcedSalePlan({ client: c, diamond, loanId: loan.id, kind: saleKind(step) }),
+      // A refusal is the protocol's answer (it is asked of no other source);
+      // a source that could not answer is thrown to the rail.
+      plan: await readSalePlan(c, diamond, step, loan.id).catch((e: unknown) => {
+        if (isRevert(e)) return unsizedFrom(e);
+        throw e;
+      }),
       periodEnd: step === 'settle' ? await readPeriodEnd(c, diamond, loan.id) : null,
     }))
     .then((x) => x.value);
   const base = { step, loanId: loan.id, periodEnd };
+  if (plan === 'basket') return { ...base, sell: 0n, calls: [], route: 'basket' };
+  if ('refusal' in plan) return { ...base, sell: 0n, calls: [], route: 'refused', unsized: plan };
   if (!planSells(step, plan)) return { ...base, sell: 0n, calls: [], route: 'none' };
   const sell = forcedSaleQuoteAmount(plan);
   if (sell === null) return { ...base, sell: 0n, calls: [], route: 'none' };
@@ -348,7 +384,8 @@ async function readRunGateThrough(own: OwnStateClient, diamond: Hex, quote: RunQ
       const block = await c.getBlockNumber({ cacheTime: 0 });
       let plan: ForcedSalePlan | null = null;
       try {
-        plan = await readForcedSalePlan({ client: c, diamond, loanId: quote.loanId, kind: saleKind(quote.step), blockNumber: block });
+        const read = await readSalePlan(c, diamond, quote.step, quote.loanId, block);
+        plan = read === 'basket' ? null : read;
       } catch (e) {
         if (!isRevert(e)) throw e;
       }
@@ -409,7 +446,9 @@ export async function readRunReview(
   identity: string,
   quote?: RunQuote,
 ): Promise<RunReview> {
-  const q = quote ?? (await readRunQuote(own, diamond, loan, step));
+  // A quote the protocol refused to size is asked again: the price it waited
+  // for may read now. No venue is asked until it is sized.
+  const q = quote !== undefined && quote.route !== 'refused' ? quote : await readRunQuote(own, diamond, loan, step);
   const gate = await readRunGate(own, diamond, q);
   return { identity, step, loan, dueAt, overdueAt: Number(overdueAt(step, BigInt(dueAt))), quote: q, gate, readAt: Date.now() };
 }
@@ -446,14 +485,24 @@ export function noRouteWords(q: Pick<RunQuote, 'posture' | 'noQuote'>, text: Cop
   return [text(q.noQuote === undefined ? 'runYourself.noRouteUnread' : key[q.noQuote]), text('runYourself.noRouteRunner')];
 }
 
-/** What stops the run here, in words (empty when nothing does). */
-export function runBlockers(r: RunReview, copy: Copy): string[] {
+/** Why the protocol would not size the sale, in words. */
+function unsizedWords(u: Unsized | undefined, name: (asset: Hex) => string, { text, format }: Copy): string {
+  if (u === undefined) return text('runYourself.dryRunUnread');
+  if (u.waitsFor === null) return format('runYourself.unsized', { reason: u.refusal.reason });
+  return format(u.waitsFor.what === 'price' ? 'runYourself.waitsForPrice' : 'runYourself.waitsForDecimals', { asset: name(u.waitsFor.asset) });
+}
+
+/** What stops the run here, in words (empty when nothing does). `name` is
+ *  the asset's name as the page shows it. */
+export function runBlockers(r: RunReview, copy: Copy, name: (asset: Hex) => string = shortAddress): string[] {
   const { text, format } = copy;
   const q = r.quote;
   const g = r.gate;
   // First: whatever else the review reads, this wallet cannot send it.
   if (g.senderBar) return [senderBarText(g.senderBar, copy)];
   if (q.route === 'not-offered') return [text('runYourself.notOfferedRental')];
+  if (q.route === 'basket') return [text('runYourself.notOfferedBasket')];
+  if (q.route === 'refused') return [unsizedWords(q.unsized, name, copy)];
   if (q.route === 'not-found') return noRouteWords(q, text);
   if (q.route === 'not-swappable') return [text('runYourself.notSwappable')];
   if (periodMoved(r)) return [text(g.periodEnd === 'unread' ? 'runYourself.dryRunUnread' : 'runYourself.changedPeriod')];
@@ -464,9 +513,11 @@ export function runBlockers(r: RunReview, copy: Copy): string[] {
   if (g.quoteAccepted === 'unread') return [text('runYourself.dryRunUnread')];
   if (q.step === 'default') {
     // The default must end the loan by the route the reader was shown: a
-    // dry run that would leave it in the fallback state, or whose ending
+    // dry run that would leave it in the fallback state, that would only
+    // record a failed sale (#3538), or whose ending
     // the node did not show, is not sent from here.
     if (g.ending === 'fallback') return [text('runYourself.wouldFallback')];
+    if (g.ending === 'deferred') return [text('runYourself.wouldDefer')];
     if (g.ending === 'unknown') return [text('runYourself.endingUnknown')];
     if (!g.defaulted) return [text('runYourself.endingUnknown')];
   }
@@ -501,7 +552,7 @@ export function runReceipt(r: RunReview, amount: (v: bigint, exact?: boolean) =>
               ? 'runYourself.endingStamp'
               : g.ending === 'other'
                 ? 'runYourself.endingInKind'
-                : g.ending === 'fallback'
+                : g.ending === 'fallback' || g.ending === 'deferred'
                   ? 'runYourself.endingFallback'
                   : 'runYourself.endingUnread',
         ),
@@ -608,7 +659,7 @@ function recoveryLegs(step: SaleStep, logs: readonly Log[], diamond: Hex, loanId
     legs.push({
       status: 'not-done',
       label: copy.format(step === 'default' ? 'runYourself.unrecoveredDefault' : 'runYourself.unrecoveredSettle', { amount: amount(short) }),
-      reason: copy.text(step === 'default' ? 'runYourself.loseShortDefault' : 'runYourself.loseShortSettle'),
+      reason: copy.text(step === 'default' ? 'runYourself.loseShortDefault' : 'runYourself.loseShortSettle'), proof: 'stated',
     });
   return legs;
 }
@@ -647,6 +698,15 @@ function events(abi: Abi, logs: readonly Log[], diamond: Hex): Parsed[] {
 
 const MATCH = RiskMatchLiquidationFacetABI as Abi;
 
+/** A failed sale that was recorded and moved nothing. The protocol names no
+ *  time (zero) for a part sale, which never opens the fallback. */
+function deferredLeg(e: { args: Record<string, unknown> }, id: string, { format }: Pick<CopyAccess, 'format'>): LegOutcome {
+  const opensAt = e.args.fallbackOpensAt;
+  return typeof opensAt === 'bigint' && opensAt > 0n
+    ? { status: 'done', label: format('runYourself.legDeferred', { id, at: formatUtc(opensAt) }) }
+    : { status: 'done', label: format('runYourself.legNotSold', { id }) };
+}
+
 /**
  * The run's record, from the Diamond's own logs. A successful default call
  * can end other ways than `LoanDefaulted`, each with effects: an internal
@@ -678,7 +738,7 @@ export function measureRun(
     if (own.some((e) => e.eventName === 'LoanDefaulted' && forLoan(e)))
       return [{ status: 'done', label }, ...recoveryLegs(r.step, logs, diamond, loanId, account, amount, copy), ...bonusLeg];
     if (own.some((e) => e.eventName === 'LoanFallbackPending' && forLoan(e)))
-      return [{ status: 'done', label: format('runYourself.legFallback', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedFallback') }];
+      return [{ status: 'done', label: format('runYourself.legFallback', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedFallback'), proof: 'stated' }];
     const matched = events(MATCH, logs, diamond).some(
       (e) => (e.eventName === 'InternalMatchLegSettled' && (forLoan(e) || forLoan(e, 'payingLoanId'))) || (e.eventName === 'InternalMatchExecuted' && (forLoan(e, 'loanIdA') || forLoan(e, 'loanIdB') || forLoan(e, 'loanIdC'))),
     );
@@ -689,7 +749,7 @@ export function measureRun(
       if (after.status === STATUS_ACTIVE)
         return [
           { status: 'done', label: format('runYourself.legMatchedPart', { id, amount: amount(after.principal) }) },
-          { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedPart') },
+          { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedPart'), proof: 'read-back' },
         ];
       // A close can also write principal off: a match that exhausts the
       // collateral before the debt closes the loan with the rest unpaid
@@ -702,14 +762,14 @@ export function measureRun(
       if (unpaid > 0n)
         return [
           { status: 'done', label: format('runYourself.legMatchedShort', { id, amount: amount(unpaid) }) },
-          { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedShort') },
+          { status: 'not-done', label, reason: text('runYourself.notDefaultedMatchedShort'), proof: 'stated' },
         ];
-      return [{ status: 'done', label: format('runYourself.legMatched', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedMatched') }];
+      return [{ status: 'done', label: format('runYourself.legMatched', { id }) }, { status: 'not-done', label, reason: text('runYourself.notDefaultedMatched'), proof: 'stated' }];
     }
     if (deferred)
       return [
-        { status: 'done', label: format('runYourself.legDeferred', { id, at: formatUtc(Number(deferred.args.fallbackOpensAt as bigint)) }) },
-        { status: 'not-done', label, reason: text('runYourself.notDefaultedDeferred') },
+        deferredLeg(deferred, id, copy),
+        { status: 'not-done', label, reason: text('runYourself.notDefaultedDeferred'), proof: 'stated' },
       ];
     return [{ status: 'unknown', label, reason: text('runYourself.endingNotRead') }];
   }
@@ -720,8 +780,8 @@ export function measureRun(
   if (settled.length === 0) {
     if (deferred)
       return [
-        { status: 'done', label: format('runYourself.legDeferred', { id, at: formatUtc(Number(deferred.args.fallbackOpensAt as bigint)) }) },
-        { status: 'not-done', label, reason: text('runYourself.notSettledDeferred') },
+        deferredLeg(deferred, id, copy),
+        { status: 'not-done', label, reason: text('runYourself.notSettledDeferred'), proof: 'stated' },
       ];
     return [{ status: 'unknown', label, reason: text('runYourself.endingNotRead') }];
   }

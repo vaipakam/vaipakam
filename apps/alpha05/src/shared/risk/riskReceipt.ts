@@ -86,5 +86,5 @@ export function planMoved(a: { plan: RiskPlan; status: RiskStatus }, b: { plan: 
   if ((a.plan.kind === 'raise' || a.plan.kind === 'reaffirm') && (b.plan.kind === 'raise' || b.plan.kind === 'reaffirm') && a.plan.level !== b.plan.level) return true;
   const x = a.status;
   const y = b.status;
-  return x.effective !== y.effective || x.cooldown !== y.cooldown || x.nonce !== y.nonce || x.termsVersion !== y.termsVersion || x.required !== y.required;
+  return x.effective !== y.effective || x.cooldown !== y.cooldown || x.raiseWait !== y.raiseWait || x.nonce !== y.nonce || x.termsVersion !== y.termsVersion || x.required !== y.required;
 }

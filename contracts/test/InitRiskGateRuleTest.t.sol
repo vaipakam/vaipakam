@@ -13,6 +13,10 @@ import {OfferCancelFacet} from "../src/facets/OfferCancelFacet.sol";
 import {ConfigFacet} from "../src/facets/ConfigFacet.sol";
 import {OracleFacet} from "../src/facets/OracleFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
+import {RiskFacet} from "../src/facets/RiskFacet.sol";
+import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
+import {DiamondLoupeFacet} from "../src/facets/DiamondLoupeFacet.sol";
+import {LibTestPriceDays} from "./helpers/LibTestPriceDays.sol";
 import {LibTestTiming} from "./helpers/LibTestTiming.sol";
 import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
 
@@ -43,7 +47,7 @@ contract InitRiskGateRuleTest is SetupTest {
         ERC20(mockIlliquidERC20).approve(address(diamond), type(uint256).max);
     }
 
-    function _params(LibVaipakam.OfferType offerType, address collateralAsset)
+    function _params(LibVaipakam.OfferType offerType, address collateralAsset, uint256 collateral)
         internal
         view
         returns (LibVaipakam.CreateOfferParams memory)
@@ -56,7 +60,7 @@ contract InitRiskGateRuleTest is SetupTest {
             amount: PRINCIPAL,
             interestRateBps: 500,
             collateralAsset: collateralAsset,
-            collateralAmount: COLLATERAL,
+            collateralAmount: collateral,
             durationDays: 30,
             assetType: LibVaipakam.AssetType.ERC20,
             tokenId: 0,
@@ -71,7 +75,7 @@ contract InitRiskGateRuleTest is SetupTest {
             allowsParallelSale: false,
             amountMax: PRINCIPAL,
             interestRateBpsMax: 600,
-            collateralAmountMax: COLLATERAL,
+            collateralAmountMax: collateral,
             periodicInterestCadence: LibVaipakam.PeriodicInterestCadence.None,
             expiresAt: 0,
             fillMode: LibVaipakam.FillMode.Partial,
@@ -90,26 +94,37 @@ contract InitRiskGateRuleTest is SetupTest {
         internal
         returns (uint256 lenderOfferId, uint256 borrowerOfferId)
     {
+        return _offersFor(collateralAsset, COLLATERAL);
+    }
+
+    function _offersFor(address collateralAsset, uint256 collateral)
+        internal
+        returns (uint256 lenderOfferId, uint256 borrowerOfferId)
+    {
         vm.prank(lender);
         lenderOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            _params(LibVaipakam.OfferType.Lender, collateralAsset),
+            _params(LibVaipakam.OfferType.Lender, collateralAsset, collateral),
             type(uint64).max
         );
         vm.prank(borrower);
         borrowerOfferId = LibTestOfferPost.poster().createOffer(address(diamond), 
-            _params(LibVaipakam.OfferType.Borrower, collateralAsset),
+            _params(LibVaipakam.OfferType.Borrower, collateralAsset, collateral),
             type(uint64).max
         );
         LibTestTiming.waitOutTermsAge(address(diamond), lenderOfferId, borrowerOfferId); // #3443
     }
 
-    /// @dev Depth-tiered LTV on, with `asset` measured at tier 0 — the
-    ///      regime whose tier cap refuses any positive LTV.
+    /// @dev Depth-tiered LTV on, with `asset` measured at tier 0, whose cap
+    ///      (40%) is below the 50% these offers ask for.
     function _depthTieredWithTierZero(address asset) internal {
+        _depthTiered(asset, 0);
+    }
+
+    function _depthTiered(address asset, uint8 tier) internal {
         vm.mockCall(
             address(diamond),
             abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, asset),
-            abi.encode(uint8(0))
+            abi.encode(tier)
         );
         address[] memory quotes = new address[](1);
         quotes[0] = mockERC20;
@@ -158,6 +173,65 @@ contract InitRiskGateRuleTest is SetupTest {
             MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
         assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.LtvAboveTier), "preview refuses tier-0 liquid collateral");
 
+        vm.expectRevert();
+        OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
+    }
+
+    /// @dev Tier 2 on both assets with the caps on, and the loan's figures
+    ///      computed by the platform, not the shared setup's fixed ones.
+    function _tier2RealFigures() internal {
+        if (block.timestamp < 100 days) vm.warp(100 days);
+        _depthTiered(mockCollateralERC20, 2);
+        vm.mockCall(
+            address(diamond),
+            abi.encodeWithSelector(OracleFacet.getEffectiveLiquidityTier.selector, mockERC20),
+            abi.encode(uint8(2))
+        );
+        LibTestPriceDays.calm(address(diamond), mockCollateralERC20);
+        LibTestPriceDays.calm(address(diamond), mockERC20);
+        bytes4[2] memory reads = [RiskFacet.calculateLTV.selector, RiskFacet.calculateHealthFactor.selector];
+        for (uint256 i; i < reads.length; ++i) {
+            vm.mockFunction(
+                address(diamond),
+                DiamondLoupeFacet(address(diamond)).facetAddress(reads[i]),
+                abi.encodeWithSelector(reads[i])
+            );
+        }
+    }
+
+    function _cap() internal view returns (uint16) {
+        return CollateralConcentrationFacet(address(diamond)).newLoanFigures(mockCollateralERC20, mockERC20).capBps;
+    }
+
+    /// @notice Offers made at tier 2's cap, then a day of wide price moves
+    ///         that lowers it to tier 1's: a loan exactly at the lowered cap
+    ///         is shown as clear and opens.
+    /// @custom:statement PRC-665
+    function test_loweredCap_exactlyAtIt_opens() public {
+        _tier2RealFigures();
+        assertEq(_cap(), 6_000);
+        (uint256 lId, uint256 bId) = _offersFor(mockCollateralERC20, COLLATERAL);
+        LibTestPriceDays.swings(address(diamond), mockCollateralERC20, 1_600);
+        assertEq(_cap(), 5_000);
+
+        LibOfferMatch.MatchResult memory r =
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+        assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.Ok));
+        OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
+        assertEq(OfferCancelFacet(address(diamond)).getOffer(bId).amountFilled, PRINCIPAL);
+    }
+
+    /// @notice One unit of collateral less: the preview and the opening both
+    ///         refuse it.
+    /// @custom:statement PRC-665
+    function test_loweredCap_oneUnitShort_refusedByPreviewAndOpening() public {
+        _tier2RealFigures();
+        (uint256 lId, uint256 bId) = _offersFor(mockCollateralERC20, COLLATERAL - 1);
+        LibTestPriceDays.swings(address(diamond), mockCollateralERC20, 1_600);
+
+        LibOfferMatch.MatchResult memory r =
+            MatchPreviewFacet(address(diamond)).previewMatch(lId, bId, address(this), address(this));
+        assertEq(uint8(r.errorCode), uint8(LibOfferMatch.MatchError.LtvAboveTier));
         vm.expectRevert();
         OfferMatchFacet(address(diamond)).matchOffers(lId, bId);
     }

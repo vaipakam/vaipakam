@@ -522,6 +522,13 @@ library LibMarketLedger {
     ) private {
         bool fromSlot = rec.fromSlot;
         bool instant = rec.instant;
+        // PRC-663 — a priced loan's principal counts towards its asset's
+        // lending limit. Whether a loan is priced is fixed at its opening, so
+        // what was added is what comes off.
+        if (LibVaipakam.loanPriced(loan)) {
+            uint256 owed = s.pricedPrincipalOwed[loan.principalAsset];
+            s.pricedPrincipalOwed[loan.principalAsset] = _less(owed, from) + to;
+        }
         _shift(s.lentByAsset[loan.principalAsset], from, to, fromSlot, instant);
         _shift(s.lentByPair[loan.principalAsset][LibLoanCollateral.pairKeyAsset(loan)], from, to, fromSlot, instant);
     }

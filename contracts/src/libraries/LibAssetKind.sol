@@ -67,6 +67,11 @@ library LibAssetKind {
         if (answer > 1) revert AssetNotOfStatedKind(asset, uint8(LibVaipakam.AssetType.ERC20));
     }
 
+    /// @notice Whether `asset` answers as an ERC-721 or an ERC-1155.
+    function isNft(address asset) internal view returns (bool) {
+        return _ask(asset, type(IERC721).interfaceId) == 2 || _ask(asset, type(IERC1155).interfaceId) == 2;
+    }
+
     /// @notice Every asset an offer or a new loan names is the kind it is
     ///         stated to be: what is lent and what is pledged, or what is
     ///         rented out and the token its rent is prepaid in (a rental

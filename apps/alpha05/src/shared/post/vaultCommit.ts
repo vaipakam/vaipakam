@@ -9,12 +9,20 @@
  * valid proof the post is refused (`CommitmentNotProven`), so nothing can
  * be set aside in a vault on terms its owner did not sign.
  *
- * alpha05 proves the commitment with a signature (proof kind 1): the wallet
+ * alpha05 proves an ERC-20's commitment, and that of an NFT already resting in
+ * an unprotected vault, with a signature (proof kind 1): the wallet
  * signs `OfferPost` in the vault's own EIP-712 domain ("Vaipakam Vault",
  * "1", the chain, the vault's address). A contract wallet (a passkey Safe)
  * answers through ERC-1271, which the vault asks too. The signature moves
  * nothing and approves nothing; it is good for this one offer, once, until
  * its deadline, and only the protocol can present it.
+ *
+ * An NFT the wallet still holds is proven by the owner's own send instead
+ * (proof kind 2, #4988): the send carries the commitment's EIP-712 struct
+ * hash as its data, the vault records that the send named it, and the post
+ * then carries no signature. The vault rebuilds the same hash from the post,
+ * so the nonce and the deadline are fixed before the send and the post uses
+ * the same two.
  *
  * The typed data's fields are taken from the compiled ABI of `createOffer`
  * (the set-aside header first, then every `CreateOfferParams` field in
@@ -29,8 +37,8 @@
  * nothing on chain changes, and every other check runs as it will. The
  * send-time dry run carries the real signature and is the full verdict.
  */
-import { type Abi, type PublicClient, type StateOverride, type TypedDataParameter } from 'viem';
-import { OfferCreateFacetABI } from '@vaipakam/contracts/abis';
+import { hashStruct, type Abi, type PublicClient, type StateOverride, type TypedDataParameter } from 'viem';
+import { OfferCreateFacetABI, VaultFactoryFacetABI } from '@vaipakam/contracts/abis';
 import type { CreateOfferParams } from '../abi/contractStructs';
 import type { UndatedCreateOfferParams } from './postModel';
 import { readVault } from '../offers/reads';
@@ -46,6 +54,8 @@ export const VAULT_DOMAIN_VERSION = '1';
 
 /** The vault's proof kinds (`LibVaultCommitmentTypes.PROOF_*`). */
 export const PROOF_SIG = 1;
+/** The owner's own send of the NFT named the commitment. */
+export const PROOF_SEND = 2;
 
 /** `LibVaultCommitmentTypes.VaultProof`. */
 export interface VaultProof {
@@ -143,6 +153,18 @@ export function offerPostTypedData(chainId: number, vault: Hex, p: CreateOfferPa
   };
 }
 
+/** The commitment's EIP-712 struct hash: what a send names. It holds no
+ *  domain, so it is the same for every vault; the vault it is sent to is
+ *  the one that records it. */
+export function offerPostHash(p: UndatedCreateOfferParams, setAside: SetAside, nonce: bigint, deadline: bigint): Hex {
+  return hashStruct({ data: offerPostMessage(p, setAside, nonce, deadline), primaryType: 'OfferPost', types: OFFER_POST_TYPES as unknown as Record<string, TypedDataParameter[]> });
+}
+
+/** The proof of a commitment the owner's own send named. */
+export function sendProof(nonce: bigint, deadline: bigint): VaultProof {
+  return { proof: PROOF_SEND, nonce, deadline, sig: '0x' };
+}
+
 /** A fresh nonce: random, so no two posts share one. The vault refuses a
  *  commitment it has used, and the hash includes the nonce. */
 export function freshNonce(): bigint {
@@ -154,14 +176,14 @@ export function freshNonce(): bigint {
 /**
  * The creator's vault address: the one the factory recorded, or, before the
  * first post, the one the post's own setup step will create (the factory's
- * `getUserVault` asked as a simulation from the creator: it creates the
+ * `getOrCreateUserVault` asked as a simulation from the creator: it creates the
  * vault at a fixed address, so the answer is that address). Throws when
  * neither can be read: a signature in an unknown domain would only be refused.
  */
 export async function readCommitVault(c: PublicClient, diamond: Hex, account: Hex): Promise<Hex> {
   const known = await readVault(c, diamond, account);
   if (!/^0x0{40}$/i.test(known)) return known;
-  const sim = await c.simulateContract({ address: diamond, abi: CREATE, functionName: 'getUserVault', args: [account], account });
+  const sim = await c.simulateContract({ address: diamond, abi: VaultFactoryFacetABI as Abi, functionName: 'getOrCreateUserVault', args: [account], account });
   return sim.result as Hex;
 }
 
@@ -176,10 +198,8 @@ export function signedProof(nonce: bigint, deadline: bigint, sig: Hex): VaultPro
  * PUSH1 0 MSTORE PUSH1 20 PUSH1 0 RETURN`. Each hook the post reaches on
  * the creator's address is answered by returning its own selector:
  * ERC-1271 `isValidSignature` (`0x1626ba7e`, the signature is taken as
- * valid), and the token receipt hooks `onERC721Received` (`0x150b7a02`,
- * the creator's position token is minted with `_safeMint`) and
- * `onERC1155Received` (`0xf23a6e61`). Answering only the ERC-1271 value
- * made the position token's mint refuse, so every review dry run failed.
+ * valid) and the token receipt hook `onERC1155Received` (`0xf23a6e61`). The
+ * mint of a position token asks the creator's address nothing.
  */
 const ASSUME_VALID_SIGNER = '0x60003560e01c60e01b60005260206000f3' as const;
 

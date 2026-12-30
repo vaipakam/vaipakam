@@ -143,7 +143,8 @@ That revert is a *distrusted* price, not a missing one, and so is the
 Pyth cross-check's `OracleCrossCheckDivergence`. `getAssetPriceStatus`
 reports the three outcomes (priced, unavailable, distrusted), and a
 forced close-out that would act on a distrusted price refuses with the
-read's own error instead of taking the oracle-unavailable branch (#666).
+read's own error (#666), and so does a missing price, for a loan priced at
+opening (#5020).
 `tryGetAssetPrice` folds the last two into one `ok = false`, so settlement
 code that must tell them apart reads the status view.
 

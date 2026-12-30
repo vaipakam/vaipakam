@@ -73,7 +73,7 @@ export function MarketLoans({ market, meta, copy }: { market: MarketTerms; meta:
                       >
                         <p>{format(r.borrowerSide ? 'desk.loanBorrowed' : 'desk.loanLent', terms)}</p>
                         <p className="tier-b" data-testid="desk-loan-health">
-                          {r.healthFactor > 0n ? format('positions.loanHealth', { hf: formatScaled(r.healthFactor) }) : text('positions.loanHealthNone')}
+                          {r.healthFactor !== null ? format('positions.loanHealth', { hf: formatScaled(r.healthFactor) }) : text('positions.loanHealthNone')}
                         </p>
                         <Link to={`/positions/${id}`}>{format('desk.loanManage', { id })}</Link>
                       </li>

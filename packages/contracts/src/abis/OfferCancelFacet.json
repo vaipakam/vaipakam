@@ -14,6 +14,19 @@
   },
   {
     "type": "function",
+    "name": "closeOfferInPause",
+    "inputs": [
+      {
+        "name": "offerId",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "collectOfferRefund",
     "inputs": [
       {

@@ -15,13 +15,14 @@
  * + speed win the higher-LTV regime needs. See that file's header.
  */
 
-import { type Address } from 'viem';
-import { MetricsFacetABI, RiskFacetABI } from '@vaipakam/contracts/abis';
+import { type Address, type PublicClient } from 'viem';
+import { MetricsFacetABI } from '@vaipakam/contracts/abis';
 import { classifyHfReadFailure, hasNoHealthFactorByDesign } from './hfRevert';
 import type { ChainConfig } from './env';
 import type { Env } from './env';
 import { getChainConfigs } from './env';
 import { batchedRead } from './batchRead';
+import { pageAsCloseOut } from './closeOutRead';
 import {
   type Band,
   type UserThresholds,
@@ -40,7 +41,6 @@ import { readClient } from './providers';
 // watcher tick before this sync. The compiled-bytecode ABI makes a
 // future typo a compile-time failure.
 const DIAMOND_LOANS_ABI = MetricsFacetABI;
-const DIAMOND_RISK_ABI = RiskFacetABI;
 
 function classifyBand(hf: number, t: UserThresholds): Band {
   if (hf <= t.critical_hf) return 'critical';
@@ -81,9 +81,6 @@ export async function runWatcher(env: Env): Promise<void> {
   }
   alerts.disclose('watcher');
 }
-
-/** Loans per `aggregate3`. Matches the liquidator's bound (#1946). */
-const HF_MULTICALL_CHUNK = 100;
 
 async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): Promise<void> {
   const users = await listThresholdsForChain(env.DB, chain.id);
@@ -134,22 +131,29 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   });
   if (pairs.length === 0) return;
 
-  const hfResults: { status: 'success' | 'failure'; result?: unknown; error?: unknown }[] = [];
-  for (let i = 0; i < pairs.length; i += HF_MULTICALL_CHUNK) {
-    const chunk = pairs.slice(i, i + HF_MULTICALL_CHUNK);
-    // eslint-disable-next-line no-await-in-loop
-    const part = await batchedRead(
-      client,
-      chunk.map((p) => ({
-        address: diamond,
-        abi: DIAMOND_RISK_ABI,
-        functionName: 'calculateHealthFactor' as const,
-        args: [p.loanId] as const,
-      })),
-      `${chain.name} calculateHealthFactor ${i}/${pairs.length}`,
-    );
-    hfResults.push(...part);
-  }
+  // As a liquidation would read it (`closeOutRead.ts`): a loan that can be
+  // liquidated while its price rests on one source still warns its owner.
+  const hfResults = await pageAsCloseOut(
+    client,
+    diamond,
+    pairs.map((p) => ({ id: p.loanId, kind: 'HealthFactor' })),
+    `watcher chain=${chain.name} health factors`,
+  );
+
+  // Whether a warned loan's figure rests on one source: read once, for every
+  // loan in a warning band, when the first warning goes out.
+  let onOne: Promise<ReadonlySet<bigint>> | undefined;
+  const oneSource = async (loanId: bigint): Promise<boolean> => {
+    onOne ??= loansOnOneSource(client, diamond, chain.name, [
+      ...new Set(
+        pairs.flatMap(({ user, loanId: id }, i) => {
+          const r = hfResults[i];
+          return r?.status === 'success' && classifyBand(Number(r.result as bigint) / 1e18, user) !== 'healthy' ? [id] : [];
+        }),
+      ),
+    ]);
+    return (await onOne).has(loanId);
+  };
 
   for (let i = 0; i < pairs.length; i += 1) {
     const { user, loanId: loanIdBig } = pairs[i];
@@ -177,7 +181,7 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
           // (Autonomous liquidation moved to `runLiquidator` — its
           // own cron pass that scans ALL active loans on-chain, not
           // just this subscribed-user subset.)
-          await alertOnBand(env.DB, alerts, user, chain, loanId, hf);
+          await alertOnBand(env.DB, alerts, user, chain, loanId, hf, () => oneSource(loanIdBig));
         }
       } catch (err) {
         console.error(
@@ -188,6 +192,27 @@ async function watchChain(env: Env, chain: ChainConfig, alerts: AlertDelivery): 
   }
 }
 
+/** Of `loanIds`, those whose figures rest on one price source now. An answer
+ *  that cannot be read is logged and leaves the sentence out: the warning
+ *  itself must never wait on it. */
+async function loansOnOneSource(
+  client: Pick<PublicClient, 'simulateContract'>,
+  diamond: Address,
+  chainName: string,
+  loanIds: readonly bigint[],
+): Promise<ReadonlySet<bigint>> {
+  const answers = await pageAsCloseOut(client, diamond, loanIds.map((id) => ({ id, kind: 'PriceBasis' })), `watcher chain=${chainName} price basis`);
+  const out = new Set<bigint>();
+  loanIds.forEach((id, i) => {
+    const r = answers[i]!;
+    if (r.status === 'success') {
+      if ((r.result as readonly [boolean, bigint])[0]) out.add(id);
+    } else {
+      console.warn(`[watcher] loan=${id} price basis unread; the warning goes out without it: ${redactedError(r.error, { stack: false }).slice(0, 200)}`);
+    }
+  });
+  return out;
+}
 
 /** Alert the owner when the loan moved to a worse band, and record the band. */
 export async function alertOnBand(
@@ -197,6 +222,9 @@ export async function alertOnBand(
   chain: ChainConfig,
   loanId: number,
   hf: number,
+  /** Whether the figure rests on one price source: asked only for an alert
+   *  that goes out. */
+  oneSource: () => Promise<boolean>,
 ): Promise<void> {
   const band = classifyBand(hf, user);
   const prev = await getNotifyState(db, user.wallet, chain.id, loanId);
@@ -205,7 +233,7 @@ export async function alertOnBand(
   // built-in: recovering to healthy updates last_band but does
   // NOT alert, so toggling around a threshold doesn't storm.
   if (BAND_RANK[band] > BAND_RANK[prev.last_band]) {
-    const outcome = await dispatchAlert(alerts, user, chain, loanId, hf, band);
+    const outcome = await dispatchAlert(alerts, user, chain, loanId, hf, band, band === 'healthy' ? false : await oneSource());
     // No channel took the warning: keep the old band, so the next run sees
     // the same transition and sends it again, until one does.
     if (outcome && !delivered(outcome)) return;
@@ -228,6 +256,7 @@ async function dispatchAlert(
   loanId: number,
   hf: number,
   band: Band,
+  onePriceSource: boolean,
 ): Promise<DeliveryOutcome | null> {
   if (band === 'healthy') return null;
 
@@ -235,7 +264,7 @@ async function dispatchAlert(
   // the alert seam renders Push from the same message, with its one link.
   return alerts.deliver({
     diamond: chain.diamond,
-    message: { chainId: chain.id, wallet: user.wallet, alert: { kind: 'hf', band, loanId, hf } },
+    message: { chainId: chain.id, wallet: user.wallet, alert: { kind: 'hf', band, loanId, hf, ...(onePriceSource ? { onePriceSource: true } : {}) } },
     push: user.push_channel ? { subscriber: user.wallet, locale: user.locale ?? null, chainName: chain.name } : null,
   });
 }

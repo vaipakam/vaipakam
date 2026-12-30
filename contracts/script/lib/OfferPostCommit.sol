@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {NamedSettings} from "./NamedSettings.sol";
 import {Vm} from "forge-std/Vm.sol";
 import {LibVaipakam} from "../../src/libraries/LibVaipakam.sol";
 import {LibVaultCommitmentTypes as T} from "../../src/vault/LibVaultCommitmentTypes.sol";
 import {OfferCreateFacet} from "../../src/facets/OfferCreateFacet.sol";
+import {VaultFactoryFacet} from "../../src/facets/VaultFactoryFacet.sol";
 import {LoanFacet} from "../../src/facets/LoanFacet.sol";
 import {MetricsFacet} from "../../src/facets/MetricsFacet.sol";
 
@@ -47,14 +49,15 @@ library OfferPostCommit {
             uint256 prepay = p.amount * p.durationDays;
             return (p.prepayAsset, 0, prepay + (prepay * _rentalBufferBps(diamond)) / 10_000);
         }
-        if (p.collateralAssetType != LibVaipakam.AssetType.ERC20) {
+        bool nft = p.collateralAssetType != LibVaipakam.AssetType.ERC20;
+        if (carryOver) return (p.collateralAsset, nft ? p.collateralTokenId : 0, 0);
+        if (nft) {
             return (
                 p.collateralAsset,
                 p.collateralTokenId,
                 p.collateralAssetType == LibVaipakam.AssetType.ERC721 ? 1 : p.collateralQuantity
             );
         }
-        if (carryOver) return (p.collateralAsset, 0, 0);
         return (p.collateralAsset, 0, p.collateralAmountMax == 0 ? p.collateralAmount : p.collateralAmountMax);
     }
 
@@ -125,14 +128,28 @@ library OfferPostCommit {
         returns (uint256 offerId)
     {
         address creator = vm.addr(key);
-        address vault = OfferCreateFacet(diamond).getUserVault(creator);
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(creator);
         // The account nonce after the vault step: unique per post.
         uint256 nonce = uint256(keccak256(abi.encode(creator, vm.getNonce(creator))));
         uint256 deadline = block.timestamp + 1 days;
         bytes32 h = commitment(diamond, p, carryOver(diamond, creator, p), nonce, deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest(vault, h));
-        offerId = OfferCreateFacet(diamond).createOffer(
-            p, validUntil, T.VaultProof({proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)})
+        offerId = abi.decode(
+            NamedSettings.send(
+                diamond,
+                creator,
+                abi.encodeCall(
+                    OfferCreateFacet.createOffer,
+                    (
+                        p,
+                        validUntil,
+                        T.VaultProof({
+                            proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)
+                        })
+                    )
+                )
+            ),
+            (uint256)
         );
     }
 
@@ -145,14 +162,24 @@ library OfferPostCommit {
         uint64 validUntil
     ) internal returns (uint256 offerId) {
         address creator = vm.addr(key);
-        address vault = OfferCreateFacet(diamond).getUserVault(creator);
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(creator);
         uint256 nonce = uint256(keccak256(abi.encode(creator, vm.getNonce(creator))));
         uint256 deadline = block.timestamp + 1 days;
         bytes32 h = takeoverCommitment(diamond, loanId, p, nonce, deadline);
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest(vault, h));
-        offerId = OfferCreateFacet(diamond).createTakeoverOffer(
-            loanId, p, validUntil,
+        offerId = abi.decode(
+            NamedSettings.send(
+                diamond,
+                creator,
+                abi.encodeCall(
+                    OfferCreateFacet.createTakeoverOffer,
+                    (
+                        loanId, p, validUntil,
             T.VaultProof({proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)})
+                    )
+                )
+            ),
+            (uint256)
         );
     }
 
@@ -164,12 +191,28 @@ library OfferPostCommit {
         internal
         returns (T.VaultProof memory)
     {
+        return lendingBalanceProof(key, diamond, asset, amount, 0, false, 0);
+    }
+
+    /// @notice As above, with the renewal terms the owner signs: how high the
+    ///         balance and what its loans owe may be renewed, whether interest
+    ///         counts too, and until when.
+    function lendingBalanceProof(
+        uint256 key,
+        address diamond,
+        address asset,
+        uint256 amount,
+        uint256 renewCeiling,
+        bool renewInterest,
+        uint64 renewUntil
+    ) internal returns (T.VaultProof memory) {
         address owner = vm.addr(key);
-        address vault = OfferCreateFacet(diamond).getUserVault(owner);
+        address vault = VaultFactoryFacet(diamond).getOrCreateUserVault(owner);
         uint256 nonce = uint256(keccak256(abi.encode(owner, vm.getNonce(owner), asset, amount)));
         uint256 deadline = block.timestamp + 1 days;
         bytes32 h = T.structHash(
-            T.KIND_LENDING_BALANCE, abi.encode(nonce, deadline, asset, uint256(0), amount, uint256(0), false, uint64(0))
+            T.KIND_LENDING_BALANCE,
+            abi.encode(nonce, deadline, asset, uint256(0), amount, renewCeiling, renewInterest, renewUntil)
         );
         (uint8 v, bytes32 r, bytes32 s) = vm.sign(key, digest(vault, h));
         return T.VaultProof({proof: T.PROOF_SIG, nonce: nonce, deadline: deadline, sig: abi.encodePacked(r, s, v)});

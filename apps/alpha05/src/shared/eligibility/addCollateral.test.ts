@@ -32,11 +32,11 @@ describe('addCollateralVerdict', () => {
   it('is unknown when an input is unread, never open', () => {
     expect(verdict({ borrowerHolder: null }).state).toBe('unknown');
     expect(verdict({ borrowerLock: null }).state).toBe('unknown');
-    expect(verdict({ borrowerLock: 4, orderByAnyone: null }).state).toBe('unknown');
+    expect(verdict({ borrowerLock: 4, orderGivesWay: null }).state).toBe('unknown');
   });
   it('is open under an order anyone posted, which the top-up takes down', () => {
-    expect(verdict({ borrowerLock: 4, orderByAnyone: true, swapOrderDead: true }).state).toBe('open');
-    expect(code({ borrowerLock: 4, orderByAnyone: false })).toBe('IntentPending');
+    expect(verdict({ borrowerLock: 4, orderGivesWay: true, swapOrderDead: true }).state).toBe('open');
+    expect(code({ borrowerLock: 4, orderGivesWay: false })).toBe('IntentPending');
   });
   it('is not held by an offset lock or the pause (not an input)', () => {
     expect(verdict({ borrowerLock: 1 }).state).toBe('open');

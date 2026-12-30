@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LOCK_SWAP_INTENT, repayVerdict, repayWindowOpen, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, type RepayInputs } from './repay';
+import { LOCK_SWAP_INTENT, repayOpen, repayVerdict, STATUS_ACTIVE, STATUS_FALLBACK_PENDING, type RepayInputs } from './repay';
 
 const copy = { text: (k: string) => k, format: (k: string) => k } as never;
 const PAYER = '0x00000000000000000000000000000000000000aa' as const;
@@ -11,23 +11,31 @@ const base: RepayInputs = {
   recordedLender: LENDER,
   lenderHolder: LENDER,
   graceEnd: 2_000n,
+  repayWindow: 'byDate',
   chainNow: 1_000n,
   borrowerLock: 0,
 };
 const verdict = (over: Partial<RepayInputs>, payer: `0x${string}` = PAYER) => repayVerdict({ ...base, ...over }, payer, copy, 1);
 
-describe('repayWindowOpen', () => {
-  it('takes a running loan to the last second of its grace period', () => {
-    expect(repayWindowOpen(STATUS_ACTIVE, 2_000n, 2_000n)).toBe(true);
-    expect(repayWindowOpen(STATUS_ACTIVE, 2_000n, 2_001n)).toBe(false);
+describe('repayOpen', () => {
+  const open = (over: Partial<Parameters<typeof repayOpen>[0]>) => repayOpen({ status: STATUS_ACTIVE, repayWindow: 'byDate', graceEnd: 2_000n, chainNow: 2_000n, ...over });
+  it('goes by the grace end only where the network has no answer of its own', () => {
+    expect(open({})).toBe(true);
+    expect(open({ chainNow: 2_001n })).toBe(false);
+  });
+  it('follows the protocol past the grace end, and when it has closed', () => {
+    expect(open({ repayWindow: 'waitsForPrice', chainNow: 9_999n })).toBe(true);
+    expect(open({ repayWindow: 'fullOnly', chainNow: 9_999n })).toBe(true);
+    expect(open({ repayWindow: 'closed', chainNow: 1n })).toBe(false);
   });
   it('sets no date for a loan in fallback, and is closed for an ended one', () => {
-    expect(repayWindowOpen(STATUS_FALLBACK_PENDING, 2_000n, 9_999n)).toBe(true);
-    expect(repayWindowOpen(STATUS_FALLBACK_PENDING, null, 9_999n)).toBe(true);
-    expect(repayWindowOpen(1, 2_000n, 1_000n)).toBe(false);
+    expect(open({ status: STATUS_FALLBACK_PENDING, repayWindow: null, graceEnd: null })).toBe(true);
+    expect(open({ status: 1 })).toBe(false);
   });
-  it('does not guess while the date is unread', () => {
-    expect(repayWindowOpen(STATUS_ACTIVE, null, 1_000n)).toBeNull();
+  it('does not guess while a fact is unread', () => {
+    expect(open({ graceEnd: null })).toBeNull();
+    expect(open({ repayWindow: null })).toBeNull();
+    expect(open({ chainNow: null })).toBeNull();
   });
 });
 
@@ -44,6 +52,11 @@ describe('repayVerdict', () => {
     expect(v.state).toBe('closed');
     expect(v.refusals[0]?.code).toBe('RepaymentPastGracePeriod');
   });
+  it('takes the protocol’s own answer over the date, both ways', () => {
+    expect(verdict({ repayWindow: 'waitsForPrice', chainNow: 9_999n }).state).toBe('open');
+    expect(verdict({ repayWindow: 'closed', chainNow: 1n }).refusals[0]?.code).toBe('RepaymentPastGracePeriod');
+    expect(verdict({ repayWindow: null }).state).toBe('unknown');
+  });
   it('keeps a loan in fallback open past grace: a full repayment cures it', () => {
     expect(verdict({ status: STATUS_FALLBACK_PENDING, graceEnd: null, chainNow: 9_999n }).state).toBe('open');
   });
@@ -57,7 +70,7 @@ describe('repayVerdict', () => {
     expect(verdict({ borrowerLock: LOCK_SWAP_INTENT }).refusals[0]?.reason).toBe('repay.swapOrder');
   });
   it('is held by the holder’s own order, not by one anyone posted in the grace period', () => {
-    const at = (orderByAnyone: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderByAnyone });
+    const at = (orderGivesWay: boolean | null) => verdict({ borrowerLock: LOCK_SWAP_INTENT, orderGivesWay });
     expect(at(true).state).toBe('open');
     expect(at(false).refusals[0]?.code).toBe('LiveIntentCommit');
     expect(at(null).state).toBe('unknown');

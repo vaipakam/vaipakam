@@ -152,7 +152,7 @@ contract OfferMatchIntentFacet is DiamondReentrancyGuard, DiamondPausable {
         LibVaipakam.Offer memory borrowerSide;
         borrowerSide.id = counterpartyOfferId;
         loanId = OfferMatchFacet(address(this)).matchCoreValues(
-            lenderSide, borrowerSide, 0, msg.sender, LibVaipakam.LoanSource.Slot, bytes32(uint256(slot))
+            lenderSide, borrowerSide, msg.sender, LibVaipakam.LoanSource.Slot, bytes32(uint256(slot))
         );
         // #1219 — one fill, charged to the actor the route names (direct solver,
         // the adapter's bound operator, or the outer initiator's free tier — see

@@ -102,6 +102,8 @@ contract RefinancePayoffFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
     /// @return deadline         When the permit expires.
     /// @return nonceSpent       Whether Permit2 has already spent that nonce,
     ///                          in which case the permit can no longer pay.
+    /// @return nonceKnown       Whether that could be read. When false,
+    ///                          `nonceSpent` says nothing.
     /// @dev    Both payoffs read 0 unless `loanId` is an Active ERC-20 loan.
     ///         A pause that begins after this read moves the grace end, and the
     ///         payoff at a given moment with it; the figure is as of this block.
@@ -123,7 +125,8 @@ contract RefinancePayoffFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
             uint256 maxAmount,
             uint256 nonce,
             uint256 deadline,
-            bool nonceSpent
+            bool nonceSpent,
+            bool nonceKnown
         )
     {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -159,6 +162,6 @@ contract RefinancePayoffFacet is DiamondReentrancyGuard, DiamondPausable, IVaipa
         maxAmount = p.maxAmount;
         nonce = p.nonce;
         deadline = p.deadline;
-        nonceSpent = LibRefinancePayoff.nonceSpent(signer, nonce);
+        (nonceSpent, nonceKnown) = LibRefinancePayoff.nonceSpent(signer, nonce);
     }
 }

@@ -26,7 +26,7 @@ function eventLog(address: `0x${string}`, eventName: string, args: Record<string
 }
 
 const queued = (address: `0x${string}`, account: `0x${string}`, amount: bigint) =>
-  eventLog(address, 'PayoutQueued', { account, id: 1n, asset: ASSET, kind: 0, tokenId: 0n, amount, recipient: account, releaseAt: 1_900_000_000n });
+  eventLog(address, 'PayoutQueued', { account, id: 1n, asset: ASSET, kind: 0, tokenId: 0n, amount, recipient: account, releaseAt: 1_900_000_000n, lastDate: 1_900_600_000n, leastArrives: amount });
 
 describe('payoutRoute', () => {
   const on = { enabled: true, locked: false, delaySeconds: 3600, requireCosign: false, retired: false, controller: '0x0000000000000000000000000000000000000000' as const };
@@ -37,6 +37,8 @@ describe('payoutRoute', () => {
   it('queues a payout from the account’s own vault, and holds it while locked', () => {
     expect(payoutRoute(on, ME, ME)).toBe('queued');
     expect(payoutRoute({ ...on, locked: true }, ME, ME)).toBe('held');
+    // A lock holds without protected mode too.
+    expect(payoutRoute({ ...on, enabled: false, locked: true }, ME, ME)).toBe('held');
   });
   it('pays into the vault from anyone else’s vault', () => {
     expect(payoutRoute(on, ME, OTHER)).toBe('vault');

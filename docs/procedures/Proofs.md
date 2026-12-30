@@ -24,6 +24,8 @@ does.
   z3's own `-memory` option (halmos's `--solver-max-memory` reaches only its
   in-process solver). Run as one job with a solver per CPU and no cap, the
   fee-order mutation starved a 16 GB runner until it lost contact.
+  `FeeCeilingProof` is solved with z3's SMT core, because the default
+  bit-blasting of its overflow divisions passes that cap.
 - **Build:** the `proofs` profile in `contracts/foundry.toml` compiles `src/`
   with the production settings (viaIR, optimizer 200, `prague`), so the code
   proved is the code deployed.
@@ -109,10 +111,11 @@ the lien is released once, and a released lien arms no claim.
   leaves the other loan's lien as it was, and marks the row released with a
   zero amount. A second release, or a decrement, then changes nothing.
 - **Released arms nothing:** a released row reads zero whichever way a
-  claim step reads it. The static checks hold the other half: every step
-  that re-arms a borrower claim (`claimed = false`) reads the lien as
-  "released, so zero, else its amount", arms only above zero, and sets the
-  claim's amount to that figure.
+  claim step reads it. The static checks hold the other half: a borrower
+  claim is re-armed (`claimed = false`) in one place,
+  `LibBorrowerCollateralClaim.record`, whose figure is zero for a released
+  lien, which arms nothing at zero and sets the claim's amount to that
+  figure.
 - **Pays at most its lien:** after the claim's release, the vault's liened
   figure is exactly the other loan's lien plus the liens outside these loans
   (the release check). Rule 1's payout check holds for any liened figure, so
@@ -126,10 +129,11 @@ the lien is released once, and a released lien arms no claim.
   must refuse it).
 
 **Not held: "no claim row is paid twice".** The card first named this
-property. It does not hold of the claim row: the defaulted fold in
-`ClaimFacet`, and the defaulted fold in
-`FallbackCustodyFacet`, write the borrower row's claimed flag back to false
-after a terminal, re-arming it from the live collateral lien. So the row's
+property. It does not hold of the claim row: `ClaimFacet` and
+`FallbackCustodyFacet`, for a loan that ended Defaulted, record the
+collateral its live lien still holds for the borrower side
+(`LibBorrowerCollateralClaim.record`), which writes the row's claimed flag
+back to false after a terminal. So the row's
 flag is not a once-only guard, and the bound on what a borrower claim pays
 is the lien, which the claim half proves. Giving the claim rows one writer,
 so that a once-only property can be stated and proved of the row itself, is
@@ -183,28 +187,31 @@ borrower's side get anything.
 
 `FeeCeilingProof`.
 
-- **Base:** the coded defaults satisfy the invariant.
-- **Step:** from any settings that satisfy it, each of the four fee setters
-  (`ConfigFacet.setFeesConfig`, `ConfigFacet.setLiquidationConfig`,
-  `FeeLevelsFacet.setLifMatcherFeeBps`,
-  `FeeLevelsFacet.setLoanInitiationFeeTerms`), run as the deployed facet with
-  any arguments, reverts or keeps it.
-- **Use:** under the invariant, the initiation fee's rate for every term up
-  to the longest an offer can carry (4,385 days) is at most 50%; the
-  treasury's interest share stamped on a loan is at most 50% (a loan with no
-  stamp reads the legacy 1%), and so is the one an advance against a lender
-  position stamps when it opens, which is a copy of the live setting; the liquidation handling fee is at most 50%;
-  the liquidator incentive is at most the configured maximum (itself at most
-  20%) and at most the asset's own cap when set, for any proceeds; the
-  matcher's share is at most 50%.
-- **Only writers:** the fee settings are written only by those setters; a
-  loan's treasury fee stamp only in `LoanFacet`; an advance's only in
-  `LenderAdvanceFacet`, as the one line that copies `cfgTreasuryFeeBps()`.
+- **Invariant:** both figures a fee holds, the one that applies and the one
+  announced, are within the fee's coded ceilings (`LibFeeLevels`), and the
+  caller's most is never 0, which the reward would read as no limit.
+- **Base:** the coded defaults satisfy it.
+- **Step:** from any state that satisfies it, each setter of a fee taken from
+  an amount (`FeeLevelsFacet`: interest share, opening fee, handling fee,
+  caller's reward, in-kind split, internal match fee) and the matcher's slice
+  setter, run as the deployed facet with any arguments, reverts or keeps it.
+- **Read:** the figure in force is within its ceiling at any time, whether or
+  not an announced rise is due.
+- **Use:** the opening fee's rate for every term up to the longest an offer
+  can carry (4,385 days) is at most 50% and at most the yearly limit by the
+  day; the caller's reward is at most the loan's recorded base and most, at
+  most 4%, and at most the asset's own limit when the loan recorded one, for
+  any proceeds.
+- **Sale:** what a sale leaves on a loan is, figure by figure, never more
+  than the loan's own record, and a recorded caller's most never becomes 0.
+- **Only writers:** the fee levels are written only in `LibFeeLevels`; a
+  loan's recorded fees only in `LibLoanFees`
+  (`check-loan-fees-writer.mjs`, pre-deploy step 1d6b).
 - **Not proven:** the fee amounts. Each is a rate times an amount, floored
   (`Math.mulDiv` for the initiation fee). Those products are nonlinear and
   the solver does not close them; the rate is what is proven.
 - **Mutation:** `rule4-treasury-fee-unbounded.patch` removes the treasury
-  fee bound from `setFeesConfig`.
+  fee's bound from its setter.
 
 ## Amounts are held by the tests, not by these proofs
 

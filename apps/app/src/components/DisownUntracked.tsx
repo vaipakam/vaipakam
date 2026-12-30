@@ -24,7 +24,7 @@
  */
 import { useState } from 'react';
 import { parseEventLogs, type Log } from 'viem';
-import { usePublicClient } from 'wagmi';
+import { useAccount, usePublicClient } from 'wagmi';
 import { copy } from '../content/copy';
 import { getSupportedChain } from '../chain/chains';
 import { useActiveChain } from '../chain/useActiveChain';
@@ -70,18 +70,20 @@ function observedFrom(logs: readonly Log[]): bigint | null {
 export function DisownUntracked({ kind, asset, tokenId, label, decimals }: Props) {
   const r = copy.depository;
   const { walletChain } = useActiveChain();
+  const { address } = useAccount();
   const { write, ready } = useDiamondWrite();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const [state, setState] = useState<DisownState>({ kind: 'idle' });
 
   async function disown() {
+    if (!address) return;
     const flow = beginFlow();
     setState({ kind: 'busy' });
     // An object, not a `let`: a value assigned only inside a callback
     // reads as never-reassigned to TypeScript's narrowing below.
     const sent: { hash: `0x${string}` | null } = { hash: null };
     try {
-      const { receipt } = await write(flow, 'disownUntracked', [kind, asset, tokenId], {
+      const { receipt } = await write(flow, 'disownUntracked', [address, kind, asset, tokenId], {
         onSubmitted: (hash) => {
           sent.hash = hash;
         },

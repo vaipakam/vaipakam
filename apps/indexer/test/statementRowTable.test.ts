@@ -11,7 +11,8 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { DIAMOND_ABI_VIEM, VaultProtectionABI } from '@vaipakam/contracts/abis';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { VAULT_PROTECT_EVENTS_ABI } from '@vaipakam/lib/protectedAccountView';
 import { refScopedKinds } from '@vaipakam/lib/activityRefs';
 import { participantKinds } from '@vaipakam/lib/activityParticipants';
 import { actorAttributedKinds } from '@vaipakam/lib/activityActor';
@@ -48,7 +49,7 @@ const abiEvents = (DIAMOND_ABI_VIEM as readonly { type: string; name?: string; i
 // The position token's own ERC-721 events, which the indexer decodes beside
 // the Diamond's and files under wallets.
 // And the events a protected account's vault emits (vaultEventScan.ts).
-const vaultEventNames = (VaultProtectionABI as readonly { type: string; name?: string }[])
+const vaultEventNames = (VAULT_PROTECT_EVENTS_ABI as readonly { type: string; name?: string }[])
   .filter((e) => e.type === 'event')
   .map((e) => e.name!);
 const ABI_NAMES = new Set([...abiEvents.map((e) => e.name!), ...POSITION_NFT_EVENTS.map((e) => e.name), ...vaultEventNames]);
@@ -109,6 +110,7 @@ describe('statement row table coverage', () => {
     for (const r of ROW_RULES) {
       const fields = fieldsOf(r.event);
       const used = [
+        ...(r.each ?? []),
         ...refs(r.amount),
         ...refs(r.asset),
         ...refs(r.counter?.asset),
@@ -116,6 +118,20 @@ describe('statement row table coverage', () => {
         ...r.legs.flatMap((l) => [...refs(l.party), ...refs(l.fee)]),
       ];
       for (const f of used) if (!fields.has(f)) problems.push(`${r.id}: ${f}`);
+    }
+    expect(problems).toEqual([]);
+  });
+
+  it('opens every list field it reads through `each`, and only lists', () => {
+    const problems: string[] = [];
+    for (const r of ROW_RULES) {
+      const inputs = (abiEvents.find((e) => e.name === r.event)?.inputs ?? []) as readonly { name?: string; type?: string }[];
+      const lists = new Set(inputs.filter((i) => i.type?.endsWith('[]')).map((i) => i.name));
+      for (const f of r.each ?? []) if (!lists.has(f)) problems.push(`${r.id}: ${f} is no list`);
+      for (const ref of [r.amount, r.asset, r.counter?.asset, r.counter?.amount]) {
+        const f = ref && typeof ref === 'object' && 'arg' in ref ? ref.arg : undefined;
+        if (f !== undefined && lists.has(f) && !(r.each ?? []).includes(f)) problems.push(`${r.id}: ${f} is read whole`);
+      }
     }
     expect(problems).toEqual([]);
   });
@@ -136,7 +152,12 @@ describe('statement row table coverage', () => {
  */
 describe('statement row table: receipts read the measured figure', () => {
   const MEASURED = new Set(['credited', 'delivered', 'received', 'arrived', 'amountReceived']);
-  const ACCEPTED: Record<string, string> = {};
+  const ACCEPTED: Record<string, string> = {
+    // `received` is what the BUYER got of each collateral asset; these two are
+    // the money parts, each its own measured or held figure.
+    'LastSaleBought.borrowerHeld': 'The part of the price held for the borrower; `received` is the buyer’s collateral.',
+    'LastSaleBought.lenderPaid': 'What the lender side’s vault was credited; `received` is the buyer’s collateral.',
+  };
   const inputs = new Map(
     (DIAMOND_ABI_VIEM as ReadonlyArray<{ type: string; name?: string; inputs?: ReadonlyArray<{ name: string; type: string }> }>)
       .filter((x) => x.type === 'event' && x.name)

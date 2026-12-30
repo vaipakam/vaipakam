@@ -141,7 +141,27 @@ test('outside the proposer scope is held for the owner, and rate entries are lef
   assert.equal(plan.ratesLeft, 1);
 
   const touch = planFeedUpdate({ wanted: wantedOf([binding()], [dirEntry()]), entries: [entry({ category: 'new', feed: FEED.a2 })], exposure: noLoans(TOK.A) });
-  assert.match(touch.held[0].why, /registry's entry is category new/);
+  assert.match(touch.held[0].why, /registry has a category new entry/);
+});
+
+test("a token with an owner-only entry in any quote, or a rate entry, is held for the owner, and so is a renamed pair", () => {
+  const wanted = wantedOf([binding()], [dirEntry()]);
+  for (const [other, why] of [
+    [entry({ quote: ETH, category: 'high', feed: FEED.b, pair: 'AAA / ETH' }), /category high entry \(AAA \/ ETH\)/],
+    [entry({ quote: TOK.D, kind: KIND.Rate, feed: FEED.b, pair: 'AAA rate' }), /a rate entry/],
+  ]) {
+    const plan = planFeedUpdate({ wanted, entries: [other], exposure: noLoans(TOK.A) });
+    assert.equal(plan.changes.length, 0);
+    const h = plan.held.find((x) => x.pair === 'AAA / USD');
+    assert.equal(h.for, 'owner');
+    assert.match(h.why, why);
+  }
+  const low = planFeedUpdate({ wanted, entries: [entry({ quote: ETH, feed: FEED.b, pair: 'AAA / ETH', category: 'medium' })], exposure: noLoans(TOK.A) });
+  assert.deepEqual(low.changes.map(changeLabel), ['AAA / USD', 'AAA / ETH']);
+
+  const renamed = planFeedUpdate({ wanted, entries: [entry({ pair: 'OLD / USD' })], exposure: noLoans(TOK.A) });
+  assert.equal(renamed.changes.length, 0);
+  assert.match(renamed.held[0].why, /renames the entry OLD/);
 });
 
 test('a binding the directory no longer agrees with is not proposed, and its registry entry is not removed', () => {

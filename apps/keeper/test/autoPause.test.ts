@@ -18,29 +18,25 @@ import {
   pauseReason,
   readAutoPauseSettings,
   roleRefusal,
+  ROOM_STATE_NONE,
   roomBelowFloor,
+  roomReading,
+  runAssetWatch,
   runAutoPause,
-  type AutoPauseChain,
   type AutoPauseSettings,
   type MarkStore,
   type Observation,
-  type PauseStatus,
-  type Reading,
   type SignalId,
   type SignalRow,
-  type SignalStore,
 } from '../src/autoPause';
 import { MAX_SCAN_BLOCKS, checkCode, ownerCallIsChange, parseAnchor, placeCodeChange, type ChangeTx, type CodeCheck, type Explanation, type OwnershipChange } from '../src/autoPauseCode';
-import { planLedgerReads, sweepBudget, type VaultSource } from '../src/autoPauseLedger';
+import { MOVED_PER_RUN, openLedgerQueue, sweepBudget, type VaultSource } from '../src/autoPauseLedger';
 import { autoPauseArmed, autoPauseEnvRefusal, extraLedgerAssets } from '../host/autoPauseHost';
 import { relayerEnvRefusal } from '../host/safetyRelayerHost';
+import { adoptedHere, ASSET, DIAMOND, fakeChain, memMarks, memStore, settings, status, VAULT, vaultSource } from './helpers/autoPauseRun';
 
-const DIAMOND = '0x2c300b26bc15359e7948da61a1960303772b0335' as Address;
-const ASSET = '0x1111111111111111111111111111111111111111' as Address;
-const VAULT = '0x2222222222222222222222222222222222222222' as Address;
 const KEY = `0x${'11'.repeat(32)}`;
 const FP = `0x${'cd'.repeat(32)}` as Hex;
-const settings = (): AutoPauseSettings => ({ ...AUTO_PAUSE_DEFAULTS, alertOnlyAssets: [], ledgerExtraAssets: [] });
 
 function obs(signal: SignalId, block: bigint, holding = true, extra: Partial<Observation> = {}): Observation {
   return { signal, subject: ASSET, asset: ASSET, holding, figures: 'f', block, ...extra };
@@ -137,6 +133,17 @@ describe('when a signal trips (#4190)', () => {
     expect(ledgerShort(60n, 41n, 100n)).toBe(true);
     expect(ledgerShort(60n, 40n, 100n)).toBe(false);
   });
+  it('says that no room applies, and never reads its zeros as a room run dry', () => {
+    expect(roomReading(0n, 0n, ROOM_STATE_NONE, 500)).toEqual({
+      holding: false,
+      figures: 'no withdrawal room applies to the asset',
+    });
+    // The room stands as stated in every other state.
+    for (const state of [0, 2, 3]) {
+      expect(roomReading(10_000n, 499n, state, 500)).toEqual({ holding: true, figures: 'room 499 of 10000, floor 500 bps' });
+      expect(roomReading(10_000n, 500n, state, 500).holding).toBe(false);
+    }
+  });
 });
 
 describe('the on-chain reason (#4190)', () => {
@@ -174,20 +181,6 @@ describe('the watcher key (#4190)', () => {
     expect(autoPauseArmed({ AUTO_PAUSE_ENABLED: '1' })).toBe(false);
   });
 });
-
-function memMarks(init: Record<string, string> = {}) {
-  const m = new Map<string, string>(Object.entries(init).map(([k, v]) => [`1|${k}`, v]));
-  const store: MarkStore & { m: Map<string, string> } = {
-    m,
-    get: async (c, n) => m.get(`${c}|${n}`) ?? null,
-    set: async (c, n, v) => void m.set(`${c}|${n}`, v),
-    remove: async (c, n) => void m.delete(`${c}|${n}`),
-    clearChain: async (c) => {
-      for (const k of [...m.keys()]) if (k.startsWith(`${c}|`)) m.delete(k);
-    },
-  };
-  return store;
-}
 
 const tx = (hash: string, block: bigint): ChangeTx => ({ hash: hash as Hex, block, emitter: DIAMOND, event: 'DiamondCut' });
 
@@ -369,17 +362,6 @@ describe('the code comparison (#4190)', () => {
   });
 });
 
-function vaultSource(over: Partial<VaultSource> & { all?: Address[] } = {}): VaultSource {
-  const all = over.all ?? [];
-  return {
-    movedVaults: async () => [],
-    latestActivityBlock: async () => null,
-    vaultCount: async () => all.length,
-    vaultsPage: async (_c, o, l) => all.slice(o, o + l),
-    ...over,
-  };
-}
-
 describe('which vaults are read (#4190)', () => {
   it('sweeps at least 5 and at most 200 a run, a whole pass within 12 hours of runs', () => {
     expect(sweepBudget(0)).toBe(5);
@@ -387,89 +369,71 @@ describe('which vaults are read (#4190)', () => {
     expect(sweepBudget(10_000_000)).toBe(200);
   });
 
-  it('reads the open vaults, the moved ones and the sweep slice once each, and moves the marks only on commit', async () => {
-    const all = Array.from({ length: 12 }, (_, i) => `0x${(i + 1).toString(16).padStart(40, '0')}` as Address);
+  it('asks for more of the sweep when runs come further apart', () => {
+    expect(sweepBudget(7200, 4)).toBe(40);
+  });
+
+  const at = (i: number) => `0x${(i + 1).toString(16).padStart(40, '0')}` as Address;
+  /** Vaults that moved, as the database gives them. */
+  const movedFrom = (rows: { vault: Address; block: number }[]): VaultSource['movedVaults'] => async (_c, after, done, to, limit) =>
+    rows.filter((r) => r.block > after && r.block <= to && !(r.block === after + 1 && r.vault <= done)).slice(0, limit);
+  /** One run that reads at most `most` vaults. */
+  const take = async (marks: ReturnType<typeof memMarks>, source: VaultSource, most = Infinity, nowSec = 1000) => {
+    const queue = await openLedgerQueue({ chainId: 1, marks, source, nowSec, sinceLastRunSec: 60 });
+    const read: Address[] = [];
+    for (let v = queue.next(); v !== null && read.length < most; v = queue.next()) {
+      read.push(v);
+      queue.done();
+    }
+    await queue.save(nowSec);
+    return { read, queue };
+  };
+
+  it('takes the moved vaults and the sweep slice in turn, and moves the marks only over what was read', async () => {
+    const all = Array.from({ length: 12 }, (_, i) => at(i));
     const marks = memMarks({ 'ledger-moved-block': '10' });
-    const plan = await planLedgerReads({
-      chainId: 1,
-      marks,
-      source: vaultSource({ all, latestActivityBlock: async () => 20, movedVaults: async () => [all[9]] }),
-      openVaults: [all[0].toUpperCase().replace('0X', '0x') as Address],
-      nowSec: 1000,
-    });
-    expect(plan.vaults).toEqual([all[0], all[9], all[1], all[2], all[3], all[4]]);
-    expect(marks.m.get('1|sweep-offset')).toBeUndefined();
-    await plan.commit();
-    expect(marks.m.get('1|sweep-offset')).toBe('5');
+    const source = vaultSource({ all, latestActivityBlock: async () => 20, movedVaults: movedFrom([{ vault: all[9], block: 15 }, { vault: all[10], block: 15 }, { vault: all[11], block: 17 }]) });
+    expect((await take(marks, source, 3)).read).toEqual([all[9], all[0], all[10]]);
+    expect(marks.m.get('1|ledger-moved-block')).toBe(`14:${all[10]}`);
+    expect(marks.m.get('1|sweep-offset')).toBe('1');
+    expect((await take(marks, source)).read).toEqual([all[11], all[1], all[2], all[3], all[4], all[5]]);
     expect(marks.m.get('1|ledger-moved-block')).toBe('20');
+    expect(marks.m.get('1|sweep-offset')).toBe('6');
+  });
+
+  it('a run cut at its first vault keeps its place', async () => {
+    const marks = memMarks({ 'ledger-moved-block': '10', 'sweep-offset': '3' });
+    await take(marks, vaultSource({ all: [at(0), at(1), at(2), at(3), at(4)], latestActivityBlock: async () => 20, movedVaults: movedFrom([{ vault: at(7), block: 12 }]) }), 0);
+    expect(marks.m.get('1|ledger-moved-block')).toBe('10');
+    expect(marks.m.get('1|sweep-offset')).toBe('3');
+  });
+
+  it.each([
+    ['two a block', (i: number) => Math.floor(i / 2) + 1],
+    ['all in one block', () => 7],
+  ])('reads at most 100 moved vaults a run, and every one of them once (%s)', async (_name, block) => {
+    const rows = Array.from({ length: 250 }, (_, i) => ({ vault: at(i), block: block(i) }));
+    const marks = memMarks({ 'ledger-moved-block': '0' });
+    const source = vaultSource({ latestActivityBlock: async () => 200, movedVaults: movedFrom(rows) });
+    const seen: Address[] = [];
+    for (let i = 0; i < 3; i++) {
+      const { read } = await take(marks, source);
+      expect(read.length).toBeLessThanOrEqual(MOVED_PER_RUN);
+      seen.push(...read);
+    }
+    expect(seen).toEqual(rows.map((r) => r.vault));
+    expect(marks.m.get('1|ledger-moved-block')).toBe('200');
   });
 
   it('says how old the sweep is, and restarts the age when a pass completes', async () => {
-    const all = [VAULT];
     const marks = memMarks({ 'sweep-started': '100' });
-    const plan = await planLedgerReads({ chainId: 1, marks, source: vaultSource({ all }), openVaults: [], nowSec: 500 });
-    expect(plan.sweepAgeSec).toBe(400);
-    await plan.commit();
+    const { queue } = await take(marks, vaultSource({ all: [VAULT] }), Infinity, 500);
+    expect(queue.sweepAgeSec).toBe(400);
     expect(marks.m.get('1|sweep-completed')).toBe('500');
   });
 });
 
 // ---------------------------------------------------------------- the run
-
-const status = (over: Partial<PauseStatus> = {}): PauseStatus => ({ block: 100n, chainTime: 10_000, paused: false, pausedUntil: 0, availableAt: 0, ...over });
-
-function memStore() {
-  const rows = new Map<string, SignalRow>();
-  const sends: unknown[] = [];
-  const store: SignalStore & { rows: Map<string, SignalRow>; sends: unknown[]; failSends: boolean } = {
-    rows,
-    sends,
-    failSends: false,
-    open: async () => new Map(rows),
-    upsert: async (_c, s, sub, row) => void rows.set(`${s}|${sub.toLowerCase()}`, row),
-    clear: async (_c, s, sub) => void rows.delete(`${s}|${sub.toLowerCase()}`),
-    recordSend: async (r) => {
-      if (store.failSends) throw new Error('database unreachable');
-      sends.push(r);
-    },
-    clearChain: async () => rows.clear(),
-  };
-  return store;
-}
-
-const adoptedHere = async () => DIAMOND.toLowerCase();
-
-function fakeChain(over: { readings?: Reading[]; code?: CodeCheck; roles?: { watcher: boolean; others: string[] }; st?: PauseStatus; owners?: OwnershipChange[] } = {}) {
-  const sent: string[] = [];
-  let block = 100n;
-  const chain: AutoPauseChain & { sent: string[]; next(): void } = {
-    chainId: 1,
-    name: 'testnet',
-    diamond: DIAMOND,
-    watcher: VAULT,
-    sent,
-    next() {
-      block += 1n;
-    },
-    roles: async () => over.roles ?? { watcher: true, others: [] },
-    status: async () => ({ ...(over.st ?? status()), block }),
-    observeAssets: async () => over.readings ?? [],
-    checkCode: async () => over.code ?? { state: 'match', fingerprint: `0x${'ab'.repeat(32)}` as Hex },
-    confirmCode: async () => null,
-    codeChanges: async () => [],
-    explainChange: async () => ({ kind: 'unexplained', why: 'x' }),
-    blockHash: async (b) => `0x${b.toString(16)}`,
-    ownershipChanges: async (from, to) => (over.owners ?? []).filter((o) => o.block >= from && o.block <= to),
-    ledgerAssets: async () => [],
-    vaultLedgers: async () => [],
-    treasuryLedgers: async () => ({ notApplicable: 'not the treasury' }),
-    autoPause: async (reason) => {
-      sent.push(reason);
-      return { kind: 'sent', hash: '0xabc' as Hex, status: 'success' };
-    },
-  };
-  return chain;
-}
 
 async function twoRuns(chain: ReturnType<typeof fakeChain>, armed = true, marks = memMarks({ 'code-match': '50' }), store = memStore()) {
   const alerts: string[] = [];
@@ -478,7 +442,7 @@ async function twoRuns(chain: ReturnType<typeof fakeChain>, armed = true, marks 
     chains: [chain],
     store,
     marks,
-    vaults: vaultSource(),
+   
     settings: settings(),
     armed,
     adopted: adoptedHere,
@@ -540,11 +504,10 @@ describe('the run (#4190)', () => {
     const store = memStore();
     store.rows.set(`price|${ASSET}`, { since: -10_000, lastSeen: -60, reads: 5, firstBlock: 1n });
     const alerts: string[] = [];
-    await runAutoPause({
+    await runAssetWatch({
       chains: [chain],
       store,
-      marks: memMarks({ 'code-match': '50' }),
-      vaults: vaultSource(),
+      marks: memMarks({ diamond: DIAMOND }),
       settings: settings(),
       armed: true,
       adopted: adoptedHere,
@@ -582,7 +545,7 @@ describe('the run (#4190)', () => {
     chain.blockHash = async (b) => `0x${fork}${b}`;
     const marks = memMarks({ 'code-match': '50', 'owner-scan': '100', 'owner-scan-hash': '0xa100' });
     const said: string[] = [];
-    const base = { chains: [chain], store: memStore(), marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
+    const base = { chains: [chain], store: memStore(), marks, settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
     await runAutoPause({ ...base, alert: async (_c, _k, t) => void said.push(t) });
     expect(marks.m.get('1|owner-scan')).toBe('101');
     expect(said.filter((a) => a.startsWith('OWNERSHIP'))).toHaveLength(0);
@@ -599,7 +562,7 @@ describe('the run (#4190)', () => {
     const chain = fakeChain({ owners: [move] });
     chain.next();
     const marks = memMarks({ 'code-match': '50', 'owner-scan': '100' });
-    const base = { chains: [chain], store: memStore(), marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
+    const base = { chains: [chain], store: memStore(), marks, settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, nowSec: () => 0, log: () => {} };
     await runAutoPause({ ...base, alert: async (_c, _k, t) => !t.startsWith('OWNERSHIP') });
     expect(marks.m.get('1|owner-scan')).toBe('101');
     expect(marks.m.get('1|outbox')).toMatch(/ADMIN_ROLE granted to c/);
@@ -612,7 +575,7 @@ describe('the run (#4190)', () => {
   it('says when it read nothing for longer than the gap limit', async () => {
     const marks = memMarks({ 'code-match': '50', 'last-run': String(-MAX_SEEN_GAP_SEC - 1) });
     const { alerts } = await twoRuns(fakeChain(), false, marks);
-    expect(alerts.filter((a) => /read nothing from/.test(a))).toHaveLength(1);
+    expect(alerts.filter((a) => /did not finish a run that reads the code from/.test(a))).toHaveLength(1);
   });
 
   it('posts the settings once, and again only when they change', async () => {
@@ -622,7 +585,6 @@ describe('the run (#4190)', () => {
       chains: [],
       store: memStore(),
       marks,
-      vaults: vaultSource(),
       settings: settings(),
       armed: false,
       adopted: adoptedHere,
@@ -651,7 +613,7 @@ describe('the run (#4190)', () => {
     // A later scan finds a change without the owner's step.
     const BB = `0x${'bb'.repeat(32)}`;
     marks.m.set('1|code-unexplained', `${BB} (DiamondCut on x, block 102): not the owner`);
-    const deps = { chains: [chain], store, marks, vaults: vaultSource(), settings: settings(), armed: true, adopted: adoptedHere, holdLease: async () => true, alert: async () => {}, nowSec: () => 120, log: () => {} };
+    const deps = { chains: [chain], store, marks, settings: settings(), armed: true, adopted: adoptedHere, holdLease: async () => true, alert: async () => {}, nowSec: () => 120, log: () => {} };
     chain.next();
     await runAutoPause(deps);
     expect(chain.sent).toEqual([]);
@@ -667,7 +629,7 @@ describe('the run (#4190)', () => {
       const marks = memMarks();
       const store = memStore();
       const alerts: { chain: number | null; text: string }[] = [];
-      await runAutoPause({ chains: [chain], store, marks, vaults: vaultSource(), settings: settings(), armed: true, adopted: async () => adopted, holdLease: async () => true, alert: async (c, _k, text) => void alerts.push({ chain: c, text }), nowSec: () => 0, log: () => {} });
+      await runAutoPause({ chains: [chain], store, marks, settings: settings(), armed: true, adopted: async () => adopted, holdLease: async () => true, alert: async (c, _k, text) => void alerts.push({ chain: c, text }), nowSec: () => 0, log: () => {} });
       expect([...marks.m.keys()].filter((k) => k.startsWith('1|'))).toEqual([]);
       expect(store.rows.size).toBe(0);
       const said = alerts.find((a) => /NOT watching/.test(a.text));
@@ -686,20 +648,6 @@ describe('the run (#4190)', () => {
     expect(marks.m.get('1|owner-scan')).toBe('101');
   });
 
-  it('keeps the vault readings when the treasury read fails', async () => {
-    const chain = fakeChain();
-    chain.ledgerAssets = async () => [ASSET];
-    chain.vaultLedgers = async () => [{ holder: VAULT, asset: ASSET, liened: 10n, held: 0n, balance: 5n }];
-    chain.treasuryLedgers = async () => {
-      throw new Error('rpc down');
-    };
-    const store = memStore();
-    const alerts: string[] = [];
-    await runAutoPause({ chains: [chain], store, marks: memMarks({ 'code-match': '50' }), vaults: vaultSource({ all: [VAULT] }), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async (_c, _k, t) => void alerts.push(t), nowSec: () => 0, log: () => {} });
-    expect(store.rows.has(`vault-ledger|${VAULT}:${ASSET}`)).toBe(true);
-    expect(alerts.join('\n')).toMatch(/treasury-ledger\) for \* could not be read/);
-  });
-
   it('still says a pause was sent when its audit record cannot be written, and writes it on a later run', async () => {
     const chain = fakeChain({ code: { state: 'mismatch', moved: ['the facet list'], fingerprint: FP } });
     const store = memStore();
@@ -710,7 +658,7 @@ describe('the run (#4190)', () => {
     expect(alerts.join('\n')).toMatch(/AUTO-PAUSE SENT.*The audit record could not be written \(.*\); a later run writes it/);
     expect(marks.m.get('1|send-pending')).toBeDefined();
     store.failSends = false;
-    await runAutoPause({ chains: [chain], store, marks, vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async () => {}, nowSec: () => 120, log: () => {} });
+    await runAutoPause({ chains: [chain], store, marks, settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async () => {}, nowSec: () => 120, log: () => {} });
     expect(store.sends).toHaveLength(1);
     expect(marks.m.get('1|send-pending')).toBeUndefined();
   });
@@ -725,7 +673,7 @@ describe('the run (#4190)', () => {
     code = { state: 'match', fingerprint: FP };
     const said: string[] = [];
     chain.next();
-    await runAutoPause({ chains: [chain], store, marks: memMarks({ 'code-match': '50' }), vaults: vaultSource(), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async (_c, _k, t) => void said.push(t), nowSec: () => 120, log: () => {} });
+    await runAutoPause({ chains: [chain], store, marks: memMarks({ 'code-match': '50' }), settings: settings(), armed: false, adopted: adoptedHere, holdLease: async () => true, alert: async (_c, _k, t) => void said.push(t), nowSec: () => 120, log: () => {} });
     expect(store.rows.size).toBe(0);
     expect(said.filter((t) => /code for .*:unexplained has cleared/.test(t))).toHaveLength(1);
     expect(alerts.length).toBeGreaterThan(0);

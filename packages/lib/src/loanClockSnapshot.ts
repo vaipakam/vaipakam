@@ -1,23 +1,28 @@
 /**
  * The loan-clock inputs the indexer snapshots in the shared D1 (#2808): the
- * grace schedule (`protocol_config.grace_buckets_json`) and the pause-interval
- * log (`protocol_config.pause_intervals_json`, migration 0072), read at the
- * same block by the indexer's config refresh. ONE reader for every Worker that
+ * chain's numbered grace schedules (`grace_schedules`, migration 0177, written
+ * from the `GraceScheduleSet` event) and the pause-interval log
+ * (`protocol_config.pause_intervals_json`, migration 0072), read by the
+ * indexer's config refresh. ONE reader for every Worker that
  * computes a loan deadline from D1 (the indexer's loan routes, the agent's
  * periodic-interest reminders), so none of them parses the row its own way.
  *
- * Every state that is not a well-formed pair is UNKNOWN, and is reported as
- * such rather than defaulted: no row, a column never populated, a column the
- * refresh cleared after a pause or grace event it could not re-read, a value
- * that does not parse, or a database whose schema predates the column (HTTP
- * handlers run ahead of the schema gate). An empty grace array and an empty
- * pause log are not unknown: they are the chain's definitive "no buckets" and
- * "never paused" (or a Diamond without the loan clock).
+ * A pause log that is not well formed is UNKNOWN, and is reported as such
+ * rather than defaulted: no row, a column never populated, a column the
+ * refresh cleared after a pause event it could not re-read, a value that does
+ * not parse, or a database whose schema predates the column (HTTP handlers
+ * run ahead of the schema gate). An empty log is not unknown: it is the
+ * chain's definitive "never paused" (or a Diamond without the loan clock).
+ *
+ * A grace schedule is unknown one number at a time: a loan names the schedule
+ * it opened with, and one whose rows are not here has no known grace end
+ * (`loanGraceSeconds` answers null), whatever is known of the others.
  */
 import {
   outageWindowFromJson,
   pauseLogFromJson,
   type GraceBucket,
+  type GraceSchedules,
   type OutageWindow,
   type PauseLog,
 } from './loanClock';
@@ -30,9 +35,10 @@ export interface D1FirstLike {
 }
 
 export interface LoanClockSnapshot {
-  graceBuckets: readonly GraceBucket[];
+  /** Every grace schedule of the chain this database holds, by number. */
+  graceSchedules: GraceSchedules;
   pauseLog: PauseLog;
-  /** The block both were read at. */
+  /** The block the pause log was read at. */
   sourceBlock: number;
   /**
    * #3525 — the network's latest sequencer outage window
@@ -56,13 +62,13 @@ export type LoanClockSnapshotRead =
   | {
       known: false;
       /** Why, for a log line or a served reason: `no-row` (the chain has no
-       *  snapshot yet), `grace-unread` / `pause-log-unread` (that column is
-       *  NULL), `damaged` (a column does not parse), `pre-migration` (this
-       *  database has no pause-log column yet). */
-      reason: 'no-row' | 'grace-unread' | 'pause-log-unread' | 'damaged' | 'pre-migration';
+       *  snapshot yet), `pause-log-unread` (that column is NULL),
+       *  `damaged` (it does not parse), `pre-migration` (this database has no
+       *  pause-log column yet). */
+      reason: 'no-row' | 'pause-log-unread' | 'damaged' | 'pre-migration';
     };
 
-/** Parse the stored grace schedule — decimal strings, as the snapshot writes
+/** Parse one stored grace schedule — decimal strings, as the indexer writes
  *  them. Null when it is not an array of two non-negative integers each. */
 export function graceBucketsFromJson(json: unknown): GraceBucket[] | null {
   if (!Array.isArray(json)) return null;
@@ -94,14 +100,13 @@ export async function readLoanClockSnapshot(
   chainId: number,
 ): Promise<LoanClockSnapshotRead> {
   let row: {
-    grace_buckets_json: string | null;
     pause_intervals_json: string | null;
     source_block: number;
   } | null;
   try {
     row = await db
       .prepare(
-        `SELECT grace_buckets_json, pause_intervals_json, source_block
+        `SELECT pause_intervals_json, source_block
          FROM protocol_config WHERE chain_id = ?`,
       )
       .bind(chainId)
@@ -111,16 +116,17 @@ export async function readLoanClockSnapshot(
     throw err;
   }
   if (!row) return { known: false, reason: 'no-row' };
-  if (row.grace_buckets_json === null) return { known: false, reason: 'grace-unread' };
   if (row.pause_intervals_json === null) return { known: false, reason: 'pause-log-unread' };
-  const graceBuckets = graceBucketsFromJson(parse(row.grace_buckets_json));
   const pauseLog = pauseLogFromJson(parse(row.pause_intervals_json));
-  if (graceBuckets === null || pauseLog === null) return { known: false, reason: 'damaged' };
-  const outage = await readOutageWindowSnapshot(db, chainId);
+  if (pauseLog === null) return { known: false, reason: 'damaged' };
+  const [graceSchedules, outage] = await Promise.all([
+    readGraceSchedules(db, chainId),
+    readOutageWindowSnapshot(db, chainId),
+  ]);
   return {
     known: true,
     snapshot: {
-      graceBuckets,
+      graceSchedules,
       pauseLog,
       sourceBlock: row.source_block,
       outage: outage?.window ?? null,
@@ -130,10 +136,49 @@ export async function readLoanClockSnapshot(
 }
 
 /**
+ * The grace schedules stored for a chain. A row that does not parse is left
+ * out, so the loans that name it have no known grace end. A database without
+ * the table (HTTP handlers run ahead of the schema gate) holds none; its
+ * loans carry no schedule number either.
+ */
+export async function readGraceSchedules(db: D1FirstLike, chainId: number): Promise<GraceSchedules> {
+  let row: { all: string | null } | null;
+  try {
+    row = await db
+      .prepare(
+        `SELECT json_group_array(json_object('number', number, 'rows', rows_json)) AS "all"
+         FROM grace_schedules WHERE chain_id = ?`,
+      )
+      .bind(chainId)
+      .first();
+  } catch (err) {
+    if (/no such table/i.test(String(err))) return new Map();
+    throw err;
+  }
+  const stored = parse(row?.all ?? '[]');
+  const out = new Map<number, readonly GraceBucket[]>();
+  for (const e of Array.isArray(stored) ? (stored as { number: number; rows: string }[]) : []) {
+    const rows = graceBucketsFromJson(parse(e.rows));
+    if (rows !== null && rows.length > 0) out.set(e.number, rows);
+  }
+  return out;
+}
+
+/** A schedule's rows as `grace_schedules.rows_json` holds them. */
+export function graceBucketsToJson(rows: readonly GraceBucket[]): string {
+  return JSON.stringify(
+    rows.map((r) => ({
+      maxDurationDays: BigInt(r.maxDurationDays).toString(),
+      graceSeconds: BigInt(r.graceSeconds).toString(),
+    })),
+  );
+}
+
+/**
  * #3525 — the stored outage window and the block it was read at, or `null`
  * when it is not known (see {@link LoanClockSnapshot.outage}). A separate
  * query so a database without the column (HTTP handlers run ahead of the
- * schema gate) still serves the grace schedule and pause log.
+ * schema gate) still serves the pause log.
  */
 export async function readOutageWindowSnapshot(
   db: D1FirstLike,

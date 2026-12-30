@@ -24,6 +24,7 @@ import {
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
 import {IVaipakamPrepayContext} from "../seaport/IVaipakamPrepayContext.sol";
+import {LibNftSale} from "../libraries/LibNftSale.sol";
 import {LibPrepayOrder} from "../libraries/LibPrepayOrder.sol";
 import {LibPrepayListingWiring} from "../libraries/LibPrepayListingWiring.sol";
 import {CollateralListingExecutor} from "../seaport/CollateralListingExecutor.sol";
@@ -240,17 +241,6 @@ contract NFTPrepayListingFacet is
     ///         loan-init from the offer; cannot be flipped on a
     ///         live loan.
     error PrepayListingNotAllowed(uint256 loanId);
-    /// @notice T-086 Round-8 (#358) Codex round-8 P2 #5 — raised
-    ///         when `postPrepayListing` or `updatePrepayListing` is
-    ///         called against a loan whose parent offer has a
-    ///         carried-through parallel-sale listing live. The two
-    ///         listings would share the ERC721 per-token conduit
-    ///         approval slot; the loan-keyed `wire` would overwrite
-    ///         the parallel-sale's approval. Borrower must call
-    ///         `OfferParallelSaleFacet.releaseParallelSaleLock(offerId)`
-    ///         first.
-    error SiblingParallelSaleListingLive(uint256 loanId, uint96 offerId);
-
     /// @notice Loan is not `Active` (already Settled / Repaid /
     ///         Defaulted / Liquidated).
     error PrepayLoanNotActive(uint256 loanId, LibVaipakam.LoanStatus actual);
@@ -465,17 +455,6 @@ contract NFTPrepayListingFacet is
         }
         if (!loan.allowsPrepayListing) {
             revert PrepayListingNotAllowed(loanId);
-        }
-        // T-086 Round-8 (#358) Codex round-8 P2 #5 — block loan-keyed
-        // listing while a carried-through PARALLEL-SALE listing is
-        // live on the loan's parent offer. For ERC721 collateral the
-        // conduit approval is a per-token single slot; if the loan-
-        // keyed listing uses a different conduit, its `wire` would
-        // OVERWRITE the parallel-sale listing's approval, leaving the
-        // parallel-sale order still ERC-1271-signable but unfillable.
-        // Borrower must `releaseParallelSaleLock(offerId)` first.
-        if (s.offerPrepayListingOrderHash[uint96(loan.offerId)] != bytes32(0)) {
-            revert SiblingParallelSaleListingLive(loanId, uint96(loan.offerId));
         }
         // ERC721 + ERC1155 supported (step 15 + #306 fix). ERC20
         // collateral isn't listable on Seaport (no NFT identifier).
@@ -703,12 +682,6 @@ contract NFTPrepayListingFacet is
         if (!loan.allowsPrepayListing) {
             revert PrepayListingNotAllowed(loanId);
         }
-        // Codex round-8 P2 #5 — same sibling-parallel-sale block
-        // as `postPrepayListing`. Update could rotate the conduit
-        // key, which would overwrite the parallel-sale's approval.
-        if (s.offerPrepayListingOrderHash[uint96(loan.offerId)] != bytes32(0)) {
-            revert SiblingParallelSaleListingLive(loanId, uint96(loan.offerId));
-        }
         // Codex round-2 P2 fix on PR #317 — same principal-type gate
         // as `postPrepayListing`. Without it, a pre-PR orphan
         // listing on an NFT-rental loan (from before round-1's
@@ -898,8 +871,8 @@ contract NFTPrepayListingFacet is
         }
 
         // T-086 Round-7 (Issue #355) — borrower's grace-window cancel is
-        // the escape hatch from the permissionless auto-list-at-floor
-        // path: SET the sticky opt-out flag so a same-block keeper can
+        // the escape hatch from the permissionless sale of an overdue NFT
+        // ({LibNftSale}): SET the sticky opt-out flag so a same-block keeper can
         // not immediately re-list after this cancel. Round-3.4 (Raja
         // P2 #3): BOTH conditions must hold — we're in the grace
         // window AND a live listing was actually unwound (the
@@ -955,20 +928,24 @@ contract NFTPrepayListingFacet is
     }
 
     /// @notice Emitted when the borrower position's holder opts the loan out
-    ///         of the grace auto-listing (#3182).
+    ///         of the grace-period NFT sale (#3182).
     /// @custom:event-category state-change/loan-mutation
     event AutoListOptedOut(uint256 indexed loanId, address indexed optedOutBy);
 
-    /// @notice Opt the loan out of the grace auto-listing at the floor
+    /// @notice Opt the loan out of the grace-period NFT sale (#3334)
     ///         (#3182): the permissionless `autoListAtFloorOnGrace` then
     ///         refuses this loan (`AutoListBorrowerOptedOut`) until the
     ///         holder calls {clearAutoListOptOut}.
     /// @dev    The same gate as {clearAutoListOptOut}: the borrower
     ///         position's holder, or its manager on a protected account.
     ///         Before this entry the only way to set the flag was to cancel,
-    ///         inside grace, a listing already posted. It does not cancel a
-    ///         listing already live (the holder cancels that with
-    ///         {cancelPrepayListing}). Idempotent; emits every time.
+    ///         inside grace, a listing already posted. #3334 — it takes the
+    ///         grace-period sale's own order down with it, so the NFT is not
+    ///         for sale any more. A listing the borrower side posted stays
+    ///         (the holder cancels that with {cancelPrepayListing}). The
+    ///         sale's record stays too: withdrawing the opt-out puts the NFT
+    ///         back at the price the record gives for that second.
+    ///         Idempotent; emits every time.
     /// @param loanId Loan to opt out.
     function optOutOfAutoList(uint256 loanId) external nonReentrant whenNotPaused {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
@@ -978,6 +955,9 @@ contract NFTPrepayListingFacet is
         }
         s.prepayListingAutoListOptedOut[loanId] = true;
         emit AutoListOptedOut(loanId, msg.sender);
+        if (LibNftSale.isForcedOrder(loanId)) {
+            _cancel(s, s.loans[loanId], loanId, s.prepayListingOrderHash[loanId], CancelReason.Borrower);
+        }
     }
 
     // ─── Permissionless entry: cancelExpiredPrepayListing ───────────────
@@ -1224,15 +1204,10 @@ contract NFTPrepayListingFacet is
         return LibVaipakam.storageSlot().prepayListingOrderHash[loanId];
     }
 
-    /// @notice T-086 Round-7 (#355) follow-up (Codex round-13 P2 #3) —
-    ///         production read of the per-loan auto-list opt-out flag.
-    ///         `true` means the borrower has cancelled mid-grace + has
-    ///         NOT yet called `clearAutoListOptOut`; permissionless
-    ///         `autoListAtFloorOnGrace` reverts `AutoListBorrowerOptedOut`
-    ///         while the flag is set. Indexer + frontend read this so
-    ///         the keeper UI / "auto-list enabled?" banner can render
-    ///         live state without optimistic-retry guesswork against
-    ///         the auto-list reverts.
+    /// @notice Whether the borrower side has opted this loan out of the
+    ///         grace-period NFT sale (#3334), by {optOutOfAutoList} or by
+    ///         cancelling a listing during the grace period. While true the
+    ///         sale neither starts nor sells; {clearAutoListOptOut} ends it.
     function getPrepayListingAutoListOptedOut(uint256 loanId) external view returns (bool) {
         return LibVaipakam.storageSlot().prepayListingAutoListOptedOut[loanId];
     }
@@ -1258,17 +1233,13 @@ contract NFTPrepayListingFacet is
         return LibVaipakam.storageSlot().cfgPrepayListingEnabled;
     }
 
-    /// @notice The Dutch-decay safety margin before the grace end (#3185):
-    ///         the governance setting and the margin a grace auto-list
-    ///         rotation uses for it.
+    /// @notice How long before the end of the grace period an NFT sale
+    ///         (#3334) reaches its end price.
     /// @return configured The stored setting
     ///         ({ConfigFacet.setPrepayListingDutchGraceMarginSec}); 0 means
     ///         unset.
-    /// @return effective  The margin applied when the setting is used: the
-    ///         setting, or the 3,600-second default while it is unset. On a
-    ///         given loan the margin applied is the lower of this and half
-    ///         that loan's grace period, so a Dutch listing must reach its
-    ///         floor at least that long before the grace end.
+    /// @return effective  The setting, or one hour while it is unset. A grace
+    ///         period no longer than this uses half of itself instead.
     function getPrepayListingDutchGraceMargin()
         external
         view
@@ -1278,17 +1249,14 @@ contract NFTPrepayListingFacet is
         effective = configured == 0 ? 3600 : configured;
     }
 
-    /// @notice The conduit a fresh grace auto-list posts under (#3185), and
+    /// @notice The conduit a grace-period NFT sale's orders are posted under (#3185), and
     ///         whether a fresh post can run with it on this deployment.
     /// @return conduitKey The governance setting
     ///         ({ConfigFacet.setPrepayListingAutoListConduitKey}); zero
-    ///         means unset, and a fresh auto-list post refuses
-    ///         `AutoListConduitNotConfigured`.
+    ///         means unset, and a sale runs without an order.
     /// @return ready      True when the key is set, the listing executor is
     ///         set, and the key's conduit is on the executor's approved list:
-    ///         the conditions a fresh post checks. A rotation of an
-    ///         existing listing keeps that listing's own conduit and does
-    ///         not read this setting.
+    ///         the conditions every such order checks.
     function getPrepayListingAutoListConduit() external view returns (bytes32 conduitKey, bool ready) {
         LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
         conduitKey = s.cfgPrepayListingAutoListConduitKey;

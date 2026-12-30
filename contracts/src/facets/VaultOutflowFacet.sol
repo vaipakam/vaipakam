@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {LibBuyerPayment} from "../libraries/LibBuyerPayment.sol";
+import {LibOutflowLimiter} from "../libraries/LibOutflowLimiter.sol";
+import {LibVaultLienTypes} from "../vault/LibVaultLienTypes.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {IERC721} from "@openzeppelin/contracts/token/ERC721/IERC721.sol";
 import {IERC1155} from "@openzeppelin/contracts/token/ERC1155/IERC1155.sol";
+import {LibListingEscrow} from "../libraries/LibListingEscrow.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibEncumbrance} from "../libraries/LibEncumbrance.sol";
@@ -16,16 +20,15 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibSellerPayAuth} from "../libraries/LibSellerPayAuth.sol";
 import {LibAdvancePayAuth} from "../libraries/LibAdvancePayAuth.sol";
+import {LibWalletPayAuth} from "../libraries/LibWalletPayAuth.sol";
 import {LibAcceptContext} from "../libraries/LibAcceptContext.sol";
 import {LibReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {LibFillLock} from "../libraries/LibFillLock.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaipakamVaultImplementation} from "../VaipakamVaultImplementation.sol";
-import {VaultOutflowTypes} from "../vault/VaultOutflowTypes.sol";
+import {VaultOutflowTypes, OutflowReason} from "../vault/VaultOutflowTypes.sol";
 import {LibReferral} from "../libraries/LibReferral.sol";
 import {LibHolderStepGuard} from "../libraries/LibHolderStepGuard.sol";
-import {LibWithdrawalDelay} from "../libraries/LibWithdrawalDelay.sol";
-import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 
 /// @dev The protected-mode payout gate's host (`VaultPayoutFacet`).
 interface IVaultOutflowPayoutGate {
@@ -68,11 +71,12 @@ interface IVaultRecoveryRead {
  *         through `LibVaultOutflow`'s typed helpers, which take only the
  *         arguments their class allows. `onlyDiamondInternal`.
  *
- *         Stage A (decided default, 2026-11-08): the owner-signed lien bound
- *         on the AMOUNT, the class budgets, the payee-receipt release and the
- *         seller-claim check arrive with Stage B (#3379), before any deploy.
+ *         This is the platform's line. The vault keeps its own, on its own
+ *         records: what it holds and what is reserved (`VaultLedger`), and
+ *         what may leave to a wallet (`VaultLimit`). Holding each payment to
+ *         its lien at the vault is #3379.
  */
-contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
+contract VaultOutflowFacet is IVaipakamErrors {
     /**
      * @notice One movement out of a vault: whose vault, what, to whom, why.
      * @param owner     The vault's owner.
@@ -137,6 +141,10 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     error NoVault();
     /// @dev A grant of nothing.
     error GrantInvalid();
+    /// @notice No live lien of that class and number in this vault covers
+    ///         that much of the asset, so an allowance or a sold listing lot
+    ///         cannot draw on it.
+    error LienDoesNotCover(uint8 lienClass, uint256 ref, address asset, uint256 tokenId, uint256 amount);
     /// @dev The withdrawal would dip into a lien (same as the retired
     ///      `VaultFactoryFacet.WithdrawWouldUnderflowLien`).
     error WithdrawWouldUnderflowLien(address user, address asset, uint256 tokenId, uint256 amount, uint256 free);
@@ -144,6 +152,35 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     /// @dev #3432 — a vault movement ran with neither the Diamond's
     ///      reentrancy guard nor a fill lock held.
     error VaultMoveOutsideGuard();
+
+    // Sets of outflow classes, one bit for each class, read with {_in}.
+
+    /// @dev The classes whose arrival is the payee's own free money.
+    uint256 private constant CREDITS_PAYEE = (1 << uint256(VaultOutflowTypes.OutflowClass.PositionHolder))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.Counterparty))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.PrincipalToBorrower))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.IntegratorShare))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.OfferHolder))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.AdvanceToHolder))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.AdvanceRepayment));
+    /// @dev The classes whose recipient is a wallet the caller names.
+    uint256 private constant PAYS_WALLET = (1 << uint256(VaultOutflowTypes.OutflowClass.OwnerAllowlisted))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.Incentive))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.LiquidationBuyer))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.ReferralShare));
+    /// @dev The classes whose `ref` is a loan the movement takes value out of.
+    uint256 private constant NAMES_LOAN = (1 << uint256(VaultOutflowTypes.OutflowClass.PositionHolder))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.Counterparty))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.MatchedCounterparty))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.ClaimCustody))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.SellerClaim))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.LiquidationBuyer))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.AdvanceRepayment));
+    /// @dev The classes that take the owner's own free money out: `ref` is a
+    ///      waiting withdrawal's number, or 0.
+    uint256 private constant OWNER_SIDE = (1 << uint256(VaultOutflowTypes.OutflowClass.Owner))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.OwnerAllowlisted))
+        | (1 << uint256(VaultOutflowTypes.OutflowClass.Recovery));
 
     /// @dev A self-call, and only inside a guarded action (#3432). A vault
     ///      move hands control to someone else (an NFT receiver's hook, a
@@ -179,16 +216,26 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     }
 
     /**
-     * @notice The Owner class through a compact entry: `user`'s vault to
-     *         `user`'s own wallet. The same policy as {vaultOutflow}; it exists
-     *         so a caller near EIP-170 encodes six scalars instead of the
-     *         whole intent struct.
+     * @notice The owner's own payment: `user`'s vault to `user`'s wallet
+     *         (`to` zero, the Owner class), or to `to`, an address on the
+     *         account's allowlist (OwnerAllowlisted). The same policy as
+     *         {vaultOutflow}, and the one entry for both, so every payment an
+     *         owner asked for is held to the least that has to arrive.
+     * @dev    Refused, and with it everything the step did, when the payee
+     *         measurably received less than `leastArrives`. An amount the
+     *         payout gate held in the vault is reported whole, as nothing was
+     *         paid yet.
      */
-    function vaultOutflowToOwner(address user, uint8 kind, address asset, uint256 tokenId, uint256 amount, uint8 reason)
-        external
-        onlyDiamondInternal
-        returns (uint256 delivered)
-    {
+    function vaultOutflowToOwner(
+        address user,
+        uint8 kind,
+        address asset,
+        uint256 tokenId,
+        uint256 amount,
+        address to,
+        uint256 leastArrives,
+        uint8 reason
+    ) external onlyDiamondInternal returns (uint256 delivered) {
         VaultOutflowTypes.Outflow memory o;
         o.kind = VaultOutflowTypes.AssetKind(kind);
         o.asset = asset;
@@ -197,10 +244,12 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         // #3379 B2 — the account's owner wallet is the vault's own owner
         // record: the account wallet, or the wallet a verified replacement
         // moved it to (the vault pays only that wallet in this class).
-        o.to = LibProtectedAccount.manager(user);
-        o.class_ = VaultOutflowTypes.OutflowClass.Owner;
+        o.to = to == address(0) ? LibProtectedAccount.manager(user) : to;
+        o.class_ =
+            to == address(0) ? VaultOutflowTypes.OutflowClass.Owner : VaultOutflowTypes.OutflowClass.OwnerAllowlisted;
         o.reason = reason;
-        return _outflow(user, o);
+        delivered = _outflow(user, o);
+        LibDelivery.requireFull(asset, leastArrives, delivered);
     }
 
     /**
@@ -273,12 +322,14 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             proxy = LibVaipakam.storageSlot().userVaipakamVaults[user];
             if (proxy == address(0)) revert OutflowRecipientInvalid(o.class_, address(0));
         } else {
-            proxy = LibFacet.getOrCreateVault(user);
+            proxy = LibFacet.vaultOf(user);
         }
         // Payout rule (2026-11-19) — an amount already in the account's own
         // vault, just released from its lien or reservation, becomes free
         // balance. Nothing moves, so no position mark and no payout gate.
-        if (o.class_ == VaultOutflowTypes.OutflowClass.OwnRelease) return _releaseOwn(user, proxy, o);
+        if (o.class_ == VaultOutflowTypes.OutflowClass.OwnRelease) {
+            return _releaseOwn(user, proxy, o);
+        }
         // #3413 / #3710 — THE seam for payouts: every outflow that names a
         // loan takes value out of its positions, so its tokens cool down and
         // its state number goes up. A consolidation keeps the value under the
@@ -301,10 +352,25 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             LibPositionNFT.markHolderMove(o.positionToken);
         }
         address payeeOwner = _resolveRecipient(user, o);
+        // A payment to the owner's wallet, a listed address or the recovery
+        // address needs the one-use permission for exactly this payment: the
+        // withdrawal limit's, or the clawback's and the sweep's own.
+        if (_in(o.class_, OWNER_SIDE)) {
+            // The vault is told which waiting withdrawal this pays, and
+            // proves it on its own record (#4230).
+            o.ref = LibWalletPayAuth.consume(
+                o.class_ == VaultOutflowTypes.OutflowClass.Recovery && o.reason != OutflowReason.ESCAPE,
+                user,
+                uint8(o.kind),
+                o.asset,
+                o.tokenId,
+                o.amount
+            );
+        }
         // A listing's lot moving into the vault's own escrow stays under its
         // lien (the escrow counts as part of the vault), so it is not "free"
         // money leaving and the lien guard does not apply to it.
-        if (o.class_ != VaultOutflowTypes.OutflowClass.ListingEscrow) _assertFree(user, proxy, o);
+        if (o.class_ != VaultOutflowTypes.OutflowClass.ListingEscrow) _assertFree(user, o);
 
         // Protected account mode: a payout to the owner's own wallet (or its
         // controller) is queued, or kept in a locked account's vault. Nothing
@@ -372,8 +438,14 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         bool moved = o.to != proxy;
         if (!moved) {
             if (_paysWallet(o.class_)) revert OutflowRecipientInvalid(o.class_, o.to);
-            delivered = o.amount;
+            delivered = o.amount - _lotAway(proxy, o);
         } else {
+            // A listing's lot its token held back stays the vault's, in the
+            // listing's own locker: it comes home before it is paid out, or
+            // the payment refuses with the token's reason.
+            if (_mayWaitInLocker(o)) {
+                LibListingEscrow.bringBack(proxy, _namesOffer(o), o.ref, o.asset, o.tokenId);
+            }
             delivered = _transfer(proxy, o);
         }
         if (o.class_ == VaultOutflowTypes.OutflowClass.ListingEscrow) {
@@ -406,6 +478,14 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             }
         }
 
+        // A fee, bonus or share that left the platform is counted in the room
+        // all vaults share (VLT-720). One credited to a vault is not: its
+        // later withdrawal counts.
+        if (
+            _leavesPlatform(o) && creditTo == address(0) && o.to != address(this)
+                && o.kind == VaultOutflowTypes.AssetKind.ERC20
+        ) LibOutflowLimiter.hookPlatformOutflow(o.asset, o.amount);
+
         // A retention debit only when VPFI actually left the vault: a
         // same-vault payout moved nothing and debits nothing.
         if (moved && o.kind == VaultOutflowTypes.AssetKind.ERC20 && o.asset == LibVaipakam.storageSlot().vpfiToken) {
@@ -422,39 +502,39 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
      *         ends (0 for a lock, or when `payer` holds no borrower side of
      *         the loan, which leaves the step open). A
      *         standing instruction's run reads it to skip with its reason,
-     *         and the app to show when a step from the vault opens.
+     *         and the app to show when a step from the vault opens. It
+     *         answers for a fill or an automatic run; for a wallet that takes
+     *         the step itself, read {holderStepBlockerFor}.
      */
     function holderStepBlocker(uint256 loanId, address payer) external view returns (uint8 code, uint256 opensAt) {
-        return LibHolderStepGuard.blocker(loanId, payer);
-    }
-
-    /// @notice #4211 — the every-account withdrawal delay changed.
-    event WithdrawalDelaySet(uint256 delay);
-
-    /**
-     * @notice #4211 — set the every-account withdrawal delay, in seconds: the
-     *         delay in force for an account that set none of its own, which a
-     *         step its borrower side chooses from the vault waits.
-     * @dev    ADMIN_ROLE, which the handover gives to the governance timelock.
-     *         Bounded 12 to 72 hours. Until the outflow limiter's settings
-     *         record (#4230) owns the figure, this is its one writer.
-     */
-    function setWithdrawalDelay(uint256 delay) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (delay < LibWithdrawalDelay.MIN_DELAY || delay > LibWithdrawalDelay.MAX_DELAY) {
-            revert WithdrawalDelayOutOfRange(delay);
-        }
-        LibVaipakam.storageSlot().withdrawalDelaySec = uint32(delay);
-        emit WithdrawalDelaySet(delay);
+        return LibHolderStepGuard.blocker(loanId, payer, address(0));
     }
 
     /**
-     * @notice #4211 — the withdrawal delay in force for `account` now, in
-     *         seconds: its own where protected mode is on and a delay is in
-     *         force, else the every-account delay (24 hours while governance
-     *         set none). `account` 0 reads the every-account delay.
+     * @notice {holderStepBlocker} for a step the wallet `acting` takes itself.
+     *         The answers differ for one account only: one whose owner wallet
+     *         was replaced, where the new wallet's own step is open once the
+     *         lock ends and everything else stays stopped.
      */
-    function withdrawalDelayOf(address account) external view returns (uint256) {
-        return LibWithdrawalDelay.inForce(account);
+    function holderStepBlockerFor(uint256 loanId, address payer, address acting)
+        external
+        view
+        returns (uint8 code, uint256 opensAt)
+    {
+        return LibHolderStepGuard.blocker(loanId, payer, acting);
+    }
+
+    /**
+     * @notice The rule this Diamond applies to payments that leave a vault
+     *         for its owner's wallet, an address on the account's list or its
+     *         recovery address. 1: each needs the one-use permission the
+     *         withdrawal limit gives for exactly that payment in the same
+     *         transaction; only the clawback and the recovered account's
+     *         sweep, which the limit does not count, carry their own. A launch
+     *         check reads it; a higher number adds to the rule.
+     */
+    function withdrawalLimitRule() external pure returns (uint256) {
+        return 1;
     }
 
     /**
@@ -468,38 +548,69 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         // transaction (an NFT listing's conduit, the limit-order lot): one
         // that names a loan from its borrower side's vault is a holder step.
         LibHolderStepGuard.checkGrant(user, g);
-        // An order-taker grant (the swap-to-repay lot) runs the lien guard,
-        // as a withdrawal does: the fill lowers the lien by the lot first, so
-        // the grant can expose only what is then free. A conduit grant
-        // exposes the LISTED collateral itself, which its lien covers until
-        // the sale settles; Stage B (#3379) bounds it by that lien at the
-        // vault.
-        if (g.class_ == VaultOutflowTypes.GrantClass.OrderTaker) {
-            VaultOutflowTypes.Outflow memory probe;
-            probe.kind = g.kind;
-            probe.asset = g.asset;
-            probe.tokenId = g.tokenId;
-            probe.amount = g.amount;
-            _assertFree(user, proxy, probe);
-        }
+        // The grant exposes what a lien covers, so it is judged against that
+        // lien and never against the free balance (VLT-061).
+        _requireLien(user, g.lienClass, g.ref, g.asset, g.tokenId, g.amount);
         _callVault(proxy, abi.encodeCall(VaipakamVaultImplementation.grantAllowance, (g)));
     }
 
     /**
      * @notice Close `user`'s vault's open allowance and book what its spender
-     *         took: the tracked ledger falls by it. Returns it (0 when none
-     *         was open).
+     *         took, measured by the vault: the lien the grant named and the
+     *         tracked ledger fall by it. Returns it (0 when none was open).
      */
     function vaultCloseGrant(address user) external onlyDiamondInternal returns (uint256 consumed) {
         address proxy = _existingVault(user);
-        (address asset, address spender, uint256 tokenId,, uint256 ref) = VaipakamVaultImplementation(proxy).openGrant();
+        (address asset, address spender, uint256 tokenId,, uint8 lienClass, uint256 ref) =
+            VaipakamVaultImplementation(proxy).openGrant();
         if (spender == address(0)) return 0;
         consumed = VaipakamVaultImplementation(proxy).closeGrant();
         if (consumed != 0) {
-            LibVaipakam.recordVaultWithdraw(user, asset, tokenId, consumed);
+            _bookLienedOut(user, lienClass, ref, asset, tokenId, consumed);
             if (asset == LibVaipakam.storageSlot().vpfiToken) emit VaultVpfiDebited(user, consumed, spender);
         }
         emit VaultGrantSettled(user, proxy, spender, asset, tokenId, consumed, ref);
+    }
+
+    /**
+     * @notice Book a listed ERC-1155 lot that a marketplace fill took out of
+     *         `user`'s listing locker, which counts as part of the vault until
+     *         the sale: the lien of `lienClass` numbered `ref` and the tracked
+     *         ledger fall by `amount`, once. A listed ERC-721 leaves on a grant
+     *         instead, and closing that books it the same way.
+     */
+    function vaultBookListedLot(
+        address user, uint8 lienClass, uint256 ref, address asset, uint256 tokenId, uint256 amount
+    ) external onlyDiamondInternal {
+        _requireLien(user, lienClass, ref, asset, tokenId, amount);
+        _bookLienedOut(user, lienClass, ref, asset, tokenId, amount);
+    }
+
+    /// @dev Refuse unless `user` has a live lien of `lienClass` numbered `ref`
+    ///      over at least `amount` of exactly this asset and id. A number alone
+    ///      can mean a loan or an offer, so the class names which.
+    function _requireLien(
+        address user, uint8 lienClass, uint256 ref, address asset, uint256 tokenId, uint256 amount
+    ) private view {
+        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
+        LibVaipakam.Encumbrance storage lien =
+            lienClass == LibVaultLienTypes.COLLATERAL ? s.loanCollateralLien[ref] : s.offerPrincipalLien[ref];
+        if (
+            (lienClass != LibVaultLienTypes.COLLATERAL && lienClass != LibVaultLienTypes.OFFER_PRINCIPAL)
+                || lien.user != user || lien.released || lien.asset != asset || lien.tokenId != tokenId
+                || lien.amount < amount
+        ) revert LienDoesNotCover(lienClass, ref, asset, tokenId, amount);
+    }
+
+    /// @dev `taken` left `user`'s vault from under the lien of `lienClass`
+    ///      numbered `ref`: the lien falls by it (and with a loan's, the pledged
+    ///      total) and so does the vault's recorded holding.
+    function _bookLienedOut(
+        address user, uint8 lienClass, uint256 ref, address asset, uint256 tokenId, uint256 taken
+    ) private {
+        if (lienClass == LibVaultLienTypes.COLLATERAL) LibEncumbrance.decrementCollateralLien(ref, taken);
+        else LibEncumbrance.decrementOfferPrincipalLien(ref, taken);
+        LibVaipakam.recordVaultWithdraw(user, asset, tokenId, taken);
     }
 
     // ─── Layer 1 ─────────────────────────────────────────────────────────
@@ -528,8 +639,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             // The match, read from both loans: the paying loan's borrower owns
             // the paying vault and its collateral is the asset, which is the
             // receiving loan's principal. The payee is the receiving loan's
-            // STORED lender, whose vault that loan's lender claim reads (the
-            // claim then pays the current holder). The settlement books it.
+            // STORED lender, whose vault that loan's lender claim reads. The settlement books it.
             LibVaipakam.Loan storage paying = s.loans[o.ref];
             LibVaipakam.Loan storage receiving = s.loans[o.counterRef];
             if (
@@ -538,8 +648,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             ) revert OutflowPositionMismatch(o.ref, o.counterRef);
             o.positionToken = receiving.lenderTokenId;
             payeeOwner = receiving.lender;
-            o.to = s.userVaipakamVaults[receiving.lender];
-            if (o.to == address(0)) revert OutflowRecipientInvalid(c, address(0));
+            _toExistingVault(s, o, payeeOwner);
         } else if (
             c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
                 || c == VaultOutflowTypes.OutflowClass.Consolidation
@@ -548,12 +657,9 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             if (o.positionToken == 0 || (o.positionToken != loan.lenderTokenId && o.positionToken != loan.borrowerTokenId)) {
                 revert OutflowPositionMismatch(o.ref, o.positionToken);
             }
-            address holder = LibPositionNFT.core().holderOf(o.positionToken);
-            if (holder == address(0)) revert OutflowRecipientInvalid(c, address(0));
-            o.to = LibFacet.getOrCreateVault(holder);
             // A consolidation moves custody under the lien: the move books it.
             // A holder payout is free money for the holder: booked here.
-            payeeOwner = holder;
+            payeeOwner = _toHoldersVault(o);
         } else if (c == VaultOutflowTypes.OutflowClass.OfferHolder) {
             // #3744 — offer `ref`'s escrow, from its creator's vault (the
             // paying vault) to the vault of whoever holds the offer's
@@ -568,10 +674,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
                             || s.offerTokenHeldFrom[o.positionToken] == user
                     )
             ) revert OutflowPositionMismatch(o.ref, o.positionToken);
-            address holder = LibPositionNFT.core().holderOf(o.positionToken);
-            if (holder == address(0)) revert OutflowRecipientInvalid(c, address(0));
-            o.to = LibFacet.getOrCreateVault(holder);
-            payeeOwner = holder;
+            payeeOwner = _toHoldersVault(o);
         } else if (c == VaultOutflowTypes.OutflowClass.ClaimCustody) {
             // The STORED party of the receiving side of THAT loan, from loan
             // state: `o.positionToken` names the side. Its vault must exist
@@ -585,8 +688,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             else if (o.positionToken != 0 && o.positionToken == loan.borrowerTokenId) stored = loan.borrower;
             else revert OutflowPositionMismatch(o.ref, o.positionToken);
             payeeOwner = stored;
-            o.to = s.userVaipakamVaults[stored];
-            if (o.to == address(0)) revert OutflowRecipientInvalid(c, address(0));
+            _toExistingVault(s, o, stored);
         } else if (c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower) {
             // The borrower side of THIS accept of offer `ref`, derived here:
             // for a borrower offer the holder of the offer's position token
@@ -610,7 +712,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
                 }
             }
             if (payeeOwner == address(0)) revert OutflowRecipientInvalid(c, address(0));
-            o.to = LibFacet.getOrCreateVault(payeeOwner);
+            o.to = LibFacet.vaultOf(payeeOwner);
         } else if (c == VaultOutflowTypes.OutflowClass.Treasury) {
             // #3569 — the treasury the paying vault's own code names, which
             // is the only treasury that vault will pay.
@@ -635,7 +737,9 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             if (o.positionToken == 0 || o.kind != VaultOutflowTypes.AssetKind.ERC1155) {
                 revert OutflowRecipientInvalid(c, o.to);
             }
-            o.to = VaipakamVaultImplementation(s.userVaipakamVaults[user]).listingEscrowAddress(bytes32(o.positionToken));
+            o.to = LibListingEscrow.offerer(
+                s.userVaipakamVaults[user], LibVaipakam.AssetType.ERC1155, bytes32(o.positionToken)
+            );
         } else if (c == VaultOutflowTypes.OutflowClass.SellerClaim) {
             // A prior seller of THIS loan (#1209), paid exactly what the
             // seller-claim settlement authorized for it in this transaction
@@ -644,8 +748,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             // it pays. The vault is that seller's own.
             LibSellerPayAuth.consume(o.ref, o.to, o.amount);
             payeeOwner = o.to;
-            o.to = s.userVaipakamVaults[o.to];
-            if (o.to == address(0)) revert OutflowRecipientInvalid(c, address(0));
+            _toExistingVault(s, o, payeeOwner);
         } else if (c == VaultOutflowTypes.OutflowClass.IntegratorShare) {
             // #3682 — `o.to` names the integrator; the payee is its payout
             // account, read from the registry, and only an active entry is
@@ -654,7 +757,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             LibVaipakam.IntegratorEntry storage e = s.integrators[o.to];
             if (e.status != LibVaipakam.IntegratorStatus.Active) revert OutflowRecipientInvalid(c, o.to);
             payeeOwner = e.payout;
-            o.to = LibFacet.getOrCreateVault(payeeOwner);
+            o.to = LibFacet.vaultOf(payeeOwner);
         } else if (c == VaultOutflowTypes.OutflowClass.ReferralShare) {
             // #3722 — `o.to` names the new user; the payee is the inviter its
             // own binding names, only inside its period. Paid to the inviter's
@@ -670,9 +773,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
                 revert OutflowPositionMismatch(o.ref, o.positionToken);
             }
             LibAdvancePayAuth.consume(o.ref, LibAdvancePayAuth.TO_HOLDER, o.amount);
-            payeeOwner = LibPositionNFT.core().holderOf(o.positionToken);
-            if (payeeOwner == address(0)) revert OutflowRecipientInvalid(c, address(0));
-            o.to = LibFacet.getOrCreateVault(payeeOwner);
+            payeeOwner = _toHoldersVault(o);
         } else if (c == VaultOutflowTypes.OutflowClass.AdvanceRepayment) {
             // #3760 — money booked to loan `ref`'s advance, to the advance's
             // slot owner as the record names it, exactly what the advance
@@ -681,12 +782,29 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
             if (payeeOwner == address(0)) revert OutflowPositionMismatch(o.ref, 0);
             LibAdvancePayAuth.consume(o.ref, LibAdvancePayAuth.REPAYMENT, o.amount);
             o.positionToken = s.loans[o.ref].lenderTokenId;
-            o.to = LibFacet.getOrCreateVault(payeeOwner);
+            o.to = LibFacet.vaultOf(payeeOwner);
         } else {
             // Incentive, LiquidationBuyer: the caller names the actor; never
             // this Diamond or a vault-less zero.
             if (o.to == address(0) || o.to == address(this)) revert OutflowRecipientInvalid(c, o.to);
         }
+    }
+
+    /// @dev Points `o` at the vault of whoever holds `o.positionToken` now,
+    ///      and returns that holder. A token nobody holds pays no one.
+    function _toHoldersVault(VaultOutflowTypes.Outflow memory o) private returns (address holder) {
+        holder = LibPositionNFT.core().holderOf(o.positionToken);
+        if (holder == address(0)) revert OutflowRecipientInvalid(o.class_, address(0));
+        o.to = LibFacet.vaultOf(holder);
+    }
+
+    /// @dev Points `o` at `party`'s vault, which has to exist already.
+    function _toExistingVault(LibVaipakam.Storage storage s, VaultOutflowTypes.Outflow memory o, address party)
+        private
+        view
+    {
+        o.to = s.userVaipakamVaults[party];
+        if (o.to == address(0)) revert OutflowRecipientInvalid(o.class_, address(0));
     }
 
     /// @dev The own-balance release (OwnRelease). The caller has just dropped
@@ -702,29 +820,51 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         private
         returns (uint256)
     {
-        uint256 free = LibEncumbrance.vaultFree(user, o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId);
-        if (o.amount > free) revert WithdrawWouldUnderflowLien(user, o.asset, o.tokenId, o.amount, free);
+        uint256 free = _assertFree(user, o);
+        uint256 home = o.amount - _lotAway(proxy, o);
         uint256 held = LibDepositoryLedger.holding(user, o.asset, o.tokenId);
         uint256 room = free > held ? free - held : 0;
-        uint256 booked = o.amount < room ? o.amount : room;
+        uint256 booked = home < room ? home : room;
         LibDepositoryLedger.credit(user, o.asset, o.tokenId, booked);
         // Codex #3805 — the batch's "and withdraw" figure counts the whole
         // release, not the capped ledger increment: a ledger already at or
         // above the free balance (a platform-token figure the depository does
-        // not debit on every spend) still makes all of `o.amount` newly
+        // not debit on every spend) still makes all of `home` newly
         // withdrawable. The credit above already counted `booked`.
-        LibBatchCredit.onCredit(user, o.asset, o.tokenId, o.amount - booked);
-        emit VaultOutflow(user, proxy, o.asset, o.tokenId, o.amount, o.amount, proxy, o.class_, o.reason, o.ref);
+        LibBatchCredit.onCredit(user, o.asset, o.tokenId, home - booked);
+        emit VaultOutflow(user, proxy, o.asset, o.tokenId, o.amount, home, proxy, o.class_, o.reason, o.ref);
         return o.amount;
+    }
+
+    /// @dev Whether a listing's lot could still be in its locker when `o` pays
+    ///      it out: an ERC-1155 movement that names a loan or an offer. A
+    ///      payment to the owner's wallet carries a waiting withdrawal's number
+    ///      there and pays only free balance, which counts no unit that is away.
+    function _mayWaitInLocker(VaultOutflowTypes.Outflow memory o) private pure returns (bool) {
+        return o.kind == VaultOutflowTypes.AssetKind.ERC1155 && o.ref != 0
+            && o.class_ != VaultOutflowTypes.OutflowClass.ListingEscrow && !_in(o.class_, OWNER_SIDE);
+    }
+
+    /// @dev The units of a step that moves nothing which its token still holds
+    ///      in the listing's ended locker, after one more try to bring them back.
+    function _lotAway(address proxy, VaultOutflowTypes.Outflow memory o) private returns (uint256 away) {
+        if (!_mayWaitInLocker(o)) return 0;
+        away = LibListingEscrow.bringBackOrNote(proxy, _namesOffer(o), o.ref, o.asset, o.tokenId, o.amount);
+    }
+
+    /// @dev Whether `o.ref` is an offer: the refund of an offer's own lot, to
+    ///      its token's holder or kept by its creator.
+    function _namesOffer(VaultOutflowTypes.Outflow memory o) private pure returns (bool) {
+        return o.class_ == VaultOutflowTypes.OutflowClass.OfferHolder || o.reason == OutflowReason.OFFER_REFUND;
     }
 
     /// @dev The lien guard: the amount must be free (balance, capped by the
     ///      tracked ledger so unsolicited dust never counts, less the active
-    ///      liens on it). Terminal paths release their lien before paying.
-    function _assertFree(address user, address, VaultOutflowTypes.Outflow memory o) private view {
+    ///      liens on it), and is returned. Terminal paths release their lien before paying.
+    function _assertFree(address user, VaultOutflowTypes.Outflow memory o) private view returns (uint256 free) {
         // THE vault free-balance rule (LibEncumbrance.vaultFree), shared with
         // the depository's withdrawal gate.
-        uint256 free = LibEncumbrance.vaultFree(user, o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId);
+        free = LibEncumbrance.vaultFree(user, o.kind == VaultOutflowTypes.AssetKind.ERC20, o.asset, o.tokenId);
         if (o.amount > free) revert WithdrawWouldUnderflowLien(user, o.asset, o.tokenId, o.amount, free);
     }
 
@@ -734,12 +874,20 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     ///      vault may lose no more than `amount` (a token charging its sender
     ///      would take the excess from the holder's other positions) and the
     ///      return is what `to` received (#2440). NFT: the vault's transfer is
-    ///      exact, or the call reverts.
+    ///      exact, or the call reverts. An ERC-721 has to be with its payee
+    ///      afterwards, except where it goes to the owner's side: that wallet
+    ///      may pass it on in the same call, so there it only has to have left
+    ///      the vault.
     function _transfer(address proxy, VaultOutflowTypes.Outflow memory o) private returns (uint256 delivered) {
         if (o.kind != VaultOutflowTypes.AssetKind.ERC20) {
             _callVault(proxy, abi.encodeCall(VaipakamVaultImplementation.transferOut, (o)));
-            if (o.kind == VaultOutflowTypes.AssetKind.ERC721 && IERC721(o.asset).ownerOf(o.tokenId) != o.to) {
-                revert VaultOutflowFailed();
+            if (o.kind == VaultOutflowTypes.AssetKind.ERC721) {
+                // No answer is a token its new holder already ended.
+                address holder;
+                try IERC721(o.asset).ownerOf(o.tokenId) returns (address now_) {
+                    holder = now_;
+                } catch {}
+                if (_in(o.class_, OWNER_SIDE) ? holder == proxy : holder != o.to) revert VaultOutflowFailed();
             }
             return o.amount;
         }
@@ -767,21 +915,31 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
         if (proxy == address(0)) revert NoVault();
     }
 
-    /// @dev The classes whose recipient is a wallet the caller names, which a
-    ///      protected payee receives into its vault instead.
-    /// @dev The classes whose arrival is the payee's own free money.
-    function _credits(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
-        return c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
-            || c == VaultOutflowTypes.OutflowClass.PrincipalToBorrower
-            || c == VaultOutflowTypes.OutflowClass.IntegratorShare
-            || c == VaultOutflowTypes.OutflowClass.OfferHolder
-            || c == VaultOutflowTypes.OutflowClass.AdvanceToHolder
-            || c == VaultOutflowTypes.OutflowClass.AdvanceRepayment;
+    /// @dev Whether `c` is in `set`, one of the class sets above.
+    function _in(VaultOutflowTypes.OutflowClass c, uint256 set) private pure returns (bool) {
+        return (set >> uint256(c)) & 1 != 0;
     }
 
+    /// @dev The classes whose arrival is the payee's own free money.
+    function _credits(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
+        return _in(c, CREDITS_PAYEE);
+    }
+
+    /// @dev The classes whose recipient is a wallet the caller names, which a
+    ///      protected payee receives into its vault instead.
     function _paysWallet(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
-        return c == VaultOutflowTypes.OutflowClass.OwnerAllowlisted || c == VaultOutflowTypes.OutflowClass.Incentive
-            || c == VaultOutflowTypes.OutflowClass.LiquidationBuyer
+        return _in(c, PAYS_WALLET);
+    }
+
+    /// @dev Whether a movement is counted in the room all vaults share: a fee
+    ///      or a share of one, and collateral for a buyer unless this
+    ///      transaction holds the record of the buyer's payment
+    ///      ({LibBuyerPayment}). Paid for in full first, it is an exchange;
+    ///      the class alone never says so.
+    function _leavesPlatform(VaultOutflowTypes.Outflow memory o) private view returns (bool) {
+        VaultOutflowTypes.OutflowClass c = o.class_;
+        if (c == VaultOutflowTypes.OutflowClass.LiquidationBuyer) return !LibBuyerPayment.made(o.ref);
+        return c == VaultOutflowTypes.OutflowClass.Treasury || c == VaultOutflowTypes.OutflowClass.Incentive
             || c == VaultOutflowTypes.OutflowClass.ReferralShare;
     }
 
@@ -791,11 +949,7 @@ contract VaultOutflowFacet is IVaipakamErrors, DiamondAccessControl {
     ///      the Diamond, an incentive) is not here: when it carries
     ///      a loan's collateral away, the collateral writer marks the loan.
     function _namesLoan(VaultOutflowTypes.OutflowClass c) private pure returns (bool) {
-        return c == VaultOutflowTypes.OutflowClass.PositionHolder || c == VaultOutflowTypes.OutflowClass.Counterparty
-            || c == VaultOutflowTypes.OutflowClass.MatchedCounterparty
-            || c == VaultOutflowTypes.OutflowClass.ClaimCustody || c == VaultOutflowTypes.OutflowClass.SellerClaim
-            || c == VaultOutflowTypes.OutflowClass.LiquidationBuyer
-            || c == VaultOutflowTypes.OutflowClass.AdvanceRepayment;
+        return _in(c, NAMES_LOAN);
     }
 
     /// @dev Where a payout from `user`'s vault to `recipient` must land instead

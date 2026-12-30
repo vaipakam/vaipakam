@@ -1,3 +1,4 @@
+import { type FlowScope, flowKey, useFlowScope } from '../tx/flowKey';
 import { useEffect, useRef, useState } from 'react';
 import { useConfig } from 'wagmi';
 import { sendWrite } from '../tx/send';
@@ -24,17 +25,25 @@ type Hex = `0x${string}`;
  *  every page that lists the row shares it (RB-CLAIM: one flow, many entry
  *  points). */
 export const QUEUE_KEY_PREFIX = 'queue.payout.';
-export function queueActionKey(id: bigint, action: QueueAction): string {
-  return `${QUEUE_KEY_PREFIX}${action}.${id.toString()}`;
+export function queueActionKey(scope: FlowScope, id: bigint, action: QueueAction): string {
+  return flowKey(`${QUEUE_KEY_PREFIX}${action}`, scope, id);
 }
 
 /** Whether an action on a row is open or in flight, so a page keeps its
  *  panel on screen until the reader closes the finish card. */
 export function useQueueActionHeld(id: bigint, action: QueueAction): { held: boolean; setOpen: (v: boolean | null) => void } {
-  const key = queueActionKey(id, action);
+  const flowScope = useFlowScope();
+  const key = queueActionKey(flowScope, id, action);
   const entry = useTxEntry(key);
   const [open, setOpen] = useStoredValue<boolean>(`${key}:open`);
   return { held: open === true || holdsFlow(entry.phase), setOpen };
+}
+
+/** Whether this wallet co-signed the row in this visit, as the
+ *  transaction's own record says. */
+export function useOwnCosign(id: bigint): boolean {
+  const flowScope = useFlowScope();
+  return useStoredValue<boolean>(`${queueActionKey(flowScope, id, 'cosign')}:signed`)[0] === true;
 }
 
 /** A payout's size in words, short or exact. */
@@ -70,10 +79,12 @@ export function QueuePayoutAction({ account, id, action, chain, own, meta, onClo
   const diamond = chain.diamondAddress;
   const viewer = own.account;
   const identity = reviewIdentity(own);
-  const flowKey = queueActionKey(id, action);
+  const flowScope = useFlowScope();
+  const flowKey = queueActionKey(flowScope, id, action);
   const [review, setReview] = useStoredValue<QueueReview>(`${flowKey}:review`);
   const [loadError, setLoadError] = useState<string | null>(null);
   const setStep = useTxNote(flowKey);
+  const [, setSigned] = useStoredValue<boolean>(`${flowKey}:signed`);
   const p = review?.row.payout ?? null;
   const words = p ? payoutWords(p, meta, format) : () => text('receipt.unknown');
 
@@ -96,7 +107,12 @@ export function QueuePayoutAction({ account, id, action, chain, own, meta, onClo
       );
       return sendWrite(config, { address: diamond, abi: PAYOUT, functionName, args: [id], chainId: chain.chainId, account: viewer });
     },
-    measure: async (receipt) => (review ? measureQueueAction(review, receipt.logs, diamond, viewer, words, copy) : []),
+    measure: async (receipt) => {
+      if (!review) return [];
+      const legs = measureQueueAction(review, receipt.logs, diamond, viewer, words, copy);
+      if (action === 'cosign' && legs[0]?.status === 'done') setSigned(true);
+      return legs;
+    },
     release: async () => null,
   });
 

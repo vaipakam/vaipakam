@@ -5,9 +5,15 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibTreasury} from "../libraries/LibTreasury.sol";
 import {LibPausable} from "../libraries/LibPausable.sol";
+import {LibAssetPause} from "../libraries/LibAssetPause.sol";
+import {LibFeatureSwitch} from "../libraries/LibFeatureSwitch.sol";
 import {LibAccessControl, DiamondAccessControl} from "../libraries/LibAccessControl.sol";
 import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {ILaunchGate} from "../interfaces/ILaunchGate.sol";
+import {IPauseRecord} from "../interfaces/IPauseRecord.sol";
+import {IProtocolRegistryReader} from "../interfaces/IProtocolRegistryReader.sol";
+import {RegistryKeys} from "../governance/RegistryKeys.sol";
+import {TestnetChains} from "../compliance/TestnetChains.sol";
 import {Address} from "@openzeppelin/contracts/utils/Address.sol";
 
 /**
@@ -90,25 +96,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     /// @custom:event-category informational/config
     event KYCEnforcementSet(bool enforced);
 
-    /// @notice T-092 (#508) — auto-lifecycle admin kill switches.
-    /// @custom:event-category informational/config
-    event AutoRefinanceEnabledSet(bool enabled);
-    /// @custom:event-category informational/config
-    event AutoExtendEnabledSet(bool enabled);
-
-    /// @notice Emitted when an individual asset is paused. Creation paths
-    ///         touching this asset will revert `AssetPaused`; exit paths
-    ///         (repay / liquidate / claim / withdraw) remain callable.
-    /// @param asset The asset (ERC-20 / ERC-721 / ERC-1155) that was paused.
-    /// @custom:event-category informational/admin
-    event AssetPauseEnabled(address indexed asset);
-
-    /// @notice Emitted when a previously paused asset is unpaused. Creation
-    ///         paths touching this asset become callable again.
-    /// @param asset The asset that was unpaused.
-    /// @custom:event-category informational/admin
-    event AssetPauseDisabled(address indexed asset);
-
     /// @notice Emitted when a swap adapter is appended to the liquidation
     ///         failover chain. Phase 7a.
     /// @param index   Slot the adapter occupies after the append (its
@@ -124,9 +111,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     /// @custom:event-category informational/config
     event SwapAdapterRemoved(uint256 indexed index, address indexed adapter);
 
-    /// @notice #633 — emitted when a swap venue is paused/unpaused by address.
-    event SwapAdapterDisabledSet(address indexed adapter, bool disabled);
-
     /// @notice Emitted when the swap adapter chain is reordered. The
     ///         full new ordering is emitted so off-chain monitors can
     ///         pick it up atomically. Phase 7a.
@@ -140,10 +124,6 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     ///         registered — we keep the list de-duplicated so reorder
     ///         operations are unambiguous.
     error SwapAdapterAlreadyRegistered();
-
-    /// @notice Thrown when a removal or reorder references an adapter
-    ///         that isn't currently registered.
-    error SwapAdapterNotRegistered();
 
     /// @notice Thrown when a reorder receives a permutation that doesn't
     ///         match the currently-registered set (different length or
@@ -228,38 +208,65 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
                 return;
             }
         }
-        revert SwapAdapterNotRegistered();
+        revert LibFeatureSwitch.SwapAdapterNotRegistered();
     }
 
-    /// @notice #633 — pause/unpause a single swap venue without de-registering it.
-    /// @dev ADMIN_ROLE-only (Timelock post-handover). Keyed by adapter ADDRESS,
-    ///      so it survives `swapAdapters` reordering/removal (unlike an index).
-    ///      A disabled adapter is SKIPPED by {LibSwap}'s failover + split routing,
-    ///      so a compromised or illiquid venue can be paused while liquidations
-    ///      keep routing through the remaining venues. Default `false` = active.
-    ///      Emits {SwapAdapterDisabledSet}.
-    /// @param adapter  The registered adapter to toggle.
-    /// @param disabled True to pause, false to re-activate.
-    function setSwapAdapterDisabled(address adapter, bool disabled)
+    // ─── Feature switches: a fast stop, a slow start (#3824 rule 4) ─────
+    //
+    // The six switches below share one rule, {LibFeatureSwitch}: the pause
+    // wallet (PAUSER_ROLE) or the admin stops at once; only the admin starts,
+    // which after the handover waits the Timelock. A stopped feature that ran
+    // before can also be started by {restartFeature}, which names the stop it
+    // ends. Every event states the count of stops and who acted.
+
+    /// @notice #633 — turn one swap venue off or on, without removing it.
+    /// @dev PAUSER_ROLE or ADMIN_ROLE to turn it off, ADMIN_ROLE to turn it
+    ///      on. Keyed by the adapter's ADDRESS, so it survives a reorder. A
+    ///      sale skips a venue that is off, and that is never recorded as a
+    ///      failed sale; with every venue off a sale refuses by name
+    ///      (`NoEnabledSwapRoute`). Default: on.
+    ///
+    ///      With the best venue off, a large sale may fail on the others and
+    ///      end in kind sooner. Unlike the platform pause, this gives nobody
+    ///      more time. {swapVenuesOn} says how many are left.
+    /// @param adapter  The registered adapter.
+    /// @param disabled True to turn it off, false to turn it on.
+    function setSwapAdapterDisabled(address adapter, bool disabled) external {
+        LibFeatureSwitch.set(LibVaipakam.FeatureSwitch.SwapVenue, adapter, !disabled);
+    }
+
+    /// @notice Start a stopped feature again, if `expectedStops` is still its
+    ///         last stop. One decided for an earlier stop reverts
+    ///         (`FeatureStopCountMoved`) and changes nothing.
+    /// @dev ADMIN_ROLE. On the Timelock's restart list, so it may wait the
+    ///      shorter restart delay. A feature that never ran is refused
+    ///      (`FeatureNeverRan`): its first start is its own setter's, with the
+    ///      standard wait.
+    /// @param feature       The switch.
+    /// @param subject       The venue for `SwapVenue`, otherwise zero.
+    /// @param expectedStops The count {featureStopState} gave for the stop.
+    function restartFeature(LibVaipakam.FeatureSwitch feature, address subject, uint64 expectedStops)
         external
         onlyRole(LibAccessControl.ADMIN_ROLE)
     {
-        if (adapter == address(0)) revert InvalidAddress();
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        // Reject typo/stale addresses: routing only consults swapAdapterDisabled
-        // for adapters present in `swapAdapters`, so pausing an unregistered
-        // address would be a silent no-op that leaves the intended venue usable.
-        uint256 n = s.swapAdapters.length;
-        bool found;
-        for (uint256 i = 0; i < n; ++i) {
-            if (s.swapAdapters[i] == adapter) {
-                found = true;
-                break;
-            }
-        }
-        if (!found) revert SwapAdapterNotRegistered();
-        s.swapAdapterDisabled[adapter] = disabled;
-        emit SwapAdapterDisabledSet(adapter, disabled);
+        LibFeatureSwitch.restart(feature, subject, expectedStops);
+    }
+
+    /// @notice Whether {restartFeature} could start `feature` now, and how
+    ///         often it has been stopped (the count that call must name).
+    /// @dev False while it runs, and for one that never ran.
+    function featureStopState(LibVaipakam.FeatureSwitch feature, address subject)
+        external
+        view
+        returns (bool restartable, uint64 stops)
+    {
+        return LibFeatureSwitch.stopState(feature, subject);
+    }
+
+    /// @notice How many registered sale venues are on, and how many are
+    ///         registered. With none on, no sale of collateral can run.
+    function swapVenuesOn() external view returns (uint256 on, uint256 registered) {
+        return LibFeatureSwitch.swapVenues();
     }
 
     /// @notice #633 — whether a swap venue is currently paused (skipped by routing).
@@ -267,39 +274,23 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
         return LibVaipakam.storageSlot().swapAdapterDisabled[adapter];
     }
 
-    // ─── #633 feature kill-switches (pause semantics; default false = active) ───
-    // Housed on AdminFacet (not ConfigFacet, which is at the EIP-170 edge);
-    // cohesive with the swap-venue pause above. ADMIN_ROLE now, Timelock after
-    // handover. Default active ⇒ fresh deploy preserves current behaviour.
-
-    /// @notice Emitted when the #398 aggregator-adapter feature is paused/unpaused.
-    event AggregatorAdaptersPausedSet(bool paused);
-    /// @notice Emitted when the global delegated-keeper pause is toggled.
-    event KeepersPausedSet(bool paused);
     /// @notice #4325 — `keeper` was stopped (true) or released (false) for
     ///         every account, by `by`.
     event KeeperStopSet(address indexed keeper, bool stopped, address indexed by);
-    /// @notice Emitted when peer-protocol LTV reads are paused/unpaused.
-    event PeerLtvReadsPausedSet(bool paused);
 
     /// @notice Pause/unpause the #398 ERC-4626 aggregator-adapter feature
     ///         (new-adapter onboarding + adapter-intent fills).
-    function setAggregatorAdaptersPaused(bool value)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.aggregatorAdaptersPaused = value;
-        emit AggregatorAdaptersPausedSet(value);
+    /// @dev PAUSER_ROLE or ADMIN_ROLE to pause, ADMIN_ROLE to unpause.
+    function setAggregatorAdaptersPaused(bool value) external {
+        LibFeatureSwitch.set(LibVaipakam.FeatureSwitch.AggregatorAdapters, address(0), !value);
     }
 
-    /// @notice Globally pause/unpause DELEGATED keeper actions (NFT owners can
-    ///         still act directly; permissionless liquidation is unaffected).
-    function setKeepersPaused(bool value)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.keepersPaused = value;
-        emit KeepersPausedSet(value);
+    /// @notice Pause/unpause every DELEGATED keeper action (position holders
+    ///         can still act directly; liquidations anyone may run are
+    ///         unaffected).
+    /// @dev PAUSER_ROLE or ADMIN_ROLE to pause, ADMIN_ROLE to unpause.
+    function setKeepersPaused(bool value) external {
+        LibFeatureSwitch.set(LibVaipakam.FeatureSwitch.Keepers, address(0), !value);
     }
 
     /// @notice #4325 — stop one keeper address for every account (VLT-420):
@@ -345,143 +336,22 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
         return LibVaipakam.cfgAggregatorAdaptersPaused();
     }
 
-    /// @notice #1637 — whether peer-protocol LTV reads are paused (the
-    ///         depth-tiered LTV then falls back to governance defaults). The
-    ///         read an operator uses to confirm {setPeerLtvReadsPaused} took
-    ///         effect.
+    /// @notice #1637 — whether peer-protocol LTV reads are paused. While they
+    ///         are, a tier's limit is the lower of our own default and the
+    ///         last reading ({setPeerLtvReadsPaused}).
     function peerLtvReadsPaused() external view returns (bool) {
         return LibVaipakam.cfgPeerLtvReadsPaused();
     }
 
-    /// @notice Pause/unpause optional peer-protocol (Aave/Compound) LTV reads;
-    ///         when paused the depth-tiered LTV falls back to governance defaults.
-    function setPeerLtvReadsPaused(bool value)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.protocolCfg.peerLtvReadsPaused = value;
-        // #633 (Codex r3 P1) — invalidate the peer-LTV cache on every toggle.
-        // Otherwise UNPAUSING would immediately re-trust any still-fresh cached
-        // entry — including the compromised reading the pause was meant to
-        // neutralize — before `refreshTierLtvCache()` (which can't run while
-        // paused) is re-run. Zeroing `lastRefreshedAt` forces
-        // `effectiveTierMaxInitLtvBps` to use the tier default until a fresh
-        // post-unpause refresh succeeds.
-        for (uint8 t = 1; t <= LibVaipakam.MAX_LIQUIDITY_TIER; ++t) {
-            s.tierLtvCache[t].lastRefreshedAt = 0;
-        }
-        emit PeerLtvReadsPausedSet(value);
-    }
-
-    /// @notice Emitted on every change to the #395 graduated partial-
-    ///         liquidation sizing parameters.
-    /// @custom:event-category informational/config
-    event PartialLiquidationSizingSet(
-        uint16 targetHfCeilingBps,
-        uint16 deepUnderwaterHfBps,
-        uint256 dustFloorNumeraire
-    );
-
-    /// @notice A #395 sizing parameter was outside its governance range.
-    error InvalidPartialLiqSizing();
-
-    /// @notice Set the #395 graduated partial-liquidation sizing knobs in one
-    ///         atomic write (Approach A). Hosted here (not `ConfigFacet`)
-    ///         because `ConfigFacet` is at the EIP-170 ceiling — same reason
-    ///         the #633 kill-switch setters live here.
-    /// @dev    ADMIN_ROLE-only. Each parameter accepts `0` to mean "reset to
-    ///         the library default"; any non-zero value is range-checked so
-    ///         the reads in `RiskFacet._assertPartialSizing` are trusted
-    ///         unconditionally:
-    ///           - `targetHfCeilingBps`  ∈ [MIN, MAX]_PARTIAL_LIQ_TARGET_HF_CEILING_BPS
-    ///             (HF 1.05–1.50) — the routine over-liquidation ceiling.
-    ///           - `deepUnderwaterHfBps` ∈ [MIN, MAX]_PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS
-    ///             (HF 0.80–0.99) — must stay below the HF=1.0 restore floor.
-    ///           - `dustFloorNumeraire`  ∈ [MIN, MAX]_LIQUIDATION_DUST_FLOOR_NUMERAIRE
-    ///             (1–100,000 numeraire units, 1e18-scaled) — the cap stops a
-    ///             misconfig that would turn every routine partial into a
-    ///             full close; the minimum refuses a value written on the
-    ///             pre-#2419 whole-unit scale.
-    /// @param  targetHfCeilingBps   Routine over-liquidation HF ceiling (BPS of HF_SCALE), or 0.
-    /// @param  deepUnderwaterHfBps  Deep-underwater escalation HF (BPS of HF_SCALE), or 0.
-    /// @param  dustFloorNumeraire   Dust floor as a 1e18-scaled numeraire
-    ///         value, the scale `_computeNumeraireValues` returns ($1k ==
-    ///         1_000e18; #2419), or 0 to disable dust handling.
-    function setPartialLiquidationSizing(
-        uint16 targetHfCeilingBps,
-        uint16 deepUnderwaterHfBps,
-        uint256 dustFloorNumeraire
-    ) external onlyRole(LibAccessControl.ADMIN_ROLE) {
-        if (
-            targetHfCeilingBps != 0 &&
-            (targetHfCeilingBps < LibVaipakam.MIN_PARTIAL_LIQ_TARGET_HF_CEILING_BPS ||
-                targetHfCeilingBps > LibVaipakam.MAX_PARTIAL_LIQ_TARGET_HF_CEILING_BPS)
-        ) revert InvalidPartialLiqSizing();
-        if (
-            deepUnderwaterHfBps != 0 &&
-            (deepUnderwaterHfBps < LibVaipakam.MIN_PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS ||
-                deepUnderwaterHfBps > LibVaipakam.MAX_PARTIAL_LIQ_DEEP_UNDERWATER_HF_BPS)
-        ) revert InvalidPartialLiqSizing();
-        if (
-            dustFloorNumeraire != 0 &&
-            (dustFloorNumeraire < LibVaipakam.MIN_LIQUIDATION_DUST_FLOOR_NUMERAIRE ||
-                dustFloorNumeraire > LibVaipakam.MAX_LIQUIDATION_DUST_FLOOR_NUMERAIRE)
-        ) revert InvalidPartialLiqSizing();
-        // #395 sizing knobs live at the `Storage` tail (layout-safe), NOT in
-        // `ProtocolConfig` — see the LibVaipakam declarations.
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        s.partialLiqTargetHfCeilingBps = targetHfCeilingBps;
-        s.partialLiqDeepUnderwaterHfBps = deepUnderwaterHfBps;
-        s.liquidationDustFloorNumeraire = dustFloorNumeraire;
-        emit PartialLiquidationSizingSet(
-            targetHfCeilingBps,
-            deepUnderwaterHfBps,
-            dustFloorNumeraire
-        );
-    }
-
-    /// @notice The #395 partial-liquidation sizing knobs currently in EFFECT
-    ///         (governance value, or the library default where unset). Codex
-    ///         r1 P2 — keeper bots read this to size a partial that will pass
-    ///         `RiskFacet.triggerPartialLiquidation` after a governance change,
-    ///         rather than guessing defaults or decoding raw storage.
-    /// @return targetHfCeilingBps   Effective routine over-liquidation HF ceiling (BPS of HF_SCALE).
-    /// @return deepUnderwaterHfBps  Effective deep-underwater escalation HF (BPS of HF_SCALE).
-    /// @return dustFloorNumeraire   Effective dust floor (1e18-scaled numeraire; $1k == 1_000e18; 0 = disabled).
-    function getPartialLiquidationSizing()
-        external
-        view
-        returns (
-            uint256 targetHfCeilingBps,
-            uint256 deepUnderwaterHfBps,
-            uint256 dustFloorNumeraire
-        )
-    {
-        targetHfCeilingBps = LibVaipakam.cfgPartialLiqTargetHfCeilingBps();
-        deepUnderwaterHfBps = LibVaipakam.cfgPartialLiqDeepUnderwaterHfBps();
-        dustFloorNumeraire = LibVaipakam.cfgLiquidationDustFloorNumeraire();
-    }
-
-    /// @notice Effective per-liquidation close-factor cap — the maximum slice of
-    ///         a loan a single partial liquidation may close, in BPS of the loan
-    ///         (10_000 == 100%, i.e. no cap below full).
-    /// @dev    #642 — exposes `LibVaipakam.cfgMaxPartialLiquidationCloseFactorBps`
-    ///         so an off-chain keeper can read the live cap (e.g. after a
-    ///         governance lowering via
-    ///         `ConfigFacet.setMaxPartialLiquidationCloseFactorBps`) and CLAMP
-    ///         its requested fraction to it, rather than tripping
-    ///         `RiskFacet.triggerPartialLiquidation`'s `InvalidPartialFraction`
-    ///         revert and escalating straight to a full liquidation. The library
-    ///         already resolves the `0 ⇒ 10_000` default, so callers get the
-    ///         effective value directly.
-    /// @return capBps Effective close-factor cap in BPS (1..10_000).
-    function getMaxPartialLiquidationCloseFactorBps()
-        external
-        view
-        returns (uint256 capBps)
-    {
-        capBps = LibVaipakam.cfgMaxPartialLiquidationCloseFactorBps();
+    /// @notice Pause/unpause the readings of what outside lending products
+    ///         lend against each tier.
+    /// @dev PAUSER_ROLE or ADMIN_ROLE to pause, ADMIN_ROLE to unpause. A pause
+    ///      never raises a limit: a last reading below our own default keeps
+    ///      binding while it lasts. The readings are dropped when the pause
+    ///      ends (#633), so none taken before it is trusted again; our default
+    ///      then holds until `refreshTierLtvCache` records a new one.
+    function setPeerLtvReadsPaused(bool value) external {
+        LibFeatureSwitch.set(LibVaipakam.FeatureSwitch.PeerLtvReads, address(0), !value);
     }
 
     /// @notice Replace the adapter order with an explicit permutation.
@@ -639,12 +509,9 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     ///         blocked by it (#2349) — no matcher is involved. (#3042
     ///         retired the after-the-fact completion a delegated keeper
     ///         could also drive.) Defaults `false` on a fresh deployment.
-    function setAutoRefinanceEnabled(bool enabled)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.cfgAutoRefinanceEnabled = enabled;
-        emit AutoRefinanceEnabledSet(enabled);
+    /// @dev PAUSER_ROLE or ADMIN_ROLE to turn it off, ADMIN_ROLE to turn it on.
+    function setAutoRefinanceEnabled(bool enabled) external {
+        LibFeatureSwitch.set(LibVaipakam.FeatureSwitch.AutoRefinance, address(0), enabled);
     }
 
     /// @notice Toggle the AUTOMATED in-place extension. When `false`, a
@@ -655,12 +522,9 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     ///         reserve are never blocked by it, like the auto-refinance
     ///         switch (#3175, owner decision 2026-11-05). The global pause
     ///         stops a defect in the extension itself.
-    function setAutoExtendEnabled(bool enabled)
-        external
-        onlyRole(LibAccessControl.ADMIN_ROLE)
-    {
-        LibVaipakam.storageSlot().protocolCfg.cfgAutoExtendEnabled = enabled;
-        emit AutoExtendEnabledSet(enabled);
+    /// @dev PAUSER_ROLE or ADMIN_ROLE to turn it off, ADMIN_ROLE to turn it on.
+    function setAutoExtendEnabled(bool enabled) external {
+        LibFeatureSwitch.set(LibVaipakam.FeatureSwitch.AutoExtend, address(0), enabled);
     }
 
     /// @notice Codex round-1 P2 — getter pair so the dapp + keeper
@@ -701,17 +565,42 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     ///      ({getPauseIntervals}).
     function pause() external onlyRole(LibAccessControl.PAUSER_ROLE) {
         LibPausable.pause();
+        _notePause();
     }
 
-    /// @notice Lifts the pause, re-enabling all `whenNotPaused` entry points.
+    /// @notice Whether the platform is paused now, manually or automatically,
+    ///         and the pause epoch {unpauseIfPauseEpoch} must name to lift
+    ///         that pause.
+    /// @dev The Timelock reads this when an unpause is queued
+    ///      (`VaipakamTimelock.isRestartCall`).
+    function pauseState() external view returns (bool paused_, uint64 epoch) {
+        return (LibPausable.paused(), LibPausable.pauseTransitions());
+    }
+
+    /// @dev The first opening is the launch ({launch}), which asks the
+    ///      readiness gate; no other unpause may stand in for it. Test
+    ///      networks open without the gate (`TestnetChains`).
+    function _requireOpenedBefore() private view {
+        if (!LibPausable.everUnpaused() && !TestnetChains.isTestnet(block.chainid)) {
+            revert IVaipakamErrors.NotLaunched();
+        }
+    }
+
+    /// @notice Lifts the pause, re-enabling all `whenNotPaused` entry points,
+    ///         whichever pause is in force. Refused before the launch.
     /// @dev UNPAUSER_ROLE-only — split off PAUSER_ROLE to enforce the
     ///      asymmetric pause pattern. PAUSER_ROLE is the
     ///      fast incident lever; UNPAUSER_ROLE is the deliberate reset
     ///      gate, held by the Timelock at handover so a real-incident
-    ///      unpause waits its `minDelay` review window. Emits
-    ///      LibPausable.Unpaused.
+    ///      unpause waits its review window. This one names no pause, so
+    ///      the Timelock gives it the standard wait; {unpauseIfPauseEpoch}
+    ///      is the ordinary way back. It stays for the case that one cannot
+    ///      serve: a pause renewed again and again, which moves the count
+    ///      each time. Emits LibPausable.Unpaused.
     function unpause() external onlyRole(LibAccessControl.UNPAUSER_ROLE) {
+        _requireOpenedBefore();
         LibPausable.unpause();
+        _notePause();
     }
 
     /// @notice Lift the pause ONLY if the pause epoch — the pause library's
@@ -723,11 +612,46 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     ///      transaction revert on chain, whatever a simulation decided to
     ///      put on the broadcast list (#1566 slice 4 PR A, Codex #2158
     ///      post-cap P1). The Diamond then stays paused for a fresh decision.
+    ///      A governance unpause names its pause the same way: queued for one
+    ///      incident, it can never lift a later one. Refused before the
+    ///      launch.
     /// @param expectedEpoch The transition count the caller expects to find.
     function unpauseIfPauseEpoch(uint64 expectedEpoch) external onlyRole(LibAccessControl.UNPAUSER_ROLE) {
+        _requireOpenedBefore();
         uint64 live = LibPausable.pauseTransitions();
         if (live != expectedEpoch) revert IVaipakamErrors.PauseEpochMoved(expectedEpoch, live);
         LibPausable.unpause();
+        _notePause();
+    }
+
+    /// @notice The pause record did not take note of a pause or an unpause.
+    ///         The step itself stands; anyone may send the record's `note`
+    ///         afterwards. `record` is zero when the registry names none.
+    /// @custom:event-category informational/admin
+    event PauseNotRecorded(address indexed record);
+
+    /// @dev The gas the pause record is given: it reads this Diamond once and
+    ///      writes one slot and two events.
+    uint256 private constant PAUSE_NOTE_GAS = 150_000;
+
+    /// @dev Tell the pause record (#4230) that a manual pause began or ended.
+    ///      The one place this is done, for every step that pauses or
+    ///      unpauses by hand. A failure never stops the step: it is stated by
+    ///      {PauseNotRecorded}. An automatic window is not told, because the
+    ///      record holds manual pauses only.
+    function _notePause() private {
+        address registry = LibVaipakam.storageSlot().protocolRegistry;
+        address rec;
+        if (registry.code.length != 0) {
+            try IProtocolRegistryReader(registry).pointer(RegistryKeys.PAUSE_RECORD) returns (address a) {
+                rec = a;
+            } catch {}
+        }
+        bool noted;
+        if (rec.code.length != 0) {
+            (noted,) = rec.call{gas: PAUSE_NOTE_GAS}(abi.encodeCall(IPauseRecord.note, ()));
+        }
+        if (!noted) emit PauseNotRecorded(rec);
     }
 
     /// @notice A Diamond's launch: its first unpause, made only once `gate`
@@ -773,6 +697,7 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
         uint64 live = LibPausable.pauseTransitions();
         if (live != expectedEpoch) revert IVaipakamErrors.PauseEpochMoved(expectedEpoch, live);
         LibPausable.unpauseThroughGate(gate);
+        _notePause();
         emit LaunchedThroughGate(gate, msg.sender);
     }
 
@@ -930,43 +855,158 @@ contract AdminFacet is DiamondAccessControl, IVaipakamErrors {
     // callable. Enforcement is centralised in {LibFacet.requireAssetNotPaused}
     // and, for an open loan, {LibFacet.requireLoanAssetsNotPaused}.
 
-    /// @notice Pauses a single asset. Idempotent (re-pausing is a no-op
-    ///         emit).
+    /// @notice Pauses a single asset on one of the listed grounds (#3978).
+    ///         Pausing one already paused is a new pause: it records its own
+    ///         ground and notice and moves the count
+    ///         {unpauseAssetIfPauseCount} names, so an unpause queued for the
+    ///         earlier one can't lift it. The time the asset was first paused
+    ///         stays.
     /// @dev ADMIN_ROLE *or* PAUSER_ROLE. Post-launch ADMIN_ROLE sits behind
     ///      a timelock, so PAUSER_ROLE (a fast-key multisig) is the
-    ///      practical incident-response surface. Reverts with
-    ///      InvalidAddress on zero. On an open loan that references the
-    ///      asset it refuses only a partial collateral withdrawal and the
-    ///      in-place extension (#3887); a top-up, a pay-down and every exit
-    ///      path remain callable.
-    ///      Emits AssetPauseEnabled.
-    /// @param asset The asset to pause.
-    function pauseAsset(address asset) external onlyAdminOrPauser {
-        if (asset == address(0)) revert InvalidAddress();
-        LibVaipakam.storageSlot().assetPaused[asset] = true;
-        emit AssetPauseEnabled(asset);
+    ///      practical incident-response surface. Refuses the zero address,
+    ///      `None`, and a `WrongReading` pause without its notice. A
+    ///      `HostileTokenCode` or `PosingAsAnother` pause may carry a zero
+    ///      notice and attach it once later ({attachAssetPauseNotice}). On an
+    ///      open loan that references the asset it refuses only a partial
+    ///      collateral withdrawal and the in-place extension (#3887); a
+    ///      top-up, a pay-down and every exit path remain callable. Emits
+    ///      `LibAssetPause.AssetPauseEnabled`.
+    /// @param asset  The asset to pause.
+    /// @param ground The listed ground.
+    /// @param notice keccak-256 of the public notice exactly as committed to
+    ///        the pause log, or zero when it is to follow.
+    function pauseAsset(address asset, LibVaipakam.AssetPauseGround ground, bytes32 notice)
+        external
+        onlyAdminOrPauser
+    {
+        LibAssetPause.pause(asset, ground, notice);
     }
 
-    /// @notice Unpauses a previously paused asset. Idempotent.
+    /// @notice Attaches the notice of a pause placed without one (#3978).
+    /// @dev The pausing roles (ADMIN_ROLE or PAUSER_ROLE). Once per pause:
+    ///      refused when no standing pause is in force, when it already
+    ///      carries a notice, or for a zero notice. Emits
+    ///      `LibAssetPause.AssetPauseNoticeAttached`.
+    /// @param asset  The paused asset.
+    /// @param notice keccak-256 of the notice exactly as committed to the
+    ///        pause log.
+    function attachAssetPauseNotice(address asset, bytes32 notice) external onlyAdminOrPauser {
+        LibAssetPause.attachNotice(asset, notice);
+    }
+
+    /// @notice Lifts every pause of an asset, whichever is in force, with the
+    ///         lift's public notice (#3978). It names no pause, so the
+    ///         Timelock gives it the standard wait; {unpauseAssetIfPauseCount}
+    ///         is the ordinary way back.
     /// @dev ADMIN_ROLE *or* UNPAUSER_ROLE — the asymmetric inverse of
     ///      {pauseAsset}. PAUSER_ROLE is intentionally NOT accepted
     ///      here so a compromised fast-key multisig cannot un-do its
     ///      own mistaken pause without going through ADMIN_ROLE
     ///      (time-locked) or UNPAUSER_ROLE (also Timelock at
-    ///      handover). Reverts with InvalidAddress on zero. Emits
-    ///      AssetPauseDisabled.
-    /// @param asset The asset to unpause.
-    function unpauseAsset(address asset) external onlyAdminOrUnpauser {
-        if (asset == address(0)) revert InvalidAddress();
-        LibVaipakam.storageSlot().assetPaused[asset] = false;
-        emit AssetPauseDisabled(asset);
+    ///      handover). A lift names no ground: it emits the ground in
+    ///      force and the time of the first pause. It ends an open watcher's
+    ///      window too. Refuses an asset that is not paused and a zero
+    ///      notice. Emits `LibAssetPause.AssetPauseDisabled`.
+    /// @param asset      The asset to unpause.
+    /// @param liftNotice keccak-256 of the lift's notice exactly as
+    ///        committed to the pause log.
+    function unpauseAsset(address asset, bytes32 liftNotice) external onlyAdminOrUnpauser {
+        LibAssetPause.lift(asset, liftNotice);
+    }
+
+    /// @notice {unpauseAsset}, ONLY if the asset's pause count still equals
+    ///         `expectedCount`, the count {assetPauseState} read when the
+    ///         decision was made. A pause or a watcher's window raised since
+    ///         then makes it revert.
+    /// @dev ADMIN_ROLE *or* UNPAUSER_ROLE, like {unpauseAsset}. The per-asset
+    ///      form of {unpauseIfPauseEpoch}.
+    /// @param asset         The asset to unpause.
+    /// @param expectedCount The pause count the caller expects to find.
+    /// @param liftNotice    keccak-256 of the lift's notice exactly as
+    ///        committed to the pause log.
+    function unpauseAssetIfPauseCount(address asset, uint64 expectedCount, bytes32 liftNotice)
+        external
+        onlyAdminOrUnpauser
+    {
+        LibAssetPause.liftIfCount(asset, expectedCount, liftNotice);
+    }
+
+    /// @notice The watcher's timed pause of ONE asset (#4498), the asset twin
+    ///         of {autoPause}. The asset reads as paused until the window ends
+    ///         by itself.
+    /// @dev WATCHER_ROLE only. The window is {autoPause}'s duration. Does
+    ///      nothing while a window is open. Refuses a missing signal, an
+    ///      empty reason and one over 160 bytes. The asset's next window opens
+    ///      only one auto-pause cooldown after this one's end
+    ///      (`AssetAutoPauseCoolingDown` before then), and only so many open
+    ///      per cooldown period ({assetAutoPauseLimits},
+    ///      `AssetAutoPauseCeilingReached` past it). The period's last place is
+    ///      kept for `PricesDisagree`: any other signal opens a window only
+    ///      while fewer than the ceiling less one have opened. Under the asset's standing
+    ///      pause or the platform's manual pause it is recorded, moves the
+    ///      asset's pause count, and none of those limits applies. The watcher
+    ///      can neither end nor extend it: {unpauseAsset} ends it early. Emits
+    ///      `LibAssetPause.AssetAutoPaused`.
+    /// @param asset  The asset to pause.
+    /// @param signal The listed signal that tripped it.
+    /// @param reason The figures and the block behind it, 1 to 160 bytes.
+    function autoPauseAsset(address asset, LibVaipakam.AssetPauseSignal signal, string calldata reason)
+        external
+        onlyRole(LibAccessControl.WATCHER_ROLE)
+    {
+        LibAssetPause.openWindow(asset, signal, reason);
+    }
+
+    /// @notice Sets how many timed asset pauses the watcher may open per
+    ///         auto-pause cooldown period (#4498).
+    /// @dev ADMIN_ROLE only (the Timelock after handover). Inside [1, 10]; 0
+    ///      restores the default (3). A signal other than `PricesDisagree` may
+    ///      use one place fewer, so at 1 only `PricesDisagree` can pause. Emits
+    ///      `LibAssetPause.AssetAutoPauseCeilingSet`.
+    /// @param newCeiling The new ceiling, or 0.
+    function setAssetAutoPauseCeiling(uint8 newCeiling) external onlyRole(LibAccessControl.ADMIN_ROLE) {
+        LibAssetPause.setCeiling(newCeiling);
+    }
+
+    /// @notice The two pauses of an asset side by side (#3978, #4498): the
+    ///         standing one with its ground, the time the asset was first
+    ///         paused and its notice (zero while it is to follow); the
+    ///         watcher's open window with its signal and end; and the pause
+    ///         count a lift names.
+    function getAssetPause(address asset) external view returns (LibVaipakam.AssetPauseView memory) {
+        return LibAssetPause.read(asset);
+    }
+
+    /// @notice What bounds the watcher's next timed pause (#4498).
+    /// @param asset The asset asked about.
+    /// @return availableAt  When a window on this asset may open again, by its
+    ///         own cooldown (0 = none has run).
+    /// @return ceiling      How many windows may open per period. The last is
+    ///         kept for `PricesDisagree`; any other signal has one fewer.
+    /// @return usedInPeriod How many opened in the current period.
+    /// @return periodEndsAt When the current period ends (0 = none runs).
+    function assetAutoPauseLimits(address asset)
+        external
+        view
+        returns (uint64 availableAt, uint256 ceiling, uint256 usedInPeriod, uint256 periodEndsAt)
+    {
+        return LibAssetPause.windowLimits(asset);
+    }
+
+    /// @notice Whether `asset` is paused now, by either pause, and how many
+    ///         times it has been paused: the count {unpauseAssetIfPauseCount}
+    ///         must name.
+    /// @dev The Timelock reads this when an asset unpause is queued
+    ///      (`VaipakamTimelock.isRestartCall`).
+    function assetPauseState(address asset) external view returns (bool paused_, uint64 count) {
+        return (LibAssetPause.isPaused(asset), LibVaipakam.storageSlot().assetPause[asset].count);
     }
 
     /// @notice Returns whether an asset is currently paused for creation.
     /// @param asset The asset to query.
-    /// @return True iff {pauseAsset} has been called and not since
-    ///         reversed by {unpauseAsset}.
+    /// @return True while {pauseAsset}'s standing pause holds or a watcher's
+    ///         window ({autoPauseAsset}) is open.
     function isAssetPaused(address asset) external view returns (bool) {
-        return LibVaipakam.storageSlot().assetPaused[asset];
+        return LibAssetPause.isPaused(asset);
     }
 }
