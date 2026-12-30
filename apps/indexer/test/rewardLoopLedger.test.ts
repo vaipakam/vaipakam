@@ -803,6 +803,47 @@ describe('a reward paid by its last page (StagingDelivered)', () => {
     await ensureRewardLoopBackfill(env, CHAIN);
     expect(figures(h).totals).toEqual({ cum_distributed: '40', retained_stock: '10', backfill_done: 1 });
   });
+
+  it('a replay longer than one pass may query finishes over several passes', async () => {
+    const { h, env } = makeHarness();
+    for (let b = 1; b <= 70; b++) activity(h, b, 'StagingDelivered', { amount: '1', venue: VAULT });
+    h.db.prepare(`INSERT INTO reward_loop_totals (chain_id, backfill_done) VALUES (?, 1)`).run(CHAIN);
+    // One pass: at most 50 queries, every statement of a batch counted.
+    const pass = () => {
+      let left = 50;
+      const spend = (n: number) => {
+        if ((left -= n) < 0) throw new Error('too many queries in one pass');
+      };
+      const wrap = (st: D1PreparedStatement): D1PreparedStatement =>
+        new Proxy(st, {
+          get(t, k) {
+            const v = Reflect.get(t, k) as unknown;
+            if (typeof v !== 'function') return v;
+            return (...args: unknown[]) => {
+              if (k === 'first' || k === 'all' || k === 'run') spend(1);
+              const out = (v as (...x: unknown[]) => unknown).apply(t, args);
+              return k === 'bind' ? wrap(out as D1PreparedStatement) : out;
+            };
+          },
+        });
+      const DB = {
+        prepare: (sql: string) => wrap(env.DB.prepare(sql)),
+        batch: (sts: D1PreparedStatement[]) => {
+          spend(sts.length);
+          return env.DB.batch(sts);
+        },
+      };
+      return ensureRewardLoopBackfill({ ...env, DB } as unknown as Env, CHAIN);
+    };
+    let passes = 0;
+    while (figures(h).totals.backfill_done !== 1 || passes === 0) {
+      const before = Number(figures(h).totals.cum_distributed);
+      await pass().catch(() => undefined);
+      expect(++passes).toBeLessThan(30);
+      if (passes > 1) expect(Number(figures(h).totals.cum_distributed) + figures(h).totals.backfill_done).toBeGreaterThan(before);
+    }
+    expect(figures(h).totals).toEqual({ cum_distributed: '70', retained_stock: '70', backfill_done: 1 });
+  });
 });
 
 describe('/rewards/claimed (RW-31)', () => {

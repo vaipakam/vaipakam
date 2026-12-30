@@ -474,8 +474,8 @@ async function clearLedger(env: Env, chainId: number): Promise<void> {
 }
 
 /** One-time per-chain backfill from the activity_events ledger (see the
- *  module header). Idempotent: dedup keys match the live path, so an
- *  interrupted backfill resumes safely on the next scan. Exported so the
+ *  module header). Idempotent: dedup keys match the live path, and an
+ *  interrupted backfill resumes after its last applied event. Exported so the
  *  ingest's caught-up quiet tick can seed the tables on a chain with no
  *  new logs (Codex #1310 r2 P2 — without this, /metrics/loop-closure
  *  would serve zeros until an unrelated future log arrived). */
@@ -512,10 +512,23 @@ export async function ensureRewardLoopBackfill(
     .bind(chainId)
     .first<{ b: number; li: number }>();
 
+  // Where an earlier pass stopped. The replay applies in (block, log) order
+  // and nothing else writes the ledger before it is done, so its last event is
+  // the resume position, moved in the same transaction as the figures. A
+  // retry therefore reads nothing again for what it already applied, and a
+  // history longer than one pass may query always gets further.
+  const last = await env.DB.prepare(
+    `SELECT block_number AS b, log_index AS li FROM reward_loop_events
+      WHERE chain_id = ?
+      ORDER BY block_number DESC, log_index DESC LIMIT 1`,
+  )
+    .bind(chainId)
+    .first<{ b: number; li: number }>();
+
   const rows = await env.DB.prepare(
     `SELECT block_number, log_index, tx_hash, kind, args_json, block_at
        FROM activity_events
-      WHERE chain_id = ?
+      WHERE chain_id = ? AND (block_number, log_index) > (?, ?)
         AND kind IN ('InteractionRewardsClaimed',
                      'StagingDelivered',
                      'RewardDeliveredToVault',
@@ -525,7 +538,7 @@ export async function ensureRewardLoopBackfill(
                      'NotificationFeeBilled')
       ORDER BY block_number ASC, log_index ASC`,
   )
-    .bind(chainId)
+    .bind(chainId, last?.b ?? -1, last?.li ?? -1)
     .all<{
       block_number: number;
       log_index: number;
