@@ -25,7 +25,7 @@ import { delivery } from './delivery.ts'
 import { nameVersion } from './vaultVersion.ts'
 import { pairId, accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import { fundingAllowed, type FundedRule } from './homeFunding.ts'
+import { fundingAllowed, slotReady, type FundedRule } from './homeFunding.ts'
 import { openingRange, priced, type Price } from './ltv.ts'
 import { stopNotice, openSlot, ruleCapacity, priceWait } from './planning.ts'
 
@@ -40,6 +40,7 @@ const abi = [
     'function getAmountForNumeraireValue(address,uint256,bool) view returns(uint256)',
     'function paused() view returns(bool)',
     'function requireCanOpenFor(address) view',
+    'function getSlotReadyAt(address,address,address,uint8) view returns(uint256,bool)',
   ]),
   ...priceGuard,
   ...oracle,
@@ -510,11 +511,10 @@ export async function homeFundingBook(pair: Pair, account: Address, provider: EI
     pledge = assets[pair.pledge]
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
-  const [paused, split, enabled, age, gated] = await Promise.all([
+  const [paused, split, enabled, gated] = await Promise.all([
     read<boolean>('paused'),
     read<boolean>('getPartialFillEnabled'),
     read<boolean>('isLenderIntentEnabled'),
-    read<bigint>('getMinTermsAgeSec'),
     read<boolean>('getRiskAccessGateEnabled'),
   ])
   if (paused || !split || !enabled) return null
@@ -576,7 +576,7 @@ export async function homeFundingBook(pair: Pair, account: Address, provider: EI
     const details = await client.multicall({
       blockNumber,
       contracts: page.flatMap((s) =>
-        ['getLenderIntent', 'intentCalmStatus'].map((functionName) => ({
+        ['getLenderIntent', 'intentCalmStatus', 'getSlotReadyAt'].map((functionName) => ({
           address: diamond,
           abi,
           functionName,
@@ -585,10 +585,11 @@ export async function homeFundingBook(pair: Pair, account: Address, provider: EI
       ),
     })
     for (const [j, s] of page.entries()) {
-      const detail = details[j * 2].result as (RuleDetail & { active: boolean }) | undefined
-      const calm = details[j * 2 + 1].result
-      if (!detail || calm === undefined) throw Error('Missing rule details')
-      if (detail.active && detail.termsSetAt + age <= timestamp && !detail.linkKind && (calm === 0 || calm === 2))
+      const detail = details[j * 3].result as (RuleDetail & { active: boolean }) | undefined
+      const calm = details[j * 3 + 1].result
+      const timing = details[j * 3 + 2].result as [bigint, boolean] | undefined
+      if (!detail || calm === undefined || !timing) throw Error('Missing rule details')
+      if (detail.active && slotReady(timing, timestamp) && !detail.linkKind && (calm === 0 || calm === 2))
         rules.push(s)
     }
   }
