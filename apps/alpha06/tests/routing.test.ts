@@ -283,7 +283,8 @@ test('Home projects one funded slot per lender and filters live Due By boundarie
   assert.equal(fundingOptions(book,{...q,dueBy:86400}).length,0)
   const shared = {...book,rules:[rule,{...rule,slot:1,minRateBps:400n,couldFill:60n}]}
   assert.deepEqual(fundingOptions(shared,q).map(x=>x.size),[100n])
-  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[60n])
+  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[100n])
+  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n,apr:400}).map(x=>x.size),[60n])
   assert.deepEqual(fundingOptions(shared,{...q,collateral:199n}),[])
 })
 

@@ -29,6 +29,9 @@ test('reject duplicate orders, incompatible terms, mixed markets and unsupported
 test('reserve gas headroom under both chain and block limits', () => {
   assert.equal(routeGas(13000000n, 30000000n), 14950000n)
   assert.throws(() => routeGas(15000000n, 30000000n))
+  assert.equal(routeGas(15000000n, 30000000n, 421614), 17250000n)
+  assert.throws(() => routeGas(28000000n, 60000000n, 421614))
+  assert.throws(() => routeGas(15000000n, 60000000n, 97))
   assert.throws(() => routeGas(13000000n, 14000000n))
 })
 test('a single verified transaction refreshes both orders', () => {
@@ -47,4 +50,11 @@ import { executionFee } from '../src/atomicPlan.ts'
 test('execution estimate separates the data charge and handles an unavailable price', () => {
   assert.match(executionFee(1000000n, 1000000000n), /0.001000 ETH.*Excludes data/)
   assert.match(executionFee(1000000n), /wallet/)
+})
+test('lender batches total principal and reject used or mixed requests', () => {
+  const first = {...a, lender:false, collateral:1n}
+  const second = {...b,lender:false, collateral:2n}
+  assert.equal(atomicOrders([first,second],true),30n)
+  assert.throws(()=>atomicOrders([first,b],true))
+  assert.throws(()=>atomicOrders([first,{...second,filled:true}],true))
 })

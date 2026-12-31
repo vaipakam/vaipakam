@@ -6,6 +6,8 @@ import type { Quote } from '../src/model.ts'
 const base = { amount: 120n, collateral: 11n, rate: 525, lend: false } as Trade
 test('partial orders respect the token floor and round the borrower pledge up', () => {
   assert.equal(suggestedFill(121n, 1n), 31n)
+  assert.equal(suggestedFill(121n, 1n, true), 16n)
+  assert.equal(suggestedFill(500n, 100n, true), 100n)
   assert.equal(suggestedFill(120n, 50n), 50n)
   assert.deepEqual(orderBounds({ ...base, limit: true, minimum: 30n }), {
     amount: 30n,

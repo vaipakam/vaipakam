@@ -173,3 +173,22 @@ test('only the missing pair checkpoint refusal explains the two-hour gate', () =
   assert.ok(missingCheckpoint([{reason:toFunctionSelector('IntentPairNoCheckpoint(address,address)')}]))
   assert.equal(missingCheckpoint([null, {reason:'0x12345678'}, {}]),false)
 })
+
+import { sourceLists, sameFills, jointRate } from '../src/instantPlan.ts'
+test('source search respects the live fill limit and only joint quotes prove coverage', () => {
+  const rows = [40n,60n,75n].map((amount,slot)=>({source:{...source,slot},fill:{...fill,amount}}))
+  assert.deepEqual(sourceLists(rows,100n,1),[])
+  assert.ok(sourceLists(rows,100n,2).every(x=>x.length===2))
+  assert.ok(sourceLists(rows,100n,3).some(x=>x.length===3))
+  const sources=rows.slice(0,2).map(x=>x.source)
+  const fills=rows.slice(0,2).map(({fill},i)=>({...fill,sourceIndex:BigInt(i),collateral:i?48n:32n}))
+  assert.equal(instantPlan(t,sources,[fills,[],99n,0n,80n],[20n,30n,0n]),undefined)
+  assert.ok(instantPlan(t,sources,[fills,[],100n,30n,50n],[20n,30n,0n]))
+  assert.equal(jointRate(fills),Number(fills[0].rateBps))
+  const mixed = [{...fills[0],rateBps:550n},{...fills[1],rateBps:650n}]
+  assert.equal(jointRate(mixed),undefined)
+  assert.deepEqual(sourceLists(mixed.map((fill,i)=>({fill,source:sources[i]})),100n,2),[])
+  assert.ok(sameFills(fills,fills))
+  for (const patch of [{amount:59n},{collateral:47n},{sourceIndex:0n},{rateBps:580n}])
+    assert.equal(sameFills([fills[0],{...fills[1],...patch}],fills),false)
+})

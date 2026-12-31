@@ -2,8 +2,9 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {requiredCases, verifyCases} from '../scripts/rehearsalMatrix.mjs'
 test('both participants must complete grace and post-grace in each viewport and theme', () => {
-  assert.equal(verifyCases(requiredCases),116)
+  assert.equal(verifyCases(requiredCases),120)
   assert.throws(()=>verifyCases(requiredCases.filter((key:string)=>!key.startsWith('freshVaultFunding-'))))
+  assert.throws(()=>verifyCases(requiredCases.filter((key:string)=>!key.startsWith('freshBudget-'))))
   assert.throws(()=>verifyCases(requiredCases.filter((key:string)=>!key.startsWith('freshCombination-'))))
   assert.throws(()=>verifyCases(requiredCases.filter((key:string)=>!key.startsWith('freshHandover'))))
   assert.throws(()=>verifyCases(requiredCases.filter((key:string)=>!key.startsWith("freshHome"))))

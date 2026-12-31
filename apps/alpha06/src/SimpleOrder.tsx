@@ -1,3 +1,4 @@
+import { useLoanBudget } from './useLoanBudget.ts'
 import { ruleText, ruleReuse } from './ruleCopy.ts'
 import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
@@ -46,12 +47,14 @@ export default function SimpleOrder({
     [date, setDate] = useState(restore?.date ?? '')
   const [apr, setApr] = useState(restore?.apr ?? ''),
     [target, setTarget] = useState<number>()
+  const [smaller, chooseSmaller] = useState(false)
   const [allow, split] = useState(false)
   // Keep the draft on first connection, reset wallet choices on disconnect or switch.
   const previousAccount = useRef(account)
   useEffect(() => {
     if (previousAccount.current) {
       split(false)
+      chooseSmaller(false)
       setTarget(undefined)
     }
     previousAccount.current = account
@@ -90,8 +93,9 @@ export default function SimpleOrder({
   const query = { lend, pair: pair.id, account, amount: a, collateral: lend ? 0n : c, apr: rate, days }
   const list = quickMatches(rows, query, time / 1000)
   const deadline = lend ? undefined : dueWindow(date)
+  const budget = useLoanBudget(account, pair.id, lend, a, setAmount, review)
   const floor = access.data?.minimum
-  const minimum = allow && access.data?.split && floor !== undefined ? suggestedFill(a, floor) : a
+  const minimum = allow && access.data?.split && floor !== undefined ? suggestedFill(a, floor, smaller) : a
   const posting =
     ready &&
     c > 0n &&
@@ -119,7 +123,7 @@ export default function SimpleOrder({
                 inputMode="decimal"
                 placeholder="0.00"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => { budget.clear(); setAmount(e.target.value) }}
               />
               <Token coin={pair.coin} />
               {pair.coin}
@@ -132,6 +136,7 @@ export default function SimpleOrder({
             </span>
           </label>
         </div>
+        {budget.updated && <small role="status">{matchText(lang)('remaining')} · {exact(a)} {pair.coin}</small>}
         <EndDate
           compact
           date={date}
@@ -228,7 +233,7 @@ export default function SimpleOrder({
         {lend && <small>{w[10]}</small>}
         {account && <Suspense fallback={null}>
           <HomeRoutes key={account + pair.id} pair={pair} rows={rows} query={query} now={time / 1000}
-            access={access.data} ready={ready && access.ready && !!feed} review={review} />
+            access={access.data} ready={ready && access.ready && !!feed} review={budget.open} />
         </Suspense>}
         {!lend && ready && <h3>{matchText(lang)('offers')}</h3>}
         <small>
@@ -259,7 +264,7 @@ export default function SimpleOrder({
             </div>
             <button
               onClick={() =>
-                review({ pair, lend, amount: o.direct, collateral: o.collateral, days: o.days, rate: o.rate, take: o })
+                budget.open({ pair, lend, amount: o.direct, collateral: o.collateral, days: o.days, rate: o.rate, take: o })
               }
             >
               {matchText(lang)('review')} #{o.id}
@@ -300,11 +305,20 @@ export default function SimpleOrder({
             <p>{w[11]}</p>
             {account && !access.ready && <PairAccess state={access} account={account} connect={connect} />}
             {access.data?.split && (
-              <label className="check">
-                <input type="checkbox" checked={allow} onChange={(e) => split(e.target.checked)} />
-                {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
-              </label>
+              <div className="fillPermission">
+                <label className="check">
+                  <input type="checkbox" checked={allow} onChange={(e) => { split(e.target.checked); chooseSmaller(false) }} />
+                  {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
+                </label>
+                <Help topic="markets/terms"/>
+              </div>
             )}
+            {allow && access.data?.split && floor !== undefined && <>
+              {suggestedFill(a, floor, true) < suggestedFill(a, floor) &&
+                <label className="check"><input type="checkbox" checked={smaller}
+                  onChange={e => chooseSmaller(e.target.checked)} />{matchText(lang)('smallParts')}</label>}
+              {minimum < a && <small>{matchText(lang)('closes')}</small>}
+            </>}
             {deadline && (
               <small>
                 {tx('Funding closes')} · {utcStamp(deadline.expiry)}
