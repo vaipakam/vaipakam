@@ -1,14 +1,20 @@
+import { currentOrders } from './datedOrder.ts'
 import type { Pair, Quote } from './model.ts'
 import { matches } from './planning.ts'
 
 // Indexed amounts in different assets cannot be compared as a platform TVL.
 export function busyPairs(pairs: Pair[], orders: Quote[], now: number) {
-  const counts = new Map<string, number>()
-  for (const row of orders) {
-    if (row.open <= 0n || (row.expiry && row.expiry <= now)) continue
-    counts.set(row.pair, (counts.get(row.pair) ?? 0) + 1)
+  const groups = new Map<string, Quote[]>()
+  for (const row of currentOrders(orders, now)) {
+    if (row.open <= 0n) continue
+    const group = groups.get(row.pair)
+    if (group) group.push(row)
+    else groups.set(row.pair, [row])
   }
-  return pairs.map((pair) => ({ pair, count: counts.get(pair.id) ?? 0 })).sort((a, b) => b.count - a.count)
+  return pairs.map(pair => {
+    const rows = groups.get(pair.id) ?? []
+    return {pair, rows, count: rows.length}
+  }).sort((a, b) => b.count - a.count)
 }
 
 export function quickMatches(rows: Quote[], query: Parameters<typeof matches>[1], now: number) {
