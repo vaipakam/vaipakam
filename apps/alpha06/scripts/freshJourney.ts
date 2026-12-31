@@ -3,6 +3,8 @@ import { offerPostCommitment, offerStake } from '@vaipakam/lib/offerPostCommitme
 import { parseEventLogs } from 'viem'
 import { clients } from '../src/protocol.ts'
 import { checkHandover } from '../src/checkHandover.ts'
+import {homeRule} from '../src/homeRule.ts'
+import {utcDate} from '../src/planning.ts'
 import { security, setting } from '../src/protection.ts'
 import { protectionView } from '../src/protectionView.ts'
 import { items } from './items.ts'
@@ -97,6 +99,25 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       i === 1 ? assets.mWETH : assets.mUSDC,
       parseAbi(['function mint(address,uint256)']),
     )
+    if (i < 2) {
+      // Separate fork snapshot so neither participant carries approvals into later journeys.
+      const point = await call('evm_snapshot')
+      try {
+        const seed = async (fn: 'mint'|'approve', who: Address, amount: string) => {
+          const data = encodeFunctionData({
+            abi: parseAbi(['function approve(address,uint256)', 'function mint(address,uint256)']),
+            functionName: fn, args: [who,parseEther(amount)],
+          })
+          const hash = await call('eth_sendTransaction',[{from:account,to:assets.mUSDC,data,gas:'0x7a120'}])
+          assert.equal((await c.waitForTransactionReceipt({hash:hash as `0x${string}`})).status,'success')
+        }
+        if (i === 1) await seed('mint',account,'500')
+        await seed('approve',diamond,i === 0 ? '250' : '750')
+        await visit('freshApproval',{account,provider,pair})
+      } finally {
+        assert.ok(await call('evm_revert',[point]))
+      }
+    }
     if (i === 0) await visit('freshLend', { account, provider, pair })
   }
   const [lender, borrower] = accounts
@@ -374,16 +395,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const balance = await automatic(key)
   const action = {
     kind: 'Create rule' as const,
-    plan: {
-      pair,
-      continuous: false,
-      cap: amount,
-      min: amount,
-      ltv: 4500,
-      days: 3,
-      rate: 550,
-      until: balance.timestamp + 864000n,
-    },
+    plan: homeRule(pair, utcDate(Number(balance.timestamp)*1000, 4), Number(balance.timestamp)*1000,
+      amount, amount, 550, 4500, balance.limits[assets[pair.pledge].toLowerCase()], balance.minimum, 0n)!,
   }
   await sendAuto(balance, action, await previewAuto(balance, action), console.log)
   const [rule] = (await automatic(key)).rules
@@ -404,6 +417,12 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     // Replace the reverted rule's block so the wallet's confirmed height stays reachable.
     await call('evm_mine')
   }
+  assert.equal(rule.again, false)
+  assert.equal(rule.maxDurationDays,4)
+  assert.equal(rule.lendUntil,action.plan.until)
+  await priceHistory()
+  await visit('freshRuleBook',{account:lender,provider:lp,pair})
+  await visit('freshRuleBook',{account:borrower,provider:bp,pair})
   await changePermission(source, await permission(source, rule.slot), console.log)
   await priceHistory()
   await visit('freshInstant', { account: borrower, provider: bp, pair })

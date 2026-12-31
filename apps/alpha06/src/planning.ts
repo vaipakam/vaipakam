@@ -226,3 +226,9 @@ export function priceWait(hour: bigint, principal: string, collateral: string, r
     : 'The current hour still needs price records.'
   return 'Missing ' + missing.join(', ') + '. ' + progress + ' Earliest possible recheck for a match · ' + at(next) + '. Other checks still apply.'
 }
+
+// A nonzero mismatch must be cleared in its own reviewed transaction.
+export function fundingApproval(allowance: bigint, debit: bigint) {
+  if (allowance === debit) return undefined
+  return allowance === 0n ? debit : 0n
+}

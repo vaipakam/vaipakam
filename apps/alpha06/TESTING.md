@@ -844,5 +844,62 @@ Use both fresh Home roles with the same local contract fixture. At 1366 and 390 
 
 Check lender rounding near the LTV cap with unequal feed scales. The computed pledge must cover both the target LTV and required health. Removing one base unit must violate at least one bound.
 
+## Home dated Auto-lend
+
+On Home → Lend, enter an amount, minimum APR and due date. Connect and choose a maximum LTV.
+Check the automatic minimum in review. With a 100 token floor, 250 permits a 100 token loan and 95 is blocked. Review only the gap in shared funds, then review the
+dated rule separately. An amount below the floor, missing LTV or insufficient time after the
+matching delay must block confirmation. Check the lending balance and rules after each
+transaction. A dated rule starts with reinvestment off. Matching orders remain separate
+one-time choices. Home → Borrow retains the direct request review.
+
+Run `pnpm test:markets` for the date and risk boundaries. The fresh journey creates
+a four-day rule and takes a three-day loan after separate instant permission.
+Verify both themes at mobile and desktop widths. A local match does not verify keeper uptime.
+
+Check that Orders fields and Clear filters have equal heights. After successful Home rule creation, follow the receipt link to Portfolio. Pending, replaced and reverted transactions must not show this success shortcut.
+
+### Inline Auto-lend approval reset
+
+Run the fresh Anvil journey for both wallets at both widths and in both themes. Start with a
+250 or 750 mUSDC Vaipakam approval and a 500 mUSDC wallet contribution. Check that the reset
+shows the token, network, spender and amounts. Verify separate consent at every step, exact
+approve calldata for zero then 500, final allowance zero and lending balance 500. Check that
+the Home draft remains ready for rule review. The routing tests exercise zero and exact
+allowances, including a fully vault-funded addition. A refusal or changed allowance must
+never advance funding. Local tests cannot establish external matching service availability.
+
+### Home borrower Auto-lend estimates
+
+Run the routing tests and the fresh Anvil journey. With instant fills still off, use the funded
+100 mUSDC rule at 5.50% for a three-day Due by request. Verify the borrower sees one
+candidate and the owner sees none. Lower the maximum to 5.49% and restore it. Refresh the
+book and open help by keyboard without signing or changing the draft. Capture both wallets
+at 390 and 1366 pixels in both themes. Verify no sums across shared slots. Check disabled,
+expired and stale reads separately from a successful empty scan. Indexed direct offers
+keep their own review buttons. Only a posted request can receive a standing-rule match.
+
+Check the estimated amount against the requested amount. Two lenders requiring at least
+60 each cannot jointly fill 100. Flexible fills of 40 and 60 can reach 100. Exclude
+direct orders, hide the estimate when no rules match and cap it at the request.
+
+### Home reinvestment consent
+
+Run the fresh approval journey with both disposable wallets at both viewport sizes in
+each theme. Verify the option starts unchecked. Select it and create a dated rule.
+Read getRelendReturns before the second review and confirm both flags are false.
+Opening the review must send nothing. Check the new risk acknowledgement, confirm
+the separate transaction and verify both flags are true on the new slot. Closing
+after creation must leave reinvestment off. An unverified or changed rule must not
+advance to the second review. Do not infer keeper activity from this permission.
+
+For funding eligibility run the routing matrix with the risk gate on and off.
+A locked lender or one without current terms must be excluded in both modes.
+Pair access is mandatory only when the gate is on.
+Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
+
+### Home Auto-lend limits and one-time offers
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 100 cases.
+
 ### Home pair selection
 Run test:keyboard after building. At 390 and 1366 px in each theme, open the picker, try an unknown token, search a directional pair with mixed case, use Down and Enter, then reopen and dismiss with Escape. Check focus returns and the order of the two assets is preserved. Without market data, show no numeric counts. In test:fresh both wallet roles search by symbol, select a pair, dismiss a reopened picker with an amount entered, then verify matches, advanced filters and transaction review. The picker itself never signs.

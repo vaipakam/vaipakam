@@ -1,7 +1,7 @@
 import deployments from '@vaipakam/contracts/deployments.json' with {type:'json'}
 import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
-import { toFunctionSelector } from 'viem'
+import { encodeFunctionData, erc20Abi, parseEther, parseAbi, toFunctionSelector } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { listFileText, listLink, sharedListTypedData, newListId } from '@vaipakam/wallet-lists'
 import { chromium } from 'playwright'
@@ -470,19 +470,23 @@ export async function visit(
     }
     const captureFresh = (suffix = '') =>
       page.screenshot({path: (process.env.ALPHA06_CAPTURE_DIR || '/tmp') + '/' + stage + (captureRole ? '-' + captureRole : '') + suffix + '-' + viewport + '-' + theme + '.png'})
+    const chooseHomePair = async (quick, capture = false) => {
+      await quick.locator('.pairTrigger').click()
+      if (capture) {
+        await quick.locator('.pairCount').first().waitFor()
+        await captureFresh('-picker')
+      }
+      await quick.locator('.pairSearch input').fill('musdc')
+      await quick.locator('.pairOptions button').filter({hasText:'mUSDC / mWETH'}).click()
+    }
     const quickReview = async lend => {
       await page.evaluate(()=>location.hash='/home')
       const quick=page.locator('.quick')
       await click(lend?'Lend':'Borrow',quick)
-      const picker=quick.locator('.pairTrigger')
-      await picker.click()
-      await quick.locator('.pairCount').first().waitFor()
-      await captureFresh('-picker')
-      await quick.locator('.pairSearch input').fill('musdc')
-      await quick.locator('.pairOptions button').filter({hasText:'mUSDC / mWETH'}).click()
+      await chooseHomePair(quick, true)
       const fields = quick.getByPlaceholder('0.00')
       await fields.nth(0).fill('100')
-      await picker.click()
+      await quick.locator('.pairTrigger').click()
       await page.keyboard.press('Escape')
       assert.equal(await fields.nth(0).inputValue(),'100')
       await fields.nth(1).fill(lend?'1':'10')
@@ -510,6 +514,9 @@ export async function visit(
       assert.equal(await high.inputValue(),'100')
       const match = page.locator('.order').filter({hasText:'#'+orders[0].id})
       await match.first().waitFor({timeout:15000})
+      const controls = await limits.locator('.limitInputs :is(input,select,button)').evaluateAll(nodes => nodes.map(el=>el.getBoundingClientRect().height))
+      assert.equal(controls.length,4)
+      assert.ok(Math.max(...controls)-Math.min(...controls)<2)
       await limits.evaluate(el=>el.scrollIntoView({block:'center'}))
       await width()
       await captureFresh('-filters')
@@ -523,13 +530,22 @@ export async function visit(
       await result.waitFor({timeout:15000})
       assert.equal(await fields.first().inputValue(),'100')
       assert.equal(tx.length,0)
-      await quick.locator('details summary').last().click()
-      if (lend) await quick.locator('.ltvChoices button').first().click()
-      await quick.locator('details button.primary:not([disabled])').waitFor({timeout:15000})
-      await quick.locator('details button.primary').evaluate(el=>el.scrollIntoView({block:'center'}))
+      if (lend) {
+        const rule = quick.locator('.homeRule')
+        await rule.getByText(/As of/).waitFor({timeout:15000})
+        assert.equal(await rule.locator('input[inputmode=decimal]').count(),0)
+        assert.ok(await rule.locator('button.primary').isDisabled())
+        await rule.locator('.ltvChoices button').first().click()
+        await rule.getByRole('button',{name:/Add funds/}).and(rule.locator(':enabled')).waitFor({timeout:15000})
+        await rule.evaluate(el=>el.scrollIntoView({block:'center'}))
+      } else {
+        await quick.locator('details summary').last().click()
+        await quick.locator('details button.primary:not([disabled])').waitFor({timeout:15000})
+        await quick.locator('details button.primary').evaluate(el=>el.scrollIntoView({block:'center'}))
+      }
       await width()
       await captureFresh('-new')
-      await quick.locator('details summary').last().click()
+      if (!lend) await quick.locator('details summary').last().click()
       await result.locator('button').click()
       await btn('Confirm loan',dialog).waitFor({timeout:20000})
       await captureFresh('-review')
@@ -542,6 +558,17 @@ export async function visit(
       assert.equal(new URL(page.url()).hash,'#/orders')
       assert.equal(await low.inputValue(),'')
       assert.equal(await high.inputValue(),'')
+      await page.evaluate(()=>location.hash='/home')
+      await click(lend?'Lend':'Borrow',quick)
+      await chooseHomePair(quick)
+      const link = quick.locator('.oneTimeOffer')
+      await quick.locator('.quickForm').waitFor()
+      if (lend) {
+        await link.press('Enter')
+        await ticket.locator('button[aria-pressed=true]').filter({hasText:'One-time'}).waitFor({timeout:15000})
+        assert.equal(new URL(page.url()).hash,'#/markets/mUSDC-mWETH/post-lend')
+        await captureFresh('-one-time')
+      } else assert.equal(await link.count(),0)
       assert.equal(tx.length,0)
     }
     const freshReview = async (lend) => {
@@ -951,6 +978,55 @@ export async function visit(
         assert.equal(walletWrites, 0)
         assert.equal(tx.length, 0)
       },
+      async freshRuleBook() {
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click('Borrow',quick)
+        await chooseHomePair(quick)
+        const inputs = quick.getByPlaceholder('0.00')
+        await inputs.nth(0).fill('100')
+        await inputs.nth(1).fill('6')
+        await inputs.nth(2).fill('0.08')
+        await quick.locator('.dateTrigger').click()
+        const date = new Date(now + 3*86400000).toISOString().slice(0,10)
+        if (!await btn(date,dialog).count()) await click('Next month',dialog)
+        await click(date,dialog)
+        const panel = quick.locator('.homeFunding')
+        const status = panel.getByRole('status')
+        await panel.waitFor()
+        const loaded = () => panel.locator('button:enabled').filter({hasText:'Refresh'}).waitFor({timeout:20000})
+        await loaded()
+        const rows = panel.locator('li')
+        if (captureRole==='lender') {
+          assert.match(await status.innerText(),/No matching rules/)
+          assert.equal(await rows.count(),0)
+        } else {
+          assert.match(await status.innerText(),/Potential after posting/)
+          assert.equal(await rows.count(),1)
+          assert.equal(await panel.locator('.fundingTotal strong').innerText(),'100 / 100 mUSDC')
+          assert.match(await rows.innerText(),/100 mUSDC/)
+          assert.match(await rows.innerText(),/5.50%/)
+          await inputs.nth(1).fill('5.49')
+          assert.equal(await rows.count(),0)
+          assert.equal(await panel.locator('.fundingTotal').count(),0)
+          await inputs.nth(1).fill('5.50')
+          await rows.first().waitFor()
+          await panel.locator('.topicInfo').press('Enter')
+          await page.locator('.guidePanel[open]').waitFor()
+          await page.keyboard.press('Escape')
+          await page.locator('.guidePanel[open]').waitFor({state:'hidden'})
+          assert.equal(await inputs.first().inputValue(),'100')
+          await click('Refresh',panel)
+          await loaded()
+          await rows.first().waitFor()
+        }
+        await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+        assert.ok(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+        await width()
+        await captureFresh('-rules')
+        assert.equal(walletWrites,0)
+        assert.equal(tx.length,0)
+      },
       async freshInstant() {
         await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
         await click('Borrow', ticket)
@@ -967,6 +1043,101 @@ export async function visit(
         await see(/Loan #\d+ opened at/)
         assert.equal(tx.length,2)
         await width()
+      },
+      async freshApproval() {
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click('Lend',quick)
+        await chooseHomePair(quick)
+        const amount = quick.getByPlaceholder('0.00').first()
+        await amount.fill('500')
+        await quick.getByPlaceholder('0.00').nth(1).fill('3')
+        await quick.locator('.dateTrigger').click()
+        const date = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(date,dialog).count()) await click('Next month',dialog)
+        await click(date,dialog)
+        await quick.locator('.homeRule .ltvChoices button').first().click()
+        const rule = quick.locator('.homeRule')
+        assert.match(await quick.innerText(), /Maximum lent at once/)
+        assert.match(await rule.innerText(), /After a repayment, this rule can lend other funds/)
+        assert.equal(await rule.locator('.homeMinimum bdi').innerText(),'125 mUSDC')
+        await rule.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-minimum')
+        await quick.locator('.homeRule button.primary').click()
+        await click('Check availability',dialog)
+        const token = fixtureTokens.liquidToken2
+        const allowance = async () => BigInt(await request('eth_call',[{
+          to:token,data:encodeFunctionData({abi:erc20Abi,functionName:'allowance',args:[account,fixtureDiamond]}),
+        },'latest']))
+        const previous = captureRole === 'lender' ? '250' : '750'
+        await dialog.locator('.approvalReset').waitFor({timeout:20000})
+        assert.ok((await dialog.innerText()).includes(previous+' mUSDC'))
+        assert.equal(await allowance(),parseEther(previous))
+        for(const [i,label] of ['Reset token allowance to zero','Approve wallet amount','Confirm add funds'].entries()){
+          const submit = btn(label,dialog)
+          await submit.waitFor({timeout:30000})
+          assert.equal(tx.length,i)
+          assert.ok(await submit.isDisabled())
+          assert.equal(await dialog.locator('input:checked').count(),0)
+          await width()
+          assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+          await captureFresh(['-reset','-approve','-fund'][i])
+          for(const box of await dialog.getByRole('checkbox').all())await box.check()
+          await submit.click()
+          await page.waitForFunction(n=>document.querySelectorAll('dialog[open] a[href*="/tx/"]').length>=n,i+1,{timeout:30000})
+          if(i<2){
+            const sent = await request('eth_getTransactionByHash',[tx[i]])
+            assert.equal(sent.to.toLowerCase(),token.toLowerCase())
+            assert.equal(sent.input,encodeFunctionData({abi:erc20Abi,functionName:'approve',args:[fixtureDiamond,i===0?0n:parseEther('500')]}))
+          }
+        }
+        await dialog.getByText(/Confirmed. Close to refresh/).waitFor({timeout:30000})
+        assert.equal(tx.length,3)
+        assert.equal(await allowance(),0n)
+        assert.equal(BigInt(await request('eth_call',[{to:fixtureDiamond,data:encodeFunctionData({
+          abi:parseAbi(['function getLendingBalance(address,address) view returns(uint256)']),
+          functionName:'getLendingBalance',args:[account,token],
+        })},'latest'])),parseEther('500'))
+        await captureFresh('-confirmed')
+        await page.keyboard.press('Escape')
+        await btn('Review rule',quick).waitFor({timeout:20000})
+        assert.equal(await amount.inputValue(),'500')
+        const opt = quick.locator('.homeReturns input')
+        assert.equal(await opt.isChecked(),false)
+        await opt.check()
+        await quick.locator('.homeReturns').evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-opt-in')
+        await click('Review rule',quick)
+        await dialog.waitFor()
+        assert.match(await dialog.innerText(),/Maximum lent at once · 500 mUSDC · Minimum per loan · 125 mUSDC/)
+        assert.match(await dialog.innerText(),/After a repayment, this rule can lend other funds/)
+        await captureFresh('-rule-review')
+        const confirm = async () => {
+          await click('Check availability',dialog)
+          const submit = dialog.locator('button.primary').filter({hasText:/^Confirm /})
+          await submit.waitFor({timeout:20000})
+          assert.ok(await submit.isDisabled())
+          for(const box of await dialog.getByRole('checkbox').all())await box.check()
+          await submit.click()
+          await dialog.getByText(/Confirmed. Close to refresh/).waitFor({timeout:30000})
+        }
+        await confirm()
+        const setting = async () => BigInt(await request('eth_call',[{to:fixtureDiamond,data:encodeFunctionData({
+          abi:parseAbi(['function getRelendReturns(address,address,address,uint8) view returns(bool,bool)']),
+          functionName:'getRelendReturns',args:[account,token,fixtureTokens.mWeth,0],
+        })},'latest']))
+        assert.equal(tx.length,4)
+        assert.equal(await setting(),0n)
+        await captureFresh('-created')
+        await click('Reinvest returns →',dialog)
+        await dialog.getByText(/Anyone can return eligible repayments/).waitFor({timeout:20000})
+        assert.equal(tx.length,4)
+        await width()
+        await captureFresh('-review-returns')
+        await confirm()
+        assert.equal(tx.length,5)
+        assert.equal(await setting(),(1n<<256n)+1n)
+        await captureFresh('-reinvested')
       },
       freshHomeLend:()=>quickReview(true),
       freshHomeBorrow:()=>quickReview(false),
