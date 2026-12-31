@@ -903,3 +903,20 @@ In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSD
 
 ### Home pair selection
 Run test:keyboard after building. At 390 and 1366 px in each theme, open the picker, try an unknown token, search a directional pair with mixed case, use Down and Enter, then reopen and dismiss with Escape. Check focus returns and the order of the two assets is preserved. Without market data, show no numeric counts. In test:fresh both wallet roles search by symbol, select a pair, dismiss a reopened picker with an amount entered, then verify matches, advanced filters and transaction review. The picker itself never signs.
+
+## Disposable market preview
+
+Run `pnpm test:anvil-state` for the local-only build adapter and refusal on missing isolation points.
+Run `pnpm preview:anvil --fresh --check` with ports 8545 and 4317 free. This exercises both sides of the
+order book, checks the ten Auto-lend rules against five shared balances, builds the app and
+checks the HTTP feed before stopping. With the preview running, a second launch must refuse
+the occupied port and leave the first market intact. Verify the Anvil label, the Connect wallet picker and the Orders list on desktop and mobile. Cancel the picker and check that no account connects. Reopen and select Anvil · Account 7.
+Public indexer, extension and keeper
+behaviour require separate testing.
+
+Run `pnpm preview:anvil` again. Confirm that compilation and seeding are skipped.
+Accept a lending offer in the local wallet and wait for the final save. Restart without
+flags to confirm 30 orders, then restart with `--resume` and check the accepted offer
+is gone and the original loan still exists via getLoanDetails. Refuse a session after
+changing the deployment. The cache tests cover corrupt files and preservation of a
+previous valid snapshot after a failed save.
