@@ -1,4 +1,4 @@
-### An advance follows the funding slot's own terms
+## An advance follows the funding slot's own terms (PR #5309)
 
 An advance against a lender position now meets every term of the Auto-lend slot that funds it, as a loan opened from that slot does.
 

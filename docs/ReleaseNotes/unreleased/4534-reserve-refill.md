@@ -1,4 +1,4 @@
-# A borrowing's collateral reserve can refill itself from your vault
+## A borrowing's collateral reserve can refill itself from your vault (PR #5309)
 
 A borrower who set a collateral top-up can now sign a refill rule for that borrowing. When a loan falls below the level the rule names and the reserve cannot cover it, free money of the same asset in the borrower's own vault joins the reserve, and the reserve then tops the loan up as before. The order is always the refill and the reserve first, and collateral from the borrower's other loans last.
 

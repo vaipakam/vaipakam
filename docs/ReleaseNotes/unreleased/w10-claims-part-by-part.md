@@ -1,4 +1,4 @@
-### Claims are paid part by part, and money held for a borrower always has a place
+## Claims are paid part by part, and money held for a borrower always has a place (PR #5309)
 
 A refused payout stops nothing else. Money a sale leaves over for the borrower's side of a loan is held in the borrower's vault, as before. When the token refuses that vault, it is held in the lender's vault instead, under a lien of its own, until the borrower's side collects it. A record on the loan names whose vault holds it, and the money can never be withdrawn, lent or claimed by that vault's owner.
 

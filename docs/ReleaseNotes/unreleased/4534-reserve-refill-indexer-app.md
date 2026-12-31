@@ -1,4 +1,4 @@
-# See, sign and end a reserve refill rule in the app
+## See, sign and end a reserve refill rule in the app (PR #5309)
 
 The loan page now shows the refill rule on a borrowing's collateral reserve: the most per refill, the most in 24 hours and what is left of it, the amount always kept free, the levels it acts between and its end date. It reads the rule from the owner's own vault, so what is shown is what the vault will check. When the network's switch is off, the page says so, and a rule can still be ended.
 

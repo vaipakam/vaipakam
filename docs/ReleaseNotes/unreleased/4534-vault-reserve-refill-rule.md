@@ -1,4 +1,4 @@
-# Your vault keeps your reserve refill rule
+## Your vault keeps your reserve refill rule (PR #5309)
 
 A borrower can now sign a refill rule once, for one borrowing. It tops up that borrowing's collateral reserve from free money in the same vault. The vault records the rule against the reserve and, from then on, moves money into the reserve only inside that rule. The rule sets a most per refill, a most per 24 hours for the asset (counted across every rule in the vault), and a floor of free money that must stay behind. Refills are at least one hour apart, and the first one after the vault is unlocked waits one hour.
 

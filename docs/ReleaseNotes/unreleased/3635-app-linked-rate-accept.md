@@ -1,4 +1,4 @@
-# The app signs a rate-linked offer at the rate you reviewed
+## The app signs a rate-linked offer at the rate you reviewed (PR #5309)
 
 Some offers follow a market rate. Their typed rate is only the maker's outer limit; the loan opens at the rate the market link gives when the offer is taken. The app showed and signed the typed rate. The contract reads the signed rate as the taker's own limit, so it refused the loan as soon as the market rate differed. No loan could open at a worse rate than the one shown, but the signature, and sometimes an approval's network fee, was wasted.
 

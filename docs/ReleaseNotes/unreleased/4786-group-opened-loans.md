@@ -1,4 +1,4 @@
-## Auto-lend — loans opened in one transaction go into one borrowing (PR TBD)
+## Auto-lend — loans opened in one transaction go into one borrowing (PR #5309)
 
 A borrower who opens several loans in one transaction, for example by accepting two offers in one multicall, can now put them all into one borrowing in that same transaction. The new BorrowingFacet entry groupOpenedLoans is meant as the last item of the borrower's own multicall. It reads the loans that this transaction opened for the account and puts them in one borrowing: the borrowing this transaction opened for that account if there is exactly one, otherwise a fresh borrowing with default settings and no reserve. It never adds them to a borrowing an earlier transaction opened, and it copies nothing from one.
 

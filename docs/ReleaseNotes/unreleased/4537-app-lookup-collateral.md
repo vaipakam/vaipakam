@@ -1,4 +1,4 @@
-# The position lookup shows what a loan holds as collateral
+## The position lookup shows what a loan holds as collateral (PR #5309)
 
 Anyone offered a position token can check it on the public position page. That page did not say what collateral stood behind the loan. For a loan backed by several assets, the default-payout warning was also silent, because the loan names no single collateral asset to check.
 
