@@ -37,6 +37,7 @@ import { readLiveProtocolFees } from '../data/fees';
 import { readSignedOfferCancelFloor, signedTakerRefusalMessage } from '../data/signedTakerRefusal';
 import { isAssetIlliquidLive, isMissingSelectorError } from './preflights';
 import { linkedOfferKind } from './linkedOfferKind';
+import { loanEndTimeOf, readLoanLive } from './loanLive';
 import { rateFieldsOf, rateToSign, readFillRate, type RateSource } from './fillRate';
 import { acceptorBindsStamp, readOpeningStamp, stampBoundToSign } from './openingStamp';
 import {
@@ -358,7 +359,9 @@ export function useAcceptTermsSigning() {
       // LIVE fields, not the stored offer's. Mirrors
       // `OfferAcceptFacet._verifyAndBindAccept`: amount must equal
       // `saleLoan.principal`, durationDays must equal the loan's
-      // original `durationDays`, and collateralAmount is a `<=`-floor
+      // original `durationDays`, `dueBy` must equal the loan's due date by
+      // its own clock (`LibLoanClock.maturity`; a term restarted since the
+      // review ends on another day), and collateralAmount is a `<=`-floor
       // against `saleLoan.collateralAmount` (bind the live value so a
       // collateral reduction between review and accept aborts, while a
       // harmless top-up still passes). Building these from the offer
@@ -372,26 +375,23 @@ export function useAcceptTermsSigning() {
       let saleLoan: {
         principal: bigint;
         durationDays: bigint;
+        dueAt: bigint;
         collateralAmount: bigint;
       } | null = null;
       if (linkedLoanId !== 0n && linkedOfferKind(o.offerType as number) === 'sale') {
-        const loan = (await publicClient.readContract({
-          address: diamondAddr,
-          abi: DIAMOND_ABI_VIEM,
-          functionName: 'getLoanDetails',
-          args: [linkedLoanId],
-        })) as Record<string, unknown>;
+        const loan = await readLoanLive(publicClient, diamondAddr, linkedLoanId);
         // The completion requires the loan Active — a settled/defaulted
         // loan's listing can never complete, so fail before any
         // signature like the other doomed-accept guards.
-        if (Number(loan.status) !== 0) {
+        if (loan.status !== 0) {
           throw new Error(copy.match.offerGone);
         }
         saleLoan = {
-          principal: loan.principal as bigint,
+          principal: loan.principal,
           // stored-term: the loan's own term, not an offer's.
-          durationDays: loan.durationDays as bigint,
-          collateralAmount: loan.collateralAmount as bigint,
+          durationDays: loan.durationDays,
+          dueAt: loanEndTimeOf(loan),
+          collateralAmount: loan.collateralAmount,
         };
       }
 
@@ -534,7 +534,9 @@ export function useAcceptTermsSigning() {
         // refused by name and the review shows why.
         rateFarFromAverageAcknowledged: false,
         ...stampBound,
-        dueBy: BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
+        dueBy: saleLoan
+          ? saleLoan.dueAt
+          : BigInt((o.dueBy as bigint | number | undefined) ?? 0n),
         settingsVersion: await shownSettingsVersion({
           reader: publicClient as unknown as SettingsReader,
           diamond: diamondAddr,

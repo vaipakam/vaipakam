@@ -47,8 +47,8 @@ test('opening stamp includes both assets and the annual ceiling caps both period
   assert.equal(fees(3650000n,20,[100n,10n,500n,0n]),0n)
 })
 test('six new preview refusals are distinct and unknown values stay unknown',()=>{
-  assert.equal(new Set([53,54,55,56,57,58].map(acceptanceReason)).size,6)
-  assert.equal(acceptanceReason(59),undefined)
+  assert.equal(new Set([50,51,52,53,54,55].map(acceptanceReason)).size,6)
+  assert.equal(acceptanceReason(56),undefined)
 })
 
 test('advances and instant routes name the owner once before any fill', () => {
@@ -72,13 +72,14 @@ test('simulated outcomes retain the recipient and recovery conditions', () => {
 })
 
 import { readFileSync } from 'node:fs'
-import { termsTooFresh } from '../src/routing.ts'
+import { acceptanceCodes, termsTooFresh } from '../src/routing.ts'
 test('acceptance codes match the protocol enum', () => {
   const source = readFileSync(new URL('../../../contracts/src/facets/OfferAcceptFacet.sol', import.meta.url), 'utf8')
   const values = source.split('enum AcceptError {')[1].split('}')[0]
     .replace(/\/\/[^\n]*/g, '').split(',').map(s => s.trim())
+  assert.deepEqual(values, acceptanceCodes)
   assert.equal(values[termsTooFresh], 'TermsTooFresh')
-  assert.deepEqual(values.slice(53, 59), [
+  assert.deepEqual(values.slice(50, 56), [
     'SignedOfferSettingsChanged', 'SignedOfferPriceLimitMalformed', 'LendingLimitReached',
     'AssetsNotAsAgreed', 'SaleCannotComplete', 'PayeeHasNoVault',
   ])

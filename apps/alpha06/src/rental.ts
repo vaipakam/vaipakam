@@ -29,9 +29,9 @@ export function termRent(daily: bigint, days: string) {
   return daily * BigInt(days)
 }
 
-// This deployment's IERC4907 explicitly includes supportsInterface(bytes4).
-// Mirror VaipakamVaultImplementation._supports4907, including that selector.
-export const rentalInterface = '0xacf6e2fb'
+// The id ERC-4907 publishes: its three functions, without supportsInterface.
+// VaipakamVaultImplementation._supports4907 asks a collection for the same id.
+export const rentalInterface = '0xad092b5c'
 
 export function validNumber(id: string) {
   return typeof id === 'string' && /^\d{1,78}$/.test(id) && BigInt(id) < 2n ** 256n
@@ -55,4 +55,10 @@ export function fixedRental(o: AssetOrder) {
     o.interestRateBpsMax === 0 &&
     o.dueBy === 0
   )
+}
+
+// A rental quotes the daily charge for all units, never the buffered prepayment.
+export function rentalMatches(preview: import('./routing.ts').Acceptance | undefined, daily: bigint) {
+  return daily > 0n && preview?.errorCode === 0 && preview.effectivePrincipal === daily &&
+    preview.interestRateBps === 0n && preview.collateralAmount === 0n
 }

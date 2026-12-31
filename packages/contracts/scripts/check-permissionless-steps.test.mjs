@@ -230,11 +230,6 @@ test('comparing the sender with a value the caller chose restricts no one', () =
   );
 });
 
-test('a KYC screen is not a caller gate: it admits everyone while enforcement is off', () => {
-  const kyc = { nodeType: 'FunctionCall', expression: { nodeType: 'MemberAccess', memberName: 'meetsKYCRequirement', expression: ident('profile') }, arguments: [msgSender(), ident('v')] };
-  assert.deepEqual(isGated([fnDef('a', [ifRevert(not(kyc))])]), { a: false });
-});
-
 test('view and pure functions, and internal ones, are not entry points; an override hides what it overrides', () => {
   const baseFn = fnDef('f', [ifRevert(bin('!=', msgSender(), owner()))]);
   const g = gates(

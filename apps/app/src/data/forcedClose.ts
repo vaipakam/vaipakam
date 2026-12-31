@@ -37,24 +37,6 @@
  * promising an exclusive right would be describing a different
  * contract.
  *
- * ## The lender-KYC gate is asked, not modelled (#2083)
- *
- * Between `whenNotPaused` and the grace check, `triggerDefault` carries a
- * tiered KYC gate on the loan's LENDER, reverting `KYCRequired`. Until
- * #2083 this module left it out, on the argument that the retail deploy
- * keeps KYC enforcement off, so the gate cannot fire there — which left a
- * deployment that turns it on (owner decision 2026-10-28: the gate is
- * kept for one) offering a close-out the chain refuses, with nothing
- * saying why.
- *
- * The verdict now comes from the contract's own view,
- * `DefaultedFacet.defaultKycAdmission`, which applies the same rule the
- * transaction does (the loan's value, the lender's tier, and an
- * unconditional pass while enforcement is off). Restating that valuation
- * here would be a second copy of an oracle-priced rule; asking for it is
- * one read in the aggregate the card already makes. It resolves in the
- * contract's position, after the pause and before the repayment window.
- *
  */
 import type { LastSalePhase } from './lastSale';
 
@@ -109,14 +91,6 @@ export type ForcedCloseReadiness =
    *  any of the routing below is reached — no read further down can
    *  make it submittable (round 28 P2). */
   | 'blocked-paused'
-  /** The deployment enforces KYC and the loan's lender does not meet the
-   *  tier for this loan's value (#2083). `triggerDefault` checks it right
-   *  after `whenNotPaused` and before the repayment window, so the call
-   *  reverts `KYCRequired` for every caller, whatever else holds. Its own
-   *  state, because the reason is the deployment's configuration and the
-   *  lender's verification — neither a wait nor a missing route — and the
-   *  card has to say so. */
-  | 'blocked-kyc'
   /** Past grace, in-kind route, but the loan was opened without
    *  `riskAndTermsConsentFromBoth`.
    *
@@ -154,6 +128,11 @@ export type ForcedCloseReadiness =
    *  whole `triggerDefault` reverts `LastSaleRunning` for every caller until
    *  someone buys, the borrower repays, or the sale ends unsold. */
   | 'blocked-last-sale'
+  /** Past grace on a loan whose collateral is a BASKET (#4537). Its default
+   *  is a separate entry (`triggerBasketDefault`) with a sale plan per leg,
+   *  which this app does not send, so the card says so and offers nothing.
+   *  None of the single-collateral answers below describes it. */
+  | 'basket-elsewhere'
   /** A read this decision depends on has not answered, or failed.
    *
    *  Distinct from `not-yet` because they are opposite errors: showing
@@ -204,10 +183,6 @@ export interface ForcedCloseInput {
   sequencerHealthy: boolean | undefined;
   /** The Diamond's `paused()`. `undefined` = unread. */
   paused: boolean | undefined;
-  /** `DefaultedFacet.defaultKycAdmission(loanId).admitted` — the
-   *  contract's own verdict on its lender-KYC gate. Always true where the
-   *  deployment leaves KYC enforcement off. `undefined` = unread. */
-  lenderKycAdmitted: boolean | undefined;
   /** ERC-20 loan or NFT rental. NFT rentals never take the swap path.
    *  `undefined` = unread. */
   assetType: 'erc20' | 'rental' | undefined;
@@ -223,6 +198,10 @@ export interface ForcedCloseInput {
    *  branch (its explicit ERC-721 / ERC-1155 vault-withdraw legs),
    *  consent gate included. `undefined` = the loan is unread. */
   collateralIsNft: boolean | undefined;
+  /** The collateral is a basket of ERC-20 legs. The single-collateral reads
+   *  (match, prices, loan-to-value) do not answer for one.
+   *  `undefined` = unread. */
+  collateralIsBasket: boolean | undefined;
   /** `loan.riskAndTermsConsentFromBoth`, as stored at init.
    *
    *  Read on the in-kind ILLIQUID route only — the LTV-collapse route
@@ -298,12 +277,6 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   if (input.paused === true) return 'blocked-paused';
   if (input.paused === undefined) return 'unknown';
 
-  // The lender-KYC gate is next in `triggerDefault`, ahead of the
-  // repayment window (#2083), so a lender below the tier is refused
-  // whether or not the loan is due yet.
-  if (input.lenderKycAdmitted === false) return 'blocked-kyc';
-  if (input.lenderKycAdmitted === undefined) return 'unknown';
-
   // THE REPAYMENT WINDOW COMES FIRST, and this order was inverted until
   // round 42 P2. `triggerDefault` rejects a pre-grace loan at line 249
   // with `NotDefaultedYet`, BEFORE it reaches the sequencer check at
@@ -325,6 +298,10 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // The chain's answer, never a local recomputation.
   if (input.defaultable === undefined) return 'unknown';
   if (!input.defaultable) return 'not-yet';
+
+  // Everything below is the single-collateral route.
+  if (input.collateralIsBasket === undefined) return 'unknown';
+  if (input.collateralIsBasket) return 'basket-elsewhere';
 
   // BEFORE the pair's price — see the doc comment above. Still ahead of
   // every collateral question, because the price reads fail for

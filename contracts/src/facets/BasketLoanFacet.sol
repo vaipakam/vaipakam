@@ -15,8 +15,6 @@ import {LibFacet} from "../libraries/LibFacet.sol";
 import {BasketFacet} from "./BasketFacet.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {SaleExitVerdictFacet} from "./SaleExitVerdictFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibBasketCadence} from "../libraries/LibBasketCadence.sol";
 import {LibRevert} from "../libraries/LibRevert.sol";
 import {LibRiskAccess} from "../libraries/LibRiskAccess.sol";
@@ -207,7 +205,10 @@ contract BasketLoanFacet is IVaipakamErrors {
             LibFacet.requireLoanAssetsNotPaused(sold);
             return;
         }
+        // Admitted before anything moves, so a leg that may not open a loan
+        // (or a switch turned off) is refused by name.
         LibVaipakam.BasketLeg[] memory legs = _compose(offer, LibBasketStage.peek(offerId));
+        _admit(legs, offer.lendingAsset);
         if (offer.offerType == LibVaipakam.OfferType.Lender) {
             for (uint256 i; i < legs.length; ++i) {
                 LibFacet.crossFacetCall(
@@ -217,44 +218,6 @@ contract BasketLoanFacet is IVaipakamErrors {
             }
         } else {
             LibEncumbrance.releaseOfferBasket(offerId);
-        }
-    }
-
-    /**
-     * @notice The transaction value of a basket fill of offer `offerId` (the
-     *         figure the accept's identity checks compare): the principal
-     *         `lendingAmount` plus every leg the basket entry staged, each
-     *         valued by the one numeraire rule (an illiquid leg is worth 0).
-     * @dev    Callable only by the Diamond itself, during a basket accept
-     *         (the legs are read as staged; none staged refuses). The legs
-     *         are checked against the offer's record and admitted first.
-     * @param offerId       The basket offer being accepted.
-     * @param lendingAmount The loan's principal.
-     * @return value        The value in the numeraire, 1e18.
-     */
-    function basketTransactionValue(uint256 offerId, uint256 lendingAmount) external view returns (uint256 value) {
-        if (msg.sender != address(this)) revert UnauthorizedCrossFacetCall();
-        LibVaipakam.Offer storage offer = LibVaipakam.storageSlot().offers[offerId];
-        // A sale listing is worth the position bought: the loan's own figure.
-        uint256 soldLoanId = LibVaipakam.storageSlot().saleOfferToLoanId[offerId];
-        if (soldLoanId != 0) return NumeraireValueFacet(address(this)).getLiquidLoanValue(soldLoanId);
-        // The legs are checked against the offer and admitted before any of
-        // them is priced, so a leg the offer does not allow (or a switch
-        // turned off) is refused by name, never as a missing price.
-        LibVaipakam.BasketLeg[] memory legs = _compose(offer, LibBasketStage.peek(offerId));
-        _admit(legs, offer.lendingAsset);
-        value = LibCompliance.offerValueNumeraire(
-            address(this),
-            offer.assetType,
-            offer.lendingAsset,
-            offer.prepayAsset,
-            lendingAmount,
-            offer.durationDays,
-            legs[0].asset,
-            legs[0].amount
-        );
-        for (uint256 i = 1; i < legs.length; ++i) {
-            value += NumeraireValueFacet(address(this)).getLiquidNumeraireValue(legs[i].asset, legs[i].amount);
         }
     }
 

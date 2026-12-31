@@ -19,7 +19,6 @@ import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
 import {LendingBalanceFacet} from "../src/facets/LendingBalanceFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {ClaimFacet} from "../src/facets/ClaimFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
@@ -165,10 +164,6 @@ contract VaultRenewalTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(b);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(b);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
     }
 
     function _postBorrower(address creator) internal returns (uint256 offerId) {

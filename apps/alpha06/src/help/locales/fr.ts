@@ -241,12 +241,12 @@ export default {
     "borrowing/repayment": [
       "Remboursement et refinancement",
       "Le paiement intégral clôt le prêt et permet au titulaire emprunteur de réclamer le reste de la garantie. Un paiement partiel conserve l’échéance.",
-      "La gestion indique source, montant et limite de libération. Après échéance, intérêts et pénalités sont regroupés. Conditions et automatismes ont leurs réglages. Le règlement groupé couvre les prêts listés. Refinancer rembourse par un nouveau prêt avec vérification distincte.",
+      "Vérifiez le numéro de demande. Le transfert exige ce prêt et la même garantie, avec le même identifiant et autant d’unités ERC-1155 au minimum. Lecture seule. La gestion indique source, montant et limite de libération. Après échéance, intérêts et pénalités sont regroupés. Conditions et automatismes ont leurs réglages. Le règlement groupé couvre les prêts listés. Refinancer rembourse par un nouveau prêt avec vérification distincte.",
     ],
     "nfts/renting": [
       "Location de NFT",
       "La location accorde un droit d’usage temporaire distinct de la propriété.",
-      "Les annonces proposent un NFT, les demandes en cherchent un. Chaque ordre fixe collection, identifiant et quantité. Le prix journalier couvre toutes les unités. Le propriétaire réserve le NFT. Le locataire prépaye la durée et une provision pour retard. L’approbation et le début sont distincts.\nLe coffre du propriétaire enregistre l’usage. Une collection ERC-721 compatible peut aussi inscrire le locataire. D’autres applications peuvent ignorer ce droit. Le portefeuille indique la fin d’usage. Une pause peut décaler le règlement sans prolonger l’usage.\nLes débits journaliers utilisent le prépaiement. Au retour anticipé tout jour entamé compte, sauf facturation intégrale. Le solde et la provision inutilisée se réclament séparément. En cas de défaut, aucun remboursement. Chaque titulaire réclame dans son coffre.",
+      "La vérification porte sur le prix journalier et la possibilité d’accepter. Les annonces proposent un NFT, les demandes en cherchent un. Chaque ordre fixe collection, identifiant et quantité. Le prix journalier couvre toutes les unités. Le propriétaire réserve le NFT. Le locataire prépaye la durée et une provision pour retard. L’approbation et le début sont distincts.\nLe coffre du propriétaire enregistre l’usage. Une collection ERC-721 compatible peut aussi inscrire le locataire. D’autres applications peuvent ignorer ce droit. Le portefeuille indique la fin d’usage. Une pause peut décaler le règlement sans prolonger l’usage.\nLes débits journaliers utilisent le prépaiement. Au retour anticipé tout jour entamé compte, sauf facturation intégrale. Le solde et la provision inutilisée se réclament séparément. En cas de défaut, aucun remboursement. Chaque titulaire réclame dans son coffre.",
     ],
     "nfts/collateral": [
       "Garantie en NFT",

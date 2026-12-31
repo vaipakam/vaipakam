@@ -1725,6 +1725,7 @@ DELETE FROM keeper_sanctions_screen; \
 DELETE FROM keeper_sanctions_watch; \
 DELETE FROM keeper_ops_alert; \
 DELETE FROM keeper_due_notice; \
+DELETE FROM keeper_db_requests; \
 DELETE FROM keeper_sale_hold; \
 DELETE FROM keeper_private_nonce; \
 DELETE FROM keeper_private_send; \
@@ -2301,6 +2302,10 @@ restored on its machine in step 3; its Worker keeps `"crons": []` for good
      token minted in the new account with D1 Edit on both databases). Set all
      three in the same edit as the flags. A surviving machine still holds the
      old account's values, and the old token is dead with the account.
+     A machine that reaches the databases through the keeper's own database
+     service has `KEEPER_DB_SERVICE_URL` and `KEEPER_DB_SERVICE_TOKEN` set
+     instead. Publish that service in the new account first, with a new token
+     for each program (`apps/keeper-db/README.md`), then set both.
    - **The private database's id is NOT in the env file.** The build pins it
      from `PRIVATE_DATABASES` in `apps/indexer/scripts/lib/d1-workers.mjs`
      (`apps/keeper/host/hostEnv.ts` binds `KEEPER_DB` from that pin, never

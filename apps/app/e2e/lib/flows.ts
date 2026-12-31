@@ -6,8 +6,10 @@
  * alpha02-harness-seed) — change them there and here together.
  */
 import { expect, type Locator, type Page } from '@playwright/test';
+import { parseEther } from 'viem';
 import { MOCKS, WETH, pub, DIAMOND, DIAMOND_ABI_VIEM } from './chain';
 import { connectWallet } from './wallet-fixture';
+import { ensureWeth } from './seed';
 import { waitOutTermsAge } from './termsAge';
 
 /** Choose a SelectMenu row by its stable data-value. The app's
@@ -112,8 +114,10 @@ export async function lenderOfferFormToReview(
 }
 
 /** Lender posts an OFFER_AMOUNT_WETH lending offer against 100 tLIQ
- *  collateral. */
+ *  collateral. `page` is the `lender` role's: its wallet is topped up first,
+ *  because offers and loans of earlier specs keep what they took from it. */
 export async function postLenderOffer(page: Page): Promise<void> {
+  await ensureWeth('lender', parseEther(OFFER_AMOUNT_WETH));
   const post = await lenderOfferFormToReview(page);
   await consentAndWaitEnabled(page, post);
   await post.click();

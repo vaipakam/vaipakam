@@ -83,10 +83,11 @@ export const ACCEPT_TERMS_FIELD_SOURCE = {
   // only, and "no bound" (0 / 10000) otherwise (`stampBoundToSign`).
   minLiquidationLtvBps: 'acceptor',
   maxLiqDiscountBps: 'acceptor',
-  // #4734 — the offer's due-by date, read from the offer and bound by
-  // equality on chain (`OfferTermsMismatch(25)`). What the review shows of
-  // it is the term it gives at the fill, `durationDays` above.
-  dueBy: 'derived',
+  // #4734 — the offer's due-by date, bound by equality on chain
+  // (`OfferTermsMismatch(25)`); what the review shows of it is the term it
+  // gives at the fill, `durationDays` above. On a listed lender position it
+  // is the running loan's due date, which the review shows as the date.
+  dueBy: 'reviewed',
   // The settings version of the acceptor's own vault: read live, and told to
   // the acceptor before the signature when it moved (`settingsVersion.ts`).
   settingsVersion: 'derived',
@@ -273,6 +274,7 @@ export function reviewedTermsFromOrder(
     interestRateBps: linkedRateBps ?? rateFieldsOf(o).typedRoleRateBps,
     // #4734 — on an order due by a date, the whole days left to it now.
     durationDays: termAtFill(BigInt(o.durationDays), BigInt(o.dueBy ?? '0'), now),
+    dueBy: BigInt(o.dueBy ?? '0'),
     tokenId: BigInt(o.tokenId),
     collateralTokenId: BigInt(o.collateralTokenId),
     quantity: BigInt(o.quantity),

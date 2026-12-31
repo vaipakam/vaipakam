@@ -26,9 +26,8 @@ import { getChainConfigs, type Env } from '../src/env';
 import { armEpochFence } from '../src/epochFence';
 import { claimRunnerLease } from '../src/runnerLease';
 import { runSafetyRelayer } from '../src/safetyRelayer';
-import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
-import { createD1HttpDatabase } from './d1Http';
-import { HOST_SETTINGS } from './hostEnv';
+import { openDatabases } from './databases';
+import { createDbRequestWatch } from './dbRequests';
 import { createPrivateDbGate } from './privateDbGate';
 import { safetyRelayerChain } from './safetyRelayerChain';
 import type { Address, Hex } from 'viem';
@@ -72,10 +71,8 @@ export function createRelayerLeaseRenewal(deps: {
 }) {
   return async (): Promise<void> => {
     const vars = deps.vars();
-    const accountId = vars[HOST_SETTINGS.accountId];
-    const apiToken = vars[HOST_SETTINGS.apiToken];
-    if (!accountId || !apiToken) return;
-    const keeperDb = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn: deps.fetchFn });
+    const { keeperDb } = openDatabases(vars, deps.fetchFn);
+    if (keeperDb === undefined) return;
     const lease = await claimRelayerLease(keeperDb, vars, deps.hostname);
     if (!lease.held) deps.log(`[safety-relayer] lease not renewed during a long run: ${lease.reason}`);
   };
@@ -89,22 +86,16 @@ export function createRelayerTick(deps: {
   hostname?: () => string;
 }) {
   const gate = createSchemaGate();
+  const requestWatch = createDbRequestWatch({ program: 'safety-relayer', log: (l) => deps.log(`[safety-relayer] ${l}`) });
   const privateGate = createPrivateDbGate();
   return async (): Promise<void> => {
     const vars = deps.vars();
-    const accountId = vars[HOST_SETTINGS.accountId];
-    const databaseId = vars[HOST_SETTINGS.databaseId];
-    const apiToken = vars[HOST_SETTINGS.apiToken];
-    if (!accountId || !databaseId || !apiToken) {
-      deps.log('[safety-relayer] run declined: the database settings are not all set');
+    const { db, keeperDb, problem } = openDatabases(vars, deps.fetchFn);
+    if (problem !== null || db === undefined || keeperDb === undefined) {
+      deps.log(`[safety-relayer] run declined: ${problem}`);
       return;
     }
-    if (databaseId.toLowerCase() === PRIVATE_DB_ID.toLowerCase()) {
-      deps.log(`[safety-relayer] run declined: ${HOST_SETTINGS.databaseId} names the keeper's private database`);
-      return;
-    }
-    const db = createD1HttpDatabase({ accountId, databaseId, apiToken, fetchFn: deps.fetchFn });
-    const keeperDb = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn: deps.fetchFn });
+    void requestWatch(vars, relayerHolder(vars, deps.hostname), keeperDb);
     const schema = await gate.check(db);
     if (schema.state !== 'current') {
       deps.log(`[safety-relayer] run declined: the shared database schema is ${schema.state === 'unknown' ? 'unreadable' : `missing ${schema.missing.join(', ')}`}`);

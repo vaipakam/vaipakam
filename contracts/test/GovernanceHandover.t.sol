@@ -71,8 +71,7 @@ contract GovernanceHandoverTest is Test {
         diamond = _deployMinDiamond();
 
         // Initialize AccessControl so DEFAULT_ADMIN + ADMIN + PAUSER +
-        // RISK_ADMIN + KYC_ADMIN + VAULT_ADMIN all land
-        // on the deployer initially (matching the real deploy flow).
+        // RISK_ADMIN + VAULT_ADMIN all land on the deployer initially (matching the real deploy flow).
         AccessControlFacet(address(diamond)).initializeAccessControl();
         AdminFacet(address(diamond)).unpause();
 
@@ -123,10 +122,9 @@ contract GovernanceHandoverTest is Test {
         // UNPAUSER_ROLE goes to the Timelock per the asymmetric pause
         // split: pause stays on the fast-key Pauser Safe, unpause waits
         // out the review window.
-        bytes32[5] memory timelockRoles = [
+        bytes32[4] memory timelockRoles = [
             LibAccessControl.ADMIN_ROLE,
             LibAccessControl.UNPAUSER_ROLE,
-            LibAccessControl.KYC_ADMIN_ROLE,
             LibAccessControl.RISK_ADMIN_ROLE,
             LibAccessControl.VAULT_ADMIN_ROLE
         ];
@@ -221,7 +219,6 @@ contract GovernanceHandoverTest is Test {
         assertTrue(ac.hasRole(LibAccessControl.RISK_ADMIN_ROLE, address(timelock)));
         assertTrue(ac.hasRole(LibAccessControl.VAULT_ADMIN_ROLE, address(timelock)));
         assertTrue(ac.hasRole(LibAccessControl.UNPAUSER_ROLE, address(timelock)));
-        assertTrue(ac.hasRole(LibAccessControl.KYC_ADMIN_ROLE, address(timelock)));
     }
 
     function test_Diamond_DeployerHasNoResidualAdminRole() public {
@@ -232,7 +229,6 @@ contract GovernanceHandoverTest is Test {
         assertFalse(ac.hasRole(LibAccessControl.RISK_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.VAULT_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.PAUSER_ROLE, deployer));
-        assertFalse(ac.hasRole(LibAccessControl.KYC_ADMIN_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.UNPAUSER_ROLE, deployer));
         assertFalse(ac.hasRole(LibAccessControl.EMERGENCY_REVOKER_ROLE, deployer));
     }

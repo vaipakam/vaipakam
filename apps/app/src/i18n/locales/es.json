@@ -2051,17 +2051,21 @@
       "action": "Volver a intentar el cobro",
       "confirmAction": "Confirmar — cobrar la garantía de cesta",
       "handedOverIntro": "Movido a tu Vault, según lo medido al llegar:",
-      "keptIntro": "Rechazado de nuevo por su token, y aún registrado para ti:",
-      "allCollected": "Todas las partes están cobradas. No queda nada registrado para el lado prestamista de este préstamo.",
+      "keptIntro": "Rechazada por su token y todavía registrada para ti:",
+      "allCollected": "Todas las partes que intentó esta transacción se movieron. Ninguna sigue registrada para el lado del prestamista.",
       "keptAtClaim": "Parte de la garantía de cesta no se pudo mover porque su token la rechazó. Sigue registrada para ti; cóbrala desde la tarjeta de esta página.",
       "receipt": {
-        "youReceive": "Cada parte cuyo token acepte ahora el movimiento, en tu Vault como saldo libre. Una parte aún rechazada sigue registrada para otro intento.",
+        "youReceive": "Cada parte cuyo token ahora acepta el movimiento, en tu Vault como saldo libre, medida al llegar. Una parte todavía rechazada queda registrada para un intento posterior.",
         "youLock": "Nada.",
         "youMayOwe": "Solo el gas de red de esta transacción.",
-        "youCanLose": "Nada. Si todas las partes siguen rechazadas, la transacción se rechaza y nada se mueve.",
+        "youCanLose": "Si un token cobra por el movimiento, llega menos que la parte registrada, y lo que falta no queda registrado para un intento posterior. Si todas las partes siguen rechazadas, la transacción se rechaza y nada se mueve.",
         "fees": "Ninguna.",
         "whenThisEnds": "Cuando se confirme la transacción."
-      }
+      },
+      "beforeClaim": "Cuando se cerró este préstamo, las siguientes partes de su garantía de cesta quedaron registradas para el lado del prestamista. Tu reclamo de prestamista en esta página las cobra junto con todo lo demás que paga, así que no hace falta un paso aparte.",
+      "claimUnread": "Las partes siguientes están registradas para el lado del prestamista. No se pudo leer ahora si tu reclamo de prestamista ya se ejecutó, así que no se ofrece un paso aparte; se leerá de nuevo en breve.",
+      "claimOutcomeTitle": "Garantía en cesta de tu reclamo",
+      "arrivedShort": "Llegaron {{arrived}} de {{recorded}} {{symbol}}. El token retuvo {{short}} {{symbol}} en el movimiento, y esa parte ya no está registrada para ti."
     },
     "loanSale": {
       "receiptYouMayOwe": "Nada de tu billetera. Cuando un comprador acepta, la liquidación se descuenta de su pago antes de que el resto te llegue: la diferencia de tasa por el plazo restante, cuando tu tasa supera la propia del préstamo. Ahora mismo serían ~{{amount}} {{sym}}.",
@@ -2290,7 +2294,10 @@
           "removing": "Quitando la aprobación…",
           "lenderUnread": "No se pudo leer ahora si tu token de posición de prestamista tiene una aprobación de transferencia.",
           "borrowerUnread": "No se pudo leer ahora si tu token de posición de prestatario tiene una aprobación de transferencia."
-        }
+        },
+        "collateralUnread": "La garantía de este préstamo no se pudo leer ahora, por eso no se nombra aquí.",
+        "basketBackClosed": "Lo que está registrado para este lado de la garantía de cesta.",
+        "basketRecovered": "Lo que recuperó este préstamo: ingresos de la venta en {{asset}}, o partes de la propia garantía de cesta, según cómo se liquidó el impago."
       },
       "loading": "Cargando tus posiciones…",
       "openOffers": "Ofertas abiertas",
@@ -2338,10 +2345,12 @@
       "graceUnknownViewer": "Este préstamo está vencido. Cuando termine su ventana de gracia, el prestamista podrá reclamar la garantía.",
       "graceOverBorrower": "El período de gracia terminó — el protocolo ya no acepta pago, y el prestamista puede tomar la garantía en cualquier momento. Cuando la reclame, el resultado se mostrará aquí.",
       "graceOverLender": "El período de gracia terminó — este préstamo ya puede cerrarse como incumplido. El cierre automático puede estar desactivado en este despliegue y la aplicación no puede saber si lo está, así que no lo esperes. La tarjeta de préstamo vencido de esta página, cuando aparezca, indica si puedes cerrar el préstamo tú mismo ahora y, si no, qué lo impide. Cualquier otra persona puede cerrarlo antes. Una vez ejecutado el cierre, esta página muestra qué puedes reclamar y cuándo.",
+      "failedSaleOpensAt": "Una venta de la garantía de este préstamo no se completó y no se movió nada. Si una venta sigue fallando a partir de {{time}}, el préstamo puede pasar a la liquidación en especie, en la que la garantía se entrega en lugar de venderse.",
+      "failedSaleOpenNow": "Una venta de la garantía de este préstamo no se completó y no se movió nada. Si la próxima venta también falla, el préstamo puede pasar a la liquidación en especie, en la que la garantía se entrega en lugar de venderse.",
+      "failedSaleUnread": "Esta página no pudo comprobar si una venta de la garantía de este préstamo falló hace poco.",
       "fallbackCureBorrower": "Este préstamo pasó su período de gracia y se está liquidando un incumplimiento. Aún puedes pagar completo para curarlo y recuperar tu garantía — pero solo hasta que el prestamista finalice el incumplimiento, lo que puede ocurrir en cualquier momento.",
       "owedRepaid": "Nada — {{principal}} más intereses se reembolsó por completo.",
-      "owedDefaulted": "Ya no hay nada que pagar — este préstamo terminó en incumplimiento y la garantía lo cubre.",
-      "owedDefaultedNoCollateral": "Ya no hay nada que pagar — este préstamo terminó en incumplimiento y fue liquidado.",
+      "owedDefaulted": "Ya no hay nada que pagar — este préstamo terminó en incumplimiento y fue liquidado.",
       "owedClosed": "Nada — este préstamo está cerrado y liquidado.",
       "whatNextRepaidBorrower": "Pagaste este préstamo. Nada más puede pasarle — reclama tu garantía abajo si aún no lo hiciste.",
       "whatNextRepaidLender": "El prestatario pagó. Nada más puede pasarle a este préstamo — reclama tus fondos abajo si aún no lo hiciste.",
@@ -2432,7 +2441,8 @@
         "whyDefaultLender": "El préstamo cayó en incumplimiento — cobra lo que la liquidación del incumplimiento recuperó para ti.",
         "whyDefaultBorrower": "Este préstamo cayó en incumplimiento. Si la liquidación dejó un excedente, puedes reclamarlo.",
         "whyInternalMatchBorrower": "Este préstamo se cerró por matching interno — cobra cualquier residuo que haya quedado para ti.",
-        "whyRepaidBorrower": "Pagaste este préstamo, así que tu garantía queda liberada."
+        "whyRepaidBorrower": "Pagaste este préstamo, así que tu garantía queda liberada.",
+        "basketSliceMayArriveShort": "Si un token de la cesta cobra por el movimiento, llega menos que su parte registrada, y lo que falta no se puede reclamar después."
       },
       "title": "Reclamos",
       "lede": "Dinero y activos listos para que los cobres.",
@@ -2659,7 +2669,6 @@
         "gone": "Esta orden firmada ya no puede llenarse (llenada, cancelada o vencida). El libro se pondrá al día pronto. No se envió nada.",
         "makerNotFunded": "El vault de quien creó la oferta no cubre ahora mismo esta oferta, así que aceptarla fallaría en la blockchain. No se envió nada — quien la creó debe añadir fondos a su vault primero.",
         "illiquid": "Uno de los activos de esta orden no tiene precio por el protocolo ahora mismo, y esta confirmación compacta no puede guiarte por los términos de incumplimiento en especie que eso implica. No se envió nada.",
-        "kycBlocked": "Las reglas de verificación de identidad de esta instalación no cubren a una de las partes de esta oferta para este importe, así que aceptarla fallaría en la blockchain. No se envió ni aprobó nada.",
         "riskBlocked": "Las reglas de acceso por riesgo de este despliegue bloquean un lado de esta orden ahora mismo — el creador o tu billetera necesita un nivel de acceso on-chain o consentimiento permanente que esta confirmación compacta no puede recopilar. No se envió ni aprobó nada.",
         "accept": "Llenar orden",
         "accepting": "Llenando…",
@@ -3030,9 +3039,7 @@
         "flaggedCreator": "La billetera que creó esta oferta está marcada por cumplimiento, así que no se puede aceptar. No se ha enviado nada.",
         "flaggedHolder": "La billetera que tiene el token de posición de esta oferta está marcada por cumplimiento, así que no se puede aceptar. No se ha enviado nada.",
         "assetPaused": "Uno de los activos de esta oferta está pausado por el protocolo en este momento, así que la transacción sería rechazada. No se ha enviado nada.",
-        "countryBlocked": "Las reglas de negociación de este despliegue no permiten que estas dos billeteras operen entre sí. No se ha enviado nada.",
         "consentRequired": "La billetera que creó esta oferta no ha registrado el acuerdo de riesgos y términos que exige el protocolo, así que no se puede aceptar. No se ha enviado nada.",
-        "kycBlocked": "Las reglas de verificación de identidad de este despliegue no cubren a una de las partes de esta oferta por este valor. No se ha enviado nada.",
         "expired": "Esta oferta ha caducado y no se puede reactivar. Quien la creó tendría que publicar una nueva.",
         "partiallyFilled": "Esta oferta está parcialmente cubierta, así que solo puede avanzar mediante emparejamiento, no aceptándola directamente. No se ha enviado nada.",
         "cancelled": "Esta oferta ha sido cancelada. No se ha enviado nada.",
@@ -4362,7 +4369,8 @@
       "routeNoQuotePartlyConfigured": "Ninguno de los exchanges a los que preguntó esta app ofreció ahora mismo un precio utilizable para esta venta, así que no se envió nada y no se gastó nada. Algunos de los exchanges que usa el protocolo en esta red no se consultaron, porque esta app no puede consultarlos desde aquí. Volver a intentarlo más tarde puede ayudar y, si sigue ocurriendo, contacta con soporte.",
       "routeSaleSizeChanged": "La cantidad de garantía que esta venta debe vender cambió mientras se obtenían los precios, así que ya no coinciden con ella. No se envió nada y no se gastó nada. Confirma de nuevo para obtener precios nuevos.",
       "routeUnverifiedPartlyConfigured": "La app no obtuvo una respuesta fiable de todos los exchanges a los que preguntó, o no pudo comprobar que el protocolo aceptaría una ruta recibida, así que no se envió nada y no se gastó nada. Además, no se consultó a algunos de los exchanges que el protocolo usa en esta red, porque esta app no puede consultarlos desde aquí. Volver a intentarlo en un momento puede ayudar; si sigue ocurriendo, contacta con soporte.",
-      "routeMissingAnswers": "No todos los exchanges a los que preguntó la app respondieron a tiempo, así que la ruta que se envía lleva menos alternativas de las que podría. Si los precios que sí lleva fallan cuando se ejecute la transacción, el cierre pasa al mecanismo de respaldo del protocolo en lugar de a una venta. Aún puedes rechazarla en tu billetera."
+      "routeMissingAnswers": "No todos los exchanges a los que preguntó la app respondieron a tiempo, así que la ruta que se envía lleva menos alternativas de las que podría. Si los precios que sí lleva fallan cuando se ejecute la transacción, el cierre pasa al mecanismo de respaldo del protocolo en lugar de a una venta. Aún puedes rechazarla en tu billetera.",
+      "basketElsewhere": "Este préstamo ya pasó su período de gracia y está garantizado por una cesta de activos. Cerrar un préstamo con cesta es un paso propio en los contratos, con un plan de venta para cada activo, y esta aplicación todavía no lo envía. Eso no significa que el protocolo lo rechace."
     },
     "recycling": {
       "title": "Cuenta de reciclaje",
@@ -5055,7 +5063,7 @@
       },
       "claims": {
         "title": "Reservas de grupos de préstamos",
-        "lede": "Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno. Dinero que apartaste en tu vault para las instrucciones permanentes y las extensiones automáticas de un grupo de préstamos. Es tuyo y puedes retirarlo en cualquier momento.",
+        "lede": "Un grupo de préstamos son tus préstamos sobre un mismo par, gestionados como uno. Dinero que apartaste en tu vault para las instrucciones permanentes y las extensiones automáticas de un grupo de préstamos. Es tuyo.",
         "rowTitle": "Grupo de préstamos #{{id}}",
         "payment": "Reserva de pagos",
         "collateral": "Reserva de garantía",
@@ -5598,7 +5606,6 @@
       "legBlockedAccess": "Las reglas de acceso de riesgo bloquean {{symbol}} para tu cuenta ahora: necesita una confirmación permanente que esta pantalla no puede recoger.",
       "accessClear": "La comprobación de acceso de cada activo pasó para el creador de la oferta y para ti, tal como está la red ahora.",
       "accessGateOff": "Esta red tiene desactivada la comprobación de acceso por riesgo, así que ningún activo se comprobó frente al nivel de riesgo del creador de la oferta ni frente al suyo.",
-      "approvalsNote": "Tu cartera te pide firmar las condiciones, después aprobar cada token que el préstamo toma de tu cartera y, por último, enviar la transacción.",
       "submit": "Firmar y aceptar",
       "waiting": "Comprobando antes de abrir tu cartera…",
       "back": "Volver al Libro de ofertas",
@@ -5610,7 +5617,8 @@
       "rateFarAbove": "Esta tasa, {{pct}} al año, está muy por encima de la media para este plazo ({{average}}). El préstamo solo se abre si lo aceptas.",
       "rateFarBelow": "Esta tasa, {{pct}} al año, está muy por debajo de la media para este plazo ({{average}}). El préstamo solo se abre si lo aceptas.",
       "rateFarAck": "Acepto esta tasa tal como es.",
-      "tokenDetailsFailed": "No se pudo leer el nombre o los decimales de un token, así que no se puede mostrar un importe de esta pantalla. Inténtalo de nuevo antes de firmar."
+      "tokenDetailsFailed": "No se pudo leer el nombre o los decimales de un token, así que no se puede mostrar un importe de esta pantalla. Inténtalo de nuevo antes de firmar.",
+      "receiveNet": "Al menos {{net}} ahora: {{principal}} menos una comisión de apertura de {{fee}} como máximo."
     },
     "basketTopUp": {
       "title": "Recarga automática para este préstamo con cesta",
@@ -5670,7 +5678,8 @@
         "principalPriceUnread": "No pudimos leer si el activo prestado tiene precio, así que esto queda desactivado hasta que podamos.",
         "nothingSet": "No hay ninguna recarga configurada.",
         "nothingReserved": "No hay nada reservado.",
-        "notBasket": "Este préstamo tiene un solo activo de garantía; su recarga se configura en la tarjeta de la reserva."
+        "notBasket": "Este préstamo tiene un solo activo de garantía; su recarga se configura en la tarjeta de la reserva.",
+        "legPricesUnread": "No pudimos leer si los activos de esta cesta tienen precio, así que esto está desactivado hasta que podamos."
       },
       "pickLeg": "¿Qué activo debe contener tu reserva?",
       "pickLegHint": "Solo los activos con precio de esta cesta pueden recibir una recarga. Puedes cambiarlo más tarde mientras la reserva esté vacía.",
@@ -5722,7 +5731,8 @@
         "youCanLose": "La garantía que una recarga mueve a la cesta pasa a ser garantía del préstamo. Puede que una recarga no baste para evitar una liquidación si el precio cae rápido.",
         "fees": "Solo la comisión de red de esta transacción.",
         "whenThisEnds": "Hasta que la desactives, el préstamo se cierre o la posición de prestatario pase a otra billetera."
-      }
+      },
+      "retryRead": "Comprobar de nuevo"
     },
     "chainOnlyCopy": {
       "title": "Esta copia de la aplicación solo lee la cadena",
@@ -5923,7 +5933,6 @@
     "FeeTooHigh": "La comisión de esta acción supera el máximo permitido.",
     "BasketLegLowersHealth": "Vender este activo de la garantía de la cesta dejaría el préstamo menos sano que antes, así que la venta sobre un préstamo abierto se detiene y no se mueve nada. El préstamo está cerca de su línea de liquidación: una venta menor no ayudará; añada garantía o pague desde su Vault, o el paso de liquidación lo resolverá.",
     "NoVault": "Esta billetera aún no tiene Vault. Ábrelo añadiendo un token o con tu primer préstamo y vuelve a intentar.",
-    "PrincipalNotKYCd": "Esta acción requiere verificación de identidad (KYC) para este tamaño en este despliegue.",
     "NothingHeldForOfferToken": "No hay nada retenido para el token de posición de esta oferta en ese activo, así que no hay nada que cobrar.",
     "PrincipalSanctioned": "La cuenta para la que se presta, o la billetera que envió esto, no pasó el control de sanciones, o el control no se pudo leer ahora. No se cambió nada.",
     "NotBorrowerNftOwner": "Solo el titular actual de la posición de prestatario puede hacer esto.",
@@ -5967,12 +5976,7 @@
     "InsufficientAllowance": "Asignación insuficiente",
     "OfferSetAsideRaiseByCreatorOnly": "Solo la billetera que creó esta oferta puede aumentar lo que la respalda, porque los tokens extra salen de esa billetera. Puedes reducirlo, cambiar sus condiciones o cancelarla. No se cambió nada.",
     "LiquidityMismatch": "Desajuste de liquidez — uno de los activos es ilíquido y no has aceptado la ruta de activo ilíquido.",
-    "CountriesNotCompatible": "Los países de las contrapartes no son compatibles (sanciones/cumplimiento).",
-    "KYCRequired": "Una cuenta de este paso no ha pasado la verificación de identidad que exige este importe. Puede ser la tuya o la de la otra parte. Esa cuenta debe completar antes la verificación.",
-    "InvalidCountry": "Código de país inválido.",
     "SafetyStepNotHolder": "La billetera que firmó no tiene ahora este lado del préstamo, así que nada se movió.",
-    "AlreadyRegistered()": "País ya registrado — no se puede cambiar después de la configuración inicial.",
-    "InvalidThresholds": "Umbrales KYC inválidos (Tier0 debe estar por debajo de Tier1).",
     "NoPriceFeed": "No se encontró feed de precio para este activo. Puede que el token no sea compatible en esta red.",
     "NoDexPool": "No se encontró pool de liquidez DEX para este activo.",
     "StalePriceData": "Falta un precio o tipo de cambio que este paso necesita, no es válido o es demasiado antiguo. Inténtalo cuando haya uno actual.",
@@ -6089,7 +6093,7 @@
     "SaleHeldAboveReviewed": "Desde que revisaste la venta se ha reservado más para el prestamista en este préstamo. No se vendió nada. Revisa la venta de nuevo para ver las cifras actuales.",
     "InstantSourceRepeated": "Este préstamo nombra la misma fuente más de una vez. Cada fuente solo puede cubrir una vez, así que no se envió nada. Revise el préstamo y vuelva a enviarlo.",
     "LastSaleReceivesBelow": "Recibirías menos del mínimo que pediste, así que la compra se deshizo. Nada se movió.",
-    "AlreadyRegistered(address)": "Este código de bóveda ya está registrado como versión en el beacon de bóvedas, así que registrarlo de nuevo no cambia nada. No se hizo nada.",
+    "AlreadyRegistered": "Este código de bóveda ya está registrado como versión en el beacon de bóvedas, así que registrarlo de nuevo no cambia nada. No se hizo nada.",
     "_internalFault": "Algo salió mal dentro de la plataforma. No es algo que usted haya hecho y no se hizo nada. Infórmelo y comparta la exportación de diagnóstico con soporte.",
     "ExitToleranceOutOfBounds": "La tolerancia de precio para la venta está fuera de lo que permite la plataforma. Consulta el rango permitido y elige una tolerancia dentro de él. No se cambió nada.",
     "UrgentApprovalForScheduledOperation": "Este cambio de gobernanza ya está programado, así que una aprobación urgente ya no puede aplicarse a él. No se cambió nada.",

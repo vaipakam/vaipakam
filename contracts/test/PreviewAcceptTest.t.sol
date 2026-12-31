@@ -39,9 +39,8 @@ import {LibTestOfferPost} from "./helpers/TestOfferPoster.sol";
  *              that the preview can surface, plus the `InvalidOffer`
  *              revert. Happy-path projection fields are asserted to
  *              stay populated on recoverable failures (e.g.
- *              `KYCRequired`) so the frontend can render
- *              "tier-up to unlock X principal at Y bps" alongside
- *              the error.
+ *              `AssetPaused`) so the frontend can render the
+ *              terms alongside the error.
  *
  *         Tests inherit `SetupTest` (28-facet diamond, post-#168
  *         Track A) so every facet the preview probes
@@ -350,48 +349,6 @@ contract PreviewAcceptTest is SetupTest {
         // "offer expired".
         assertEq(p.effectivePrincipal, 1_000);
         assertEq(p.interestRateBps, 500);
-    }
-
-    /// @notice With KYC enforcement on and the borrower at Tier-0, a
-    ///         preview of an offer above the Tier-0 threshold surfaces
-    ///         `KYCRequired` — and STILL populates the happy-path
-    ///         fields so the frontend can render "tier-up to unlock
-    ///         this offer at 10k principal, 300 bps".
-    function test_previewAccept_kycRequired_populatesHappyPathFields() public {
-        // Drop borrower below the tier-0 threshold. SetupTest pins
-        // both actors at Tier-2 by default; reset the borrower to T0.
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            borrower,
-            LibVaipakam.KYCTier.Tier0
-        );
-        // Flip enforcement on so `meetsKYCRequirement` actually gates.
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-
-        uint256 offerId = _postLenderOffer({
-            creator: lender,
-            amount: 10_000 ether,
-            amountMax: 10_000 ether,
-            rateMin: 300,
-            rateMax: 300,
-            // #998 S15 floor: collateral >= ~1.765x lending on liquid ERC-20
-            // both-legs offers. 1.8x clears it (was 1_000 ether, sub-floor).
-            collateralRequired: 18_000 ether
-        });
-
-        OfferAcceptFacet.AcceptPreview memory p =
-            OfferPreviewFacet(address(diamond)).previewAccept(offerId, borrower);
-
-        assertEq(
-            uint8(p.errorCode),
-            uint8(OfferAcceptFacet.AcceptError.KYCRequired),
-            "preview surfaces KYCRequired"
-        );
-        // The load-bearing claim — happy-path fields populated so the
-        // frontend can render the offer terms alongside the tier-up CTA.
-        assertEq(p.effectivePrincipal, 10_000 ether, "principal still projected");
-        assertEq(p.interestRateBps, 300, "rate still projected");
-        assertEq(p.collateralAmount, 18_000 ether);
     }
 
     /// @notice Pausing either leg surfaces `AssetPaused`. Happy-path

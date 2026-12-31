@@ -118,6 +118,54 @@ describe('PreviewAhead', () => {
     expect(asked[1]).toEqual([2, 3, 4, 5, 6]);
   });
 
+  it('keeps each answer its own age when a smaller request follows', async () => {
+    let now = 0;
+    const asked: number[][] = [];
+    const ahead = new PreviewAhead(source(5), () => true, async (xs: readonly { i: number }[]) => {
+      asked.push(xs.map((x) => x.i));
+      // The first request answers only its first and its last item.
+      return xs.map((x) => (now === 0 && x.i !== 0 && x.i !== 4 ? undefined : `${x.i}@${now}`));
+    }, 5, () => now);
+    const next = () => ahead.preview(ahead.take()!, 100);
+    expect(await next()).toBe('0@0');
+    now = PREVIEW_MAX_AGE_MS - 1000;
+    expect(await next()).toBe(`1@${now}`);
+    expect(asked).toEqual([[0, 1, 2, 3, 4], [1, 2]]);
+    now = PREVIEW_MAX_AGE_MS + 1000;
+    expect(await next(), 'read a moment ago').toBe(`2@${PREVIEW_MAX_AGE_MS - 1000}`);
+    expect(await next()).toBe(`3@${now}`);
+    expect(await next(), 'not the answer of the first request').not.toBe('4@0');
+  });
+
+  it('makes its requests as small as what the node answers', async () => {
+    const asked: number[][] = [];
+    const node = (fits: number, whole: boolean) => async (xs: readonly { i: number }[]) => {
+      asked.push(xs.map((x) => x.i));
+      return xs.map((x, k) => ((whole ? xs.length <= fits : k < fits) ? x.i : undefined));
+    };
+    const alone: number[] = [];
+    const run = async (fits: number, whole: boolean) => {
+      asked.length = 0;
+      alone.length = 0;
+      const ahead = new PreviewAhead(source(12), () => true, node(fits, whole), 8);
+      for (let it = ahead.take(); it !== undefined; it = ahead.take()) {
+        if ((await ahead.preview(it, 100)) === undefined) alone.push(it.i);
+      }
+    };
+    // The node runs out of gas after three.
+    await run(3, false);
+    expect(asked).toEqual([[0, 1, 2, 3, 4, 5, 6, 7], [3, 4, 5], [6, 7, 8], [9, 10, 11]]);
+    expect(alone).toEqual([]);
+    // The node refuses the whole request when it is too large.
+    await run(3, true);
+    expect(asked.map((x) => x.length)).toEqual([8, 4, 2, 2, 2, 2, 2]);
+    expect(alone).toEqual([0, 1]);
+    // The node answers no batch at all: every pair is read alone.
+    await run(0, true);
+    expect(alone).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    expect(asked.map((x) => x.length)).toEqual([8, 4, 2]);
+  });
+
   it('asks again whether a pair taken early may still be looked at', async () => {
     const dead = new Set<number>();
     const ahead = new PreviewAhead(source(4), (x: { i: number }) => !dead.has(x.i), async (xs) => xs.map((x) => x.i));

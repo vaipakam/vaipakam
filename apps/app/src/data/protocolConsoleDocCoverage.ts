@@ -199,10 +199,9 @@ export const DOC_COVERAGE: Readonly<Record<string, DocCoverage>> = {
   'Lowest tier allowed in a basket (`basketLowestTier`)': { shown: ['basketLowestTier'] },
   'Periodic interest enabled flag (periodicInterestEnabled)': { shown: ['periodicInterestEnabled'] },
   // #3272 part 2 — fixed at deploy; its value-side knobs have their own
-  // headings, and the KYC tier thresholds are not on retail.
+  // headings.
   'Numeraire, fixed at deploy': {
     shown: ['numeraireSymbol'],
-    alsoNotShown: { kycTierThresholdsNumeraire: 'not-on-retail' },
   },
   'Predominantly Available Denominator (PAD)': {
     shown: ['ethPadFeed', 'padNumeraireRateFeed'],

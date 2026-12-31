@@ -767,10 +767,6 @@
       "class": "user",
       "why": "the user's own keeper settings"
     },
-    "ProfileFacet.setUserCountry(string)": {
-      "class": "user",
-      "why": "the user's own profile"
-    },
     "ProtectedAccountFacet.applyProtection(address)": {
       "class": "user",
       "why": "the vault's own unlock, switch-off and replacement apply it in their transaction or are refused (#3489 r9, r10, r12), and the owner's switch-on sends it. A lock applies it too where the platform answers and otherwise lands alone (VLT-184): anyone's call then brings the platform in line, and the unlock does so at the latest. Nothing waiting can act in between: rows bind by lock number and the other readers ask the vault's live lock"

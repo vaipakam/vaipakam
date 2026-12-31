@@ -57,3 +57,41 @@ test('an inactive request on a moved position no longer blocks replacement', () 
   assert.equal(currentRequest(35n, false, stored, false).offer, stored)
   assert.equal(currentRequest(35n, true, stored, true).offer, stored)
 })
+
+import { coversHandover } from '../src/handover.ts'
+test('handover compares live token amounts or ERC-1155 units and refuses unique collateral', () => {
+  const base = {collateralAssetType:0,collateralAsset:'0x1234' as const,collateralAmount:4n,collateralTokenId:2n,collateralQuantity:5n}
+  assert.ok(coversHandover(base,base))
+  assert.ok(!coversHandover({...base,collateralAmount:5n},base))
+  assert.ok(!coversHandover(base,{...base,collateralAsset:'0x2345'}))
+  const units = {...base,collateralAssetType:2}
+  assert.ok(coversHandover(units,{...units,collateralAmount:0n,collateralQuantity:6n}))
+  assert.ok(!coversHandover(units,{...units,collateralTokenId:1n}))
+  assert.ok(!coversHandover(units,{...units,collateralQuantity:4n}))
+  for (const collateralAssetType of [1,3]) {
+    const pledge = {...base,collateralAssetType}
+    assert.ok(!coversHandover(pledge,pledge))
+  }
+})
+
+import { rentalMatches } from '../src/rental.ts'
+test('rental preview must confirm daily price without interest or collateral', () => {
+  const ok = {errorCode: 0, effectivePrincipal: 2n, interestRateBps: 0n, collateralAmount: 0n}
+  assert.ok(rentalMatches(ok, 2n))
+  for (const value of [undefined, {...ok,errorCode:23}, {...ok,effectivePrincipal:6n},
+    {...ok,interestRateBps:1n}, {...ok,collateralAmount:1n}]) assert.equal(rentalMatches(value,2n),false)
+})
+
+import { canStartTransfer, declined, orderDeadline } from '../src/boundOrder.ts'
+
+test('a protected order can outlast the initial review but never outlast an earlier offer cutoff', () => {
+  assert.equal(orderDeadline(100n, 0n), 1300n)
+  assert.equal(orderDeadline(100n, 800n), 800n)
+  assert.equal(canStartTransfer(100n, 400n, 700n), true)
+  assert.equal(canStartTransfer(100n, 401n, 1300n), false)
+  assert.equal(canStartTransfer(100n, 400n, 699n), false)
+  assert.equal(canStartTransfer(100n, 99n, 1300n), false)
+  assert.equal(declined({cause:{code:4001}}), true)
+  assert.equal(declined({code:-32002}), false)
+  assert.equal(declined(new Error('User rejected request')), false)
+})

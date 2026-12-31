@@ -798,10 +798,42 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 ### Follow-ups before mainnet
 
 - Verify the deployment record supplies a vault proxy init-code hash for each enabled network. Confirm a missing hash blocks mainnet sends.
-- Allow enough time for a protected NFT transfer and the subsequent order. Test a longer shared deadline and refuse to start the transfer when too little time remains. Current limit is five minutes from review.
-- Keep an unfinished bound order in memory while the page remains open. Retry only the order with identical terms, nonce and proof after confirming the transfer and checking for a pending or completed order. Invalidate on account, network, deployment, settings or expiry changes. Never resubmit the NFT transfer.
+
+### Protected NFT order continuity
+
+Run the local collateral journey with protection enabled. Reject the order after transfer and advance six minutes. Verify one NFT transfer, identical order bytes on retry and no further use after success. Exercise both a posted request and acceptance. Check that an ambiguous wallet error, an expired review or insufficient remaining time cannot authorize a new transfer through retry.
 
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
+
+On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+Handover • In the fresh two-holder loan, a third disposable account posts a named request. Check that a normal offer fails, a missing allowance is distinguished, and an eligible request passes a read-only simulation with an isolated test allowance. Verify no wallet writes and no lender control. Roll back before repayment. Test changes in amount, collection, ID, quantity, unsupported collateral and ERC-721 separately.
+
+Rental review checks previewAccept for the exact taker on listings and requests. Test daily price, refusal and unavailable responses. Repeat before submitting and after any protected transfer. Rehearse both directions on local Anvil including ERC-1155 units.
+### Minimum fill visibility
+
+In a posting ticket expand the amount and APR summary with Enter. Check the
+smaller subset against the same pair, timestamp and opposite orders. With
+a full amount of 28 and qualifying sizes 10 and 20, expect two smaller
+orders and a largest balance of 20. Change the amount to 10. Both disappear
+from that subset without changing APR. Confirm that missing minimum data,
+self orders, duplicates and rates outside the limit never inflate the subset.
+Check lender and borrower directions, a one-unit minimum change and the
+smallest sufficient pledge near the opening health cap in npm test.
+Run scripts/dateSources.mjs after building for keyboard, touch, RTL, enlarged
+text and both themes. Check both wallet roles in the local Anvil posting
+journeys. No live indexing, keeper execution or language sign-off is implied.
+### Shared Auto-lend funds
+
+Run tests/channels.test.ts and the freshFunding stage of the Anvil rehearsal.
+Make two competing rules against 100 mUSDC. Expect one 100 balance and two
+individual 100 limits. Verify that the second wallet sees zero and no rule
+rows. Expand by keyboard, open help, return and refresh without a wallet
+transaction on desktop and mobile in both themes. Revert the extra rule before
+the instant borrowing journey. Missing, over-budget and sub-minimum positive
+figures must display as unknown. A protocol zero remains zero.
+
+Protected NFT retry • Set browser time 30 minutes ahead of Anvil. Decline the second prompt. Verify the vault reservation, network fees and movement help remain visible. Opening help sends nothing. Renew consent and confirm only the original order. Reject expired orders using the chain timestamp.
 
 Home quick start • Pick a loan and collateral pair, choose a UTC date and enter limits. With both wallets on local Anvil, open and close the post controls, inspect the matching row, then open its ordinary loan review with zero writes. Exercise both viewports in both themes. Check amount, deadline, own order, expired, APR, collateral and ten-row limits in routing tests.
 

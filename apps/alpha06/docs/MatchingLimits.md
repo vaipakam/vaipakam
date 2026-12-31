@@ -57,3 +57,45 @@ Use the same indexed, time-based comparison as funding by term. Count the
 first incompatible condition only. An overlap can still fail on collateral,
 prices, lifecycle terms or eligibility. Never infer the borrower's entire
 collateral budget from the indexed minimum pledge.
+
+## Finding smaller orders in the same market
+
+An order can fail the size check in either direction. A borrower asking for 28
+in one loan cannot use an offer with 20 left. A lender offering 28 cannot
+serve a request whose minimum is 30. Changing the lender's own minimum
+cannot solve the second case.
+
+In the posting ticket, expand the existing overlap summary. Within the size
+mismatches, show how many smaller orders also pass the term and gross APR
+screens and the largest remaining principal among them. Use the same snapshot,
+direction, network, pair, clock, exclusions and integer token units as the
+book. Each order contributes once. Hide the detail if no qualifying rows
+exist or the index timestamp is missing. A count describes orders at that
+timestamp. Never sum the principals or count Auto-lend rules as separate funds.
+
+The user can inspect partial fills and edit the minimum where supported.
+Recompute on edits. Preserve the total, APR, due date, risk choices and
+consent. Never recommend a threshold or apply one automatically. Each fill
+creates a separate loan. Fees, collateral rounding, risk, eligibility,
+remaining balance and protocol limits can still block execution.
+
+### Sequence for further work
+
+1. Keep partial fills on a single order where permitted. Show the smaller
+   subset before asking users to create more orders. Test both directions,
+   inclusive rate boundaries, missing data and amounts one unit apart.
+2. Explain collateral constraints only after a fresh preview of the precise
+   candidate and amount. The indexed minimum cannot prove the pledge budget.
+   Keep unknown results explicit and never relax LTV automatically.
+3. Once the deployment and fixtures for #5293 are confirmed, derive lender
+   days at funding from the repayment deadline. Recheck the effective term
+   at review and require fresh consent on a change. Keep the existing cutoff
+   until then. Order lifetime and repayment deadlines are independent.
+4. For Auto-lend, show shared balance once per owner, asset and network with
+   each rule's constraints underneath. Require verified cumulative-limit
+   support before displaying remaining lifetime capacity. Cross-network
+   comparisons remain separate. No bridging or new approvals.
+
+Protocol references are docs/FunctionalSpecs/Alpha06ConnectedApp.md,
+BorrowingOperations.md and LendingBalances.md, and the principal bounds and
+collateral calculations in contracts/src/libraries/LibOfferMatch.sol.

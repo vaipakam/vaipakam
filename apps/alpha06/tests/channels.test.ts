@@ -246,3 +246,35 @@ test('lender choices stay under the opening cap and cover rounding at tiny caps'
     assert.ok(choices.every((x, i) => x > (choices[i-1] ?? 0) && x < cap && Number.isInteger(x)))
   }
 })
+
+test('near the opening cap a lender target uses the smallest sufficient pledge across feed scales', () => {
+  const bounds = { required: 1100000000000000000n, line: 8000 }
+  const cap = openingRange(7300n, bounds.line, false, bounds.required)!.upper
+  assert.equal(cap, 7272n)
+  for (const debt of [1n, scale - 1n, scale, scale + 1n, 37n * scale + 11n]) {
+    for (const bps of [cap - 1n, cap]) {
+      const prices = { debt: [100000001n, 8], pledge: [1999123n, 3] } as const
+      const pledge = targetAmount(prices, true, debt, bps, bounds)!
+      const fits = (n: bigint) => {
+        const view = draftMetrics(prices, debt, n, bounds.line)
+        return !!view && view.target <= bps && view.hf >= bounds.required
+      }
+      assert.ok(fits(pledge))
+      assert.ok(!fits(pledge - 1n))
+    }
+  }
+})
+
+import { individualLimit } from '../src/sharedFunding.ts'
+
+test('Auto-lend rules share the deposit and retain individual protocol bounds', () => {
+  const first = { maxExposure: 120n, livePrincipal: 20n, minFillAmount: 10n, couldFill: 100n }
+  const second = { ...first, livePrincipal: 30n, couldFill: 90n }
+  assert.deepEqual([first, second].map(r => individualLimit(100n, r)), [100n, 90n])
+  assert.equal(individualLimit(99n, first), undefined)
+  assert.equal(individualLimit(100n, { ...second, couldFill: 91n }), undefined)
+  assert.equal(individualLimit(100n, { ...first, couldFill: 9n }), undefined)
+  assert.equal(individualLimit(100n, { ...first, couldFill: undefined }), undefined)
+  assert.equal(individualLimit(100n, { ...first, couldFill: 0n }), 0n)
+  assert.equal(individualLimit(0n, { ...first, couldFill: 0n }), 0n)
+})

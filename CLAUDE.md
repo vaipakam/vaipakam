@@ -114,7 +114,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **OfferAcceptTermsFacet** | The accept-terms check (#662): `verifyAndBindAccept`, the `address(this)`-gated self-call that has the acceptor's vault check its `Accept` commitment to exactly these terms (EIP-712 in the vault's own domain, `LibAcceptTerms.commitmentTerms`), consumes its nonce, binds every loan-affecting field against the stored offer and injects the acknowledgements the accept reads. Split off `OfferAcceptFacet` in #3851 as a pure move, to make room for the offer travelling as a value. The direct accepts (`acceptOffer`, `acceptOfferWithPermit`), `SignedOfferFacet` and `CollectionOfferFacet` all self-call it. Its four errors (`OfferTermsMismatch`, `AcceptSignatureInvalid`, `AcceptorMismatch`, `AcceptNonceUsed`) are declared in `IVaipakamErrors`, selectors unchanged. **`verifyAndBindAccept` is NOT on OfferAcceptFacet any more.** **Refreshed together with OfferAcceptFacet, SignedOfferFacet and CollectionOfferFacet**: an accept refreshed without the host reverts `FunctionDoesNotExist` before any value moves. `RefreshAllFacetsInPlace` and `ReplaceStaleFacets` carry it; hand-built test Diamonds add it with `LibTestAcceptTermsCut.withAcceptTermsHost` |
 | **LoanFacet**          | Initiate loans, enforce HF >= 1.5 and LTV constraints                       |
 | **LoanOpenRecordFacet** | The loan's opening record (#3851): `recordLoanOpened`, the `address(this)`-gated self-call `LoanFacet.initiateLoan` makes for every loan it announces (never for a lender-sale vehicle). It emits `LoanInitiated` and `LoanInitiatedDetails` (still declared on `LoanFacet` and emitted by name, so `LoanFacetABI` keeps them), records the rate warnings and the integrator's loan, and states the health factor the opening gate computed (handed over in `LibCarried.OpenRecord`, never priced again). It records and emits only: no guard of its own, no value moves, no loan term written. It also hosts `recordOpeningFees(loanId, paysOpeningFee)`, a second Diamond-only self-call `LoanFacet` makes while it copies the offer: the one write of the fee figures a loan is held to (`LibLoanFees.recordAtOpening`), which only a sale of the loan may lower. Split off `LoanFacet` when same-call loan creation left it 17 bytes of EIP-170 room. **The two events are NOT emitted from LoanFacet's code any more.** **Refreshed together with LoanFacet**: a LoanFacet refreshed without the host reverts `FunctionDoesNotExist` on every loan it opens (a hard revert, never an unannounced loan). `RefreshAllFacetsInPlace` and `RedeployFacets` carry it; hand-built test Diamonds add it with `LibTestLoanOpenRecordCut.withLoanOpenRecordHost` |
-| **BasketLoanFacet** / **BasketAcceptFacet** | Basket loans (#4537 A3b). `BasketAcceptFacet.acceptBasketOffer` has the acceptor's vault check its `BasketAccept` commitment (the single accept's terms plus the collateral legs, same vault domain and nonce space, through `OfferAcceptTermsFacet.verifyAndBindBasketAccept`), stages exactly the signed legs (`LibBasketStage`, transient) and runs the ordinary accept (`OfferAcceptFacet.acceptStoredInternal`). `OfferAcceptTermsFacet.requireOfferAcceptable` (asked by every accept) refuses a basket offer by name unless legs are staged (`BasketOfferNeedsBasketAccept`), so every other accept route refuses it. Three Diamond-only steps on `BasketLoanFacet`: `basketTransactionValue` (the accept's identity-check value: principal plus every staged leg), `takeBasketCollateralIn` (the accept's pull or release in place of a single collateral's) and `openBasketCollateral` (`LoanFacet.initiateLoan`'s basket branch, keyed on the stored offer's leg record: the legs, each admitted again, the opening caps, the leg record's one writer, exposure room and cadence per leg, the one lien, the basket's opening verdict). `BasketLegsOpened` (declared on `BasketLoanFacet`, emitted by `LoanOpenRecordFacet`) is the basket loan's collateral statement; `LoanInitiated` names collateral 0 for a basket. **Refreshed together with OfferAcceptFacet, OfferAcceptTermsFacet, LoanFacet and LoanOpenRecordFacet** |
+| **BasketLoanFacet** / **BasketAcceptFacet** | Basket loans (#4537 A3b). `BasketAcceptFacet.acceptBasketOffer` has the acceptor's vault check its `BasketAccept` commitment (the single accept's terms plus the collateral legs, same vault domain and nonce space, through `OfferAcceptTermsFacet.verifyAndBindBasketAccept`), stages exactly the signed legs (`LibBasketStage`, transient) and runs the ordinary accept (`OfferAcceptFacet.acceptStoredInternal`). `OfferAcceptTermsFacet.requireOfferAcceptable` (asked by every accept) refuses a basket offer by name unless legs are staged (`BasketOfferNeedsBasketAccept`), so every other accept route refuses it. Two Diamond-only steps on `BasketLoanFacet`: `takeBasketCollateralIn` (the accept's pull or release in place of a single collateral's) and `openBasketCollateral` (`LoanFacet.initiateLoan`'s basket branch, keyed on the stored offer's leg record: the legs, each admitted again, the opening caps, the leg record's one writer, exposure room and cadence per leg, the one lien, the basket's opening verdict). `BasketLegsOpened` (declared on `BasketLoanFacet`, emitted by `LoanOpenRecordFacet`) is the basket loan's collateral statement; `LoanInitiated` names collateral 0 for a basket. **Refreshed together with OfferAcceptFacet, OfferAcceptTermsFacet, LoanFacet and LoanOpenRecordFacet** |
 | **BasketSignedOfferFacet** | A lender's signed basket offer (#4537 A3c). Its own EIP-712 type, `SignedBasketOffer(SignedOffer offer,CollateralLeg[] legs)` (`LibBasketSignedOffer`, the signed-offer domain), so a single signed offer never fills as a basket nor the reverse. `acceptSignedBasketOffer` runs the signed offer's fill checks (`LibSignedOffer.vetFailure`) keyed by the basket order hash, verifies the lender's signature, marks the order filled, materializes it from the lender's vault through the Diamond-only `BasketOfferFacet.createSignedBasketOfferVault` and fills it through `LibBasketFill` (the one basket fill, shared with `BasketAcceptFacet`) with the acceptance keyed by the order hash. Lender, vault-backed, alone and without the Full tariff only. `cancelSignedBasketOffer` is the signer's on-chain cancel. **Refreshed together with BasketOfferFacet, BasketAcceptFacet, OfferAcceptFacet, OfferAcceptTermsFacet, BasketLoanFacet, LoanFacet and LoanOpenRecordFacet** |
 | **BasketSlotFacet** | A lender's basket Auto-lend slot (#4537 A3d): `setBasketSlot` / `cancelBasketSlot` / `getBasketSlot`. Two or three accepted assets, each with the lender's own cap (1 to 10,000 bps, `BasketFacet.requireBasketLegsAdmitted`), in place of one collateral asset and `maxInitLtvBps` (always zero). Keyed (owner, lendingAsset, `address(0)`, slot) in the shared slot lists, so it shares the lending balance, slot and closing-day limits, floor, keeper feed and ledger (`MarketLedgerFacet.syncSlot`; the (lendingAsset, 0) row is the owner's BASKET slots, never a pair). Terms in `Storage.basketIntent`, assets in `basketIntentLegs`. **Every walk reads a slot's terms through `LibVaipakam.intentAt`**, and every entry taking a slot's collateral from its caller refuses the basket key by name first (`LibBasketSlot.requirePairKey`, `BasketNotSupported(route)`); `check-intent-reads.mjs` (predeploy 1d2c) holds both. No fill yet (A3d-2). **Refreshed together with LenderIntentFacet, LenderIntentViewFacet, MarketLedgerFacet, BasketFacet and every facet carrying the refusal** |
 | **BasketOpenStepFacet** / **BasketOpenSaleFacet** | The sale steps that leave a basket loan open (#4537 C3). `BasketOpenStepFacet.settleBasketPeriodicInterest(loanId, LegQuotes)` is the basket twin of `RepayPeriodicFacet.settlePeriodicInterest`: the same preconditions (`LibPeriodicInterest.requireSettleDue`), a covered period only closes, a short one sells the legs to the shortfall through the Diamond-only `BasketOpenSaleFacet.sellBasketPeriodic`, which sells each leg in the chain's order through `LibBasketLegSale` (the one leg sale, shared with `BasketSaleFacet`), refuses the whole step by name when a leg sale would lower the basket's health (`BasketLegLowersHealth`) and books the proceeds through the single-asset periodic booking (`LibForcedSaleBook.bookPeriodic`). `previewBasketPeriodic` gives the keeper the plan and names that refusal. Every basket sale reads its floor from `SaleFloorFacet.basketLegFloorBps` (each leg's own pair and calm test, the stricter of its recorded and live tier, the 110% cushion on the whole basket through A2's valuation). **Refreshed together with BasketSaleFacet, SaleFloorFacet, BasketFacet, ForcedSaleFacet and RepayPeriodicFacet** |
@@ -133,7 +133,7 @@ Cross-facet calls use `address(this).call(abi.encodeWithSelector(...))` — this
 | **VaipakamNFTFacet**   | Mint/update/burn position NFTs (ERC721, on-chain metadata)                  |
 | **VaipakamNFTMetadataFacet** | The position NFT's on-chain metadata: `tokenURI`, `contractURI` and the image / external-URL setters. Split off `VaipakamNFTFacet` in #2957, which had reached 24 bytes under EIP-170. **`tokenURI` is NOT on VaipakamNFTFacet any more.** Refreshed together with PositionWorthFacet, whose position summary it renders (#4537 moved `getNFTPositionSummary` there from MetricsFacet); `RedeployFacets` refuses a Diamond that still routes `tokenURI` to the token facet (`PredatesNftMetadataSplit`) |
 | **RewardRemitDestinationFacet** | What Base does when a remit destination leaves its expected-source list (#2963): `onExpectedSourceListChange`, the `address(this)`-gated hook `RewardAggregatorFacet.setExpectedSourceChainIds` self-calls BEFORE it rewrites the list, and the permissionless `continueRemitDestinationRelease`. A removal abandons the chain's days through the removal day and releases the pool room Base held for them; a re-listing is refused until that release is complete. Its own facet because `RewardRemittanceFacet` had about 1.1 KB of EIP-170 headroom. **Refreshed together with RewardAggregatorFacet and RewardRemittanceFacet** (the setter calls the hook; the planner refuses an abandoned day) |
-| **ProfileFacet**       | User country (sanctions), KYC verification                                  |
+| **ProfileFacet**       | Sanctions oracle and keeper access. There is no country or identity record: #3979 removed them |
 | **AdminFacet**         | Treasury, 0x proxy, allowance target config                                 |
 | **OfferBookFacet** | The step where a new offer enters the book (#3242): `openOfferOnBook`, the `address(this)`-gated self-call every `OfferCreateFacet` creation ends with, applies the two book bounds (the $10 value floor on a liquid priced principal, the per-wallet open-offer cap), records the offer in the active index and emits `OfferCreated` + `OfferCreatedDetails` (still `OfferCreateFacet`'s declarations, emitted by name, so topic hashes are unchanged). Also `requireOfferValueAdmitted` (OfferMutateFacet's amount re-check) and `getOfferBookBounds(wallet)`. Split off `OfferCreateFacet`, which had about 100 bytes of EIP-170 headroom. **`OfferCreatedDetails` is no longer emitted from OfferCreateFacet's code.** Refreshed together with OfferCreateFacet and OfferMutateFacet |
 | **CadenceAdmissionFacet** | The cadence rule's one runtime host (#4475): `requireCadenceAdmitted` (offer creation and the amount change self-call it) and `requireOriginationCadenceAdmitted` (loan creation and the origination previews), both Diamond-only. Moved whole off `OfferPreviewFacet` when the opening-stamp bound left that facet over EIP-170; selectors unchanged. **They are NOT on OfferPreviewFacet any more.** Refreshed together with OfferPreviewFacet, OfferCreateFacet, OfferMutateFacet, LoanFacet and OfferPriceGuardFacet. Also the one host of the loan's asset question (#5018): `requireOpeningAssets`, which `LoanFacet.initiateLoan` self-calls once for every loan and the origination previews ask: no asset of the loan is paused, and each asset's liquidity standing now equals the one each party's own record or signature states (`LibOpeningAssets`; the maker's record travels in the offer value). A LoanFacet refreshed without it reverts `FunctionDoesNotExist` on every loan |
@@ -416,9 +416,8 @@ runs half of it on old code:
   Both hold the buyer's terms to the loan's legs through `LibBasketSaleTerms`,
   and `SaleAdmissionFacet` answers its codes for a basket leg by leg. A sale's
   risk access is `RiskAccessFacet.requireActorMayTakePosition` (one pair per
-  asset) and its KYC value `NumeraireValueFacet.getLiquidLoanValue`; LoanFacet,
-  EarlyWithdrawalDirectFacet and the facets inlining `LibCompliance` self-call
-  them, so a caller refreshed without its host reverts `FunctionDoesNotExist`.
+  asset); LoanFacet and EarlyWithdrawalDirectFacet self-call it, so a caller
+  refreshed without its host reverts `FunctionDoesNotExist`.
 
 - **SellerClaimFacet + every facet that pays interest to the lender side, both
   sale facets and ClaimFacet (#1209, #1808).** A sale turns the seller's earned
@@ -472,31 +471,26 @@ runs half of it on old code:
   (`PredatesOraclePriceStatus`) and the oracle is refreshed first.
 
 - **NumeraireValueFacet + every facet that values an amount in the numeraire
-  (#2419).** `RiskFacet` (LTV, health factor, the collapse test and the liquidator KYC value) and the facets
+  (#2419).** `RiskFacet` (LTV, health factor, the collapse test) and the facets
   whose code reaches `LibRiskMath` (today `OfferBookFacet`,
   `OfferMatchFacet`, `OfferMatchIntentFacet`, `OfferMutateFacet`,
   `RiskPreviewFacet` and `IntentPreviewFacet`, which took the match core with
   `previewIntent` in #3843) value through a self-call to `getNumeraireValue` /
   `getAmountForNumeraireValue`, the one 1e18 rule in `LibNumeraireValue`.
-  Every KYC comparison values through it too: `getLiquidNumeraireValue` (an
-  illiquid asset is worth 0) from `DefaultedFacet` and `OfferAcceptFacet`,
-  and from `LoanFacet`, `PrecloseFacet` and `EarlyWithdrawalDirectFacet`
-  through `LibCompliance`; `getNumeraireValue` from
-  `RiskSplitLiquidationFacet`'s liquidator check.
+  `getLiquidNumeraireValue`, which only the identity checks read, is gone
+  with them (#3979).
   Find the set again from the compiled runtime bytecode, not from this list
-  or from imports: search for `c85e9b37`, `563622af` and `0d7bd547` (the
-  optimizer pushes `getLiquidNumeraireValue`'s `1af7aa8e` shifted right by
-  its trailing zero bit, so the raw selector does not appear), and note that
+  or from imports: search for `c85e9b37` and `563622af`, and note that
   importing a library that reaches the rule does not put it in a facet.
   `PartialWithdrawalFacet` inlines the same library and needs no host. A
   consumer refreshed without the host reverts `FunctionDoesNotExist` on every
-  health-factor read or KYC comparison — every liquidation, every borrow and
+  health-factor read — every liquidation, every borrow and
   every default (a hard revert, never a misread value). All three refresh
   scripts carry the host, but only `RefreshAllFacetsInPlace` carries the whole
   behaviour: the oracle's liquidity probe and pair LTV preview
   and the offer bounds move with it. So `RedeployFacets` and
   `ReplaceStaleFacets` refuse a Diamond that does not already route
-  `getLiquidNumeraireValue` (`PredatesNumeraireValueRule`); the #2419 crossing
+  `getNumeraireValue` (`PredatesNumeraireValueRule`); the #2419 crossing
   is the all-facets refresh or a fresh deploy. Values were whole numeraire units before #2419.
 
 - **VaultFactoryFacet + the vault implementation + every facet that sets a
@@ -912,7 +906,6 @@ snapshot (#1566 S2a).
 - `MAX_FEE_DISCOUNT_BPS = 5000` — the uniform 50% clamp on any party's
   effective fee discount, which binds well below the 90% setter cap of the
   discount table (`LibFeeLevels.MAX_DISCOUNT_BPS`)
-- `KYC_TIER0_THRESHOLD_NUMERAIRE = 1_000e18` / `KYC_TIER1_THRESHOLD_NUMERAIRE = 10_000e18` — two-tier KYC thresholds ($1k / $10k, numeraire-denominated). Enforcement is **dormant on the retail deploy** (see "Retail-deploy policy" below); there is no single `KYC_THRESHOLD_USD = 2000e18` constant (that value is stale)
 - `RENTAL_BUFFER_BPS = 500` — 5% buffer on NFT rental prepayment
 - `VOLATILITY_LTV_THRESHOLD_BPS = 11000` — 110% LTV collapse threshold
 
@@ -1632,6 +1625,13 @@ keeper out. The keeper runs only on the
 always-on machine (`docs/ops/KeeperMachine.md`); the Worker's `scheduled`
 handler declines every invocation.
 
+**The machine's programs reach both databases through `apps/keeper-db`** once
+its address and their own tokens are set, and through Cloudflare's D1 HTTP API
+until then. What each program may read and write is one list,
+`packages/lib/src/keeperDbPolicy.ts`: a pass that uses a new table adds it there
+in the same change, or the service refuses its statement. The keeper's test
+databases run every statement through that list.
+
 **Rule**: a table any other Worker, the app or the nightly backup reads
 stays in the SHARED database, and every schema change to it — even for a
 table only `keeper` or `agent` writes — lands as a new file under
@@ -2300,14 +2300,14 @@ never auto-staking or compounding. Issuer representations are the
 dominant factor under release 33-11412, so this checklist is part of the
 release gate, not optional style guidance.
 
-## Retail-deploy policy — sanctions ON; KYC / country-pair OFF
+## Retail-deploy policy — sanctions ON; no identity or country-pair surface
 
-The retail Vaipakam deploy is permissionless for KYC and country-pair
-trade restrictions, but **does** screen wallets against an on-chain
+The retail Vaipakam build carries no identity (KYC) tiers and no
+country-pair trade rule (#3979), but **does** screen wallets against an on-chain
 sanctions oracle (an `ISanctionsList`; on mainnets, Vaipakam's own `SanctionsList`,
 #2443). Don't conflate the three —
 sanctions screening protects the protocol from OFAC-listed addresses;
-KYC and country gating are the industrial-fork knobs that stay dormant.
+the identity and country-pair code is gone from the build.
 
 **Sanctions oracle — REQUIRED on retail post-deploy:**
 
@@ -2368,31 +2368,19 @@ for a party closing its own position; `check-sanctions-screens.mjs` refuses
 them in either role. When adding a new state-creating or fund-receiving facet
 method, decide Tier-1 or Tier-2 and gate accordingly.
 
-**Two runtime knobs that must never be flipped on the retail deploy:**
-
-1. `AdminFacet.setKYCEnforcement(true)` — flips
-   `s.kycEnforcementEnabled`. While `false` (the post-deploy default),
-   `ProfileFacet.meetsKYCRequirement` and `isKYCVerified` short-circuit
-   to `true` so OfferFacet / LibCompliance / RiskFacet / DefaultedFacet
-   call sites never block.
-2. `LibVaipakam.canTradeBetween(...)` — pure-true on retail; consults
-   no storage. **Do not** replace it with the gated implementation.
-   The default-DENY gated branch lives separately as
-   `LibVaipakam._canTradeBetweenStorageGated(...)` (storage-driven, used
-   only by the industrial fork and exercised in `CountryPairGatedTest`).
-   The two helpers coexist on purpose so the industrial fork can flip
-   pair-based restrictions on without a storage migration. The
-   symmetric `setTradeAllowance` setter is shared — its writes populate
-   the gated mapping, but retail's `canTradeBetween` ignores it
-   entirely.
+**No identity or country-pair surface (#3979, #5024).** The setters, views,
+admin role, storage fields and checks for identity tiers, a wallet's country
+and country pairs are removed from the build, and the three
+`OfferAcceptFacet.AcceptError` members nothing can return any more went with
+them, so the later codes moved down once. The launch check
+(`LibLaunchReadiness`) refuses a Diamond that routes any selector in
+`LibRetiredSelectors.identitySurface()`. A build that needs such rules adds
+them in its own fork.
 
 **Don't:**
 
-- Add `setKYCEnforcement(true)` to any retail deploy or post-deploy
-  script.
-- Change `canTradeBetween` to consult the `allowedTrades` mapping.
-  Switch the call sites that need gating to
-  `_canTradeBetweenStorageGated` directly instead.
+- Reintroduce an identity or country-pair check, setter or role into the
+  retail build.
 - Mention KYC, identity verification, or country gating on the website
   / whitepaper / overview / user guide / marketing copy. The retail
   product is KYC-free and country-pair-free end-state, not
@@ -2405,19 +2393,6 @@ method, decide Tier-1 or Tier-2 and gate accordingly.
   revert messages — never on marketing surfaces. The banner's recourse
   names no provider: it says which list flagged the wallet, or that its
   declared recovery sender did (#2439).
-
-**Why the OFF gates are still in the code:** the industrial-user
-variant is a separate deploy on a separate fork that re-uses the
-same contracts with KYC + country-pair flipped on. Don't delete the
-gates from the source; just don't enable them on the retail deploy.
-See [`docs/DesignsAndPlans/Roadmap.md`](docs/DesignsAndPlans/Roadmap.md) for the
-fork plan.
-
-The positive-flow fixture
-(`script/positive-flows/PositiveFlowsBase.sol`) calls
-`updateKYCTier(...)` / `setTradeAllowance(...)` defensively but those
-calls are no-ops while enforcement is off and trade-pair checks are
-unconditional. They can stay.
 
 ## graphify
 

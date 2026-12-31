@@ -38,6 +38,9 @@ import { loadContractAbi } from '../lib/artifacts';
 /** Read from the exported file (the ABI barrel's JSON imports are refused by
  *  Node's native ESM loader; see `../lib/artifacts`). */
 const VaipakamVaultImplementationABI = loadContractAbi('VaipakamVaultImplementation');
+/** What waits in the vault, answered by the vault itself from the code its
+ *  own ABI does not list. */
+const VaultProtectionReadsABI = loadContractAbi('VaultProtectionReads');
 
 const read = <T,>(functionName: string, args: readonly unknown[]) =>
   pub.readContract({ address: DIAMOND, abi: DIAMOND_ABI_VIEM, functionName, args: args as unknown[] }) as Promise<T>;
@@ -46,10 +49,15 @@ const read = <T,>(functionName: string, args: readonly unknown[]) =>
 // Diamond names (`getProtection(account).vault`).
 const vaultOf = async (who: `0x${string}`) =>
   (await read<readonly [`0x${string}`, boolean, bigint]>('getProtection', [who]))[0];
-const readVault = async <T,>(who: `0x${string}`, functionName: string, args: readonly unknown[] = []) =>
+const readVault = async <T,>(
+  who: `0x${string}`,
+  functionName: string,
+  args: readonly unknown[] = [],
+  abi = VaipakamVaultImplementationABI,
+) =>
   pub.readContract({
     address: await vaultOf(who),
-    abi: VaipakamVaultImplementationABI,
+    abi,
     functionName,
     args: args as unknown[],
   }) as Promise<T>;
@@ -57,7 +65,7 @@ const readVault = async <T,>(who: `0x${string}`, functionName: string, args: rea
 const coreOf = (who: `0x${string}`) =>
   readVault<readonly [boolean, boolean, number | bigint, `0x${string}`]>(who, 'protectionCore');
 const pendingAllowOf = async (who: `0x${string}`) =>
-  (await readVault<readonly [readonly string[], readonly string[]]>(who, 'pendingAdditions'))[0].length;
+  (await readVault<readonly [readonly string[], readonly string[]]>(who, 'pendingAdditions', [], VaultProtectionReadsABI))[0].length;
 
 // What the card offers: the depository holding, bounded by liens and queued
 // payouts — the same figure the contract's withdraw is bounded by.
@@ -206,7 +214,7 @@ test('deposit, set a recovery address, protect, queue, cancel, list a pending ad
     .poll(() => pendingAllowOf(me), { timeout: 120_000 })
     .toBe(1);
   const pendingRow = allowlist.getByTestId('pending-addition');
-  await expect(pendingRow).toContainText(/waiting until/i, { timeout: 60_000 });
+  await expect(pendingRow).toContainText(/can be applied from .+ until/i, { timeout: 60_000 });
   await pendingRow.getByRole('button', { name: /^cancel$/i }).click();
   await expect
     .poll(() => pendingAllowOf(me), { timeout: 120_000 })

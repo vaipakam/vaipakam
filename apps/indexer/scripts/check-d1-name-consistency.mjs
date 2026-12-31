@@ -41,10 +41,10 @@
  *      still writes to the retired database, with nothing red.
  *
  *   5. A Worker-PRIVATE database (#2450 — `apps/keeper`'s `KEEPER_DB`) is
- *      what the registry says it is and nothing more: bound by its owner
- *      under its registered binding, on BOTH its pinned name and id, never
+ *      what the registry says it is and nothing more: bound by its
+ *      registered Workers under its registered binding, on BOTH its pinned name and id, never
  *      the shared database or either cutover end, present whenever its
- *      owner binds the shared database, and bound by NO other Worker. A
+ *      Worker binds the shared database, and bound by NO other Worker. A
  *      shared consumer's extra binding that is not a registered private one
  *      is refused too: an unregistered second handle is exactly what check 1
  *      cannot see, because it only asks about the shared binding by name.
@@ -61,6 +61,8 @@ import { fileURLToPath } from 'node:url';
 import {
   MUST_NOT_SHARE,
   PRIVATE_DATABASES,
+  bindersOf,
+  privateDatabaseOf,
   SHARED_CONSUMERS,
   WRITERS,
   assertClassified,
@@ -202,7 +204,7 @@ const problems = [...assertClassified(REPO)];
 // THERE ARE TWO LEGITIMATE SHAPES, and this check used to know only one.
 //
 // The normal shape is every consumer bound to one database. The other is
-// the CUTOVER BARRIER: the three writers deploy with no `d1_databases` at
+// the CUTOVER BARRIER: the writers deploy with no `d1_databases` at
 // all, so no invocation can obtain a handle while the data is copied
 // (`docs/ops/D1CutoverArchiveToWarm.md`). That build reaches production by
 // being merged — Workers Builds is the only deploy route these Workers
@@ -420,15 +422,15 @@ const FORBIDDEN_TO_PRIVATE = [
   { name: PREDECESSOR.name, id: PREDECESSOR.id, what: 'the RETAINED cutover predecessor' },
 ];
 const boundFiles = new Set(bound.map((c) => c.file));
-for (const p of PRIVATE_DATABASES) {
-  const entries = d1Entries(p.file);
-  // Inside the barrier the owner declares no D1 at all, this one included.
-  if (entries.length === 0 && heldForCutover && WRITERS.has(p.file)) continue;
+for (const { p, file } of PRIVATE_DATABASES.flatMap((p) => bindersOf(p).map((file) => ({ p, file })))) {
+  const entries = d1Entries(file);
+  // Inside the barrier the Worker declares no D1 at all, this one included.
+  if (entries.length === 0 && heldForCutover && WRITERS.has(file)) continue;
   const entry = entries.find((e) => e.binding === p.binding);
   if (entry === undefined) {
-    if (boundFiles.has(p.file)) {
+    if (boundFiles.has(file)) {
       problems.push(
-        `${p.file}: binds the shared database but not its private ` +
+        `${file}: binds the shared database but not its private ` +
           `"${p.binding}" (${p.name}).\n    The Worker's code reads ` +
           `env.${p.binding}, so every keeper-private pass would refuse — and ` +
           `outside the cutover barrier there is no shape in which only half ` +
@@ -442,7 +444,7 @@ for (const p of PRIVATE_DATABASES) {
   );
   if (hit) {
     problems.push(
-      `${p.file} binds ${hit.what} (${hit.name}) as its PRIVATE ` +
+      `${file} binds ${hit.what} (${hit.name}) as its PRIVATE ` +
         `"${p.binding}".\n    That is a second handle to the shared data ` +
         `under a name the shared-database checks do not watch, and the ` +
         `private tables it is meant to hold would land in the user-facing ` +
@@ -454,7 +456,7 @@ for (const p of PRIVATE_DATABASES) {
   const idOk = entry.database_id === p.id;
   if (!nameOk || !idOk) {
     problems.push(
-      `${p.file} (binding ${p.binding}) is not the registered private ` +
+      `${file} (binding ${p.binding}) is not the registered private ` +
         `database:\n` +
         `    name: ${entry.database_name ?? '(missing)'} ${nameOk ? '(ok)' : `!= ${p.name}`}\n` +
         `    id:   ${entry.database_id ?? '(missing)'} ${idOk ? '(ok)' : `!= ${p.id}`}\n` +
@@ -468,7 +470,7 @@ for (const p of PRIVATE_DATABASES) {
 for (const c of SHARED_CONSUMERS) {
   for (const e of d1Entries(c.file)) {
     if (e.binding === c.binding) continue;
-    if (PRIVATE_DATABASES.some((p) => p.file === c.file && p.binding === e.binding)) continue;
+    if (privateDatabaseOf(c.file, e.binding)) continue;
     problems.push(
       `${c.file}: d1 binding "${e.binding}" (${e.database_name ?? '?'}) is ` +
         `neither its shared binding "${c.binding}" nor a private database ` +
@@ -479,16 +481,16 @@ for (const c of SHARED_CONSUMERS) {
   }
 }
 
-// And nobody but the owner binds a private database — by name or by id.
+// And nobody but its registered Workers binds a private database — by name or by id.
 for (const file of discoverD1Configs(REPO)) {
   for (const e of d1Entries(file)) {
     for (const p of PRIVATE_DATABASES) {
-      if (file === p.file && e.binding === p.binding) continue;
+      if (e.binding === p.binding && bindersOf(p).includes(file)) continue;
       if (e.database_name === p.name || e.database_id === p.id) {
         problems.push(
           `${file} binds ${p.name} as "${e.binding}" — that database is ` +
             `PRIVATE to ${p.file} ("${p.binding}"): ${p.reason}. A private ` +
-            `database a second Worker can write is not private.`,
+            `database another service can write is not private.`,
         );
       }
     }
@@ -516,5 +518,5 @@ console.log(
     `${commandCount} \`wrangler d1\` ` +
     `command(s) and ${COMMAND_GENERATORS.length} generator constant(s); ` +
     `${MUST_NOT_SHARE.length} Worker(s) verified separate; ` +
-    `${PRIVATE_DATABASES.length} private database(s) bound only by their owner.`,
+    `${PRIVATE_DATABASES.length} private database(s) bound only by their registered Workers.`,
 );

@@ -2051,17 +2051,21 @@
       "action": "Erneut abholen",
       "confirmAction": "Bestätigen — Korb-Sicherheit abholen",
       "handedOverIntro": "In deinen Vault bewegt, wie bei Ankunft gemessen:",
-      "keptIntro": "Erneut von seinem Token abgelehnt und weiter für dich verbucht:",
-      "allCollected": "Alle Anteile sind abgeholt. Für die Kreditgeberseite dieses Kredits ist nichts mehr verbucht.",
+      "keptIntro": "Von seinem Token abgelehnt und weiterhin für dich verzeichnet:",
+      "allCollected": "Jeder Anteil, den diese Transaktion versucht hat, wurde bewegt. Keiner davon ist noch für die Kreditgeberseite verzeichnet.",
       "keptAtClaim": "Ein Teil der Korb-Sicherheit konnte nicht bewegt werden, weil sein Token ihn abgelehnt hat. Er bleibt für dich verbucht; hole ihn über die Karte auf dieser Seite ab.",
       "receipt": {
-        "youReceive": "Jeder Anteil, dessen Token die Übertragung jetzt annimmt, als freies Guthaben in deinen Vault. Ein weiter abgelehnter Anteil bleibt für einen späteren Versuch verbucht.",
+        "youReceive": "Jeder Anteil, dessen Token die Bewegung jetzt annimmt, als freies Guthaben in deinen Vault, gemessen bei der Ankunft. Ein weiterhin abgelehnter Anteil bleibt für einen späteren Versuch verzeichnet.",
         "youLock": "Nichts.",
         "youMayOwe": "Nur Netzwerk-Gas für diese eine Transaktion.",
-        "youCanLose": "Nichts. Werden alle Anteile weiter abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
+        "youCanLose": "Wenn ein Token für die Bewegung etwas abzieht, kommt weniger als der verzeichnete Anteil an, und der fehlende Teil ist nicht für einen späteren Versuch verzeichnet. Wird jeder Anteil weiterhin abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
         "fees": "Keine.",
         "whenThisEnds": "Wenn die Transaktion bestätigt ist."
-      }
+      },
+      "beforeClaim": "Beim Schließen dieses Darlehens wurden die folgenden Anteile am Korb der Sicherheit für die Kreditgeberseite verzeichnet. Dein Kreditgeber-Anspruch auf dieser Seite holt sie zusammen mit allem anderen ab, was er auszahlt; ein eigener Schritt ist nicht nötig.",
+      "claimUnread": "Die folgenden Anteile sind für die Kreditgeberseite verzeichnet. Ob dein Kreditgeber-Anspruch schon gelaufen ist, konnte gerade nicht gelesen werden, daher wird kein eigener Schritt angeboten; es wird in Kürze erneut gelesen.",
+      "claimOutcomeTitle": "Korb-Sicherheit aus deinem Anspruch",
+      "arrivedShort": "{{arrived}} von {{recorded}} {{symbol}} sind angekommen. Der Token hat bei der Bewegung {{short}} {{symbol}} einbehalten; dieser Teil ist nicht mehr für dich verzeichnet."
     },
     "loanSale": {
       "receiptYouMayOwe": "Nichts aus Ihrer Wallet. Nimmt ein Käufer an, wird die Abrechnung von seiner Zahlung abgezogen, bevor der Rest Sie erreicht: die Zinsdifferenz für die Restlaufzeit, wenn Ihr Zinssatz über dem eigenen Satz des Kredits liegt. Derzeit wären das ~{{amount}} {{sym}}.",
@@ -2290,7 +2294,10 @@
           "removing": "Freigabe wird entfernt…",
           "lenderUnread": "Ob Ihr Kreditgeber-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden.",
           "borrowerUnread": "Ob Ihr Kreditnehmer-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden."
-        }
+        },
+        "collateralUnread": "Die Sicherheit dieses Darlehens konnte gerade nicht gelesen werden und wird deshalb hier nicht genannt.",
+        "basketBackClosed": "Was für diese Seite vom Korb der Sicherheit verzeichnet ist.",
+        "basketRecovered": "Was dieses Darlehen eingebracht hat: Verkaufserlös in {{asset}} oder Anteile am Korb der Sicherheit selbst, je nachdem, wie der Ausfall abgewickelt wurde."
       },
       "loading": "Ihre Positionen werden geladen…",
       "openOffers": "Offene Angebote",
@@ -2338,10 +2345,12 @@
       "graceUnknownViewer": "Dieser Kredit ist überfällig. Sobald seine Nachfrist endet, kann der Kreditgeber die Sicherheiten beanspruchen.",
       "graceOverBorrower": "Die Nachfrist ist abgelaufen — das Protokoll akzeptiert keine Rückzahlung mehr, und der Kreditgeber kann die Sicherheiten jederzeit übernehmen. Sobald er sie beansprucht, wird das Ergebnis hier angezeigt.",
       "graceOverLender": "Die Nachfrist ist abgelaufen — dieser Kredit kann jetzt als Ausfall abgeschlossen werden. Der automatische Abschluss kann in dieser Bereitstellung abgeschaltet sein, und die App kann das nicht erkennen — warten Sie also nicht darauf. Die Karte für überfällige Kredite auf dieser Seite zeigt, sobald sie erscheint, ob Sie den Kredit jetzt selbst abschließen können und, falls nicht, was dem im Weg steht. Jeder andere kann ihn vorher abschließen. Sobald der Abschluss ausgeführt wurde, zeigt diese Seite, was Sie wann beanspruchen können.",
+      "failedSaleOpensAt": "Ein Verkauf der Sicherheit dieses Kredits kam nicht zustande, und nichts wurde bewegt. Schlägt ein Verkauf auch ab {{time}} noch fehl, kann der Kredit in die Abwicklung in Sachwerten übergehen, bei der die Sicherheit übergeben statt verkauft wird.",
+      "failedSaleOpenNow": "Ein Verkauf der Sicherheit dieses Kredits kam nicht zustande, und nichts wurde bewegt. Schlägt auch der nächste Verkauf fehl, kann der Kredit in die Abwicklung in Sachwerten übergehen, bei der die Sicherheit übergeben statt verkauft wird.",
+      "failedSaleUnread": "Diese Seite konnte nicht prüfen, ob ein Verkauf der Sicherheit dieses Kredits kürzlich fehlgeschlagen ist.",
       "fallbackCureBorrower": "Die Nachfrist dieses Kredits ist abgelaufen, und ein Ausfall wird gerade abgewickelt. Sie können ihn noch heilen, indem Sie vollständig zurückzahlen, und erhalten dann Ihre Sicherheiten zurück — aber nur, bis der Kreditgeber den Ausfall finalisiert, was jederzeit passieren kann.",
       "owedRepaid": "Nichts — {{principal}} plus Zinsen wurden vollständig zurückgezahlt.",
-      "owedDefaulted": "Nichts mehr zurückzuzahlen — dieser Kredit endete im Ausfall, und die Sicherheiten decken ihn.",
-      "owedDefaultedNoCollateral": "Nichts mehr zurückzuzahlen — dieser Kredit endete im Ausfall und wurde abgewickelt.",
+      "owedDefaulted": "Nichts mehr zurückzuzahlen — dieser Kredit endete im Ausfall und wurde abgewickelt.",
       "owedClosed": "Nichts — dieser Kredit ist geschlossen und abgewickelt.",
       "whatNextRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt. Mit ihm kann nichts mehr passieren — holen Sie sich unten Ihre Sicherheiten zurück, falls noch nicht geschehen.",
       "whatNextRepaidLender": "Der Kreditnehmer hat zurückgezahlt. Mit diesem Kredit kann nichts mehr passieren — holen Sie sich unten Ihre Gelder, falls noch nicht geschehen.",
@@ -2432,7 +2441,8 @@
         "whyDefaultLender": "Der Kredit ist ausgefallen — holen Sie ab, was die Ausfallabwicklung für Sie zurückgewonnen hat.",
         "whyDefaultBorrower": "Dieser Kredit ist ausgefallen. Wenn die Liquidation einen Überschuss hinterlassen hat, können Sie ihn beanspruchen.",
         "whyInternalMatchBorrower": "Dieser Kredit wurde durch internes Matching geschlossen — holen Sie alles ab, was für Sie übrig ist.",
-        "whyRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt, daher ist Ihre Sicherheit freigegeben."
+        "whyRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt, daher ist Ihre Sicherheit freigegeben.",
+        "basketSliceMayArriveShort": "Wenn ein Korb-Token für die Bewegung etwas abzieht, kommt weniger als sein verzeichneter Anteil an, und der fehlende Teil kann später nicht eingefordert werden."
       },
       "title": "Ansprüche",
       "lede": "Geld und Assets, die für Sie zur Abholung bereitstehen.",
@@ -2659,7 +2669,6 @@
         "gone": "Diese signierte Order ist nicht mehr ausführbar (ausgeführt, storniert oder abgelaufen). Das Buch zieht in Kürze nach. Es wurde nichts gesendet.",
         "makerNotFunded": "Der Vault des Erstellers deckt dieses Angebot derzeit nicht, daher würde die Annahme auf der Blockchain fehlschlagen. Es wurde nichts gesendet — der Ersteller muss zuerst seinen Vault auffüllen.",
         "illiquid": "Eines der Assets dieser Order wird derzeit nicht vom Protokoll bepreist, und diese kompakte Bestätigung kann Sie nicht durch die damit verbundenen Bedingungen einer Sachübertragung im Ausfallfall führen. Es wurde nichts gesendet.",
-        "kycBlocked": "Die Regeln zur Identitätsprüfung dieser Bereitstellung decken eine Seite dieses Angebots bei diesem Wert nicht ab, daher würde die Annahme auf der Blockchain fehlschlagen. Es wurde nichts gesendet oder freigegeben.",
         "riskBlocked": "Die Risikozugangsregeln dieses Deployments blockieren gerade eine Seite dieser Order — der Maker oder Ihre Wallet benötigt eine On-Chain-Zugangsstufe oder eine ständige Einwilligung, die diese kompakte Bestätigung nicht einholen kann. Es wurde nichts gesendet oder freigegeben.",
         "accept": "Order ausführen",
         "accepting": "Wird ausgeführt…",
@@ -3030,9 +3039,7 @@
         "flaggedCreator": "Die Wallet, die dieses Angebot erstellt hat, ist compliance-markiert, daher kann es nicht angenommen werden. Es wurde nichts gesendet.",
         "flaggedHolder": "Die Wallet, die den Positionstoken dieses Angebots hält, ist compliance-markiert, daher kann es nicht angenommen werden. Es wurde nichts gesendet.",
         "assetPaused": "Einer der Vermögenswerte dieses Angebots ist derzeit vom Protokoll pausiert, die Transaktion würde also abgelehnt. Es wurde nichts gesendet.",
-        "countryBlocked": "Die Handelsregeln dieses Deployments erlauben diesen beiden Wallets nicht, miteinander zu handeln. Es wurde nichts gesendet.",
         "consentRequired": "Die Wallet, die dieses Angebot erstellt hat, hat die vom Protokoll geforderte Risiko- und Bedingungszustimmung nicht hinterlegt, daher kann es nicht angenommen werden. Es wurde nichts gesendet.",
-        "kycBlocked": "Die Identitätsprüfungsregeln dieses Deployments decken eine Seite dieses Angebots bei diesem Wert nicht ab. Es wurde nichts gesendet.",
         "expired": "Dieses Angebot ist abgelaufen und kann nicht reaktiviert werden. Der Ersteller müsste ein neues einstellen.",
         "partiallyFilled": "Dieses Angebot ist teilweise gefüllt und kann daher nur über Matching weitergeführt werden, nicht durch direkte Annahme. Es wurde nichts gesendet.",
         "cancelled": "Dieses Angebot wurde storniert. Es wurde nichts gesendet.",
@@ -4362,7 +4369,8 @@
       "routeNoQuotePartlyConfigured": "Keine der Börsen, bei denen diese App angefragt hat, hat soeben einen verwertbaren Preis für diesen Verkauf geliefert, daher wurde nichts gesendet und nichts ausgegeben. Einige der Börsen, die das Protokoll in diesem Netzwerk nutzt, wurden nicht angefragt, weil diese App sie von hier aus nicht anfragen kann. Ein späterer Versuch kann helfen; wenn es weiterhin passiert, wenden Sie sich an den Kundendienst.",
       "routeSaleSizeChanged": "Die Menge an Sicherheit, die dieser Verkauf verkaufen muss, hat sich geändert, während die Preise eingeholt wurden, daher passen sie nicht mehr dazu. Es wurde nichts gesendet und nichts ausgegeben. Bestätigen Sie erneut, um neue Preise einzuholen.",
       "routeUnverifiedPartlyConfigured": "Die App hat nicht von jeder angefragten Börse eine verlässliche Antwort erhalten oder konnte nicht prüfen, ob das Protokoll eine erhaltene Route akzeptieren würde, daher wurde nichts gesendet und nichts ausgegeben. Einige der Börsen, die das Protokoll in diesem Netzwerk nutzt, wurden außerdem nicht angefragt, weil diese App sie von hier aus nicht anfragen kann. Ein erneuter Versuch gleich kann helfen; wenn es immer wieder passiert, wenden Sie sich an den Support.",
-      "routeMissingAnswers": "Nicht jede angefragte Börse hat rechtzeitig geantwortet, daher enthält die gesendete Route weniger Ausweichmöglichkeiten, als sie haben könnte. Scheitern die enthaltenen Preise bei der Ausführung der Transaktion, geht die Schließung in das Ausweichverfahren des Protokolls statt in einen Verkauf. Sie können sie in Ihrer Wallet weiterhin ablehnen."
+      "routeMissingAnswers": "Nicht jede angefragte Börse hat rechtzeitig geantwortet, daher enthält die gesendete Route weniger Ausweichmöglichkeiten, als sie haben könnte. Scheitern die enthaltenen Preise bei der Ausführung der Transaktion, geht die Schließung in das Ausweichverfahren des Protokolls statt in einen Verkauf. Sie können sie in Ihrer Wallet weiterhin ablehnen.",
+      "basketElsewhere": "Dieses Darlehen ist über seine Nachfrist hinaus und durch einen Korb von Vermögenswerten besichert. Ein Korbdarlehen zu schließen ist ein eigener Schritt auf den Verträgen, mit einem Verkaufsplan je Vermögenswert, und diese App sendet ihn noch nicht. Das heißt nicht, dass das Protokoll ihn ablehnt."
     },
     "recycling": {
       "title": "Recyclingkonto",
@@ -5055,7 +5063,7 @@
       },
       "claims": {
         "title": "Reserven von Kreditgruppen",
-        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen, und Sie können es jederzeit abheben.",
+        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen.",
         "rowTitle": "Kreditgruppe #{{id}}",
         "payment": "Zahlungsreserve",
         "collateral": "Sicherheitenreserve",
@@ -5598,7 +5606,6 @@
       "legBlockedAccess": "Die Risikozugangsregeln sperren {{symbol}} derzeit für Ihr Konto: Es ist eine dauerhafte Bestätigung nötig, die dieser Bildschirm nicht einholen kann.",
       "accessClear": "Die Zugangsprüfung für jedes Asset war für den Angebotsersteller und für Sie erfolgreich, nach dem aktuellen Stand des Netzwerks.",
       "accessGateOff": "In diesem Netzwerk ist die Risikozugangsprüfung ausgeschaltet, daher wurde kein Asset mit der Risikostufe des Angebotserstellers oder Ihrer verglichen.",
-      "approvalsNote": "Ihre Wallet bittet Sie, die Bedingungen zu signieren, dann jeden Token freizugeben, den der Kredit aus Ihrer Wallet nimmt, und dann die Transaktion zu senden.",
       "submit": "Signieren und annehmen",
       "waiting": "Prüfung, bevor sich Ihre Wallet öffnet…",
       "back": "Zurück zum Angebotsbuch",
@@ -5610,7 +5617,8 @@
       "rateFarAbove": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit über dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarBelow": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit unter dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarAck": "Ich akzeptiere diesen Zinssatz so, wie er ist.",
-      "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut."
+      "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut.",
+      "receiveNet": "Mindestens {{net}} jetzt: {{principal}} abzüglich einer Initialisierungsgebühr von höchstens {{fee}}."
     },
     "basketTopUp": {
       "title": "Automatisches Nachschießen für diesen Korbkredit",
@@ -5670,7 +5678,8 @@
         "principalPriceUnread": "Wir konnten nicht lesen, ob der geliehene Vermögenswert einen Preis hat, daher ist dies aus, bis wir es können.",
         "nothingSet": "Kein Nachschießen ist eingestellt.",
         "nothingReserved": "Nichts ist reserviert.",
-        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt."
+        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt.",
+        "legPricesUnread": "Wir konnten nicht lesen, ob die Vermögenswerte dieses Korbs einen Preis haben; bis dahin ist dies ausgeschaltet."
       },
       "pickLeg": "Welchen Vermögenswert soll Ihre Reserve enthalten?",
       "pickLegHint": "Nur Vermögenswerte dieses Korbs mit Preis können ein Nachschießen aufnehmen. Sie können das später ändern, solange die Reserve leer ist.",
@@ -5722,7 +5731,8 @@
         "youCanLose": "Sicherheiten, die ein Nachschießen in den Korb verschiebt, sind ab dann Sicherheiten des Kredits. Ein Nachschießen reicht womöglich nicht, um eine Liquidation zu verhindern, wenn der Preis schnell fällt.",
         "fees": "Nur die Netzwerkgebühr für diese Transaktion.",
         "whenThisEnds": "Bis Sie es ausschalten, der Kredit schließt oder die Kreditnehmerposition an ein anderes Wallet geht."
-      }
+      },
+      "retryRead": "Erneut prüfen"
     },
     "chainOnlyCopy": {
       "title": "Diese Kopie der App liest nur die Chain",
@@ -5923,7 +5933,6 @@
     "FeeTooHigh": "Die Gebühr für diese Aktion überschreitet das zulässige Maximum.",
     "BasketLegLowersHealth": "Der Verkauf dieses Sicherheitswerts des Korbs würde den Kredit weniger gesund machen als zuvor, daher stoppt der Verkauf bei einem offenen Kredit, und nichts wird bewegt. Der Kredit ist nahe an seiner Liquidationslinie: Ein kleinerer Verkauf hilft nicht; fügen Sie Sicherheiten hinzu oder zahlen Sie aus Ihrem Vault zurück, sonst regelt ihn der Liquidationsschritt.",
     "NoVault": "Diese Wallet hat noch keinen Vault. Öffnen Sie einen indem Sie einen Token hinzufügen oder mit Ihrem ersten Kredit und versuchen Sie es erneut.",
-    "PrincipalNotKYCd": "Diese Aktion erfordert auf dieser Bereitstellung eine Identitätsprüfung (KYC) für diese Größe.",
     "NothingHeldForOfferToken": "Für den Positions-Token dieses Angebots wird in diesem Asset nichts gehalten, daher gibt es nichts abzuholen.",
     "PrincipalSanctioned": "Das Konto, für das verliehen wird, oder die sendende Wallet hat die Sanktionsprüfung nicht bestanden, oder die Prüfung war gerade nicht lesbar. Es wurde nichts geändert.",
     "NotBorrowerNftOwner": "Nur der aktuelle Inhaber der Kreditnehmerposition kann dies tun.",
@@ -5967,12 +5976,7 @@
     "InsufficientAllowance": "Unzureichende Freigabe",
     "OfferSetAsideRaiseByCreatorOnly": "Nur die Wallet, die dieses Angebot erstellt hat, kann seine Deckung erhöhen, weil die zusätzlichen Token aus dieser Wallet kommen. Sie können sie senken, die Bedingungen ändern oder das Angebot stornieren. Es wurde nichts geändert.",
     "LiquidityMismatch": "Liquiditätskonflikt — einer der Vermögenswerte ist illiquide und Sie haben dem Pfad für illiquide Vermögenswerte nicht zugestimmt.",
-    "CountriesNotCompatible": "Die Länder der Gegenparteien sind nicht kompatibel (Sanktionen/Compliance).",
-    "KYCRequired": "Ein Konto in diesem Schritt hat die für diesen Betrag nötige Identitätsprüfung nicht bestanden. Es kann Ihres oder das der Gegenseite sein. Dieses Konto muss die Prüfung zuerst abschließen.",
-    "InvalidCountry": "Ungültiger Ländercode.",
     "SafetyStepNotHolder": "Die Wallet, die signiert hat, hält diese Seite des Kredits jetzt nicht, daher wurde nichts bewegt.",
-    "AlreadyRegistered()": "Land bereits registriert — nach der erstmaligen Festlegung kann es nicht mehr geändert werden.",
-    "InvalidThresholds": "Ungültige KYC-Schwellen (Tier0 muss unter Tier1 liegen).",
     "NoPriceFeed": "Kein Preisfeed für diesen Vermögenswert gefunden. Der Token wird auf diesem Netzwerk möglicherweise nicht unterstützt.",
     "NoDexPool": "Kein DEX-Liquiditätspool für diesen Vermögenswert gefunden.",
     "StalePriceData": "Ein Preis oder Wechselkurs, den dieser Schritt braucht, fehlt, ist ungültig oder zu alt. Versuchen Sie es erneut, sobald ein aktueller vorliegt.",
@@ -6089,7 +6093,7 @@
     "SaleHeldAboveReviewed": "Seit Ihrer Prüfung des Verkaufs wurde auf diesem Kredit mehr für den Kreditgeber zurückgelegt. Es wurde nichts verkauft. Prüfen Sie den Verkauf erneut, um die aktuellen Werte zu sehen.",
     "InstantSourceRepeated": "Diese Kreditaufnahme nennt dieselbe Quelle mehr als einmal. Jede Quelle kann nur einmal ausfüllen, daher wurde nichts gesendet. Prüfen Sie die Kreditaufnahme und senden Sie sie erneut.",
     "LastSaleReceivesBelow": "Du würdest weniger erhalten als das verlangte Minimum, daher wurde der Kauf rückgängig gemacht. Es wurde nichts bewegt.",
-    "AlreadyRegistered(address)": "Dieser Tresorcode ist bereits als Version beim Tresor-Beacon registriert; eine erneute Registrierung ändert nichts. Es wurde nichts ausgeführt.",
+    "AlreadyRegistered": "Dieser Tresorcode ist bereits als Version beim Tresor-Beacon registriert; eine erneute Registrierung ändert nichts. Es wurde nichts ausgeführt.",
     "_internalFault": "Innerhalb der Plattform ist etwas schiefgelaufen. Das liegt nicht an Ihnen, und es wurde nichts ausgeführt. Bitte melden Sie es und teilen Sie den Diagnoseexport mit dem Support.",
     "ExitToleranceOutOfBounds": "Die Preistoleranz für den Verkauf liegt außerhalb des Erlaubten. Prüfen Sie den zulässigen Bereich und wählen Sie eine Toleranz darin. Es wurde nichts geändert.",
     "UrgentApprovalForScheduledOperation": "Diese Governance-Änderung ist bereits geplant, daher kann eine dringende Freigabe nicht mehr für sie gelten. Es wurde nichts geändert.",

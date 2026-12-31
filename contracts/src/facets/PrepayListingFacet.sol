@@ -401,7 +401,7 @@ contract PrepayListingFacet is
         // Codex P2 round-1 — remove the sold offer from the active-
         // offer indexes (activeOfferIdsList / assetPairActiveOfferIds)
         // the same way the accept / cancel terminals do, so
-        // getActiveOffersPaginated / getCompatibleOffers / asset-pair
+        // getActiveOffersPaginated / asset-pair
         // views / protocol stats stop advertising an offer that direct
         // accepts now reject with `OfferConsumedBySale`. The
         // `onOfferCancelled` shape is reused here (NOT

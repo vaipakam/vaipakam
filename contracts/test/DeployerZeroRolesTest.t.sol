@@ -98,7 +98,6 @@ contract DeployerZeroRolesTest is Test {
         allRoles.push(LibAccessControl.ADMIN_ROLE);
         allRoles.push(LibAccessControl.PAUSER_ROLE);
         allRoles.push(LibAccessControl.UNPAUSER_ROLE);
-        allRoles.push(LibAccessControl.KYC_ADMIN_ROLE);
         allRoles.push(LibAccessControl.RISK_ADMIN_ROLE);
         allRoles.push(LibAccessControl.VAULT_ADMIN_ROLE);
         allRoles.push(LibAccessControl.WATCHER_ROLE);
@@ -149,7 +148,6 @@ contract DeployerZeroRolesTest is Test {
         // un-do its own mistaken pause; recovery has to wait the
         // Timelock's review window.
         ac.grantRole(LibAccessControl.UNPAUSER_ROLE, adminTimelock);
-        ac.grantRole(LibAccessControl.KYC_ADMIN_ROLE, adminTimelock);
         ac.grantRole(LibAccessControl.RISK_ADMIN_ROLE, adminTimelock);
         ac.grantRole(LibAccessControl.VAULT_ADMIN_ROLE, adminTimelock);
         ac.grantRole(LibAccessControl.WATCHER_ROLE, watcherBot);
@@ -162,7 +160,6 @@ contract DeployerZeroRolesTest is Test {
         ac.renounceRole(LibAccessControl.WATCHER_ROLE, deployer);
         ac.renounceRole(LibAccessControl.VAULT_ADMIN_ROLE, deployer);
         ac.renounceRole(LibAccessControl.RISK_ADMIN_ROLE, deployer);
-        ac.renounceRole(LibAccessControl.KYC_ADMIN_ROLE, deployer);
         ac.renounceRole(LibAccessControl.UNPAUSER_ROLE, deployer);
         ac.renounceRole(LibAccessControl.PAUSER_ROLE, deployer);
         ac.renounceRole(LibAccessControl.ADMIN_ROLE, deployer);
@@ -218,7 +215,6 @@ contract DeployerZeroRolesTest is Test {
         assertTrue(ac.hasRole(LibAccessControl.ADMIN_ROLE, adminTimelock));
         assertTrue(ac.hasRole(LibAccessControl.PAUSER_ROLE, pauserMultisig));
         assertTrue(ac.hasRole(LibAccessControl.UNPAUSER_ROLE, adminTimelock));
-        assertTrue(ac.hasRole(LibAccessControl.KYC_ADMIN_ROLE, adminTimelock));
         assertTrue(ac.hasRole(LibAccessControl.RISK_ADMIN_ROLE, adminTimelock));
         assertTrue(ac.hasRole(LibAccessControl.VAULT_ADMIN_ROLE, adminTimelock));
         assertTrue(ac.hasRole(LibAccessControl.WATCHER_ROLE, watcherBot));

@@ -426,7 +426,7 @@ describe('the assets and vaults the shared database names (#4190)', () => {
   const [T1, T2, T3, T4, T5, T6, T7, T8, T9, T10, T11, T12, T13] = Array.from({ length: 13 }, (_, i) => at(300 + i));
 
   function book() {
-    const { db, d1 } = createSharedD1();
+    const { db, d1 } = createSharedD1('auto-pause');
     const put = (table: string, row: Record<string, string | number>) =>
       db.prepare(`INSERT INTO ${table} (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`).run(...Object.values(row));
     for (const [i, [account, vault]] of [[ann, vAnn], [bob, vBob], [cat, vCat]].entries()) put('user_vaults', { chain_id: 1, account, vault, block_number: 1, log_index: i });
