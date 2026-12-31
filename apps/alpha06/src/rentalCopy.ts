@@ -3,6 +3,18 @@ import { DisplayLanguage } from './displayContext.ts'
 import type { Language } from './language.ts'
 
 export const rentalCopy = {
+  previewFailed: {
+    en: 'The protocol could not confirm this rental. Refresh the order before continuing.',
+    es: 'El protocolo no pudo confirmar el alquiler. Actualiza la orden antes de continuar.',
+    fr: 'Le protocole n’a pas pu confirmer la location. Actualisez l’ordre avant de continuer.',
+    de: 'Das Protokoll konnte die Miete nicht bestätigen. Auftrag vor dem Fortfahren aktualisieren.',
+    ta: 'வாடகையை உறுதிப்படுத்த முடியவில்லை. தொடரும் முன் ஆணையைப் புதுப்பிக்கவும்.',
+    hi: 'किराये की पुष्टि नहीं हो सकी। आगे बढ़ने से पहले ऑर्डर रीफ़्रेश करें।',
+    zh: '协议无法确认此租赁。请刷新订单后再继续。',
+    ja: 'レンタルを確認できません。注文を更新してから続けてください。',
+    ko: '대여를 확인할 수 없습니다. 주문을 새로 고친 후 계속하세요.',
+    ar: 'تعذّر تأكيد الإيجار. حدّث الطلب قبل المتابعة.',
+  },
   request: {
     en: 'Request a rental',
     es: 'Solicitar alquiler',

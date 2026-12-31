@@ -57,3 +57,11 @@ test('an inactive request on a moved position no longer blocks replacement', () 
   assert.equal(currentRequest(35n, false, stored, false).offer, stored)
   assert.equal(currentRequest(35n, true, stored, true).offer, stored)
 })
+
+import { rentalMatches } from '../src/rental.ts'
+test('rental preview must confirm daily price without interest or collateral', () => {
+  const ok = {errorCode: 0, effectivePrincipal: 2n, interestRateBps: 0n, collateralAmount: 0n}
+  assert.ok(rentalMatches(ok, 2n))
+  for (const value of [undefined, {...ok,errorCode:23}, {...ok,effectivePrincipal:6n},
+    {...ok,interestRateBps:1n}, {...ok,collateralAmount:1n}]) assert.equal(rentalMatches(value,2n),false)
+})

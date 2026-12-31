@@ -8,7 +8,7 @@ import defaults from '@vaipakam/contracts/abis/DefaultedFacet.json'
 import { phase } from './positionRules.ts'
 import type { Abi } from 'viem'
 import { requireTokens, legs } from './tokenChecks.ts'
-import { returnQuote, type Rental, validNumber } from './rental.ts'
+import { rentalMatches, returnQuote, type Rental, validNumber } from './rental.ts'
 import { erc721Abi, erc1155Abi, erc20Abi, zeroAddress, type Address, type EIP1193Provider } from 'viem'
 import deployments from '@vaipakam/contracts/deployments.json' with { type: 'json' }
 import { networkId } from './chains.ts'
@@ -99,6 +99,11 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       args,
       blockNumber: block.number,
     }) as Promise<T>
+  const previewRental = async () => {
+    if (!order.pair.collectible?.rent || id === undefined) return
+    const result = await read<import('./routing.ts').Acceptance>('previewAccept', id, account).catch(() => undefined)
+    if (!rentalMatches(result, order.amount)) throw Error('Rental unavailable.')
+  }
   const { access, fee } = await marketAccess(order.pair, account, provider)
   if (access.stop || access.setup || !fee) throw Error('Review market access and fees first.')
   const nft = order.pair.collectible!
@@ -162,6 +167,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       (await read<bigint>('getOfferLinkedLoanId', id))
     )
       throw Error('Order unavailable.')
+    await previewRental()
     offer = row
   }
   const paysCash = Boolean(order.cashMaker) !== Boolean(offer)
@@ -286,6 +292,11 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
     const head = await latest()
     if (head.timestamp>deadline || await vaultVersion(client,account,head.number)!==review.version)
       throw Error('Review changed or expired.')
+    if (offer && nft.rent) {
+      const result = await client.readContract({ address: diamond, abi: portfolioAbi, functionName: 'previewAccept',
+        args: [offer.id, account], blockNumber: head.number }) as import('./routing.ts').Acceptance
+      if (!rentalMatches(result, order.amount)) throw Error('Rental unavailable.')
+    }
     return offer ? send('acceptOffer',[offer.id,terms,'0x'])
       : send('createOffer',[params,deadline,vaultProof(commitment,PROOF_SEND,'0x')])
   }
