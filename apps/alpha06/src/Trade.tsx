@@ -1,3 +1,4 @@
+import { Requests } from './Combination.tsx'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 import { matchText, differenceLabels, preferenceNotes } from './matchText.ts'
@@ -407,6 +408,9 @@ export function Ticket({initialPost, compareTerm, snapshot,
             <Slider label={m('rate')} value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>
+                {lend && valid && account && access.ready && hasSnapshot && (
+                  <Requests pair={pair} rows={orders} query={query} now={now} review={review} />
+                )}
                 {!lend && (
                   <details className="routingOptions">
                     <summary>{msg('routing')} · {msg(preference)}</summary>

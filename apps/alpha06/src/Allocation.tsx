@@ -17,8 +17,10 @@ export function Allocation({
   pair,
   plan,
   review,
+  summarized = false,
 }: {
   pair: Pair
+  summarized?: boolean
   plan: ReturnType<typeof allocate>
   review: (trade: Trade) => void
 }) {
@@ -35,9 +37,11 @@ export function Allocation({
   const coin = ' ' + pair.coin
   return (
     <section className="match allocation">
-      <strong>{msg('direct')} · {plan.orders.length}</strong>
-      <div>{tx('Weighted APR')} · <bdi dir="ltr">{pct(plan.apr)}</bdi><Help topic="borrowing/weighted"/></div>
-      <small>{msg('routing')} · {msg(plan.preference)}</small>
+      {!summarized && <>
+        <strong>{msg('direct')} · {plan.orders.length}</strong>
+        <div>{tx('Weighted APR')} · <bdi dir="ltr">{pct(plan.apr)}</bdi><Help topic="borrowing/weighted"/></div>
+      </>}
+      <small>{msg('routing')} · {msg(plan.preference)}{summarized && <Help topic="borrowing/weighted"/>}</small>
       {plan.limited && searchLimit}
       <dl>
         {[

@@ -5,6 +5,18 @@ import type { Difference } from './planning.ts'
 
 export const matchLabels = {
   ...routingCopy,
+  requestHint: {
+    en: 'Review each loan separately. Earlier loans stay open. Check your balance each time. Request limit by APR',
+    es: 'Revisa cada préstamo por separado. Los anteriores siguen abiertos. Comprueba el saldo cada vez. Solicitudes por tasa, hasta',
+    fr: 'Examinez chaque prêt séparément. Les précédents restent ouverts. Vérifiez le solde à chaque fois. Demandes par taux, au maximum',
+    de: 'Kredite einzeln prüfen. Frühere bleiben offen. Jedes Mal Guthaben prüfen. Anfragen nach Zins, maximal',
+    ta: 'ஒவ்வொரு கடனையும் தனியே சரிபார்க்கவும். முந்தைய கடன்கள் தொடரும். ஒவ்வொரு முறையும் இருப்பைப் பார்க்கவும். வட்டி அடிப்படையில் அதிகபட்ச கோரிக்கைகள்',
+    hi: 'हर ऋण अलग जाँचें। पहले के ऋण जारी रहेंगे। हर बार शेष राशि जाँचें। दर के अनुसार अधिकतम अनुरोध',
+    zh: '逐笔审核。之前的贷款仍然有效。每次请检查余额。按年利率比较的请求上限',
+    ja: '個別に確認してください。先のローンは継続します。毎回残高を確認してください。年利順の比較件数上限',
+    ko: '대출을 개별 검토하세요. 이전 대출은 유지됩니다. 매번 잔액을 확인하세요. 연이율순 최대 요청 수',
+    ar: 'راجع كل قرض على حدة. تبقى القروض السابقة مفتوحة. تحقق من الرصيد كل مرة. الحد الأقصى للطلبات حسب الفائدة السنوية',
+  },
   routing: {
     en: "Routing",
     es: "Rutas",
