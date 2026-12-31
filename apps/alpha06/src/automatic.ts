@@ -23,9 +23,10 @@ import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
 import { localTime } from './waitTime.ts'
 import { delivery } from './delivery.ts'
 import { nameVersion } from './vaultVersion.ts'
-import { accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
+import { pairId, accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import { openingRange } from './ltv.ts'
+import type { FundedRule } from './homeFunding.ts'
+import { openingRange, priced, type Price } from './ltv.ts'
 import { stopNotice, openSlot, ruleCapacity, priceWait } from './planning.ts'
 
 const protection = parseAbi([
@@ -495,4 +496,94 @@ export async function matchingEnabled(account: Address, provider: EIP1193Provide
   await guard()
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 120) throw Error('Stale network read')
   return paused === false && partial === true && intent === true
+}
+
+// One bounded, read-only snapshot. No draft values go to the RPC.
+export async function homeFundingBook(pair: Pair, account: Address, provider: EIP1193Provider, signal: AbortSignal) {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const { number: blockNumber, timestamp } = await latest()
+  const loan = assets[pair.coin],
+    pledge = assets[pair.pledge]
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
+  const [paused, split, enabled, age] = await Promise.all([
+    read<boolean>('paused'),
+    read<boolean>('getPartialFillEnabled'),
+    read<boolean>('isLenderIntentEnabled'),
+    read<bigint>('getMinTermsAgeSec'),
+  ])
+  if (paused || !split || !enabled) return null
+  const price = async (asset: Address) => {
+    const p = await read<Price>('getAssetPrice', asset)
+    if (
+      !priced(p) ||
+      (await client.readContract({ address: asset, abi: erc20Abi, functionName: 'decimals', blockNumber })) !== 18
+    )
+      throw Error('Unavailable price')
+    return p
+  }
+  type Balance = { owner: Address; lendingAsset: Address; balance: bigint }
+  type Slot = Omit<FundedRule, 'balance'> & { lendingAsset: Address; collateralAsset: Address }
+  const [[rows, total], debt, collateral] = await Promise.all([
+    read<[Balance[], bigint]>('getFundedBalances', 0n, 64n),
+    price(loan),
+    price(pledge),
+  ])
+  const owners = rows.filter(
+    (r) => r.balance > 0n && isAddressEqual(r.lendingAsset, loan) && !isAddressEqual(r.owner, account),
+  )
+  const rules: FundedRule[] = []
+  let limited = total > BigInt(rows.length) || owners.length > 16
+  for (let i = 0; i < Math.min(16, owners.length); i += 4) {
+    signal.throwIfAborted()
+    const group = owners.slice(i, i + 4)
+    const checks = await client.multicall({
+      blockNumber,
+      contracts: group.flatMap(({ owner }) => [
+        { address: diamond, abi, functionName: 'getOwnerAssetSlots', args: [owner, loan] },
+        { address: diamond, abi, functionName: 'isTermsCurrent', args: [owner] },
+        { address: diamond, abi, functionName: 'requireActorMayTransact', args: [owner, pairId({ pair })] },
+      ]),
+    })
+    const candidates = group.flatMap(({ owner, balance }, j) => {
+      const slots = checks[j * 3]
+      if (slots.status !== 'success' || checks[j * 3 + 1].status !== 'success') throw Error('Missing rules')
+      if (!checks[j * 3 + 1].result || checks[j * 3 + 2].status !== 'success') return []
+      return (slots.result as Slot[])
+        .filter(
+          (s) =>
+            isAddressEqual(s.owner, owner) &&
+            isAddressEqual(s.lendingAsset, loan) &&
+            isAddressEqual(s.collateralAsset, pledge) &&
+            s.couldFill > 0n &&
+            s.acceptsProRata &&
+            !s.requiresKeeperAuth,
+        )
+        .map((s) => ({ ...s, balance }))
+    })
+    if (candidates.length > 16) limited = true
+    const page = candidates.slice(0, 16)
+    if (!page.length) continue
+    const details = await client.multicall({
+      blockNumber,
+      contracts: page.flatMap((s) =>
+        ['getLenderIntent', 'intentCalmStatus'].map((functionName) => ({
+          address: diamond,
+          abi,
+          functionName,
+          args: [s.owner, loan, pledge, s.slot],
+        })),
+      ),
+    })
+    for (const [j, s] of page.entries()) {
+      const detail = details[j * 2].result as (RuleDetail & { active: boolean }) | undefined
+      const calm = details[j * 2 + 1].result
+      if (!detail || calm === undefined) throw Error('Missing rule details')
+      if (detail.active && detail.termsSetAt + age <= timestamp && !detail.linkKind && (calm === 0 || calm === 2))
+        rules.push(s)
+    }
+  }
+  await guard()
+  return { timestamp, rules, limited, prices: { debt, pledge: collateral } }
 }

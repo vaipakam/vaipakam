@@ -260,3 +260,24 @@ test('Add funds clears only mismatched nonzero approvals before requesting the e
   assert.equal(fundingApproval(0n,125n), 125n)
   assert.equal(fundingApproval(125n,125n), undefined)
 })
+
+import { fundingOptions, type FundingBook, type FundedRule } from '../src/homeFunding.ts'
+test('Home projects one funded slot per lender and filters live Due By boundaries', () => {
+  const owner = '0x1111111111111111111111111111111111111111'
+  const account = '0x2222222222222222222222222222222222222222'
+  const rule: FundedRule = { owner, slot:0, balance:100n, couldFill:100n, maxExposure:100n,
+    livePrincipal:0n, minFillAmount:50n, minRateBps:500n, maxDurationDays:3, maxInitLtvBps:5000,
+    lendUntil:259201n, acceptsProRata:true, requiresKeeperAuth:false }
+  const book: FundingBook = {timestamp:1n, prices:{debt:[1n,0],pledge:[1n,0]}, rules:[rule],limited:false}
+  const q = {account,amount:100n, minimum:100n,collateral:200n,apr:500,dueBy:259202} as const
+  const run = (patch:Partial<FundedRule>) => fundingOptions({...book,rules:[{...rule,...patch}]},q)
+  assert.equal(run({}).length,1)
+  for(const change of [{owner:account},{couldFill:99n},{balance:99n},{livePrincipal:1n},{minFillAmount:101n},
+      {minRateBps:501n},{maxDurationDays:2},{maxInitLtvBps:4999},{lendUntil:259200n},
+      {acceptsProRata:false},{requiresKeeperAuth:true}] as Partial<FundedRule>[]) assert.deepEqual(run(change),[])
+  assert.equal(fundingOptions(book,{...q,dueBy:86400}).length,0)
+  const shared = {...book,rules:[rule,{...rule,slot:1,minRateBps:400n,couldFill:60n}]}
+  assert.deepEqual(fundingOptions(shared,q).map(x=>x.size),[100n])
+  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[60n])
+  assert.deepEqual(fundingOptions(shared,{...q,collateral:199n}),[])
+})

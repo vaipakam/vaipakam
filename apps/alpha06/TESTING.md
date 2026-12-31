@@ -853,3 +853,13 @@ approve calldata for zero then 500, final allowance zero and lending balance 500
 the Home draft remains ready for rule review. The routing tests exercise zero and exact
 allowances, including a fully vault-funded addition. A refusal or changed allowance must
 never advance funding. Local tests cannot establish external matching service availability.
+
+### Home borrower Auto-lend estimates
+
+Run the routing tests and the fresh Anvil journey. With instant fills still off, use the funded
+100 mUSDC rule at 5.50% for a three-day Due by request. Verify the borrower sees one
+candidate and the owner sees none. Lower the maximum to 5.49% and restore it. Refresh the
+book and open help by keyboard without signing or changing the draft. Capture both wallets
+at 390 and 1366 pixels in both themes. Verify no sums across shared slots. Check disabled,
+expired and stale reads separately from a successful empty scan. Indexed direct offers
+keep their own review buttons. Only a posted request can receive a standing-rule match.

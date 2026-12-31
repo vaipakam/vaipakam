@@ -1,3 +1,4 @@
+import { fundingWords } from '../fundingWords.ts'
 import { preferenceLabels } from '../preferenceLabels.ts'
 import { guideCopy } from './catalogue.ts'
 import { marketText } from './marketText.ts'
@@ -64,7 +65,7 @@ export function article(id: Topic, language: Language) {
     case 'lending/loan-term': return local(t('loan'), t('demand'), t('onceWindow')+' '+t('direct'))
     case 'lending/auto-lend': {
       const [title,brief,detail] = guideCopy(language)?.articles[id] ?? topics[id]
-      return {title,brief,detail:t('ruleWindow')+' '+detail,language:guideCopy(language)?.articles[id] ? language : 'en' as const}
+      return {title,brief,detail:t('ruleWindow')+' '+detail+' '+fundingWords[language][1],language:guideCopy(language)?.articles[id] ? language : 'en' as const}
     }
     default: {
       const translated = guideCopy(language)?.articles[id]

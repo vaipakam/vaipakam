@@ -190,3 +190,19 @@
   background: var(--input);
   font-weight: 600;
 }
+
+.homeFunding {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: .9rem;
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.homeFunding ul { padding: 0; margin: 0; list-style: none; }
+.homeFunding li { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: space-between; border-top: 1px solid var(--line); padding: .75rem 0; }
+.homeFunding li > div:last-child { text-align: end; }
+.homeFunding small { line-height: 1.45; }
+.homeFunding .quickHead > button { font-size: .875rem; padding: .45rem .75rem; }
