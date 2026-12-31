@@ -7,8 +7,16 @@ import { network } from './chains.ts'
 import { ArrowRight, Bell } from 'lucide-react'
 import { type Feed, pairs, pct } from './model.ts'
 
-import { QuickStart } from "./QuickStart.tsx"
-export function Home({ feed, connected, t, ...actions }: React.ComponentProps<typeof QuickStart> & { t: (key: string) => string; feed?: Feed; connected: boolean }) {
+import { QuickStart, type Props } from './QuickStart.tsx'
+import { busyPairs } from './quickMatch.ts'
+export function Home({ feed, connected, t, ...actions }: Props & { t: (key: string) => string; feed?: Feed; connected: boolean }) {
+  const [time, tick] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => tick(Date.now()), 10000)
+    return () => clearInterval(timer)
+  }, [])
+  const ranked = busyPairs(pairs, feed?.orders ?? [], Math.floor(time / 1000))
+  const featured = ranked.filter(row => row.count).slice(0, 4)
   return (
     <>
       <div className="between">
@@ -20,33 +28,28 @@ export function Home({ feed, connected, t, ...actions }: React.ComponentProps<ty
         )}
       </div>
       <h1 className="homeHeading">{t('What would you like to do?')}<Help topic="start/overview"/></h1>
-      <QuickStart feed={feed} {...actions} />
+      <QuickStart time={time} ranked={ranked} feed={feed} {...actions} />
       <div className="between section">
         <h2>{t('Explore markets')}<Help topic="markets/explore"/></h2>
         <a href="#/markets">{t('All markets')} →</a>
       </div>
       <section className="panel featuredMarkets">
-        {feed?.orders.length ? (
-          pairs
-            .map((pair) => ({ pair, rows: feed.orders.filter((o) => o.pair === pair.id) }))
-            .filter((x) => x.rows.length)
-            .sort((a, b) => b.rows.length - a.rows.length)
-            .slice(0, 4)
-            .map(({ pair, rows }) => {
-              const supply = rows.filter((o) => o.lender)
-              return (
-                <a className="between feature" key={pair.id} href={'#/markets/' + pair.id}>
-                  <Identity pair={pair} />
-                  <small>{t('Open orders')} · {rows.length}</small>
-                  <span className="postedRate">
-                    {supply.length
-                      ? t('Lowest offer') + ' · ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
-                      : t('Borrow requests only')}
-                  </span>
-                  <ArrowRight />
-                </a>
-              )
-            })
+        {featured.length ? (
+          featured.map(({ pair, rows }) => {
+            const supply = rows.filter((o) => o.lender)
+            return (
+              <a className="between feature" key={pair.id} href={'#/markets/' + pair.id}>
+                <Identity pair={pair} />
+                <small>{t('Open orders')} · {rows.length}</small>
+                <span className="postedRate">
+                  {supply.length
+                    ? t('Lowest offer') + ' · ' + pct(Math.min(...supply.map((o) => o.rate))) + ' APR'
+                    : t('Borrow requests only')}
+                </span>
+                <ArrowRight />
+              </a>
+            )
+          })
         ) : (
           <p role="status">{t(feed ? 'No open orders' : 'Waiting for market data')}</p>
         )}

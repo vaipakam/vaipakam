@@ -31,7 +31,7 @@ export default {
     "markets/pair": [
       "Kredit und Sicherheit",
       "Der erste Token wird verliehen, der zweite dient als Sicherheit im gewählten Netzwerk.",
-      "Das Orderbuch zeigt Beträge des Kredit-Tokens, sofern keine Sicherheit angegeben ist. Gleiche Kürzel in anderen Netzwerken stehen für getrennte Märkte und Guthaben.",
+      "Auf der Startseite nach einem Symbol suchen. Mit Schrägstrich zuerst den Kredit, dann die Sicherheit angeben. Die Zahl zeigt offene Aufträge, keine garantierten Treffer. Das Orderbuch zeigt Beträge des Kredit-Tokens, sofern keine Sicherheit angegeben ist. Gleiche Kürzel in anderen Netzwerken stehen für getrennte Märkte und Guthaben.",
     ],
     "markets/apr-groups": [
       "Zinsgruppen",

@@ -470,13 +470,25 @@ export async function visit(
     }
     const captureFresh = (suffix = '') =>
       page.screenshot({path: (process.env.ALPHA06_CAPTURE_DIR || '/tmp') + '/' + stage + (captureRole ? '-' + captureRole : '') + suffix + '-' + viewport + '-' + theme + '.png'})
+    const chooseHomePair = async (quick, capture = false) => {
+      await quick.locator('.pairTrigger').click()
+      if (capture) {
+        await quick.locator('.pairCount').first().waitFor()
+        await captureFresh('-picker')
+      }
+      await quick.locator('.pairSearch input').fill('musdc')
+      await quick.locator('.pairOptions button').filter({hasText:'mUSDC / mWETH'}).click()
+    }
     const quickReview = async lend => {
       await page.evaluate(()=>location.hash='/home')
       const quick=page.locator('.quick')
       await click(lend?'Lend':'Borrow',quick)
-      await quick.locator('select').selectOption('mUSDC-mWETH')
+      await chooseHomePair(quick, true)
       const fields = quick.getByPlaceholder('0.00')
       await fields.nth(0).fill('100')
+      await quick.locator('.pairTrigger').click()
+      await page.keyboard.press('Escape')
+      assert.equal(await fields.nth(0).inputValue(),'100')
       await fields.nth(1).fill(lend?'1':'10')
       if(!lend) await fields.nth(2).fill('0.08')
       await quick.locator('.dateTrigger').click()
@@ -548,7 +560,7 @@ export async function visit(
       assert.equal(await high.inputValue(),'')
       await page.evaluate(()=>location.hash='/home')
       await click(lend?'Lend':'Borrow',quick)
-      await quick.locator('select').selectOption('mUSDC-mWETH')
+      await chooseHomePair(quick)
       const link = quick.locator('.oneTimeOffer')
       await quick.locator('.quickForm').waitFor()
       if (lend) {
@@ -970,7 +982,7 @@ export async function visit(
         await page.evaluate(()=>location.hash='/home')
         const quick = page.locator('.quick')
         await click('Borrow',quick)
-        await quick.locator('select').selectOption('mUSDC-mWETH')
+        await chooseHomePair(quick)
         const inputs = quick.getByPlaceholder('0.00')
         await inputs.nth(0).fill('100')
         await inputs.nth(1).fill('6')
@@ -1039,7 +1051,7 @@ export async function visit(
         await page.evaluate(()=>location.hash='/home')
         const quick = page.locator('.quick')
         await click('Lend',quick)
-        await quick.locator('select').selectOption('mUSDC-mWETH')
+        await chooseHomePair(quick)
         const amount = quick.getByPlaceholder('0.00').first()
         await amount.fill('500')
         await quick.getByPlaceholder('0.00').nth(1).fill('3')
