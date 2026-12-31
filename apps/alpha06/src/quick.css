@@ -1,0 +1,160 @@
+.quick {
+  display: grid;
+  gap: 1.15rem;
+  padding: clamp(1rem, 3vw, 1.8rem);
+  grid-template-columns: minmax(0, 1fr);
+}
+.quickHead,
+.quickFoot,
+.quickRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.quick .switch {
+  width: min(100%, 22rem);
+}
+.quick label:not(.check),
+.quickFields {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.quickFields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.quickFoot,
+.quickRow,
+.quickResults {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+}
+.quickFoot,
+.quick small {
+  font-size: 0.88rem;
+}
+.quick small {
+  color: var(--muted);
+  display: block;
+}
+.quick b {
+  color: var(--green);
+}
+.quickResults,
+.quickResults details[open] {
+  display: grid;
+  gap: 0.85rem;
+}
+.quickResults summary {
+  cursor: pointer;
+  color: var(--green);
+  padding-block: 0.75rem;
+}
+.quick select,
+.quick input,
+.quick .input {
+  width: 100%;
+  min-width: 0;
+}
+.quick input[type='checkbox'] {
+  width: 1.2rem;
+}
+.quickRow {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .quick .switch,
+  .quickRow button {
+    width: 100%;
+  }
+  .quick > .quickHead {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+.quick .endDate,
+.quick .input {
+  margin: 0;
+}
+.quick .dateTrigger {
+  margin-block-start: 0.45rem;
+}
+.quickCoins {
+  display: flex;
+  align-items: center;
+}
+.quickCoins .token + .token {
+  margin-inline-start: -0.35rem;
+}
+.quick .quickHead:has(.quickCoins) {
+  justify-content: flex-start;
+}
+.quick .quickHead:has(.quickCoins) span {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+}
+.quick .quickHead:has(.quickCoins) {
+  gap: 0.6rem;
+}
+.quick .quickHead:has(.quickCoins) .quickCoins {
+  gap: 0;
+}
+.quick .quickRow small {
+  margin-top: 0.3rem;
+}
+.quickLayout,
+.quickForm {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.quickLayout {
+  align-items: start;
+}
+.quickResults h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+.quickResults details[open] > * + * {
+  margin-block-start: 0.7rem;
+}
+.quickResults details p {
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+.quickResults details button.primary {
+  width: 100%;
+}
+.quickResults .check {
+  align-items: flex-start;
+}
+.quickResults .check input {
+  flex-shrink: 0;
+}
+.quickResults button {
+  min-height: 44px;
+}
+@media (min-width: 880px) {
+  .quickLayout {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .quickResults {
+    border: 1px solid var(--line);
+    padding: 1.2rem;
+    background: var(--input);
+    border-radius: 1rem;
+  }
+  .quickFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

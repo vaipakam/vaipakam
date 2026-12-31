@@ -2324,6 +2324,7 @@ button.claimWithdrawal {
   }
 }
 .homeHeading {
+  margin-block-end: 1rem;
   display: flex;
   align-items: center;
   gap: 6px;

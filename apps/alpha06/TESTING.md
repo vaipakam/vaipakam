@@ -834,3 +834,7 @@ the instant borrowing journey. Missing, over-budget and sub-minimum positive
 figures must display as unknown. A protocol zero remains zero.
 
 Protected NFT retry • Set browser time 30 minutes ahead of Anvil. Decline the second prompt. Verify the vault reservation, network fees and movement help remain visible. Opening help sends nothing. Renew consent and confirm only the original order. Reject expired orders using the chain timestamp.
+
+Home quick start • Pick a loan and collateral pair, choose a UTC date and enter limits. With both wallets on local Anvil, open and close the post controls, inspect the matching row, then open its ordinary loan review with zero writes. Exercise both viewports in both themes. Check amount, deadline, own order, expired, APR, collateral and ten-row limits in routing tests.
+
+On Home, verify the heading help focus outline clears the quick form after Escape and the NFT rentals shortcut opens its market.

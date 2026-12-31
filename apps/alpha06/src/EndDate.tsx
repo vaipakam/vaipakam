@@ -16,7 +16,8 @@ export function EndDate({
   topic = 'lending/auto-lend',
   showHelp = false,
   optional = false,
-}: DateChoice & { label: string; optional?: boolean; topic?: Topic; showHelp?: boolean }) {
+  compact = false,
+}: DateChoice & { label: string; optional?: boolean; compact?: boolean; topic?: Topic; showHelp?: boolean }) {
   const [opened, open] = useState(false)
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
@@ -48,7 +49,7 @@ export function EndDate({
         {days > 0 && <small>{locale === 'en' ? days+'d' : durationLabel(locale, days)}</small>}
       </button>
       {opened && <Calendar topic={topic} date={date} setDate={setDate} close={() => open(false)} />}
-      <div className="between">
+      {!compact && <><div className="between">
         <small>{l(caption)}</small>
         {(date || optional) && (
           <button type="button" aria-pressed={optional ? !date : undefined} onClick={() => setDate('')}>
@@ -70,6 +71,7 @@ export function EndDate({
           </button>
         ))}
       </div>
+      </>}
       {Number.isNaN(days) && <small role="alert">{l('Choose a date in the next 365 days.')}</small>}
     </div>
   )

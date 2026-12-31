@@ -171,3 +171,19 @@ test('routing preference prices one avoided split and never loosens the APR limi
   assert.equal(pick(550, 'fewest'), 1)
   assert.equal(pick(610, 'fewest'), 2)
 })
+
+import { busyPairs, quickMatches } from '../src/quickMatch.ts'
+test('Home ranks only eligible counterparties, by APR, at most ten', () => {
+  const orders = Array.from({length:12}, (_,i)=>offer(i+1,30,500+i))
+  const outside = [{...orders[0],days:29},{...orders[0],owner:query.account},{...orders[0],expiry:100},
+    {...orders[0],collateral:31n},{...orders[0],rate:601}]
+  assert.equal(quickMatches(outside,query,100).length,0)
+  assert.deepEqual(quickMatches(orders.reverse(),query,100).map(o=>o.rate),Array.from({length:10},(_,i)=>500+i))
+  assert.deepEqual(quickMatches(orders,{...query,apr:0},100),[])
+  const requests = orders.map(row=>({...row,lender:false}))
+  const lend = {...query,lend:true,apr:505,collateral:0n}
+  assert.equal(quickMatches(requests,lend,100)[0].rate,511)
+  assert.deepEqual(quickMatches(requests,{...lend,days:29},100),[])
+  assert.equal(busyPairs([pairs[1],pairs[0]],orders,100)[0].count,12)
+  assert.equal(busyPairs(pairs,orders,200)[0].count,0)
+})

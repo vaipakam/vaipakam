@@ -176,7 +176,7 @@ export default {
     "start/overview": [
       "Fonctionnement de Vaipakam",
       "Chaque prêt associe un prêteur et un emprunteur à un taux annuel fixe et une durée convenue.",
-      "L’accueil permet de parcourir les prêts et locations sans connexion. Chaque marché relève d’un réseau. Les opérations demandent un portefeuille. Positions s’ouvre en premier. Ordres inclut offres privées et refinancement. Le coffre montre soldes, autorisations et réserves. Le prêt automatique affiche les intérêts. Historique et Réseaux affichent les anciens prêts et les positions indexées.",
+      "Accueil propose dix ordres directs au maximum par taux annuel. La date filtre les échéances sans limiter les remboursements anticipés. Marchés permet les emprunts combinés et les prêts automatiques. L’accueil permet de parcourir les prêts et locations sans connexion. Chaque marché relève d’un réseau. Les opérations demandent un portefeuille. Positions s’ouvre en premier. Ordres inclut offres privées et refinancement. Le coffre montre soldes, autorisations et réserves. Le prêt automatique affiche les intérêts. Historique et Réseaux affichent les anciens prêts et les positions indexées.",
     ],
     "start/wallet": [
       "Portefeuille et réseau",
