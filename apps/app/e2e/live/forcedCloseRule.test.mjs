@@ -119,10 +119,14 @@ describe('the drive mirrors the read plan and its mapping (#2133)', () => {
     { status: 1n, assetType: 1n, collateralAssetType: 2n, collateralAsset: ASSET.toUpperCase().replace('0X', '0x'), principalAsset: PRINCIPAL, collateralAmount: 0n, collateralLiquidity: 1n, principalLiquidity: 0n, riskAndTermsConsentFromBoth: false },
     { status: 0, assetType: 2, collateralAssetType: 1, collateralAsset: '0x' + '33'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 1, riskAndTermsConsentFromBoth: 'yes' },
     { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: ASSET, principalAsset: '0x' + '55'.repeat(20), collateralLiquidity: 'x', riskAndTermsConsentFromBoth: true },
+    { status: 0, assetType: 0, collateralAssetType: 0, collateralAsset: '0x' + '00'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
+    // A rental holds no collateral asset at all.
+    { status: 0, assetType: 1, collateralAssetType: 0, collateralAsset: '0x' + '00'.repeat(20), principalAsset: PRINCIPAL, collateralLiquidity: 0, principalLiquidity: 0, riskAndTermsConsentFromBoth: true },
     { status: 'x' },
   ];
   const results = {
     block: [123n, 0n, 'x'],
+    collateral: [[0, []], [1, []], [1n, []], 'nope'],
     defaultable: [true, false, 0n],
     sequencer: [true, false],
     paused: [true, false],
@@ -181,6 +185,7 @@ const ALL_READ = {
   consentFromBoth: true,
   assetType: 'erc20',
   collateralIsNft: false,
+  collateralIsBasket: false,
   defaultable: true,
   sequencerHealthy: true,
   paused: false,
@@ -212,6 +217,11 @@ describe('statesReachable', () => {
       'ready-in-kind',
     ]);
     expect([...statesReachable({ ...ALL_READ, assetType: 'rental' })]).toEqual(['ready-rental']);
+    // A basket's own entry: past grace it is that, before grace it is not yet,
+    // and no single-collateral answer moves it.
+    const basket = { active: true, paused: false, defaultable: true, collateralIsBasket: true };
+    expect([...statesReachable(basket)]).toEqual(['basket-elsewhere']);
+    expect([...statesReachable({ ...basket, defaultable: false })]).toEqual(['not-yet']);
   });
 
   it('ignores an unread fact the rule never reaches', () => {

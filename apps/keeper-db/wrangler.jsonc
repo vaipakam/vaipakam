@@ -1,0 +1,36 @@
+{
+  // The keeper programs' own way to their two databases. What each program may
+  // do is stated once, in packages/lib/src/keeperDbPolicy.ts; README.md says
+  // how the service is made and who holds its tokens.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "vaipakam-keeper-db",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-23",
+
+  // Dashboard-managed vars survive a deploy: see the same block in
+  // apps/agent/wrangler.jsonc for why every Worker in this tree declares it.
+  "keep_vars": true,
+
+  "observability": {
+    "enabled": true,
+    // Request traces record every outside address in full, so they stay off by
+    // name rather than by the platform's default (check-keep-vars asserts it).
+    "traces": { "enabled": false }
+  },
+
+  // The databases themselves: no account interface and no account token.
+  // Registered in apps/indexer/scripts/lib/d1-workers.mjs. No migrations_dir:
+  // this service never applies a schema.
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "vaipakam-warm",
+      "database_id": "e5e927cf-56c3-42c7-9820-179a235cc84f",
+    },
+    {
+      "binding": "KEEPER_DB",
+      "database_name": "vaipakam-keeper-db",
+      "database_id": "f809ca7a-bc4a-4b17-b5bd-f36c3a3e9095",
+    },
+  ],
+}

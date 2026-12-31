@@ -1,5 +1,5 @@
 import { itemBalance, withdrawItem } from '../src/itemVault.ts'
-import { erc721Abi, erc1155Abi, toHex } from 'viem'
+import { erc721Abi, erc1155Abi, toFunctionSelector, toHex } from 'viem'
 import assert from 'node:assert/strict'
 import { parseAbi, parseEventLogs, parseEther, type Address, type EIP1193Provider } from 'viem'
 import { assets } from '../src/model.ts'
@@ -139,6 +139,17 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         id: Number(id),
         other: (cashMaker ? b : a).account,
       })
+    }
+    if (rent) {
+      const taker = cashMaker ? a : b
+      const selector = toFunctionSelector('previewAccept(uint256,address)')
+      const missing = {request: async (request: { method: string; params?: readonly unknown[] }) => {
+        const call = request.params?.[0]
+        if (request.method === 'eth_call' && call && typeof call === 'object' && 'data' in call &&
+          typeof call.data === 'string' && call.data.startsWith(selector)) return '0x'
+        return taker.provider.request(request as never)
+      }} as EIP1193Provider
+      await assert.rejects(checkItem(order, taker.account, missing, id), /Rental unavailable/)
     }
     const accepted = await run(cashMaker ? a : b, id)
     assert.equal(accepted.status, 'success')

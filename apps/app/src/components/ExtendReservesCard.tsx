@@ -141,7 +141,9 @@ export function ExtendReservesCard() {
     <section className="card" style={{ marginBottom: 16 }} data-testid="extend-reserves">
       <DiscoveryState state="listed" unread={unread} truncated={truncated} />
       {header}
-      <p className="muted">{c.lede}</p>
+      <p className="muted">
+        {c.lede} {copy.autoExtend.reserve.releaseRule}
+      </p>
       <ul className="row-list" style={{ listStyle: 'none', padding: 0 }}>
         {rows.map((row) => (
           <ReserveItem key={reserveKey(row.borrowingId, row.kind)} row={row} />

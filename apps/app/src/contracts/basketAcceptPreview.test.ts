@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { ContractFunctionRevertedError, encodeErrorResult, type Address } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { copy } from '../content/copy';
-import { basketPreviewBlocker, readBasketAcceptPreview } from './useBasketAcceptTerms';
+import { basketPreviewBlocker, basketSigningRefusal, readBasketAcceptPreview } from './useBasketAcceptTerms';
 
 const A = '0x00000000000000000000000000000000000000a1' as Address;
 const B = '0x00000000000000000000000000000000000000b2' as Address;
@@ -136,5 +136,26 @@ describe('readBasketAcceptPreview (#4537 part F)', () => {
   it('fails closed on a read that did not reach the chain', async () => {
     const { client } = clientAnswering(new Error('network down'));
     await expect(readBasketAcceptPreview(client, DIAMOND, 9n, ME, LEGS)).rejects.toThrow('network down');
+  });
+});
+
+describe('basketSigningRefusal (#4537 part F)', () => {
+  const at = async (answer: unknown) => ({
+    graceSeconds: 86_400n,
+    rateWarning: null,
+    preview: await readBasketAcceptPreview(clientAnswering(answer).client, DIAMOND, 9n, ME, LEGS),
+  });
+
+  it('signs on the reviewed answer, and names an answer that turned into a refusal as changed first', async () => {
+    const reviewed = await at(clear);
+    const blocked = await at({ ...clear, acceptorBlock: [1, 0] });
+    expect(basketPreviewBlocker(blocked.preview)).not.toBeNull();
+    expect(basketSigningRefusal(reviewed, await at(clear))).toBeNull();
+    expect(basketSigningRefusal(reviewed, blocked)).toBe(copy.match.termsChanged);
+  });
+
+  it('states the refusal itself when the review already showed it', async () => {
+    const blocked = await at({ ...clear, acceptorBlock: [1, 0] });
+    expect(basketSigningRefusal(blocked, blocked)).toBe(basketPreviewBlocker(blocked.preview));
   });
 });

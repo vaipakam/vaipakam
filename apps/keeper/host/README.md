@@ -8,7 +8,7 @@ things are swapped out:
 | Worker | Machine (`host/`) |
 | --- | --- |
 | `* * * * *` cron trigger | a minute clock that fires on each UTC minute boundary and passes that boundary as the scheduled time, as the cron does (`scheduler.ts`) |
-| D1 binding `DB` | the same D1 database, reached over Cloudflare's D1 HTTP API (`d1Http.ts`) |
+| D1 binding `DB` | the same D1 databases, reached through the keeper's own database service or Cloudflare's D1 HTTP API (`databases.ts`, `d1Http.ts`) |
 | Secrets Store bindings and Worker vars | environment variables (`hostEnv.ts`) |
 
 The database stays the shared `vaipakam-warm` database. Moving it is not part
@@ -40,7 +40,20 @@ Everything is an environment variable. The template is
 [`deploy/keeper.env.example`](deploy/keeper.env.example), and a test keeps it
 in step with what the keeper reads. An empty value means unset.
 
-**Database (machine only):**
+**Database (machine only), one of two ways.** Through the keeper's own database
+service ([`apps/keeper-db`](../../keeper-db/README.md)), which holds each
+program to the tables it needs:
+
+| Variable | Value |
+| --- | --- |
+| `KEEPER_DB_SERVICE_URL` | the service's https address, with no path |
+| `KEEPER_DB_SERVICE_TOKEN` | this program's own token at the service |
+
+The service is used as soon as either is set. With only one of them set, or an
+address that is not https, no database is opened: a mistyped setting never puts
+the account token back in use. The start line says which way is used.
+
+Or through Cloudflare's D1 HTTP API:
 
 | Variable | Value |
 | --- | --- |
@@ -55,7 +68,13 @@ machine, a file only the service user can read, and rotation if the machine
 is ever suspected. The adapter never prints the token in an error or log
 line.
 
-If any of the three is missing, the process still starts. It says which
+**Counting the requests.** `DB_REQUEST_COUNT_ENABLED=true` makes a program
+count its database requests and write a row every five minutes into the
+keeper's private database (`keeper_db_requests`). `DB_REQUEST_ALERT_PER_5_MIN`,
+read by the keeper alone, tells the operator chat when the programs together
+made more than that many, at most once an hour. Both are unset by default.
+
+If neither way is complete, the process still starts. It says which
 settings are unset, and every tick then declines as a maintenance build
 without reading or writing anything.
 
@@ -158,7 +177,7 @@ the place of `wrangler tail`.
   request budgets (`subrequestBudget.ts`), sized for the Worker. They are
   deliberately left as they are, so the keeper does the same work per tick on
   either host. Raising them is a separate decision (#2490).
-- **One D1 call is one HTTPS request** to the Cloudflare API, where the
+- **One D1 call is one HTTPS request** to the service or the Cloudflare API, where the
   binding was an internal call. That costs latency, not correctness. A
   request whose answer is lost is reported as having no answer and is not
   retried, because only the pass knows whether repeating a write is safe.

@@ -11,7 +11,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import type { Hex } from 'viem';
 import { ChainOnlyStore, JOURNAL_FILE, RECORD_FILE, STAY_FILE } from '../host/chainOnlyStore';
 import { createChainOnlyHost, probeDb, PROBE_TIMEOUT_MS, SPEND_FILE } from '../host/chainOnlyHost';
-import { D1HttpDatabase, D1HttpError } from '../host/d1Http';
+import { createD1HttpDatabase, D1HttpError } from '../host/d1Http';
 import { modeEntry, runEntry, sendEntry, uploadJournal } from '../src/chainOnly/journal';
 import { buildRecord } from '../src/chainOnly/record';
 import { ChainOnlySpend } from '../src/chainOnly/spendCap';
@@ -139,28 +139,28 @@ describe('the spend cap before signing', () => {
 describe('probing a database', () => {
   it('reads no answer and a 5xx as an outage, anything else as a refusal', async () => {
     const throwing = (err: unknown) => ({ prepare: () => ({ first: async () => Promise.reject(err) }) }) as unknown as D1Database;
-    expect(await probeDb({ prepare: () => ({ first: async () => ({ 1: 1 }) }) } as unknown as D1Database)).toEqual({ kind: 'answered' });
-    expect(await probeDb(throwing(new D1HttpError('down', undefined, true)))).toEqual({ kind: 'transport' });
-    expect(await probeDb(throwing(new D1HttpError('5xx', 503)))).toEqual({ kind: 'transport' });
-    expect(await probeDb(throwing(new D1HttpError('auth', 403)))).toEqual({ kind: 'refused' });
-    expect(await probeDb(throwing(new Error('?')))).toEqual({ kind: 'refused' });
+    expect(await probeDb({ prepare: () => ({ first: async () => ({ 1: 1 }) }) } as unknown as D1Database, 'shared')).toEqual({ kind: 'answered' });
+    expect(await probeDb(throwing(new D1HttpError('down', undefined, true)), 'shared')).toEqual({ kind: 'transport' });
+    expect(await probeDb(throwing(new D1HttpError('5xx', 503)), 'shared')).toEqual({ kind: 'transport' });
+    expect(await probeDb(throwing(new D1HttpError('auth', 403)), 'shared')).toEqual({ kind: 'refused' });
+    expect(await probeDb(throwing(new Error('?')), 'shared')).toEqual({ kind: 'refused' });
   });
   it('gives a database that has not answered within the probe window up as no answer, leaving the passes their minute', async () => {
     const silent = { prepare: () => ({ first: () => new Promise(() => undefined) }) } as unknown as D1Database;
     const started = Date.now();
-    expect(await probeDb(silent, 20)).toEqual({ kind: 'transport' });
+    expect(await probeDb(silent, 'shared', 20)).toEqual({ kind: 'transport' });
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(PROBE_TIMEOUT_MS).toBeLessThanOrEqual(5_000);
   });
   it('sees a 403 whose body never arrives as a refusal inside the probe window', async () => {
     const stalled = new ReadableStream({ start() {} });
-    const db = new D1HttpDatabase({
+    const db = createD1HttpDatabase({
       accountId: 'a'.repeat(32),
       databaseId: 'b'.repeat(32),
       apiToken: 't',
       fetchFn: (async () => new Response(stalled, { status: 403 })) as unknown as typeof fetch,
-    }) as unknown as D1Database;
-    expect(await probeDb(db)).toEqual({ kind: 'refused' });
+    });
+    expect(await probeDb(db, 'shared')).toEqual({ kind: 'refused' });
   });
 });
 

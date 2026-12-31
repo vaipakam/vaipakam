@@ -448,6 +448,14 @@
       "types": "./src/originAllowList.ts",
       "default": "./src/originAllowList.ts"
     },
+    "./bearerAuth": {
+      "types": "./src/bearerAuth.ts",
+      "default": "./src/bearerAuth.ts"
+    },
+    "./keeperDbPolicy": {
+      "types": "./src/keeperDbPolicy.ts",
+      "default": "./src/keeperDbPolicy.ts"
+    },
     "./rpcProxyPolicy": {
       "types": "./src/rpcProxyPolicy.ts",
       "default": "./src/rpcProxyPolicy.ts"
