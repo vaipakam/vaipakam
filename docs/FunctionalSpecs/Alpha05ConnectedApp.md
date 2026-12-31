@@ -102,8 +102,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   past-due, and fallback warnings list each loan once at its most severe stage.
 - Loan pages use current role ownership and the protocol's published deadlines,
   including pause credit and sequencer recovery. A grace repayment review
-  counts down using chain time and says to send early: after grace a repayment
-  can be refused and a default can win the race. Within the last hour it says
+  counts down using chain time and says to send early. After grace a full
+  token repayment can still succeed until another close wins the race.
+  Part payments then require the protocol's price-wait state. Within the last hour it says
   to send now. A re-read, rather than the visual clock, decides eligibility.
 - Full repayment remains available during a protocol pause and while an
   unaccepted sale listing or refinance request stands. Anyone except the
@@ -780,9 +781,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   restoration after failure. Terms and funding are atomic. Eligibility still
   waits the protocol's terms age; setup never guarantees a borrower match.
 - Add funds targets the owner's shared lending balance for that asset,
-  without requiring an active slot. Stopping changes terms' fill status,
-  while taking back unlent money frees vault balance and changes no setting.
-  A separate Withdraw reaches a wallet under protection. Every asset with
+  without requiring an active slot. Stopping disables fills. Taking back
+  unlent money uses Withdraw and states what was paid, queued or kept
+  in the vault. Every asset with
   set-aside money remains visible even if no listed setting names it.
   [Lending Balances](LendingBalances.md) supplies the bounds and live guards.
 - Editing or restarting preserves unchanged exposure, minimum fill, and
@@ -911,7 +912,7 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   claims for the holders. Simulation must pass, and receipt evidence gives the
   actual split, parked amounts, and outcome. The date is another way a waiting
   borrower claim can become available, not a guaranteed keeper execution time.
-- Cancelling an offer, reducing it, taking back capital or reserves, and
+- Cancelling an offer, reducing it, taking back reserves, and
   collecting entitlement credit free vault balance. They are not wallet
   payments or queued payouts. The review distinguishes who funded the asset
   from the current holder entitled to receive it, and names a held refund.

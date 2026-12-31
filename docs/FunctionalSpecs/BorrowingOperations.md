@@ -208,8 +208,9 @@ The sale must meet the owner's minimum and the protocol price floor where
 available. When a price is unavailable, the owner must provide a minimum
 and explicitly accept that condition. Insufficient proceeds undo the sale.
 Surplus is free vault balance in the repayment asset, outside Ready. The
-sale has no platform fee. The flagged holder's wallet repayment remains
-available under its ordinary rules. Wallet repayment requires no holder wait.
+sale has no platform fee. A listed borrower's own debt payment remains
+available from the wallet or the borrower's vault under the applicable
+funding rules. Proceeds owed to that borrower stay held. Wallet repayment requires no holder wait.
 
 A voluntary outflow or allowance against an owned or previously held
 borrower side must wait from the later of loan opening and holder receipt,
@@ -228,7 +229,9 @@ move to its end. Scheduled due and periodic payment dates do not move for
 that outage. Pauses follow their separate clock rule. Show an unconfirmed
 grace date as movable and hold actions that require a verified boundary
 when its read fails. Late fees exclude all outage and recovery time after
-the effective due date. Known outages count in full. Unread historical time
+the effective due date. Measure from the original due instant, preserving
+earlier outage credit when a later pause occurs and counting overlapping
+pause and outage seconds only once. Known outages count in full. Unread historical time
 counts only up to the configured cap (seven days by default), separate from
 the cap for a current unreadable episode. An estimate that charges for all
 elapsed time must disclose it as an upper bound. Read launch grace from

@@ -20,9 +20,8 @@ A described capability does not establish deployment or keeper activation.
   transfer for the rest. No slot needs to exist. Vault protection and Ready
   rules remain applicable; a balance labelled free is not by itself proof of
   authority to commit it immediately.
-- Taking back unlent capital releases it as the lender's own free vault balance.
-  It does not pay a wallet or open a protected payout. The owner then uses
-  Withdraw under the ordinary protection, pause, sanctions, and recovery rules.
+- Taking back unlent capital uses the [ordinary withdrawal route](#renewal-and-withdrawal)
+  under protection, pause, sanctions and recovery rules.
   Stopped slots and lending switches cannot strand unlent capital. A recovered
   account's capital can be released by anyone for the recovery sweep.
 - A fill draws no more than the shared balance remaining and that slot's unused

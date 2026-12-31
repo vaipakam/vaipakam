@@ -25,12 +25,20 @@ cannot choose a fraction. A discounted full payoff is available only for
 a close. This decision covers individual, basket, split-route and matched
 settlements. An explicit match names two or three compatible loans.
 
-Treat all routes of one forced sale as one attempt. If all fail or the
-token cannot leave the vault, reverse the entire attempt and record the
-failure. Collateral stays reserved where it stands. A subsequent failure
+Treat all routes for a single collateral asset as one attempt. If all
+fail or the token cannot leave its vault, undo that asset's attempt and
+record the failure. In a basket, book the proceeds of earlier successful
+legs, undo only the failing leg and stop before any later legs. Unsold
+collateral stays reserved. If collateral cannot follow a transferred
+position, settle from the vault where it remains for the current holder.
+Fallback entry verifies the reservation in place and transfers nothing.
+
+A subsequent failure
 can open eligible in-kind fallback after ten minutes of usable time.
 Exclude pauses and sequencer outage and recovery time, counting overlaps
-once. Recovery of loan health clears the failed-sale history. A failed
+once, both for the wait and for expiry of old evidence. Added collateral
+or a partial liquidation clears the history only when health is at least
+one and grace has not ended. A failed
 restoration does not authorize an in-kind close while the loan remains
 in the restoration band within grace. A lender who brings routes to a
 claim must complete the sale or leave the claim intact. Successful sales

@@ -2035,3 +2035,11 @@ until adoption. Keeper rewards use base fee plus a bounded priority fee
 (2 gwei by default), subject to a governed per-call quantity cap (50 VPFI
 by default). A zero network base fee leaves only the priority fee. The
 receipt discloses the sizing price and whether the cap reduced it.
+
+## Network isolation and delivery
+
+The guardian or owner may immediately close a network or message class
+independently. VPFI pool transfers have a separate lane control. Refuse
+outbound sends before taking tokens or fees. A blocked inbound delivery
+remains retryable through the bridge. The owner reopens after governance
+delay for the specified closure only. A later stop requires fresh approval.

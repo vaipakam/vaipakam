@@ -48,16 +48,16 @@ The functional summaries below retain that precedence.
 
 ## Collect, take back, and Withdraw
 
-- Loan and offer entitlements, returned capital and reserves, rewards, and
+- Loan and offer entitlements, unused reserves, rewards, and
   collected salary reach the entitled account's vault. Amounts owed to a
   position follow its current token holder; unused reserves follow their
   depositor. They are not paid to an original party merely because its vault
   funded or held them.
 - A release within that same vault drops its exact lien or reservation and
   credits no more than is physically held unencumbered. Nothing moves to a
-  wallet or enters a protected payout queue. Taking back capital, cancelling
-  an offer, or reducing it therefore means free balance in the entitled vault,
-  not a withdrawal already completed.
+  wallet or enters a protected payout queue on an internal release such
+  as cancelling or reducing an offer. Taking back lending capital uses
+  [Withdraw](LendingBalances.md#renewal-and-withdrawal).
 - Held position receipts and past seller interest keep their collection step
   and the entitled party's sanctions screen. A held or refused receipt is
   never described as delivered. A recovered account's unused capital can be
@@ -705,16 +705,18 @@ longest applicable withdrawal delay and may be cancelled. Replacement
 clears personal loosenings and trusted destinations. A trusted destination
 can skip the size wait while still consuming applicable room.
 
-Read the price, scale and decimals together. A token can also have limits
-in its own units. Recent eligible wallet additions can return without
-using shared room. A held withdrawal records a last date at request,
-normally 48 hours beyond its scheduled time. From that date shared room,
-unit limits and price availability cease to hold it. Apply the vault's
-remaining room using the lower available valuation at request and release.
-With neither valuation, pay in full. Pay any remainder in full after
-another 30 days under the applicable clock. A confirmed ended price
-source permits full release after the ordinary delay and consumes both
-rooms. Preserve the named recipient and minimum arrival throughout.
+Read the price, scale and decimals together. Under the
+[canonical vault rules](../CanonicalSpec/vault.md), an ordinary queued
+release needs a vouched price for a priced asset and room at both vault
+and platform level. Pay only the amount both allow. Keep the remainder
+with its original time served. Recheck the recipient, lock and minimum
+arrival. An escape withdrawal follows its own qualifying pause rules.
+
+The [December 30 note](../ReleaseNotes/ReleaseNotes-2026-12-30.md)
+describes additional exceptions for recent deposits, extended waits and
+ended price sources. These await owner reconciliation with VLT-055,
+VLT-057 and VLT-702. A date or source failure alone gives no entitlement
+to bypass the canonical release checks.
 
 A holder can sign a bounded vault repayment, a vault top-up or collection
 of a repaid side into their own vault. Another wallet may pay gas and

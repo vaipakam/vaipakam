@@ -540,8 +540,9 @@ Current connected-app surface expectations:
 - Dashboard exposes standing lending by pair with exposure, minimum fill,
   minimum rate, initial loan-to-value and term controls. It preflights assets
   and funding and keeps unused shared capital visible after a slot stops.
-  Stopping closes the slot to new fills. Withdrawing un-lent funds returns
-  free vault balance. The slot’s re-lending setting determines whether
+  Stopping closes the slot to new fills. Withdrawing unlent funds shows
+  immediate payment, a queue entry or release to free vault balance.
+  The slot’s re-lending setting determines whether
   anyone can roll eligible proceeds or re-commit held payments. With it
   off, only the owner can do so. VPFI proceeds use the ordinary claim.
   Keeper presence is reported independently and never guarantees a fill
@@ -697,7 +698,7 @@ Liquidation quote orchestration:
 - Show the [settlement decision](LoanSettlement.md), estimated principal
   reduction, health after sale, fees and slippage. A discounted purchase
   requires a full-close decision and an enabled route.
-- flash-loan discounted liquidation should be attempted only when a per-chain `FlashLoanLiquidator` receiver is deployed, the keeper-side enable flag is set, a collateral-to-principal quote is profitable after debt, flash-loan fee, gas/profit headroom, the loan is outside the internal-match priority window, and the sale runs through one of the Diamond's own registered, enabled swap adapters. The receiver must refuse any other venue: the quote is built with the same route builder the Diamond's own forced closes use, each aggregator quoted with its adapter as taker, and the receiver names the adapter and that adapter's quote bytes, so a hostile quote can neither redirect an approval nor call an arbitrary contract. If this branch reverts or is unprofitable, the planner should fall back to partial, split-route, or atomic liquidation.
+- flash-loan discounted liquidation should be attempted only when a per-chain `FlashLoanLiquidator` receiver is deployed, the keeper-side enable flag is set, a collateral-to-principal quote is profitable after debt, flash-loan fee, gas/profit headroom, the protocol calls for a full close, and the sale runs through one of the Diamond's own registered, enabled swap adapters. The receiver must refuse any other venue: the quote is built with the same route builder the Diamond's own forced closes use, each aggregator quoted with its adapter as taker, and the receiver names the adapter and that adapter's quote bytes, so a hostile quote can neither redirect an approval nor call an arbitrary contract. If this branch reverts or is unprofitable, the planner should fall back to partial, split-route, or atomic liquidation.
 - Identify missing prices and the affected asset. Explain last-sale
   eligibility separately from the delay after failed sales.
 - if one quote source is unavailable, the UI should still submit a ranked try-list from the remaining sources where possible
@@ -930,7 +931,7 @@ Governance-configuration visibility:
 - `/admin` should include discounted-liquidation controls in the Risk category: read-only `discountPathEnabled`, effective per-tier liquidation discounts, per-tier safety boxes, and receiver deployment status. Admin viewers may compose Safe transactions for `setDiscountPathEnabled` and the atomic three-tier liquidation-discount setting.
 - the discounted-liquidation editor must validate per-tier discount floors / ceilings and `Tier 1 >= Tier 2 >= Tier 3` before proposal, and should show a clear disabled or not-ready state until the audit / deployment runbook prerequisites are satisfied on the selected chain.
 - State whether explicit internal matching is enabled on this network.
-- the internal-match editor must validate threshold floors / ceilings, cross-tier ordering, priority-window bounds, and incentive caps before proposal. It should show a default-off state on fresh deployments and a runbook-gated ready state only after keeper deployment and audit prerequisites are met.
+- the internal-match editor must validate threshold floors / ceilings, cross-tier ordering, and incentive caps before proposal. It should show a default-off state on fresh deployments and a runbook-gated ready state only after keeper deployment and audit prerequisites are met.
 - `/admin` should include auto-lifecycle kill switches in the Protocol Console: auto-lend enablement, matcher-driven auto-refinance enablement, and auto-extend enablement. Each card should read the live value, describe the blast radius, and compose the corresponding admin / Safe transaction. Fresh deployments should show all three as disabled until governance deliberately flips them.
 - `/admin` should include controls for the runtime standard Health Factor admission floor and the optional rate-model registry. The HF-floor editor should show the bounded range and clarify that it affects only future standard-regime admissions, not open loans, the tiered-regime `1.0` floor, or the liquidation trigger. The rate-model cards should distinguish model registration / disablement on the Diamond from premium retunes on the model's own owner, show the deviation clamp, and label the unset model as identity behavior.
 - `/admin` should include hybrid-liquidity controls where deployed: signed-offer and standing-intent feature switches, standing-intent solver permission actions, and ERC-4626 aggregator adapter pause/onboarding state. All default-off or emergency levers should describe the blast radius before composing a Safe transaction.
@@ -944,7 +945,7 @@ Governance-configuration visibility:
 - `useProtocolConfig` should read both mutable config and compile-time constants exposed by the Diamond, and reusable info components should inject common placeholders such as treasury fee, LIF, fee-discount tier thresholds, max slippage, and min Health Factor into translated tooltip copy
 - tier tables, rental-buffer math, tier-LTV defaults and ceilings, cache freshness labels, and validation copy should derive from live config where possible, so governance changes or peer-derived cache refreshes appear on next page load without a frontend redeploy
 - discounted-liquidation discount tables, route labels, and liquidation preview copy should derive from live config and deployed receiver metadata rather than hardcoded constants.
-- internal-match warning chips, threshold displays, route labels, priority-window copy, and terminal-state labels should derive from live config and indexed loan state rather than hardcoded constants.
+- internal-match warning chips, threshold displays, route labels, and terminal-state labels should derive from live config and indexed loan state rather than hardcoded constants.
 - VPFI unit displays should use the token contract's live decimal precision where available, with an 18-decimal fallback during transient read failures
 - raw wei-denominated config values such as VPFI tier thresholds should be converted through shared display helpers before reaching cards, tooltips, translated strings, or tier tables
 - long-form doc pages (overview, whitepaper, user guide, parameter reference) should be able to embed a governance-tunable value inline in their prose, so each figure is maintained in one place rather than retyped into every sentence and every translation that mentions it

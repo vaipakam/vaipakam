@@ -250,7 +250,7 @@ including people who never will.
   the keeper pause, the automatic pause's length and cooldown, the
   cross-chain reporting window and the treasury address are shown, and so
   are the settings that are read only as one part of a larger answer
-  (#2680): the partial-liquidation sizing, the liquidator discount per
+  (#2680): the liquidator discount per
   liquidity tier, the price-feed registry and the keys it is asked under,
   the wrapped-ether token, the pricing anchor and its feeds, the
   notification fee, the swap venues with a protocol-wide switch, and the

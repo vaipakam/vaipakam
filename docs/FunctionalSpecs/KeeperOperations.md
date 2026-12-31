@@ -1998,7 +1998,11 @@ Fill eligible historical price days for newly covered assets. Track
 sequencer history by successive feed rounds. Report a silent price
 source, confirm it only after its wait and start an eligible last sale
 under the [settlement rules](LoanSettlement.md). Each pass requires its
-own activation. A grace-order handoff reports the agent's actual answer,
+own activation. For single-asset and basket liquidation or default, send
+a successful simulation under the normal guards. Send a failure for
+recording only when every listed venue answered in this run and no
+earlier attempt is still in its waiting period. An unanswered venue
+leaves the attempt for a fresh run. A grace-order handoff reports the agent's actual answer,
 retry eligibility and reason. A refused delivery remains reserved at
 source. Retry when eligible and report the measured outcome.
 
