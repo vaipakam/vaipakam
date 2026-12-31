@@ -25,6 +25,7 @@
  * A refusal says what was refused, never the bound values.
  */
 import { bearerMatches } from '@vaipakam/lib/bearerAuth';
+import { redactedError } from '@vaipakam/lib/errorDescription';
 import {
   KEEPER_DB_CALLERS,
   KEEPER_DB_MAX_BODY_BYTES,
@@ -112,7 +113,7 @@ export async function handleRequest(req: Request, env: Env): Promise<Response> {
     return await runFor(caller, name, req, env);
   } catch (err) {
     // Whatever is not foreseen is a refusal, never a 5xx: see the file header.
-    console.warn(`[keeper-db] ${caller} on ${name}: ${err instanceof Error ? err.message : String(err)}`);
+    console.warn(`[keeper-db] ${caller} on ${name}: ${redactedError(err)}`);
     return answer(400, { error: 'the request could not be handled' });
   }
 }
@@ -139,7 +140,7 @@ async function runFor(caller: KeeperDbCaller, name: KeeperDbName, req: Request, 
     const results = body.batch ? await db.batch(prepared) : [await prepared[0]!.all()];
     return answer(200, { result: results.map((r) => ({ results: r.results ?? [], success: r.success, meta: r.meta ?? {} })) });
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = redactedError(err, { stack: false });
     const status = statusOfFailure(message);
     console.warn(`[keeper-db] ${caller} on ${name}: ${status} ${message}`);
     return answer(status, { error: message });
