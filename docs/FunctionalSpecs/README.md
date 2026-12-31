@@ -599,3 +599,16 @@ confirmed runtime activity are reported separately.
 
 December 17 has no dated release note on main at this cutoff. Build, test
 and deployment implementation details remain in the release notes.
+
+## December 28–30, 2026 release-note consolidation
+
+[December 28](../ReleaseNotes/ReleaseNotes-2026-12-28.md) is the rehearsal
+and live address baseline from the preceding consolidation. There is
+no dated December 29 note on main at this cutoff.
+
+[December 30](../ReleaseNotes/ReleaseNotes-2026-12-30.md) updates
+[loan settlement](LoanSettlement.md), borrowing, Auto-lend, baskets,
+auctions and vault controls. The connected apps, keeper, public data
+and activity specs describe the corresponding reviews, service duties
+and receipts. The platform overview covers opening risk and fee changes.
+Deployment capability and individual service activation remain separate.

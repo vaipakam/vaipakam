@@ -686,27 +686,20 @@ Liquidation quote orchestration:
 - Uniswap V3 quotes may use direct on-chain quote reads across supported fee tiers
 - Balancer V2 quotes may use a configured per-chain subgraph URL to find a deep eligible pool and estimate output for route ranking
 - successful quotes should be sorted by expected output, with the best route and fallback order shown before the user submits liquidation
-- when internal-liquidation matching is enabled, liquidation planning should surface the internal-match opportunity before external aggregator routes. The review should explain whether the loan is in the internal-match priority window, whether an opposing-direction loan or three-loan asset cycle is available, the estimated per-leg matcher incentive, and when ordinary external liquidation becomes available again.
-- internal-match planning should include both active distressed loans and fallback-pending loans. Fallback-pending legs should be considered only when the oracle can price the relevant assets; they should not use the ordinary active-loan LTV gate because they have already crossed into fallback handling.
+- Explicit matching names the loans involved. Ordinary liquidation
+  planning follows the protocol's decision independently.
 - a split-route review quotes the collateral amount in the protocol's sale
   plan. Each leg must independently clear its proportional oracle floor,
   rounded up, and the combined output must clear the total floor. Among such
   pairs, splitting is offered only when it beats the best single-route quote
   by the live improvement threshold. The review shows both legs as one atomic
   transaction; one good leg never excuses another below its own floor.
-- for an active loan still inside its effective term and the configured
-  mildly distressed band, partial-liquidation review states the proposed
-  fraction, principal reduction, resulting Health Factor, fee and slippage
-  assumptions, and that the loan remains open. A fallback size is offered
-  only when the protocol confirms it is safe. Unknown bounds, a size outside
-  them, failure to restore Health Factor to at least 1.0, or a size that closes
-  all principal prevents offering that partial; a full route remains subject
-  to its own preview rather than becoming automatically authorized.
-- partial-liquidation review should also surface the borrower-protective target ceiling and dust rules when they affect route choice: a routine partial must not sell so much collateral that the post-call Health Factor exceeds the live target ceiling, except for configured deep-underwater or pre-existing-dust cases; when dust handling is enabled, a partial must not leave a fresh tiny residual that should have been full-liquidated instead.
-- partial-liquidation review must make clear that there is no soft fallback: if the supplied route fails or the post-call Health Factor gate is not met, the transaction reverts and the loan remains unchanged.
-- when `discountPathEnabled` is active and collateral has a valid effective tier, liquidation planning should also evaluate the liquidator-buys-at-discount route after respecting any internal-match priority window. The review should show the tier discount, debt paid, collateral seized, recipient, expected borrower surplus left in the borrower's Vaipakam Vault, and whether the route uses an external liquidator payment or the keeper's flash-loan receiver. The UI should describe this as an optional permissionless path rather than a replacement for ordinary swap-based liquidation.
+- Show the [settlement decision](LoanSettlement.md), estimated principal
+  reduction, health after sale, fees and slippage. A discounted purchase
+  requires a full-close decision and an enabled route.
 - flash-loan discounted liquidation should be attempted only when a per-chain `FlashLoanLiquidator` receiver is deployed, the keeper-side enable flag is set, a collateral-to-principal quote is profitable after debt, flash-loan fee, gas/profit headroom, the loan is outside the internal-match priority window, and the sale runs through one of the Diamond's own registered, enabled swap adapters. The receiver must refuse any other venue: the quote is built with the same route builder the Diamond's own forced closes use, each aggregator quoted with its adapter as taker, and the receiver names the adapter and that adapter's quote bytes, so a hostile quote can neither redirect an approval nor call an arbitrary contract. If this branch reverts or is unprofitable, the planner should fall back to partial, split-route, or atomic liquidation.
-- liquidation fallback copy should distinguish the ordinary fresh-oracle fair-value collateral split from the oracle-unavailable fallback where stale or unavailable quorum pricing causes the full collateral to settle to the lender, matching the illiquid-collateral branch. Loan timelines and issue reports should surface the dedicated oracle-unavailable fallback event when present.
+- Identify missing prices and the affected asset. Explain last-sale
+  eligibility separately from the delay after failed sales.
 - if one quote source is unavailable, the UI should still submit a ranked try-list from the remaining sources where possible
 - credential-spending proxies accept only the platform's permitted origins
   and require working caller and upstream budgets. A missing or failed limiter
@@ -719,9 +712,8 @@ Liquidation quote orchestration:
 Keeper-bot reference UX / ops requirements:
 
 - Vaipakam should support a standalone public keeper-bot reference implementation for third-party liquidators once mainnet selectors are stable
-- the bot should mirror the frontend / worker liquidation route orchestration: list active and fallback-pending loans that can be relevant to liquidation handling, read Health Factor and risk profile data where applicable, identify internal-match candidates, compute the smallest feasible partial-liquidation fraction where eligible, quote external venues for the relevant full, half, exact partial, and discounted-liquidation sizes, rank routes, choose among internal match, flash-loan discounted liquidation, optimal partial liquidation, split-route liquidation, and single-route failover according to live config, and submit the appropriate liquidation path
-- the internal-matcher pass should bucket loans by principal and collateral assets, prefer two-loan reciprocal matches when available, then search for three-loan asset cycles among remaining eligible loans. It should respect the kill switch, per-tick submit caps, priority-window rules, and gas/profit thresholds.
-- the internal-matcher pass should keep fallback-pending positions in its candidate set so a pre-claim internal-match rescue can occur between a keeper tick and the lender's final fallback claim
+- Follow the same settlement decision and failed-sale wait as the app.
+  No automatic search for internal matches is assumed.
 - the bot may also include a Range Orders matcher detector: page active offers, bucket compatible lender / borrower candidates, call match preview, submit `matchOffers` for valid pairs, respect per-tick preview / submit caps, and keep polling quietly while the partial-fill master flag is off
 - keeper / solver documentation should cover signed-offer matching and standing-intent filling: materialize only the signed slice being filled, enforce min-slice / all-or-nothing / no-dust-remainder constraints before submitting, reuse the ordinary matching safety checks, and respect per-user solver permissions for permissioned standing intents.
 - The keeper runs re-lending for eligible slots whose owners allow it, subject to deployment posture and its own checks.
@@ -937,7 +929,7 @@ Governance-configuration visibility:
 - the tier-parameter editor must update the floor, ceiling, and haircut for all three tiers atomically, validate no overlap and bounded haircut before proposal, and display whether library defaults are currently driving the cache because no storage override or fresh peer-derived value exists.
 - `/admin` should include discounted-liquidation controls in the Risk category: read-only `discountPathEnabled`, effective per-tier liquidation discounts, per-tier safety boxes, and receiver deployment status. Admin viewers may compose Safe transactions for `setDiscountPathEnabled` and the atomic three-tier liquidation-discount setting.
 - the discounted-liquidation editor must validate per-tier discount floors / ceilings and `Tier 1 >= Tier 2 >= Tier 3` before proposal, and should show a clear disabled or not-ready state until the audit / deployment runbook prerequisites are satisfied on the selected chain.
-- `/admin` should include internal-match liquidation controls in the Risk category: read-only enablement state, per-tier liquidation thresholds, external-liquidation priority window, per-leg matcher incentive, and latest keeper readiness. Admin viewers may compose Safe transactions for the internal-match switch and bounded configuration changes.
+- State whether explicit internal matching is enabled on this network.
 - the internal-match editor must validate threshold floors / ceilings, cross-tier ordering, priority-window bounds, and incentive caps before proposal. It should show a default-off state on fresh deployments and a runbook-gated ready state only after keeper deployment and audit prerequisites are met.
 - `/admin` should include auto-lifecycle kill switches in the Protocol Console: auto-lend enablement, matcher-driven auto-refinance enablement, and auto-extend enablement. Each card should read the live value, describe the blast radius, and compose the corresponding admin / Safe transaction. Fresh deployments should show all three as disabled until governance deliberately flips them.
 - `/admin` should include controls for the runtime standard Health Factor admission floor and the optional rate-model registry. The HF-floor editor should show the bounded range and clarify that it affects only future standard-regime admissions, not open loans, the tiered-regime `1.0` floor, or the liquidation trigger. The rate-model cards should distinguish model registration / disablement on the Diamond from premium retunes on the model's own owner, show the deviation clamp, and label the unset model as identity behavior.

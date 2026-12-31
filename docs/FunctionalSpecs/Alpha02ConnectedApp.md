@@ -5682,3 +5682,18 @@ fingerprint against the chain. A missing or mismatched edition stops a new
 commitment that requires the Terms. Safety actions follow their own Terms
 rules. A stopped flow tells the owner which token, item or collection
 approvals may remain and how to remove them.
+
+## Reviews and servicing on current deployments
+
+Sign the rate-linked offer at the effective rate reviewed. Refresh consent
+when it changes. A listed loan purchase binds the due date. Refinance
+review includes the opening fee at the requested term in the wallet's
+maximum payoff. A rental preview checks rental eligibility. NFT funding
+uses an owner send to the vault.
+
+Use the [shared settlement decision](LoanSettlement.md) for post-grace
+repayment and last-sale eligibility. Show which price is missing, the
+wait and the risk of default winning the race. For a change by agreement
+show both consents, their effective times and the borrower's debit ceiling.
+Display a refill rule's remaining allowance, next eligibility and end
+action. Separate a partial basket receipt from assets still to collect.

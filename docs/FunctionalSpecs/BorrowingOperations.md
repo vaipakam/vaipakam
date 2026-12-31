@@ -259,12 +259,14 @@ for the borrower and refuses permissionless posting and filling.
 
 A fill routes measured proceeds into repayment in one transaction. Unsold
 collateral and any borrower surplus stay for the borrower in vault. A holder
-can cancel either order. Successful manual or standing repayment, periodic
-interest and top-up remove an order posted by anyone as part of the same
-transaction. A holder's own order holds those actions until it is removed,
-including after expiry or a position move if the order is still recorded.
-Both exit forms wait while either order is live. An expired unsold
-order stops filling and ordinary default can proceed. Display the seller,
+can cancel either order. Repayment, interest, added collateral, extension,
+refinance or an instructed sale removes an order posted by anyone. A
+holder's order normally blocks those steps until cancellation or expiry.
+During a pause it comes down for anyone's full repayment and for a holder
+or manager paying part, paying interest or adding collateral. Withdrawal,
+swap and handover wait while an order is live. Expired orders block nothing.
+The sale window is at most an hour and the wait at most 24 hours.
+Display the seller,
 size, price, end, named buyer and relay acknowledgement separately. The
 agent submits each live order for a supported network and records
 acknowledgement, refusal or expiry. Show relay availability and whether a
@@ -289,3 +291,56 @@ Standing repayment uses the borrower's chosen lead, capped at one-third of
 the extension lead. Both
 use the effective grace end when eligible. Fee review excludes time after
 the due date where the relevant fee is due-date bounded.
+
+## Changing an open loan
+
+Both current holders can agree through their own vaults to change the
+rate, extend the due date by whole days or do both. Each agreement is
+revocable, lasts at most 14 days and lapses on a position transfer.
+The second agreement completes the change if both count immediately.
+Either holder may finish after the applicable waits. Resolve competing
+listings and offsets first. The new due date must be ahead and cannot
+bring grace end forward. Apply current rate and remaining-term limits.
+
+Show the old and new obligations, available reserve and free funds,
+earliest funding time and maximum authorized debit. The borrower pays
+unsettled elapsed interest at the old rate, applicable late fees and the
+opening fee for added days. The lender pays nothing. Interest restarts
+at the change, including the new period for a full-term minimum. Keep
+principal, collateral, start, loan identity and position tokens. Distinguish
+mutual agreement from automatic extension in both holders' notices.
+An extension during grace preserves both sides' earned rewards.
+
+## Grouping and reserve priority
+
+A manager may group eligible loans opened for the account in the same
+transaction. Use the sole borrowing opened for it there or create one
+with default settings and no reserve. Multiple new borrowings, no new
+loans or failed membership checks refuse the grouping. Earlier borrowings
+supply neither members nor settings.
+
+A reserve can take wallet funds or eligible free funds from the owner's
+collateral vault. Vault funding requires all counted loans to keep their
+collateral there. A separately enabled refill rule covers one borrowing
+and asset. Check the signed trigger, shortfall, per-refill and rolling
+24-hour limits, minimum free balance and expiry. State the binding limit
+or reason for waiting. The owner may end the rule. Expiry, changing the
+asset, changing a member's holder, vault replacement or recovery ends it.
+Notify the owner when the platform ends it.
+
+Use a due refill and the reserve before any shared top-up. The latter
+has its own default-off switch. It moves matching collateral within the
+same vault from healthiest to weakest, keeping the source above its
+agreed safety margin and within its withdrawal room. Size from the lower
+of current and hourly checkpoint prices. A listed loan cannot give and
+a receiving loan cannot give back in the same run. Skip a locked account,
+flagged party, unread price or unsettled market. Report both loans before
+and after. Turning sharing on or reducing the keep level waits under
+protection. Turning it off is immediate. A lock generation change ends it.
+
+Under applicable locks or recovery, existing reserved top-ups, interest
+payments and due repayments continue from reserved funds alone. Keep the
+necessary reserves and instructions while qualifying loans remain open.
+Wallet additions and repayment remain possible. Shared draws, exit sales
+and automatic extensions stop. Either side's lock can prevent a new term.
+See [Loan settlement](LoanSettlement.md) for post-grace eligibility.

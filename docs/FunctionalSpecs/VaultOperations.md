@@ -482,9 +482,10 @@ The exit from a locked protected account (#3246 part 2; design:
   claims, and position-lock delays. A new Terms notice can remain informational.
   New positions, standing commitments, and reserve funding retain their own
   gate. An unread protection call still refuses rather than guessing safety.
-- Release and matured-change calls remain permissionless. The separately
-  armed keeper service processes them on its minute schedule with independent
-  work shares; a due item can wait several runs on a busy chain. A payout to
+- Eligible callers can release ready payouts. A change that loosens
+  protection is applied individually by the owner within one further
+  delay after it matures. The proposed new owner completes an approved
+  replacement. The keeper sends reminders. A payout to
   a destination no longer allowed is cancelled with the asset retained;
   a sanctions-refused payout remains held and is retried.
 - Telegram lock requests require a current wallet link, keeper permission,
@@ -557,8 +558,8 @@ are authoritative, including the now approved eighth section.
   value; unpriced assets have no valued room. NFT count applies separately.
   The escape has its own immediate-release rule and counts toward the rooms.
   Governance tightening is immediate; loosening waits three more days and
-  may be cancelled by the guardian. Stage one is enforced by the platform;
-  independent vault enforcement is separate and must not be claimed yet.
+  may be cancelled by the guardian. Both the platform and the vault
+  independently enforce withdrawal limits.
 - The optional signer-majority replacement delay is seven to 28 days, and
   the effective wait is the greater of it and the payout delay. Owner-led
   replacement uses the payout delay alone. An increase applies immediately;
@@ -654,12 +655,10 @@ or borrowing. Available money, separate liens, auction holds and funds
 eligible for withdrawal remain distinct. Vault admission checks the asset
 kind; a later change in classification alone cannot block its exit.
 
-Mainnet launch waits for vault-side enforcement of the owner's renewal
-terms and the rule for lien increases. A lien may grow up to free funds
-through owner authorization, a permitted draw or a proven move of already
-held funds. Auction holds have their own records. A stored renewal cap or
-reinvestment choice does not by itself establish its enforcement on a
-testnet.
+The vault enforces [signed renewal terms](LendingBalances.md#renewal-and-withdrawal)
+on rolls and re-commitments. A lien may grow up to free funds through
+owner authorization, a permitted draw or a proven move of already held
+funds. Auction holds have their own records.
 
 An offer's unused funding goes to the entitled current holder's vault.
 When direct release fails, the amount is held separately for collection.
@@ -685,3 +684,45 @@ A partial release records the actual amount and leaves the measured
 remainder. Queue servicing is available with protection on or off under
 its applicable rules. Offer protected escape only when the account and
 payout qualify.
+
+## Owner settings, limits and signed safety actions
+
+Every vault can lock immediately, including during a platform pause.
+The owner may act directly, sign a lock for another sender or authorize
+a lock-only keeper. End waiting withdrawals and pending loosenings.
+Block new positions, plain position transfers, approvals and withdrawals,
+including emergency withdrawals. Incoming funds and eligible repayment,
+collection and settlement continue. Without protection the owner requests
+unlock under the withdrawal delay in force at request. A later reduction
+cannot shorten that wait. Display position-token locks separately.
+
+Before first funding or position activity, a new owner can directly set
+one initial threshold increase within bounds, one trusted address and a
+risk level, once each while unlocked and running. Recovery or adoption
+does not restore this privilege. A step bringing in funds identifies the
+settings reviewed. Later tightening is immediate. Loosening waits the
+longest applicable withdrawal delay and may be cancelled. Replacement
+clears personal loosenings and trusted destinations. A trusted destination
+can skip the size wait while still consuming applicable room.
+
+Read the price, scale and decimals together. A token can also have limits
+in its own units. Recent eligible wallet additions can return without
+using shared room. A held withdrawal records a last date at request,
+normally 48 hours beyond its scheduled time. From that date shared room,
+unit limits and price availability cease to hold it. Apply the vault's
+remaining room using the lower available valuation at request and release.
+With neither valuation, pay in full. Pay any remainder in full after
+another 30 days under the applicable clock. A confirmed ended price
+source permits full release after the ordinary delay and consumes both
+rooms. Preserve the named recipient and minimum arrival throughout.
+
+A holder can sign a bounded vault repayment, a vault top-up or collection
+of a repaid side into their own vault. Another wallet may pay gas and
+submit it. The signer's authority, funds and waits govern. A recovery
+signer can also authorize a specific queued payout co-signature or
+cancellation for relay. Verify the payout and signed limits at execution.
+
+Only a wallet acting for itself opens its vault. A payment cannot open
+one for its recipient. A refused payment stays reserved for its beneficiary
+until delivery succeeds. Report actual arrivals, including short receipts.
+A completed collection leaves the closed position token as a receipt.

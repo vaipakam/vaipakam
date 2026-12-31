@@ -240,3 +240,28 @@ source of the fill. Keeper batches are bounded and distinguish eligibility,
 send and confirmation. At the current testnet settings an instant request
 can fill at most one lender part on Base or BNB testnet and three on
 Arbitrum Sepolia. Show a fresh network limit before confirmation.
+
+## Renewal and withdrawal
+
+The vault tracks each loan or purchased position funded by the balance.
+A roll or re-commitment can use only returns from that funding record.
+Count principal actually received after token deductions. A refused
+delivery counts only on release. Exclude amounts already paid out or
+renewed. A sale ends the record, even if the lender buys back later.
+Moving between the same owner's slots preserves it. On a discounted
+purchase, principal returns the proportional cost and the discount
+counts as interest. Advances count as returned principal until repaid
+from the lender's funds.
+
+The signed ceiling covers the balance and outstanding loans and advances.
+Zero prevents renewal. Check free funds, expiry, the owner's interest
+choice and uninterrupted authority since signing. A lock or replacement
+invalidates the old permission. Show reinvested and freely available
+amounts separately. Keeper economics count only the amount actually
+reinvested. A slot funding an advance or buying a loan must meet its
+own agreed limits. Its fill preview reports the live admission decision.
+
+Returning lending capital uses Withdraw. Report immediate payment,
+a numbered queue entry or release to free vault balance for a locked
+or recovered account. Count each outcome once. An average lent share
+describes the indexed period and the shared balance behind a slot.

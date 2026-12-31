@@ -194,3 +194,12 @@ period are partial and identify the missing scope. For a confirmed vault
 movement show the destination when the receipt establishes it. A sale or
 listing receipt states an amount only when the transaction evidence
 measures it. Otherwise show the unread result and its explorer reference.
+
+## Servicing receipts
+
+A shared top-up records both loans and the amount reassigned inside the
+vault once. Returning Auto-lend capital names immediate payment, a queued
+withdrawal or money kept free in the vault. Credit actual receipts for
+refunds and past sellers. For a partial basket claim list what arrived
+and what remains held per asset. A change of terms states whether it was
+agreed or automatic and separates payment from the new accrual period.

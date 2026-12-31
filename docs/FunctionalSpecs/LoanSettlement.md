@@ -1,0 +1,77 @@
+# Loan settlement and price availability
+
+## Which actions remain open
+
+A token loan can be repaid in full after grace until default or another
+close succeeds. Warn that default can win the race. After grace, part
+repayment is available only during the protocol's price wait, including
+a running last sale while the collateral remains. Check the live answer
+again before signing. An overdue loan keeps its collateral. A borrower
+cannot take excess back after due or while a due interest payment is short.
+
+A cash part payment needs no price. A part payment from collateral must
+leave health at least as high as before, counting outstanding interest
+and late fees. This comparison also governs baskets. An offset pays the
+exiting lender on the same basis as an early close.
+
+## Restoration or close
+
+The protocol states the required action, amount and reason before a sale.
+Below a health factor of one and at or above 0.95, a sale normally restores
+health to 1.05 and keeps the loan open. Verify the result or undo the sale.
+Close instead below 0.95, after grace, for very small debt, or where
+restoration is impossible or would leave too little debt. The caller
+cannot choose a fraction. A discounted full payoff is available only for
+a close. This decision covers individual, basket, split-route and matched
+settlements. An explicit match names two or three compatible loans.
+
+Treat all routes of one forced sale as one attempt. If all fail or the
+token cannot leave the vault, reverse the entire attempt and record the
+failure. Collateral stays reserved where it stands. A subsequent failure
+can open eligible in-kind fallback after ten minutes of usable time.
+Exclude pauses and sequencer outage and recovery time, counting overlaps
+once. Recovery of loan health clears the failed-sale history. A failed
+restoration does not authorize an in-kind close while the loan remains
+in the restoration band within grace. A lender who brings routes to a
+claim must complete the sale or leave the claim intact. Successful sales
+use the ordinary proceeds split.
+
+## Waiting for a price and the last sale
+
+Priced or unpriced status is agreed at opening. An agreed unpriced loan
+settles in kind. For a priced loan, missing or distrusted prices and unread
+decimals hold ordinary default, liquidation and automatic grace listing.
+Identify the affected asset, including any basket leg or the lending asset.
+A price refusal is distinct from an unsuccessful attempt to sell.
+
+Anyone may record a silent source and confirm continuous silence after
+the required wait. A source response clears that record. Separately,
+180 days of daily observations without a vouched price can establish a
+confirmed persistent loss. A trusted price clears it. A pending silence
+record already prevents advances. Recheck at each step. Recovery stops
+the last sale and its associated in-kind finish.
+
+After grace and confirmation, anyone can start a falling-price sale.
+The starting price is roughly four thousand times the opening amount,
+independent of later part payments. It reaches four times debt a third
+of the way through and falls to the debt at the end. The buyer pays in
+full and receives the collateral atomically. The treasury receives its
+interest share, lenders receive what is owed and borrower surplus is held
+for collection. With no buyer the lender side takes the collateral and
+the treasury receives none of that in-kind transfer.
+
+For a basket, sell the priced legs through ordinary default if they cover
+the debt and return the rest to the borrower. Otherwise offer the entire
+basket together. If unsold, sell the priced legs for the lender and
+deliver the remaining legs to that side in kind.
+
+## NFT grace sale
+
+Where enabled, the automatic NFT sale falls from a high opening price to
+the buffered debt by grace end, excluding paused and sequencer downtime.
+Direct purchase, marketplace orders and qualifying bids share the price.
+A refused marketplace listing leaves direct purchase available. A cheaper
+borrower listing stays until the price reaches it. The borrower may opt
+out or repay. Surplus belongs to the borrower. An unsold NFT passes to the
+lender side after grace. The switch starts off on mainnets and app and
+keeper availability must be established separately.

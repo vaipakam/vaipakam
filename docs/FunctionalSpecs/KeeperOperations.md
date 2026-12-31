@@ -291,18 +291,10 @@ evidence that the migration has completed.
   for capacity. It grants no exemption from offer bounds, collateral safety,
   sanctions, or another authorization requirement. If the deployment cannot
   answer whether a credit unlocks the fill, the keeper sends no such fill.
-- A partial liquidation is sized from the liquidation threshold recorded on
-  that loan. An unreadable loan is left alone. A refused slice is resized
-  within the known lower and upper bounds rather than retried unchanged on
-  every tick. A slice must cover accrued interest in full; a short slice is
-  increased using the refusal's stated repayment and interest due. The keeper
-  moves to a split or full close only when no permitted partial slice remains.
-  The keeper now attempts partial liquidation throughout the permitted grace
-  window. It reads the effective deadlines, outage and late-fee schedule,
-  includes the late fee in sizing at the expected landing time (two minutes
-  ahead), and skips an unread clock or fee. When grace would end within that
-  window, it follows the full route instead. In-term sizing retains its
-  existing conservative deductions; the late fee is an additional charge.
+- Read the protocol's [close-out decision](LoanSettlement.md) and reason
+  before choosing routes. Use the quoted sale sizes and simulate the whole
+  attempt. Only a close can use the discounted full payoff. Hold when the
+  clock, fee or price evidence needed to act is unreadable.
 - Each split-sale leg must independently clear its proportional oracle floor,
   rounded up, as well as the combined floor. The keeper chooses the best
   qualifying pair only when its improvement justifies splitting. No qualifying
@@ -311,8 +303,7 @@ evidence that the migration has completed.
 - The discounted flash-loan route requires the operator's selected-chain
   enablement, a deployed receiver and provider, and the protocol's own switch.
   An empty chain selection arms nothing. Start-up and skipped-loan reports
-  disclose missing enablement or infrastructure. The route respects the same
-  internal-match priority window as every external liquidation route.
+  disclose missing enablement or infrastructure.
 - A discounted run uses the protocol's debt and seizure preview, sells only
   that seizure through a registered, enabled swap venue, and simulates the
   exact call with its real flash-loan fee. The required profit covers the
@@ -1361,14 +1352,12 @@ backup, not a second keeper:
   publicly, so operators can see from its records alone that the keeper was
   late.
 
-## Releasing protected payouts and applying matured protected-mode changes
+## Releasing protected payouts and announcing changes
 
-- When an account runs in protected account mode, a payout from its vault is
-  held back for the delay the owner chose, and the settings that loosen
-  protection take effect only after that delay. Releasing a held item and applying a matured change are open to
-  anyone. Without a keeper nobody makes those calls on time, so a payout the
-  owner waited out stays in the vault until someone makes the call by hand.
-  The keeper makes them.
+- The keeper releases eligible payouts. For a change that loosens
+  protection it tells the owner when the change can be applied and its
+  last date. The owner applies each change. The proposed new wallet
+  completes a replacement when authorized.
 - It checks every minute, on every chain it serves, because each item is due
   the second its delay ends.
 - A held payout is released only when the protocol's
@@ -1382,41 +1371,11 @@ backup, not a second keeper:
   the sanctions screen flags is refused by the protocol and stays held; the
   keeper reports the refusal and tries again later. Each paid payout is
   reported with what the recipient actually received.
-- A matured change is applied only when the protocol's own record still holds
-  the change its announcement named, at the time it named: a change that was
-  cancelled or asked again with a later time is not applied early. Settings
-  changes (a lowered delay, the co-sign requirement switched off, an unlock,
-  an unpin, switching the mode off) are applied together, one
-  call per account. Switching the mode off waits while the account still has
-  open payouts; the keeper reports it as waiting, applies the
-  account's other due settings meanwhile, and never reports the switch-off
-  as applied until the protocol shows it so. More generally, a change is
-  reported as applied only when the transaction's own record shows it
-  applied: a call that went through can still apply nothing, for example
-  when a replacement finalized first dropped the account's pending
-  settings, or the owner cancelled the change in between. A new allowed destination that
-  has not expired, a signer addition the nominee has accepted and that has
-  not expired, and a signer removal are applied only while the account is
-  not locked. Each addition expires one delay after it matures; the keeper
-  does not try an expired one and reports it as expired. A scheduled replacement of the
-  primary wallet is applied only while it still has the approvals it needs.
-  Every change left waiting is reported with the protocol's reason.
-- Each kind of work (Telegram locks, releases, applied changes) has its own share of the calls the keeper makes in a run, so a long queue of one
-  kind never holds back another: an unlock, a replacement or a signer
-  addition that would expire is not left waiting behind payouts. The kinds
-  also take turns going first, every other run each, because each call
-  waits to be confirmed: on a chain with slow blocks the kind that always
-  went first could use the whole run's time, so a due item waits at most a
-  couple of runs, never indefinitely. Within one kind, each run starts at a
-  different item of its queue, spread evenly round it, so a run of items the
-  protocol keeps refusing (each refusal costs time if not a call) cannot
-  hold back an item behind them run after run. An item's own record and its
-  account's settings are always read together, in the same request, and
-  each item carries its own read of the settings even when several items
-  belong to one account. So a run whose reading time covers only part of a
-  long queue still reads whole items it can send, every item it reached
-  can be sent, and no item is left waiting run after run because its
-  account's settings were read in some other part of the queue.
+- If the measured payout would fall short of the owner's minimum, stop
+  retrying and notify the owner once with both figures. The owner may
+  cancel and request a different payout. Read the row and settings
+  together. Rotate through eligible rows so a refusal cannot block the
+  queue. A partial release reports what arrived and what still waits.
 - The keeper pays only gas and moves no value to itself: a release pays the
   account's own recipient from the account's own vault. It needs no
   permission from the owner.
@@ -1794,25 +1753,9 @@ dependency is never turned into an empty queue or a successful run.
 
 ## Internal-match availability observations
 
-- A separately disarmed, read-only duty runs after all networks' liquidation
-  sends and health-band work, never in the submission path. It observes each
-  priority-window loan at the original scan block, before those sends, using
-  the same match preview. An explicit no-match refusal differs from unread.
-- Each run has at most twenty match previews and one hundred loan looks per
-  network, all bounded by the liquidator deadline. When existing episodes
-  would consume every look, new candidates retain half the budget. Unused
-  room moves across; attempted failed looks still rotate priority so unread
-  subjects cannot starve others. Preview and closing-route work rotate too.
-- An episode ends by internal match, cure, entry into outside liquidation,
-  another terminal close, or switch-off. Partial reductions that leave the loan
-  open are not closes. A closing route not found within seven days is unresolved.
-- Each Monday one operator report per network gives last week's observed
-  availability and matched shares, outside-matcher share, unmatched and still
-  open episodes, median observed available duration, and unread counts and
-  their denominator. About-minute observations can miss an episode entirely;
-  a budget-skipped episode's end remains unknown until a later read. The
-  service is meaningful only with internal matching enabled, not proof of
-  exhaustive or continuously available matching.
+Explicit matching is off on every network at this cutoff. The keeper
+neither searches for pairs nor measures a priority window. Liquidations
+require their own routes.
 
 ## Keeper decisions, sends, and service state
 
@@ -2048,3 +1991,18 @@ a required private route that is unavailable stops the send. Report runs
 of hours without a verdict, the reason and the expected confidence lapse
 when that alert pass is armed. A refused or undecided hour cannot renew
 confidence. Observe within each network's approved activation posture.
+
+## Price records and delayed delivery
+
+Fill eligible historical price days for newly covered assets. Track
+sequencer history by successive feed rounds. Report a silent price
+source, confirm it only after its wait and start an eligible last sale
+under the [settlement rules](LoanSettlement.md). Each pass requires its
+own activation. A grace-order handoff reports the agent's actual answer,
+retry eligibility and reason. A refused delivery remains reserved at
+source. Retry when eligible and report the measured outcome.
+
+Compare the platform's pause log with the vaults' record hourly. Report
+price changes left unapplied. For a discounted purchase, last sale or
+NFT grace sale, compare collateral delivered with buyer payment. A
+keeper's observation alone establishes neither delivery nor recovery.

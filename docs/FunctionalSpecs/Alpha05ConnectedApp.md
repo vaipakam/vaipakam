@@ -562,9 +562,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   review and measured outcome; removing a destination names cancelled payouts.
   NFT protection is a holder lock with the qualified protected sale and
   handover exits in [Vault Operations](VaultOperations.md); it has no NFT-transfer queue. Protection
-  changes read and write the vault directly. Contract relays await the Stage B4
-  app surface; owner lock and proposed-replacement alerts await vault-event
-  indexing, and only ledger-discovered matured changes are keeper-finalized.
+  changes read and write the vault directly. Show the application and
+  expiry times, the effect of shortening a delay, and a separate review
+  for each Apply action. The keeper reminds the owner.
 - Every address receiving value or control is shown in full, checked for a
   valid checksum, and refused without override if its first and last three
   characters match a known address but its middle differs. A new address
@@ -1242,3 +1242,25 @@ and retains the active search.
 
 See [Alerts and account preferences](AlertsAndAccountPreferences.md) for
 channel availability, protected settings, loan watches and goals.
+
+## Funding and position reviews
+
+Set up separate collateral limits against one shared lending balance.
+Allow the owner to change whether a running slot lends returns again.
+Show the vault's ceiling, interest choice and end date. For reserve
+refills show the trigger, per-run and daily limits, remaining allowance,
+free balance to preserve and expiry. Offer review and cancellation.
+Shared top-ups show both affected loans. A basket review identifies the
+specific asset to add or take back, the whole loan's health and any
+remaining claim by asset.
+
+For NFT funding the owner sends the item directly to the vault. A failed
+deposit leaves the item in the wallet. Rental reviews say whether other
+apps can read a collection's renter record. Recovery checks the declared
+sender and distinguishes an opening restriction from an own-list flag
+that bars the vault. Show both account and position locks and the steps
+and dates needed to release each.
+
+State the cause of a refusal, what can be retried and whether wallet
+repayment remains available. For a [price wait](LoanSettlement.md), name
+the affected asset, recorded time, next eligible step and last-sale state.
