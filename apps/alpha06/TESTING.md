@@ -899,7 +899,11 @@ Pair access is mandatory only when the gate is on.
 Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
 
 ### Home Auto-lend limits and one-time offers
-In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 100 cases.
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 108 cases.
 
 ### Home pair selection
 Run test:keyboard after building. At 390 and 1366 px in each theme, open the picker, try an unknown token, search a directional pair with mixed case, use Down and Enter, then reopen and dismiss with Escape. Check focus returns and the order of the two assets is preserved. Without market data, show no numeric counts. In test:fresh both wallet roles search by symbol, select a pair, dismiss a reopened picker with an amount entered, then verify matches, advanced filters and transaction review. The picker itself never signs.
+
+### Combined direct loans
+
+Run the routing tests and test:fresh. The freshCombination cases create two confirmed offers or requests in an isolated snapshot. Use 200 mUSDC, three days and two parts of 100 at 5% and 6%. On Home a 5.5% limit must remove the combination for either side. Restore the matching limit and compare the 5.50% weighted APR and both principals on Home and Markets. Check separate request review for lenders and all-or-nothing review for borrowers without sending. Capture both themes at 390 and 1366 px. The index responses use local on-chain orders. The fixture does not establish keeper execution order.

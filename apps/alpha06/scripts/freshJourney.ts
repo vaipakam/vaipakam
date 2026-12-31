@@ -124,6 +124,29 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const [lp, bp] = wallets
   const amount = parseEther('100')
   const t = { pair, lend: true, amount, collateral: parseEther('0.08'), days: 3, rate: 500 }
+  for (const lend of [true,false]) {
+    const [maker, provider, viewer, wallet] = lend ? [lender,lp,borrower,bp] as const : [borrower,bp,lender,lp] as const
+    const before = [...confirmations(maker)!]
+    const point = await call('evm_snapshot')
+    try {
+      for (const rate of [500,600]) {
+        const {review} = await prepare({...t,lend,rate},maker,provider)
+        assert.ok(!review.stop && !review.setup,review.stop || review.setup)
+        await execute(review,console.log,false,review.band.outside)
+        await call('anvil_mine',['0x3','0xa'])
+        await refresh()
+      }
+      const book = (await recentOffers(viewer,wallet,pair,[])).snapshot.orders
+      const orders = [...book.values()].filter(o => o !== undefined).filter(o => o.owner.toLowerCase() === maker.toLowerCase())
+      assert.equal(orders.length,2)
+      await visit('freshCombination',{account:viewer,provider:wallet,pair},{orders})
+    } finally {
+      assert.ok(await call('evm_revert',[point]))
+      const history = confirmations(maker)!
+      history.splice(0,history.length,...before)
+      await refresh()
+    }
+  }
   const { review } = await prepare(t, lender, lp)
   assert.ok(!review.stop && !review.setup, review.stop || review.setup)
   await execute(review, console.log, false, review.band.outside)

@@ -1139,6 +1139,61 @@ export async function visit(
         assert.equal(await setting(),(1n<<256n)+1n)
         await captureFresh('-reinvested')
       },
+      async freshCombination() {
+        const lend = captureRole === 'lender'
+        const side = lend ? 'Lend' : 'Borrow'
+        const rate = lend ? '5' : '6'
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click(side,quick)
+        await chooseHomePair(quick)
+        const fields = quick.getByPlaceholder('0.00')
+        await fields.nth(0).fill('200')
+        await fields.nth(1).fill(rate)
+        if (!lend) await fields.nth(2).fill('0.16')
+        await quick.locator('.dateTrigger').click()
+        const next = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(next,dialog).count()) await click('Next month',dialog)
+        await click(next,dialog)
+        const card = quick.locator('.combination')
+        await card.waitFor({timeout:20000})
+        await fields.nth(1).fill('5.5')
+        await card.waitFor({state:'detached'})
+        await fields.nth(1).fill(rate)
+        await card.locator('summary').click()
+        const check = async (root,suffix) => {
+          await root.locator('.leg').nth(1).waitFor()
+          assert.match(await root.innerText(),/5[.]50%/)
+          await root.evaluate(el=>el.scrollIntoView({block:'start'}))
+          await width()
+          await captureFresh(suffix)
+          assert.equal(walletWrites,0)
+        }
+        const reviewCombination = async (root,suffix) => {
+          if (lend) await root.locator('.leg button').first().click()
+          else await click('Review all or nothing',root)
+          const figures = dialog.locator('.reviewFigures')
+          await figures.waitFor({timeout:25000})
+          assert.match(await figures.innerText(),lend ? /100 mUSDC/ : /200 mUSDC/)
+          assert.match(await figures.innerText(),lend ? /6[.]00%/ : /5[.]50%/)
+          await width()
+          await captureFresh(suffix)
+          assert.equal(walletWrites,0)
+        }
+        await check(card,'-home')
+        await reviewCombination(card,'-home-review')
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({state:'hidden'})
+        await page.evaluate(()=>location.hash='/markets/mUSDC-mWETH')
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click(side,ticket)
+        await click('Find matches',ticket)
+        await fill('200',lend?'0.08':'0.16',rate)
+        const panel = ticket.locator(lend?'.combination':'.allocation')
+        if (lend) await panel.locator('summary').click()
+        await check(panel,'-market')
+        await reviewCombination(panel,'-market-review')
+      },
       freshHomeLend:()=>quickReview(true),
       freshHomeBorrow:()=>quickReview(false),
       async freshDated(){

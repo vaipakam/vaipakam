@@ -312,3 +312,23 @@ test('even aged rules wait for the on-chain post-pause deadline', () => {
   assert.equal(slotReady([5000n, false], 4999n), false)
   assert.equal(slotReady([5000n, false], 5000n), true)
 })
+
+import { requestBundle } from '../src/multiLoan.ts'
+test('direct combinations enforce the ceiling on each part before averaging', () => {
+  const rows = [offer(1,15,500),offer(2,15,600)]
+  assert.equal(allocate(rows,{...query,apr:550},100,settings),undefined)
+  assert.equal(allocate(rows,query,100,settings)?.apr,550)
+  assert.equal(allocate(rows,{...query,collateral:29n},100,settings),undefined)
+})
+test('compare whole requests by weighted rate then count within lender limits', () => {
+  const q = {...query,lend:true,apr:500,collateral:5n}
+  const request = (id:number,size:number,rate:number) => ({...offer(id,size,rate),lender:false})
+  const x = request(1,10,600), y = request(2,20,510), z = request(3,10,550), w = request(4,10,570)
+  assert.equal(requestBundle([x,y],q,100)?.apr,540)
+  assert.deepEqual(requestBundle([x,y,z,w],q,100)?.orders,[x,w,z])
+  assert.equal(requestBundle([x,{...y,rate:560},z,w],q,100)?.orders.length,2)
+  for (const change of [{id:1},{rate:499},{days:31},{expiry:100},{owner:'Alice'},{collateral:4n},{filled:true},{pair:'other'}])
+    assert.equal(requestBundle([x,{...y,...change}],q,100),undefined)
+  assert.equal(requestBundle([x,y],{...q,account:undefined},100),undefined)
+  assert.equal(requestBundle([x,y],{...q,amount:q.amount-1n},100),undefined)
+})
