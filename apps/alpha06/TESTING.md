@@ -860,3 +860,7 @@ Opening the review must send nothing. Check the new risk acknowledgement, confir
 the separate transaction and verify both flags are true on the new slot. Closing
 after creation must leave reinvestment off. An unverified or changed rule must not
 advance to the second review. Do not infer keeper activity from this permission.
+
+For funding eligibility run the routing matrix with the risk gate on and off.
+A locked lender or one without current terms must be excluded in both modes.
+Pair access is mandatory only when the gate is on.

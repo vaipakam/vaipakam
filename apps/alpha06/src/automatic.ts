@@ -25,7 +25,7 @@ import { delivery } from './delivery.ts'
 import { nameVersion } from './vaultVersion.ts'
 import { pairId, accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import type { FundedRule } from './homeFunding.ts'
+import { fundingAllowed, type FundedRule } from './homeFunding.ts'
 import { openingRange, priced, type Price } from './ltv.ts'
 import { stopNotice, openSlot, ruleCapacity, priceWait } from './planning.ts'
 
@@ -39,6 +39,7 @@ const abi = [
     'function getPendingPayoutIds(address) view returns(uint256[])',
     'function getAmountForNumeraireValue(address,uint256,bool) view returns(uint256)',
     'function paused() view returns(bool)',
+    'function requireCanOpenFor(address) view',
   ]),
   ...priceGuard,
   ...oracle,
@@ -509,11 +510,12 @@ export async function homeFundingBook(pair: Pair, account: Address, provider: EI
     pledge = assets[pair.pledge]
   const read = <T>(functionName: string, ...args: unknown[]) =>
     client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
-  const [paused, split, enabled, age] = await Promise.all([
+  const [paused, split, enabled, age, gated] = await Promise.all([
     read<boolean>('paused'),
     read<boolean>('getPartialFillEnabled'),
     read<boolean>('isLenderIntentEnabled'),
     read<bigint>('getMinTermsAgeSec'),
+    read<boolean>('getRiskAccessGateEnabled'),
   ])
   if (paused || !split || !enabled) return null
   const price = async (asset: Address) => {
@@ -545,13 +547,17 @@ export async function homeFundingBook(pair: Pair, account: Address, provider: EI
       contracts: group.flatMap(({ owner }) => [
         { address: diamond, abi, functionName: 'getOwnerAssetSlots', args: [owner, loan] },
         { address: diamond, abi, functionName: 'isTermsCurrent', args: [owner] },
-        { address: diamond, abi, functionName: 'requireActorMayTransact', args: [owner, pairId({ pair })] },
+        { address: diamond, abi, functionName: 'requireCanOpenFor', args: [owner] },
+        ...(gated ? [{ address: diamond, abi, functionName: 'requireActorMayTransact', args: [owner, pairId({ pair })] }] : []),
       ]),
     })
     const candidates = group.flatMap(({ owner, balance }, j) => {
-      const slots = checks[j * 3]
-      if (slots.status !== 'success' || checks[j * 3 + 1].status !== 'success') throw Error('Missing rules')
-      if (!checks[j * 3 + 1].result || checks[j * 3 + 2].status !== 'success') return []
+      const base = j * (gated ? 4 : 3)
+      const slots = checks[base]
+      const terms = checks[base + 1]
+      if (slots.status !== 'success' || terms.status !== 'success') throw Error('Missing rules')
+      if (!fundingAllowed(terms.result === true, checks[base + 2].status === 'success',
+        gated, gated && checks[base + 3].status === 'success')) return []
       return (slots.result as Slot[])
         .filter(
           (s) =>

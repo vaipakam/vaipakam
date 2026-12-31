@@ -85,3 +85,9 @@ export function potentialFunding(rows: { floor: bigint; size: bigint }[], amount
   visit(0, 0n, 0n)
   return best
 }
+
+// The account-opening guard always applies. The pair check does not
+// inspect the protocol switch itself.
+export function fundingAllowed(current: boolean, canOpen: boolean, gated: boolean, pairAllowed: boolean) {
+  return current && canOpen && (!gated || pairAllowed)
+}

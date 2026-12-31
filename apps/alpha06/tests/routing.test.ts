@@ -292,3 +292,13 @@ test('displayed funding respects every minimum and never exceeds the request', (
   assert.equal(potentialFunding([fill(25n,30n),fill(30n,40n)],100n),70n)
   assert.equal(potentialFunding([fill(10n,100n),fill(20n,100n)],100n),100n)
 })
+
+import { fundingAllowed } from '../src/homeFunding.ts'
+test('a lender must always be able to open loans and only needs pair access while gated', () => {
+  for (const gated of [true, false]) {
+    assert.equal(fundingAllowed(true, false, gated, true), false)
+    assert.equal(fundingAllowed(false, true, gated, true), false)
+    assert.equal(fundingAllowed(true, true, gated, true), true)
+    assert.equal(fundingAllowed(true, true, gated, false), !gated)
+  }
+})
