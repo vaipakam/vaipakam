@@ -2211,13 +2211,11 @@ is the borrower's own money.
 - Before the wallet opens, the app re-checks what would make the protocol
   refuse: the sanctions screen, that the wallet still holds the borrower
   position, that the limit still covers the amount, that no sale listing of the
-  lender's position is linked to the loan, and that no swap-to-repay order is
-  pending against it. Each refusal is said in plain words. Where the app cannot
-  undo the obstacle itself (a swap-to-repay order placed with another tool), it
-  says so rather than pointing at a control that does not exist. A swap-to-repay
-  order that reached its deadline without filling still blocks the withdrawal
-  until it is cancelled, and the surface says so rather than implying expiry
-  releases the collateral. When one of these checks cannot be answered, nothing
+  lender's position is linked to the loan, and that no live swap-to-repay
+  order blocks withdrawal. Apply the [shared sale order rules](BorrowingOperations.md#risk-reduction-grace-sales-and-repayment-windows).
+  A live order must be cancelled or expire first. If cancellation requires
+  another tool, say so. An expired order is cleared during withdrawal and
+  requires no separate cancellation. If any check cannot be answered, nothing
   is sent and the surface says it could not check, rather than treating an
   unread answer as a clear one.
 - Taking back extra collateral stays available to a wallet that has not accepted

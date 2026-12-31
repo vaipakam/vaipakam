@@ -724,7 +724,13 @@ submit it. The signer's authority, funds and waits govern. A recovery
 signer can also authorize a specific queued payout co-signature or
 cancellation for relay. Verify the payout and signed limits at execution.
 
-Only a wallet acting for itself opens its vault. A payment cannot open
-one for its recipient. A refused payment stays reserved for its beneficiary
+Under [VLT-200](../CanonicalSpec/vault.md#vlt-200--rule), anyone may use
+the dedicated creation step to open an eligible wallet’s vault. Only the
+intended owner is screened. Creation moves no funds and gives the caller
+no rights. A repeat request returns the existing vault. The December 30
+note’s restriction to creating only one’s own vault awaits owner reconciliation.
+
+Other actions can create only the caller’s vault. A payment never opens a
+vault for its recipient. A refused payment stays reserved for its beneficiary
 until delivery succeeds. Report actual arrivals, including short receipts.
 A completed collection leaves the closed position token as a receipt.
