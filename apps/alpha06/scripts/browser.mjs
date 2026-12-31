@@ -1032,6 +1032,9 @@ export async function visit(
         assert.equal(tx.length,2)
         await width()
       },
+      async freshVaultFunding() {
+        await scenarios.freshApproval()
+      },
       async freshApproval() {
         await page.evaluate(()=>location.hash='/home')
         const quick = page.locator('.quick')
@@ -1058,6 +1061,39 @@ export async function visit(
           to:token,data:encodeFunctionData({abi:erc20Abi,functionName:'allowance',args:[account,fixtureDiamond]}),
         },'latest']))
         const previous = captureRole === 'lender' ? '250' : '750'
+        if (stage === 'freshVaultFunding') {
+          const review = dialog.locator('.retainedApproval')
+          await review.waitFor({timeout:20000})
+          assert.match(await review.innerText(), /existing approval stays active/)
+          assert.equal(await review.locator('bdi').last().innerText(), (previous === '250' ? '250' : '500')+' mUSDC')
+          assert.equal(await allowance(),parseEther(previous))
+          const balance = async () => BigInt(await request('eth_call',[{
+            to:token,data:encodeFunctionData({abi:erc20Abi,functionName:'balanceOf',args:[account]}),
+          },'latest']))
+          const before = await balance()
+          assert.equal(await btn('Reset token allowance to zero',dialog).count(),0)
+          assert.equal(await btn('Approve wallet amount',dialog).count(),0)
+          const submit = btn('Confirm add funds',dialog)
+          assert.ok(await submit.isDisabled())
+          assert.equal(walletWrites,0)
+          await width()
+          assert.ok(await dialog.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+          await captureFresh('-review')
+          for(const box of await dialog.getByRole('checkbox').all()) await box.check()
+          await submit.click()
+          await dialog.getByText(/Confirmed. Close to refresh/).waitFor({timeout:30000})
+          assert.equal(tx.length,1)
+          const sent = await request('eth_getTransactionByHash',[tx[0]])
+          assert.equal(sent.to.toLowerCase(),fixtureDiamond.toLowerCase())
+          assert.equal(await allowance(),parseEther(previous))
+          assert.equal(await balance(),before)
+          assert.equal(BigInt(await request('eth_call',[{to:fixtureDiamond,data:encodeFunctionData({
+            abi:parseAbi(['function getLendingBalance(address,address) view returns(uint256)']),
+            functionName:'getLendingBalance',args:[account,token],
+          })},'latest'])),parseEther('500'))
+          await captureFresh('-confirmed')
+          return
+        }
         await dialog.locator('.approvalReset').waitFor({timeout:20000})
         assert.ok((await dialog.innerText()).includes(previous+' mUSDC'))
         assert.equal(await allowance(),parseEther(previous))

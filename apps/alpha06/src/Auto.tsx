@@ -1,4 +1,4 @@
-import { ruleReuse } from './ruleCopy.ts'
+import { ruleReuse, vaultCoverage } from './ruleCopy.ts'
 import { automationText } from './automationCopy.ts'
 import { individualLimit } from './sharedFunding.ts'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
@@ -658,6 +658,13 @@ export function Confirm({ data, action, close, homeMinimum, offerReinvest }: { o
               <bdi>{diamond}</bdi>
               <div>{a('resetAmount', {amount: exact(preview.existing) + ' ' + data.coin})}</div>
               <div>{a('walletCap')} · <bdi>{exact(preview.debit)} {data.coin}</bdi></div>
+            </section>
+          ) : preview && action.kind === 'Add funds' && preview.debit === 0n && preview.existing > 0n ? (
+            <section className="approvalReset retainedApproval">
+              <strong>Vaipakam · {network.name}</strong>
+              <bdi>{diamond}</bdi>
+              <div>{vaultCoverage(locale)}</div>
+              <div>{a('walletCap')} · <bdi>{exact(preview.existing < action.amount ? preview.existing : action.amount)} {data.coin}</bdi></div>
             </section>
           ) : preview && action.kind === 'Add funds' && (
             <p>

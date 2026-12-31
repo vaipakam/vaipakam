@@ -114,6 +114,11 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
         if (i === 1) await seed('mint',account,'500')
         await seed('approve',diamond,i === 0 ? '250' : '750')
         await visit('freshApproval',{account,provider,pair})
+        // Cover the full addition in the vault, then leave an unrelated approval in place.
+        await seed('approve',diamond,'500')
+        await sender(account,provider,console.log)('depositToVault',[0,assets.mUSDC,0n,parseEther('500')])
+        await seed('approve',diamond,i === 0 ? '250' : '750')
+        await visit('freshVaultFunding',{account,provider,pair})
       } finally {
         assert.ok(await call('evm_revert',[point]))
       }
