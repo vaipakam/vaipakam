@@ -899,7 +899,10 @@ Pair access is mandatory only when the gate is on.
 Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
 
 ### Home Auto-lend limits and one-time offers
-In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 100 cases.
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 108 cases.
+
+### Fully vault-funded Auto-lend additions
+On both Anvil wallets, at 390 and 1366 px in light and dark, add 500 mUSDC from spendable vault funds with a 250 or 750 mUSDC allowance. Check that the review warns about the existing permission and possible wallet shortfall if funds change before execution. Require consent. Verify one protocol transaction, no token approval or reset, unchanged wallet balance and allowance, and a 500 mUSDC lending balance. Keep the positive shortfall reset scenarios and fresh allowance checks.
 
 ### Home pair selection
 Run test:keyboard after building. At 390 and 1366 px in each theme, open the picker, try an unknown token, search a directional pair with mixed case, use Down and Enter, then reopen and dismiss with Escape. Check focus returns and the order of the two assets is preserved. Without market data, show no numeric counts. In test:fresh both wallet roles search by symbol, select a pair, dismiss a reopened picker with an amount entered, then verify matches, advanced filters and transaction review. The picker itself never signs.
