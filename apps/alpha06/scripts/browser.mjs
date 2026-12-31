@@ -1227,6 +1227,11 @@ export async function visit(
         await fill('200',lend?'0.08':'0.16',rate)
         const panel = ticket.locator(lend?'.combination':'.allocation')
         if (lend) await panel.locator('summary').click()
+        if (lend) {
+          await click('Any term',ticket)
+          await ticket.getByPlaceholder('0.00').nth(2).fill('')
+          await panel.locator('.leg').nth(1).waitFor({timeout:10000})
+        }
         await check(panel,'-market')
         await reviewCombination(panel,'-market-review')
       },
