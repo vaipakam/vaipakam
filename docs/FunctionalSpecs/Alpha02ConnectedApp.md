@@ -250,7 +250,7 @@ including people who never will.
   the keeper pause, the automatic pause's length and cooldown, the
   cross-chain reporting window and the treasury address are shown, and so
   are the settings that are read only as one part of a larger answer
-  (#2680): the partial-liquidation sizing, the liquidator discount per
+  (#2680): the liquidator discount per
   liquidity tier, the price-feed registry and the keys it is asked under,
   the wrapped-ether token, the pricing anchor and its feeds, the
   notification fee, the swap venues with a protocol-wide switch, and the
@@ -2211,13 +2211,11 @@ is the borrower's own money.
 - Before the wallet opens, the app re-checks what would make the protocol
   refuse: the sanctions screen, that the wallet still holds the borrower
   position, that the limit still covers the amount, that no sale listing of the
-  lender's position is linked to the loan, and that no swap-to-repay order is
-  pending against it. Each refusal is said in plain words. Where the app cannot
-  undo the obstacle itself (a swap-to-repay order placed with another tool), it
-  says so rather than pointing at a control that does not exist. A swap-to-repay
-  order that reached its deadline without filling still blocks the withdrawal
-  until it is cancelled, and the surface says so rather than implying expiry
-  releases the collateral. When one of these checks cannot be answered, nothing
+  lender's position is linked to the loan, and that no live swap-to-repay
+  order blocks withdrawal. Apply the [shared sale order rules](BorrowingOperations.md#risk-reduction-grace-sales-and-repayment-windows).
+  A live order must be cancelled or expire first. If cancellation requires
+  another tool, say so. An expired order is cleared during withdrawal and
+  requires no separate cancellation. If any check cannot be answered, nothing
   is sent and the surface says it could not check, rather than treating an
   unread answer as a clear one.
 - Taking back extra collateral stays available to a wallet that has not accepted
@@ -4785,7 +4783,7 @@ Its intended behaviour, as the test oracle for this surface:
   holds rather than describing the pledge as an NFT. Before any
   spending approval is requested, the app also checks — where the
   protocol exposes it — that the replacement borrower would actually
-  be admitted (risk tier, per-pair consent, jurisdiction), so a
+  be admitted (risk tier, per-pair consent, sanctions screening), so a
   request that has gone ineligible since it was posted fails with a
   plain explanation instead of leaving a pointless approval behind a
   reverted handover; an unreadable check never blocks an otherwise
@@ -5682,3 +5680,19 @@ fingerprint against the chain. A missing or mismatched edition stops a new
 commitment that requires the Terms. Safety actions follow their own Terms
 rules. A stopped flow tells the owner which token, item or collection
 approvals may remain and how to remove them.
+
+## Reviews and servicing on current deployments
+
+Sign the rate-linked offer at the effective rate reviewed. Refresh consent
+when it changes. A listed loan purchase binds the due date. Refinance
+review includes the opening fee at the requested term in the wallet's
+maximum payoff. A rental preview checks rental eligibility. NFT funding
+uses an owner send to the vault.
+
+Use the [shared settlement decision](LoanSettlement.md) for post-grace
+repayment and last-sale eligibility. Show which price is missing, the
+wait and the risk of default winning the race. For the [agreement feature pending owner
+reconciliation](BorrowingOperations.md#changing-an-open-loan), the release
+describes both consents, effective times and the borrower's debit ceiling.
+Display a refill rule's remaining allowance, next eligibility and end
+action. Separate a partial basket receipt from assets still to collect.
