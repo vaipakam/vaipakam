@@ -34,3 +34,9 @@ The collateral guide and order review explain signed fields in every supported l
 ## Named handover checks
 
 A handover moves an existing obligation. It supplies no new principal. The borrower can check a request number in Portfolio. The market excludes named requests and rechecks the binding at ordinary acceptance. A single ERC-721 cannot be substituted. An ERC-1155 pledge needs the same collection and ID and at least the current number of units. The check reads the link, loan and request at one block, then simulates the protocol action. Only a successful simulation shows its block. The result is historical, grants no approvals and does not authorize any later transaction. Alpha06 has no handover submission path. A future sender must repeat the check with current values at submission.
+
+### If the second wallet prompt is declined
+
+A protected transfer authorizes one exact order. Review within five minutes. Both steps share a 20-minute deadline shortened by any earlier offer expiry. The app requires at least five minutes left before requesting the transfer.
+
+After the transfer confirms, an explicit wallet rejection of the order lets the user review the same terms and confirm again on this page. The app checks the receipt, unused vault commitment, wallet, network, current terms, settings and pending transaction count again. It sends only the original order. Closing the page, leaving the review or waiting past expiry discards the retry. If a submission is uncertain, check wallet activity and the vault before taking further action. A confirmed transfer is never undone by leaving the page.
