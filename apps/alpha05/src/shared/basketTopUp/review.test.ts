@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
+import { encodeAbiParameters, encodeEventTopics, type AbiEvent, type Log } from 'viem';
+import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import type { BasketTopUpRead } from '@vaipakam/lib/basketTopUpRead';
-import { boundsText, runNowText, sameBorrowingNow, topUpReceipt, type TopUpChoice, type TopUpReview } from './review';
+import { boundsText, measureTopUp, runNowText, sameBorrowingNow, topUpReceipt, type TopUpChoice, type TopUpReview } from './review';
 
 type Hex = `0x${string}`;
 const LEG = '0x0000000000000000000000000000000000000003' as Hex;
@@ -79,5 +81,31 @@ describe('basket top-up: the levels a step states', () => {
     const b = { triggerMinHf: trigger, triggerMaxHf: target, minMarginHf: 5n * 10n ** 15n, targetMaxHf: 2n * 10n ** 18n } as never;
     expect(boundsText('triggerLow', b, copy)).toContain('"min":"1.209","max":"1.359000000000000001","margin":"0.005","targetMax":"2"');
     expect(values({ action: 'fund', amount: 5n }).join()).toContain('"amount":"5 exact"');
+  });
+});
+
+describe('measureTopUp', () => {
+  const DIAMOND = '0x00000000000000000000000000000000000000d1' as Hex;
+  const ME = '0x0000000000000000000000000000000000000a11' as Hex;
+  const words = { ...w, symbol: () => 'LEG' } as never;
+  const funded = (borrowingId: bigint, amount: bigint): Log => {
+    const args = { borrowingId, holder: ME, kind: 1, asset: LEG, amount, reserved: amount };
+    const def = (DIAMOND_ABI_VIEM as readonly AbiEvent[]).find((e) => e.type === 'event' && e.name === 'BorrowingReserveFunded')!;
+    const open = def.inputs.filter((i) => !i.indexed);
+    return {
+      address: DIAMOND,
+      topics: encodeEventTopics({ abi: [def], eventName: def.name, args } as never),
+      data: encodeAbiParameters(open, open.map((i) => args[i.name as keyof typeof args])),
+    } as unknown as Log;
+  };
+  const review = { loanId: 42n, choice: { action: 'fund', amount: 5n }, read: { facts: { borrowingId: 7n, reserveLeg: LEG } } } as unknown as TopUpReview;
+
+  it('states this borrowing’s own amounts when the transaction also funded another', () => {
+    const [leg] = measureTopUp(review, [funded(6n, 900n), funded(7n, 5n)], DIAMOND, ME, words, copy);
+    expect(leg).toEqual({ status: 'done', label: 'basketTopUp.fundDone{"amount":"5","reserved":"5"}' });
+  });
+
+  it('is unknown, not refused, when the receipt states nothing for this borrowing', () => {
+    expect(measureTopUp(review, [funded(6n, 5n)], DIAMOND, ME, words, copy)[0]).toMatchObject({ status: 'unknown' });
   });
 });

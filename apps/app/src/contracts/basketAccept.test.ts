@@ -7,12 +7,14 @@ import type { Address } from 'viem';
 import { BasketAcceptFacetABI } from '@vaipakam/contracts/abis';
 import { ACCEPT_TERMS_TYPES } from './useAcceptTerms';
 import {
+  basketDisclosureMismatches,
   basketReviewMismatches,
   borrowerPickRefusal,
   borrowerSignedLegs,
   lenderCapFor,
   lenderSignedLegs,
   parseCapPercent,
+  type BasketAcceptDisclosures,
   type OfferBasketLeg,
   type ReviewedBasketAccept,
   type SignedBasketLeg,
@@ -162,6 +164,25 @@ describe('#4537 lender legs and caps', () => {
   });
 });
 
+const disclosures: BasketAcceptDisclosures = {
+  graceSeconds: 259_200n,
+  rateWarning: { above: true, averageBps: 400 },
+  preview: { kind: 'verdict', powerValue: 5n, healthFactor: 2n, refusal: null, blocked: [], gateEnabled: true },
+};
+
+describe('#4537 what the review states beside the terms', () => {
+  it('matches the same answers and names each one that moved', () => {
+    expect(basketDisclosureMismatches(disclosures, structuredClone(disclosures))).toEqual([]);
+    const moved = (d: Partial<BasketAcceptDisclosures>) =>
+      basketDisclosureMismatches(disclosures, { ...disclosures, ...d });
+    expect(moved({ graceSeconds: 86_400n })).toEqual(['graceSeconds']);
+    expect(moved({ rateWarning: { above: false, averageBps: 400 } })).toEqual(['rateWarning']);
+    expect(moved({ rateWarning: { above: true, averageBps: 401 } })).toEqual(['rateWarning']);
+    expect(moved({ rateWarning: null })).toEqual(['rateWarning']);
+    expect(moved({ preview: { ...disclosures.preview, healthFactor: 3n } as never })).toEqual(['preview']);
+  });
+});
+
 describe('#4537 review against the canonical terms', () => {
   const legs = lenderSignedLegs(borrowerOffer, [6_000, null]);
   const reviewed: ReviewedBasketAccept = {
@@ -179,6 +200,7 @@ describe('#4537 review against the canonical terms', () => {
     periodicInterestCadence: 0,
     offerLegs: borrowerOffer,
     legs,
+    disclosures,
   };
   const terms = {
     ...zeroTerms(),

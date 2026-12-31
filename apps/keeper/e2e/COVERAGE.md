@@ -29,6 +29,10 @@ They are separate because the keeper's deployments import is redirected to
 ONE bundle per run, and the two suites' bundles name different Diamonds for
 84532.
 
+`e2e:anvil:load` (`e2e/vitest.load.config.ts`, under `e2e/load/`) is a
+measurement, not a check: the matcher and the liquidator timed against a book
+of open offers. It is run by hand; its knobs are in the file.
+
 - **The single-chain global setup builds a fixture once.** It deploys the
   Diamond from source (the app's deploy, `packages/anvil-harness`). It then
   runs `contracts/script/e2e/ConfigureKeeperRewardsFixture.s.sol`, which turns
