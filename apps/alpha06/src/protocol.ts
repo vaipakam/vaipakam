@@ -320,6 +320,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.allowsPartialRepay !== take.partial ||
       o.useFullTermInterest === take.pro ||
       (o.expiresAt !== 0n && o.expiresAt <= block.timestamp) ||
+      (await read<bigint>('getTakeoverOfferLoan', o.id)) !== 0n ||
       (await read<bigint>('getOfferLinkedLoanId', o.id)) !== 0n
     )
       throw Error('This order changed or uses special terms. Refresh and choose another order.')

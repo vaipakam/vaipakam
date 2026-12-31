@@ -30,3 +30,7 @@ A user reviewing a pledge needs the number of NFTs that can move. For ERC-721 th
 For ERC-1155, the order covers all the specified units. The current position may have a different quantity from the opening. In Portfolio, read details only for ERC-1155 positions on the visible page, using the inventory block. Read a single loan directly or combine multiple distinct loan IDs. Verify the position token, loan, status, collection, type and token ID. A failed or inconsistent detail leaves that quantity unavailable. Other positions and their controls remain accessible. Opening Manage always gets a fresh review.
 
 The collateral guide and order review explain signed fields in every supported language. These changes add no transaction method, permission or spender.
+
+## Named handover checks
+
+A handover moves an existing obligation. It supplies no new principal. The borrower can check a request number in Portfolio. The market excludes named requests and rechecks the binding at ordinary acceptance. A single ERC-721 cannot be substituted. An ERC-1155 pledge needs the same collection and ID and at least the current number of units. The check reads the link, loan and request at one block, then simulates the protocol action. Only a successful simulation shows its block. The result is historical, grants no approvals and does not authorize any later transaction. Alpha06 has no handover submission path. A future sender must repeat the check with current values at submission.

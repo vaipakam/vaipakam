@@ -164,6 +164,7 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       row.allowsParallelSale ||
       row.refinanceTargetLoanId ||
       row.expiresAt <= block.timestamp ||
+      (await read<bigint>('getTakeoverOfferLoan', id)) !== 0n ||
       (await read<bigint>('getOfferLinkedLoanId', id))
     )
       throw Error('Order unavailable.')

@@ -58,6 +58,22 @@ test('an inactive request on a moved position no longer blocks replacement', () 
   assert.equal(currentRequest(35n, true, stored, true).offer, stored)
 })
 
+import { coversHandover } from '../src/handover.ts'
+test('handover compares live token amounts or ERC-1155 units and refuses unique collateral', () => {
+  const base = {collateralAssetType:0,collateralAsset:'0x1234' as const,collateralAmount:4n,collateralTokenId:2n,collateralQuantity:5n}
+  assert.ok(coversHandover(base,base))
+  assert.ok(!coversHandover({...base,collateralAmount:5n},base))
+  assert.ok(!coversHandover(base,{...base,collateralAsset:'0x2345'}))
+  const units = {...base,collateralAssetType:2}
+  assert.ok(coversHandover(units,{...units,collateralAmount:0n,collateralQuantity:6n}))
+  assert.ok(!coversHandover(units,{...units,collateralTokenId:1n}))
+  assert.ok(!coversHandover(units,{...units,collateralQuantity:4n}))
+  for (const collateralAssetType of [1,3]) {
+    const pledge = {...base,collateralAssetType}
+    assert.ok(!coversHandover(pledge,pledge))
+  }
+})
+
 import { rentalMatches } from '../src/rental.ts'
 test('rental preview must confirm daily price without interest or collateral', () => {
   const ok = {errorCode: 0, effectivePrincipal: 2n, interestRateBps: 0n, collateralAmount: 0n}

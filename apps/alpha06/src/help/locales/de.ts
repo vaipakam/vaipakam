@@ -241,7 +241,7 @@ export default {
     "borrowing/repayment": [
       "Tilgung und Umschuldung",
       "Nach vollständiger Tilgung kann der Inhaber der Kreditnehmerposition die übrige Sicherheit abrufen. Teilzahlung lässt die Frist bestehen.",
-      "Die Verwaltung zeigt Quelle, Betrag und Freigabelimit. Nach Fälligkeit stehen Zinsen und Verzugskosten zusammen. Bedingungen und Automatik haben eigene Optionen. Sammelzahlung gilt für gelistete Kredite. Umschuldung löst die Schuld mit einem separat geprüften Kredit ab.",
+      "Übernahme per Anfragenummer prüfen. Kredit und Sicherheit müssen übereinstimmen, bei ERC-1155 auch die ID und mindestens die Stückzahl. Nur Lesezugriff. Die Verwaltung zeigt Quelle, Betrag und Freigabelimit. Nach Fälligkeit stehen Zinsen und Verzugskosten zusammen. Bedingungen und Automatik haben eigene Optionen. Sammelzahlung gilt für gelistete Kredite. Umschuldung löst die Schuld mit einem separat geprüften Kredit ab.",
     ],
     "nfts/renting": [
       "NFT-Miete",

@@ -1,3 +1,8 @@
+import { signCommitment } from '../src/vaultCommitment.ts'
+import { offerPostCommitment, offerStake } from '@vaipakam/lib/offerPostCommitment'
+import { parseEventLogs } from 'viem'
+import { clients } from '../src/protocol.ts'
+import { checkHandover } from '../src/checkHandover.ts'
 import { security, setting } from '../src/protection.ts'
 import { protectionView } from '../src/protectionView.ts'
 import { items } from './items.ts'
@@ -213,7 +218,40 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     assets.mUSDC,
     parseAbi(['function mint(address,uint256)']),
   )
-  await visit('freshPosition', { account: borrower, provider: bp, pair }, { id: loan.id })
+  // A third local wallet supplies a request. Neither holder hands over debt.
+  const savedHandover = await call('evm_snapshot')
+  // A successful simulation needs the existing payment allowance. Set it only in the disposable fixture.
+  try {
+    const incoming = accounts[2], provider = wallets[2]
+    const send = sender(incoming,provider,console.log)
+    await send('mint',[incoming,t.collateral],assets.mWETH,parseAbi(['function mint(address,uint256)']))
+    await send('approve',[diamond,t.collateral],assets.mWETH)
+    const time = (await c.getBlock()).timestamp
+    const proposed = {...t,lend:false,days:2}
+    const draft = (await prepare(proposed,incoming,provider)).review
+    const params = post(proposed,time,draft.band.outside,draft.stamp)
+    const until = time+300n
+    const proof = await signCommitment(clients(provider,incoming),diamond,until,
+      window=>offerPostCommitment(params,offerStake(params),window,BigInt(loan.id)),()=>{})
+    const hash = await send('createTakeoverOffer',[BigInt(loan.id),params,until,proof])
+    const {logs} = await c.getTransactionReceipt({hash})
+    const handover = parseEventLogs({
+      abi:parseAbi(['event OfferCreated(uint256 indexed offerId,address indexed creator,uint8 offerType)']),logs,
+    })[0].args.offerId
+    await call('anvil_mine',['0x4','0xa'])
+    await refresh()
+    assert.equal(await checkHandover(borrower,bp,BigInt(loan.id),BigInt(take.id)), 'unlinked')
+    assert.equal(await checkHandover(borrower,bp,BigInt(loan.id),handover), 'allowance')
+    await sender(borrower,bp,console.log)("approve",[diamond,amount],assets.mUSDC)
+    assert.equal(typeof await checkHandover(borrower,bp,BigInt(loan.id),handover), 'bigint')
+    await visit('freshHandoverLender', { account: lender, provider: lp, pair }, {id:loan.id})
+    await visit('freshHandover', { account: borrower, provider: bp, pair }, { id: loan.id, handover:Number(handover) })
+  } finally {
+    assert.ok(await call('evm_revert',[savedHandover]))
+    await call('anvil_mine',['0x10','0x1'])
+    await refresh()
+  }
+  await visit('freshPosition',{account:borrower,provider:bp,pair},{id:loan.id})
   const borrowerSession = { account: borrower, provider: bp, pair }
   const lenderSession = { account: lender, provider: lp, pair }
   await visit('freshLenderManage', lenderSession, { id: loan.id })
