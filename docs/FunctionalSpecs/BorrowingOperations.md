@@ -297,21 +297,24 @@ the due date where the relevant fee is due-date bounded.
 
 ## Changing an open loan
 
-Both current holders can agree through their own vaults to change the
-rate, extend the due date by whole days or do both. Each agreement is
-revocable, lasts at most 14 days and lapses on a position transfer.
-The second agreement completes the change if both count immediately.
-Either holder may finish after the applicable waits. Resolve competing
-listings and offsets first. The new due date must be ahead and cannot
-bring grace end forward. Apply current rate and remaining-term limits.
+Under [PLT-127](../CanonicalSpec/platform.md), a rate may change through
+an extension within both parties' limits, an obligation handover or a
+permitted floating-rate reset. The December 30 agreement feature,
+including a standalone rate change, awaits owner reconciliation. Its
+reported review has two matching, revocable consents lasting at most
+14 days and lapsing on transfer. A pending agreement alone supplies
+no additional authority to change a rate.
+
+For an eligible extension resolve competing listings and offsets first.
+Extend by whole days, keeping the due date ahead and preserving or
+lengthening grace coverage. Apply current rate and remaining-term limits.
 
 Show the old and new obligations, available reserve and free funds,
 earliest funding time and maximum authorized debit. The borrower pays
 unsettled elapsed interest at the old rate, applicable late fees and the
 opening fee for added days. The lender pays nothing. Interest restarts
 at the change, including the new period for a full-term minimum. Keep
-principal, collateral, start, loan identity and position tokens. Distinguish
-mutual agreement from automatic extension in both holders' notices.
+principal, collateral, start, loan identity and position tokens. Both holders receive the reason for an authorized extension.
 An extension during grace preserves both sides' earned rewards.
 
 ## Grouping and reserve priority
@@ -322,10 +325,12 @@ with default settings and no reserve. Multiple new borrowings, no new
 loans or failed membership checks refuse the grouping. Earlier borrowings
 supply neither members nor settings.
 
-A reserve can take wallet funds or eligible free funds from the owner's
-collateral vault. Vault funding requires all counted loans to keep their
-collateral there. A separately enabled refill rule covers one borrowing
-and asset. Check the signed trigger, shortfall, per-refill and rolling
+A payment reserve takes wallet funds only. A collateral reserve can take
+wallet funds or eligible free funds from the owner's collateral vault,
+limited to Ready for protected accounts. Vault funding requires all
+counted loans to keep their collateral there. A separately enabled
+refill rule covers one borrowing's collateral reserve and asset. Check
+the signed trigger, shortfall, per-refill and rolling
 24-hour limits, minimum free balance and expiry. State the binding limit
 or reason for waiting. The owner may end the rule. Expiry, changing the
 asset, changing a member's holder, vault replacement or recovery ends it.

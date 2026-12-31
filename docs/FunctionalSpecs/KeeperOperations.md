@@ -1999,10 +1999,17 @@ sequencer history by successive feed rounds. Report a silent price
 source, confirm it only after its wait and start an eligible last sale
 under the [settlement rules](LoanSettlement.md). Each pass requires its
 own activation. For single-asset and basket liquidation or default, send
-a successful simulation under the normal guards. Send a failure for
-recording only when every listed venue answered in this run and no
-earlier attempt is still in its waiting period. An unanswered venue
-leaves the attempt for a fresh run. A grace-order handoff reports the agent's actual answer,
+a successful simulation under the normal guards. For a failed simulation,
+require a complete venue list, a real callable route and expiry of any
+prior failed-sale wait. Ask every venue. Treat timeouts and unrecognized
+refusals as silence. A definite no-route answer counts as a response.
+
+With some responses, normally hold a failure for six hours for default
+or one hour for liquidation while a venue is silent. With no responses
+the waits are 24 and six hours respectively. Count only readable network
+time and carry it across restarts and failover. After that wait the
+keeper may send the actual attempt even with silence. An incomplete list
+or lack of a callable route still blocks sending. A grace-order handoff reports the agent's actual answer,
 retry eligibility and reason. A refused delivery remains reserved at
 source. Retry when eligible and report the measured outcome.
 

@@ -629,7 +629,7 @@ The platform distinguishes between liquid and illiquid assets, which affects how
   - There must be no governance per-asset allowlist that upgrades a collateral asset into a higher tier. Governance may pause or blacklist assets through existing remove-only safety levers, but tier authority comes from the on-chain measurement and earned confidence, subject to downward holds.
   - The effective tier follows measured depth, earned on-chain confidence and downward holds. See [settlement and opening risk](#settlement-receipts-confidence-and-opening-risk).
   - Depth-tiered LTV is controlled by a master enable switch that deploys disabled. While disabled, loan initiation must follow the existing conservative LTV / Health Factor behavior exactly.
-  - Apply the pair's current [opening limits](#opening-risk-fees-and-settlement)
+  - Apply the [canonical opening limits](#opening-risk-fees-and-settlement)
     and any tighter asset ceiling. A missing tier and an unavailable price
     have distinct admission outcomes.
   - The standard (non-tiered) loan-admission Health Factor floor is a governance-tunable knob, range-bounded to the inclusive range from 1.2 to 2.0 and defaulting to `1.5`. Governance (risk-admin) may retune it without a contract change to tighten admission in a volatile regime or loosen it for a proven-safe book. The retune is branch-aware — it moves only the standard admission floor, never the tiered-regime `1.0` floor and never the liquidation trigger (health factor below 1.0), so a retune can never make an open loan liquidatable — and it applies only to loans admitted after the change; open loans keep the terms they were admitted under. Every health-floor check the protocol enforces — admission, collateral-top-up cure, partial withdrawal, repay/swap-to-repay guards, and the min-collateral / max-borrow previews — uses the same runtime value so they stay mutually consistent.
@@ -819,9 +819,9 @@ behavior; a source release alone is not evidence that a testnet was refreshed.
 
 - **Durations:** The launch **product** range is 1 day to 1 year (`1–365` days), with the live maximum exposed through protocol configuration. This is a product default, not an absolute protocol invariant: the on-chain governance ceiling for the configurable maximum is deliberately higher (approximately `4385` days) so future longer-tenor products can be enabled without a contract change. Frontend validation must enforce the live configured range, and the on-chain offer / loan initiation path should enforce the same live upper bound so external callers cannot bypass the UI.
 - **Creation Buckets:** The primary Create Offer flow should present standard duration buckets (`7`, `14`, `30`, `60`, `90`, `180`, and `365` days) rather than a free-form number input. Range Orders still match duration as an exact value, so bucketed durations improve match density without introducing duration-range semantics. Specialized follow-on flows such as refinance or borrower preclose may keep free-form duration entry where preserving a remaining loan tail is more important than marketplace matchability.
-- **Term changes.** The original maturity stands until a permitted extension
-  or [agreement by both holders](BorrowingOperations.md#changing-an-open-loan)
-  takes effect.
+- **Term changes.** The original maturity stands until an authorized
+  extension takes effect. [Changing an open loan](BorrowingOperations.md#changing-an-open-loan)
+  describes the limits on rate changes.
 - **Grace Periods:** Assigned from a fixed six-slot duration schedule that can be configured by admin / governance within per-slot safety bounds:
   - Under 7 days: 6 hours on fresh deployments and at launch. The compiled fallback is 1 hour when no schedule is configured.
   - < 1 month: 1 day
@@ -2657,10 +2657,9 @@ Watcher and notification support:
 - **Discount Fixed at Loan Start:** The collateral's liquidity tier and that tier's discount are recorded when the loan starts and are the only figures the discounted path ever uses for that loan. The recorded tier is the lower of the collateral's close-out depth tier at the start (its pools' average depth over the look-back window, valued at the oracle price, so nothing done in a single block can move it) and its keeper-confirmed tier then. A borrower can therefore read the discount a liquidator would receive from the moment the loan opens. Nothing after the start widens it: not a pool price pushed or depth pulled in the liquidation's own block, not a later keeper-tier change, and not a later governance change to the per-tier discount table (which applies to loans opened after it). A genuine later fall in market depth does not widen it either; the other liquidation routes stay available for such a loan. A loan whose collateral had no liquidity tier at the start is refused by the discounted path for its whole life.
 - **Per-Tier Discount Bounds:** The effective liquidation discount should be tier-specific, with defaults of `7.7%`, `6.0%`, and `5.0%` for tiers `1`, `2`, and `3`. Admin configuration through the three-tier liquidation-discount setting must be atomic across all three tiers and bounded by safety boxes: Tier 1 3% to 15%, inclusive, Tier 2 3% to 10%, inclusive, and Tier 3 2% to 8%, inclusive, with the cross-tier monotonic invariant `T1 >= T2 >= T3`.
 - **Flash-Loan Receiver Support:** A standalone flash-loan liquidator receiver may support Aave V3 and Balancer V2 callbacks for keeper-bot funded discounted liquidations. The receiver should initiate a flash loan, pay the distressed position through the Diamond before any collateral leaves protocol custody, sell seized collateral back to principal through one of the swap adapters the platform itself has registered and not disabled (the same governed venues its own liquidations sell through), and revert the whole transaction unless on-chain proceeds cover debt plus the flash-loan fee. That check, and the reported net profit, are measured against what the receiver held when the run began, never against its total balance: profit kept from earlier runs must not be able to cover a loss-making swap, and collateral left over from an earlier run is neither counted as seized nor offered to this run's swap. The receiver sizes the flash loan from the platform's own preview of the liquidation read inside the same transaction (below), never from a figure the keeper estimates, and sells exactly the collateral amount the keeper's swap was quoted for; any further seized collateral stays with the receiver and is reported. The keeper's profit margin is its own policy, and the receiver enforces it at the keeper's request: each run names the least profit it must keep (the keeper sets it to the transaction's own fee, in the principal token's units), and the receiver reverts a run that would keep less, so a keeper's pre-send simulation proves a trade pays for its gas before anything is sent. The receiver never approves or calls an address taken from the off-chain quote: it approves only the chosen adapter, for exactly the amount being sold, and clears that approval after; the adapter applies its own rule to the quote (for an aggregator, a fixed approval recipient and an allow-listed call target), so a bad or hostile quote cannot redirect the receiver's tokens. The adapter is asked for at least the flash loan, its fee and the run's least profit, and the receiver reports the collateral the adapter actually took, since an adapter returns any part it did not sell. The keeper bot should not hold user funds between transactions; either the atomic liquidation repays the flash loan successfully or all state changes revert. Owner-gated receiver entry points are keeper operational controls only; the Diamond discounted liquidation entry point remains permissionless.
-- **Opening and concentration limits.** A tighter per-asset ceiling
-  can further restrict the [pair limits](#opening-risk-fees-and-settlement).
-  Assess the lending asset's debt and the collateral's concentration
-  separately at opening. Preserve the recorded limits on existing loans.
+- **Opening and concentration limits.** Apply the [canonical collateral
+  limits](#opening-risk-fees-and-settlement) and any tighter asset ceiling.
+  Preserve recorded limits on existing loans.
 - **Standing instructions.** Settings and payment and collateral reserves
   belong to a borrowing. Deterministic top-up and payment walks choose order,
   not the caller. A fourth instruction can sell a loan's collateral to close
@@ -4914,16 +4913,20 @@ and sale at the test size must meet the price-movement limit including
 pool fees. Temporary access retention after missing readings requires
 live depth and never raises a new loan's effective tier.
 
-The weaker of the lending and collateral assets governs opening limits.
-Each asset's depth and price history both constrain its tier. From lowest
-to highest tier the caps are 50%, 60% and 65%, with liquidation lines of
-75%, 80% and 85%. A priced asset without a tier has a 40% cap, the lowest
-line and a minimum opening health of 1.5. Maintain at least ten percentage
-points of separation. Round loan-to-value up to a hundredth of a percent.
-Warn at twice the market measurement size in pledged exposure, reduce the
-cap one tier at three times and refuse above five times. Separately limit
-outstanding priced debt in the lending asset to five times its measurement
-size. Preserve each loan's opening record.
+The [canonical price rules](../CanonicalSpec/price.md) govern admission
+and liquidation. PRC-611 and PRC-614 use the collateral's effective tier
+for its cap and recorded liquidation line. PRC-615 governs collateral
+without an effective tier. Apply peer, concentration, exposure and health
+checks under those rules. Round loan-to-value up to a hundredth of a
+percent. The [canonical parameters](../CanonicalSpec/parameters.md)
+give liquidation lines of 80%, 85% and 90% under PRM-076.
+
+The [December 30 note](../ReleaseNotes/ReleaseNotes-2026-12-30.md)
+describes taking the weaker of both assets, lines of 75%, 80% and 85%,
+concentration warnings and reductions at two and three times measured
+size, and fivefold exposure limits on both sides. These differences
+await owner reconciliation. Admission, previews, recorded limits and
+settlement continue to follow the canonical rules.
 
 After launch a potential fee increase waits 30 days after announcement
 in addition to governance delay. Testnets use one hour. A mixed change

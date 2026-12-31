@@ -35,8 +35,10 @@ Fallback entry verifies the reservation in place and transfers nothing.
 
 A subsequent failure
 can open eligible in-kind fallback after ten minutes of usable time.
-Exclude pauses and sequencer outage and recovery time, counting overlaps
-once, both for the wait and for expiry of old evidence. Added collateral
+Subtract pause time and sequencer downtime including recovery independently.
+Overlapping time may therefore be deducted twice for both the opening
+wait and expiry of old failure evidence. Use the reported opening time.
+Added collateral
 or a partial liquidation clears the history only when health is at least
 one and grace has not ended. A failed
 restoration does not authorize an in-kind close while the loan remains

@@ -5693,7 +5693,8 @@ uses an owner send to the vault.
 
 Use the [shared settlement decision](LoanSettlement.md) for post-grace
 repayment and last-sale eligibility. Show which price is missing, the
-wait and the risk of default winning the race. For a change by agreement
-show both consents, their effective times and the borrower's debit ceiling.
+wait and the risk of default winning the race. For the [agreement feature pending owner
+reconciliation](BorrowingOperations.md#changing-an-open-loan), the release
+describes both consents, effective times and the borrower's debit ceiling.
 Display a refill rule's remaining allowance, next eligibility and end
 action. Separate a partial basket receipt from assets still to collect.

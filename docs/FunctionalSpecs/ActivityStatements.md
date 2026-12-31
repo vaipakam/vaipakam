@@ -201,5 +201,5 @@ A shared top-up records both loans and the amount reassigned inside the
 vault once. Returning Auto-lend capital names immediate payment, a queued
 withdrawal or money kept free in the vault. Credit actual receipts for
 refunds and past sellers. For a partial basket claim list what arrived
-and what remains held per asset. A change of terms states whether it was
-agreed or automatic and separates payment from the new accrual period.
+and what remains held per asset. A permitted change of terms separates
+payment from the new accrual period and records the authority used.

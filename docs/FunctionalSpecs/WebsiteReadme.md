@@ -698,7 +698,10 @@ Liquidation quote orchestration:
 - Show the [settlement decision](LoanSettlement.md), estimated principal
   reduction, health after sale, fees and slippage. A discounted purchase
   requires a full-close decision and an enabled route.
-- flash-loan discounted liquidation should be attempted only when a per-chain `FlashLoanLiquidator` receiver is deployed, the keeper-side enable flag is set, a collateral-to-principal quote is profitable after debt, flash-loan fee, gas/profit headroom, the protocol calls for a full close, and the sale runs through one of the Diamond's own registered, enabled swap adapters. The receiver must refuse any other venue: the quote is built with the same route builder the Diamond's own forced closes use, each aggregator quoted with its adapter as taker, and the receiver names the adapter and that adapter's quote bytes, so a hostile quote can neither redirect an approval nor call an arbitrary contract. If this branch reverts or is unprofitable, the planner should fall back to partial, split-route, or atomic liquidation.
+- A flash-funded discounted close needs a deployed receiver, an enabled
+  keeper route and a profitable quote after debt, fees and gas. Require
+  a full-close decision and a registered, enabled sale venue. Refuse
+  a quote that redirects approval or payment.
 - Identify missing prices and the affected asset. Explain last-sale
   eligibility separately from the delay after failed sales.
 - if one quote source is unavailable, the UI should still submit a ranked try-list from the remaining sources where possible

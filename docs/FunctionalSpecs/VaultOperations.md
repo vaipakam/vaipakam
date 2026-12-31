@@ -696,11 +696,11 @@ collection and settlement continue. Without protection the owner requests
 unlock under the withdrawal delay in force at request. A later reduction
 cannot shorten that wait. Display position-token locks separately.
 
-Before first funding or position activity, a new owner can directly set
-one initial threshold increase within bounds, one trusted address and a
-risk level, once each while unlocked and running. Recovery or adoption
-does not restore this privilege. A step bringing in funds identifies the
-settings reviewed. Later tightening is immediate. Loosening waits the
+Under [VLT-094 through VLT-096](../CanonicalSpec/vault.md), raising the
+threshold and adding a trusted destination wait even on a new account.
+The first-use exceptions in the December 30 note await owner reconciliation.
+The initial risk choice is separate. A step bringing in funds identifies
+the settings reviewed. Later tightening is immediate. Loosening waits the
 longest applicable withdrawal delay and may be cancelled. Replacement
 clears personal loosenings and trusted destinations. A trusted destination
 can skip the size wait while still consuming applicable room.
