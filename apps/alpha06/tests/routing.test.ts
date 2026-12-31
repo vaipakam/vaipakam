@@ -302,3 +302,10 @@ test('a lender must always be able to open loans and only needs pair access whil
     assert.equal(fundingAllowed(true, true, gated, false), !gated)
   }
 })
+
+import { slotReady } from '../src/homeFunding.ts'
+test('even aged rules wait for the on-chain post-pause deadline', () => {
+  assert.equal(slotReady([5000n, true], 6000n), false)
+  assert.equal(slotReady([5000n, false], 4999n), false)
+  assert.equal(slotReady([5000n, false], 5000n), true)
+})

@@ -91,3 +91,8 @@ export function potentialFunding(rows: { floor: bigint; size: bigint }[], amount
 export function fundingAllowed(current: boolean, canOpen: boolean, gated: boolean, pairAllowed: boolean) {
   return current && canOpen && (!gated || pairAllowed)
 }
+
+// getSlotReadyAt incorporates both terms age and the post-pause delay.
+export function slotReady([readyAt, paused]: [bigint, boolean], now: bigint) {
+  return !paused && now >= readyAt
+}

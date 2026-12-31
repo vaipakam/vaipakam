@@ -881,3 +881,4 @@ advance to the second review. Do not infer keeper activity from this permission.
 For funding eligibility run the routing matrix with the risk gate on and off.
 A locked lender or one without current terms must be excluded in both modes.
 Pair access is mandatory only when the gate is on.
+Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
