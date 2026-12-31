@@ -2009,7 +2009,18 @@ or one hour for liquidation while a venue is silent. With no responses
 the waits are 24 and six hours respectively. Count only readable network
 time and carry it across restarts and failover. After that wait the
 keeper may send the actual attempt even with silence. An incomplete list
-or lack of a callable route still blocks sending. A grace-order handoff reports the agent's actual answer,
+or lack of a callable route still blocks sending.
+
+A predicted in-kind settlement requires a trial of the exact sale-first
+call, an open fallback window, a response from every venue and no
+accepted lender sale. Unread evidence holds the action. The liquidation
+pass may proceed under these conditions. The grace-default pass also
+requires separate permission to settle in kind. It ships off and the
+keeper reports a skip with the reason while off. A sale may still fail
+during inclusion and settle in kind. A failed partial sale alone cannot
+open in-kind settlement. Retry on the next run.
+
+A grace-order handoff reports the agent's actual answer,
 retry eligibility and reason. A refused delivery remains reserved at
 source. Retry when eligible and report the measured outcome.
 
