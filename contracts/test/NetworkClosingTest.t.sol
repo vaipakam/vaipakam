@@ -31,7 +31,6 @@ import {LenderIntentFacet} from "../src/facets/LenderIntentFacet.sol";
 import {LenderIntentViewFacet} from "../src/facets/LenderIntentViewFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {VaultDepositoryFacet} from "../src/facets/VaultDepositoryFacet.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {RiskFacet} from "../src/facets/RiskFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibTerms} from "../src/libraries/LibTerms.sol";
@@ -657,10 +656,7 @@ contract NetworkClosingIntentTest is SetupTest, NetworkClosingBase {
         vm.startPrank(b);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        ProfileFacet(address(diamond)).setUserCountry("US");
         vm.stopPrank();
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(b, LibVaipakam.KYCTier.Tier2);
     }
 
     function _postBorrower(address creator, bool partialRepay) internal returns (uint256 offerId) {

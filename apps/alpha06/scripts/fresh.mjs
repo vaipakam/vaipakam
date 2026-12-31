@@ -120,6 +120,7 @@ try {
           ['nftLend', 'lender'],
           ['pledgeTake', 'borrower'],
           ['nftRequest', 'borrower'],
+          ['protectedTransfer', 'borrower'],
           ['lendTake', 'lender'],
           ['pledger', 'borrower'],
           ['nftLender', 'lender'],

@@ -162,7 +162,7 @@ the admin EOA:
    leaves the admin able to recover).
 2. Grants `EMERGENCY_REVOKER_ROLE` to the Governance Safe. Nothing else
    holds it: it is never granted at init.
-3. Grants `ADMIN_ROLE`, `UNPAUSER_ROLE`, `KYC_ADMIN_ROLE`,
+3. Grants `ADMIN_ROLE`, `UNPAUSER_ROLE`,
    `RISK_ADMIN_ROLE` and `VAULT_ADMIN_ROLE` to the
    Timelock.
 4. Grants `PAUSER_ROLE` to the Pauser Safe.

@@ -23,8 +23,9 @@
  * wei short of what the refinance pulls. One part is the app's: before a
  * request is posted the contract doesn't know its term, so the share shown
  * at the review takes the new loan's initiation fee from the fee rule read
- * live. Once posted, the contract's figure is read again before the
- * signature (`readPostedShare`).
+ * live. Once posted, every figure of the request comes from one read
+ * (`readPostedPayoff`), and is read again before the signature
+ * (`readPostedShare`).
  *
  * What the wallet still needs is the one-time ERC-20 approval of Permit2
  * itself (Uniswap's permit contract), as every Permit2 payment does. That
@@ -121,8 +122,10 @@ export interface RefinancePayoff {
 
 /** Read the payoff now and at `by`, and the permit attached to `offerId`
  *  (pass 0 for the figures alone). Only on a Diamond whose route is
- *  `'permit'`. */
-export async function readRefinancePayoff(
+ *  `'permit'`. For a posted request use {@link readPostedPayoff}: of a request
+ *  it doesn't know, the contract answers with the old loan's own amount and
+ *  term. */
+async function readRefinancePayoff(
   publicClient: PublicClient,
   diamond: `0x${string}`,
   loanId: bigint,
@@ -163,6 +166,67 @@ export async function readRefinancePayoff(
   };
 }
 
+/** What a posted request says of itself, as a surface that states figures for
+ *  it has read them. */
+export interface PostedRequestTerms {
+  amount: bigint;
+  expiresAt: bigint;
+  termDays: number;
+}
+
+/**
+ * The ONE read of a posted request's payoff, whichever surface asks: the
+ * loan page's form, the "Refinance all" batch, the pending request card and its
+ * "sign again".
+ *
+ * The request and its payoff are read AT ONE BLOCK, and the figures count only
+ * when the request stands there for this loan (and, where the caller has read
+ * its terms, with those terms). So a figure is always of the request itself,
+ * whichever node answers. `postedIn` is the block it was posted in, where
+ * known: no earlier block is asked. Throws when no node answers for the
+ * request; then no figure is shown and nothing is signed.
+ */
+export async function readPostedPayoff(a: {
+  publicClient: PublicClient;
+  diamond: `0x${string}`;
+  loanId: bigint;
+  offerId: bigint;
+  by: bigint;
+  postedIn?: bigint;
+  terms?: PostedRequestTerms;
+}): Promise<RefinancePayoff> {
+  const p = await readNotBefore(a.publicClient, a.postedIn ?? 0n, async (blockNumber) => {
+    const [request, payoff] = await Promise.all([
+      a.publicClient.readContract({
+        address: a.diamond,
+        abi: DIAMOND_ABI_VIEM,
+        functionName: 'getOfferDetails',
+        args: [a.offerId],
+        blockNumber,
+      }) as Promise<{
+        creator: `0x${string}`;
+        refinanceTargetLoanId: bigint;
+        amount: bigint;
+        expiresAt: bigint;
+        durationDays: bigint;
+      }>,
+      readRefinancePayoff(a.publicClient, a.diamond, a.loanId, a.offerId, a.by, blockNumber),
+    ]);
+    const stands =
+      request.creator.toLowerCase() !== zeroAddress && request.refinanceTargetLoanId === a.loanId;
+    const asRead =
+      !a.terms ||
+      (request.amount === a.terms.amount &&
+        request.expiresAt === a.terms.expiresAt &&
+        Number(request.durationDays) === a.terms.termDays);
+    // Asked again, like a read that failed.
+    if (!stands || !asRead) throw new Error(copy.refinance.permit.quoteUnread);
+    return payoff;
+  });
+  if (p === null) throw new Error(copy.refinance.permit.quoteUnread);
+  return p.value;
+}
+
 /** What the wallet signs for once its request is posted. `sign`: the
  *  contract's own figure for the posted request, never above the reviewed
  *  one. `raised`: it is above it, so nothing is signed until the borrower
@@ -183,11 +247,8 @@ export async function readPostedShare(a: {
   postedIn: bigint;
   reviewed: bigint;
 }): Promise<PostedShare> {
-  const p = await readNotBefore(a.publicClient, a.postedIn, (blockNumber) =>
-    readRefinancePayoff(a.publicClient, a.diamond, a.loanId, a.offerId, a.deadline, blockNumber),
-  );
-  if (p === null) throw new Error(copy.refinance.permit.quoteUnread);
-  return postedShare(p.value.walletShareBy, a.reviewed);
+  const p = await readPostedPayoff({ ...a, by: a.deadline });
+  return postedShare(p.walletShareBy, a.reviewed);
 }
 
 /** A signature is asked only for a figure the borrower has seen: at most
@@ -272,7 +333,17 @@ export async function readPayoffQuote(a: {
       permit: null,
     };
   }
-  const p = await readRefinancePayoff(a.publicClient, a.diamond, a.loanId, a.offerId, lastFillable);
+  const p =
+    a.offerId > 0n
+      ? await readPostedPayoff({
+          publicClient: a.publicClient,
+          diamond: a.diamond,
+          loanId: a.loanId,
+          offerId: a.offerId,
+          by: lastFillable,
+          terms: { amount: a.requestAmount, expiresAt: a.expiresAt, termDays: a.termDays },
+        })
+      : await readRefinancePayoff(a.publicClient, a.diamond, a.loanId, 0n, lastFillable);
   const share = (payoff: bigint, posted: bigint) =>
     a.offerId > 0n ? posted : refinanceWalletShareOf(payoff, a);
   return {

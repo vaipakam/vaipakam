@@ -621,22 +621,6 @@ contract OfferFillHolderTest is SetupTest {
 
     // ─── Codex round 2 ───────────────────────────────────────────────────
 
-    /// With KYC enforcement on, the holder who takes the borrower side must
-    /// meet the tier for the loan's value, as the creator and acceptor must.
-    function test_kyc_appliesToTheBorrowerHolder() public {
-        uint256 id = _borrowerOffer();
-        _soldTo(id, buyer);
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        assertEq(_previewCode(id), uint8(OfferAcceptFacet.AcceptError.KYCRequired), "preview names the holder's tier");
-        _acceptExpecting(id, abi.encodeWithSelector(IVaipakamErrors.KYCRequired.selector));
-
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
-        assertEq(_previewCode(id), 0, "preview clears once the holder's tier does");
-        _acceptRaw(id);
-    }
-
     /// A flag on the creator after the token moved does not strand the clean
     /// holder's escrow: the holder cancels, and the escrow reaches the
     /// holder's vault.

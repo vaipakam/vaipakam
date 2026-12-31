@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {ILastSale} from "../interfaces/ILastSale.sol";
@@ -25,8 +24,6 @@ import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 import {BasketSaleFacet} from "./BasketSaleFacet.sol";
 import {LiquidationFormFacet} from "./LiquidationFormFacet.sol";
 import {BasketReduceSaleFacet} from "./BasketReduceSaleFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
 
 /**
  * @title BasketLiquidationFacet
@@ -145,14 +142,11 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         _requireSequencer();
         ILiquidationForm.Verdict memory v = LibLiquidationForm.read(loanId);
         if (v.healthFactor >= LibVaipakam.HF_SCALE) revert HealthFactorNotLow();
-        if (v.form == ILiquidationForm.Form.BringBack) return _bringBack(loan, loanId, v, reduce);
+        if (v.form == ILiquidationForm.Form.BringBack) return _bringBack(loanId, v, reduce);
 
         (bool closed, BasketSaleFacet.BasketSaleOutcome memory out) =
             _close(loanId, ForcedSaleFacet.ForcedSaleKind.HealthFactorLiquidation, close.quotes, close.calls);
         if (!closed) return;
-        // The caller's reward is checked against its KYC tier, as on the
-        // single-asset liquidation; a refusal undoes the sale and its payments.
-        _assertLiquidatorKyc(loan.principalAsset, out.keeperBonus);
         _terminalize(loan, loanId, _endStatus(out));
         emit BasketLiquidated(loanId, msg.sender, v.healthFactor, v.closingLine, out.proceeds);
     }
@@ -177,10 +171,7 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         LibSwap.AdapterCall[][] calldata adapterCalls
     ) external nonReentrant whenNotPaused {
         LibVaipakam.assertRecipientNotBarred(msg.sender);
-        // The lender position's holder is checked before the grace end, by
-        // the single-asset default's rule.
         LibVaipakam.Loan storage loan = _openBasket(loanId);
-        if (!LibCompliance.mayDefault(loan)) revert KYCRequired();
         if (!LibLoanClock.pastGrace(loan)) revert NotDefaultedYet();
         _requireSequencer();
         // #3640: an asset whose price source has ended is sold by nobody
@@ -201,7 +192,6 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
     ///      `v` sized, and leave it open. A leg with no route is recorded and
     ///      stated, and moves nothing ({_sellOrDefer}).
     function _bringBack(
-        LibVaipakam.Loan storage loan,
         uint256 loanId,
         ILiquidationForm.Verdict memory v,
         BasketSaleFacet.LegQuotes calldata quotes
@@ -215,7 +205,6 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         if (!ran) return;
         (uint256 proceeds, LiquidationFormFacet.PartSaleOutcome memory o) =
             abi.decode(ret, (uint256, LiquidationFormFacet.PartSaleOutcome));
-        _assertLiquidatorKyc(loan.principalAsset, o.keeperBonus);
         emit BasketReduced(loanId, msg.sender, v.healthFactor, o.healthAfter, proceeds, o.principalRepaid);
     }
 
@@ -285,13 +274,6 @@ contract BasketLiquidationFacet is DiamondReentrancyGuard, DiamondPausable, Diam
         returns (LibVaipakam.LoanPositionStatus)
     {
         return out.inKind ? LibVaipakam.LoanPositionStatus.LoanDefaulted : LibVaipakam.LoanPositionStatus.LoanLiquidated;
-    }
-
-    /// @dev Reverts `KYCRequired` when the caller is not cleared for the
-    ///      numeraire value of its reward, as the single-asset liquidation does.
-    function _assertLiquidatorKyc(address principalAsset, uint256 bonus) private view {
-        uint256 bonusNumeraire = NumeraireValueFacet(address(this)).getNumeraireValue(principalAsset, bonus, false);
-        if (!ProfileFacet(address(this)).meetsKYCRequirement(msg.sender, bonusNumeraire)) revert KYCRequired();
     }
 
     /// @dev Active -> Defaulted through the one terminal host, both position

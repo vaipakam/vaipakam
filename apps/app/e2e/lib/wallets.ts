@@ -26,6 +26,12 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
  *  logs its chain-derived feed instead of the synthetic one spec 22 reads,
  *  so no other spec may use them.
  *
+ *  `riskUser` raises its risk level in spec 24. That gives its account
+ *  settings a new version for good (the count never falls), and the app then
+ *  stops the next step that adds to the vault once in every new browser. On a
+ *  shared role every later spec would meet that stop, so no loan scenario may
+ *  use this wallet, and no spec may loosen a shared role's settings.
+ *
  *  `termsAlertUser` switches keeper access on in spec 58 (#3719); the stub
  *  serves a wallet carrying that log its chain-derived feed too, so no other
  *  spec may use it. */
@@ -38,6 +44,7 @@ export type Role =
   | 'vaultRecovery'
   | 'rewardLender'
   | 'rewardBorrower'
+  | 'riskUser'
   | 'termsAlertUser';
 export const ROLES: Role[] = [
   'lender',
@@ -48,6 +55,7 @@ export const ROLES: Role[] = [
   'vaultRecovery',
   'rewardLender',
   'rewardBorrower',
+  'riskUser',
   'termsAlertUser',
 ];
 

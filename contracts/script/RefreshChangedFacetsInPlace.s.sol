@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {TxGas} from "./lib/TxGas.sol";
 import {console} from "forge-std/console.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
@@ -243,7 +244,7 @@ contract RefreshChangedFacetsInPlace is RefreshAllFacetsInPlace {
         // ── 7. the custody complete-cut record ─────────────────────────────
         (, uint32 requiredV1,,) = RewardCustodyFacet(diamond).rewardCustodyCutoverStatus();
         if (recordWasCurrent && requiredV1 == stampedV0) {
-            RewardCustodyFacet(diamond).stampRewardCustodyCutover();
+            RewardCustodyFacet(diamond).stampRewardCustodyCutover{gas: TxGas.WHOLE_ROUTING}();
             console.log("custody complete-cut record carried forward (was current; complete again after this cut)");
         } else if (!recordWasCurrent) {
             console.log("custody complete-cut record was NOT current before this run and is left unstamped;");

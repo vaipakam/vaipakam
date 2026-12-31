@@ -35,11 +35,12 @@ describe('lockedCollateralLine (#2454, #2461 r3)', () => {
   const labels: LockedLineLabels = {
     lockedCollateralBorrower: (c) => `${c} collateral (borrower’s)`,
     noCollateral: 'No collateral',
+    collateralUnread: 'UNREAD',
     collateralSettledClosed: 'CLOSED',
     collateralSettledInternalMatch: 'MATCHED',
   };
   const line = (hasCollateral: boolean, status: IndexedLoanStatus) =>
-    lockedCollateralLine({ hasCollateral, status, collateral: '4,000 mUSDC', labels });
+    lockedCollateralLine({ held: hasCollateral ? 'single' : 'none', status, collateral: '4,000 mUSDC', labels });
   const closed: IndexedLoanStatus[] = ['repaid', 'defaulted', 'liquidated', 'settled'];
 
   it('names the held collateral only for an open loan', () => {
@@ -50,6 +51,14 @@ describe('lockedCollateralLine (#2454, #2461 r3)', () => {
   it('keeps "No collateral" for an open loan that holds none', () => {
     expect(line(false, 'active')).toBe('No collateral');
     expect(line(false, 'fallback_pending')).toBe('No collateral');
+  });
+
+  it('names a basket like any held collateral, and says so when the collateral is unread', () => {
+    expect(lockedCollateralLine({ held: 'basket', status: 'active', collateral: '1 WETH + 2 WBTC', labels })).toBe(
+      '1 WETH + 2 WBTC collateral (borrower’s)',
+    );
+    expect(lockedCollateralLine({ held: 'unread', status: 'active', collateral: '', labels })).toBe('UNREAD');
+    expect(lockedCollateralLine({ held: 'unread', status: 'repaid', collateral: '', labels })).toBe('CLOSED');
   });
 
   it('never states an amount as held once a loan has closed, whatever the record still says', () => {

@@ -16,10 +16,8 @@ import {DiamondReentrancyGuard} from "../libraries/LibReentrancyGuard.sol";
 import {DiamondPausable} from "../libraries/LibPausable.sol";
 import {OracleFacet} from "./OracleFacet.sol";
 import {RiskFacet} from "./RiskFacet.sol";
-import {NumeraireValueFacet} from "./NumeraireValueFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
 import {SwapToRepayIntentFacet} from "./SwapToRepayIntentFacet.sol";
 import {ForcedSaleFacet} from "./ForcedSaleFacet.sol";
 
@@ -53,8 +51,8 @@ contract RiskSplitLiquidationFacet is
 
     // These three errors + the event mirror {RiskFacet}'s declarations
     // one-for-one (same selectors / topic0) so the relocated body and its
-    // observers behave identically. `NonLiquidAsset`, `VaultWithdrawFailed`,
-    // `NFTStatusUpdateFailed`, and `KYCRequired` are inherited from
+    // observers behave identically. `NonLiquidAsset`, `VaultWithdrawFailed`
+    // and `NFTStatusUpdateFailed` are inherited from
     // {IVaipakamErrors}.
     /// @notice Loan isn't in a liquidatable state (must be `Active`).
     error InvalidLoan();
@@ -92,7 +90,7 @@ contract RiskSplitLiquidationFacet is
      *         as there ({ILiquidationForm.liquidationForm}). The sale is
      *         sized to what that asks for and divided by the shared
      *         forced-sale rule ({ForcedSaleFacet.sellToNeed}), exactly as
-     *         on {RiskFacet.triggerLiquidation}; the tiered-KYC check, the
+     *         on {RiskFacet.triggerLiquidation}; the
      *         Active→Defaulted transition, the VPFI forfeit, the
      *         interaction-rewards close, the NFT-status updates and the
      *         `HFLiquidationTriggered` event are identical too.
@@ -184,13 +182,6 @@ contract RiskSplitLiquidationFacet is
             ),
             (ForcedSaleFacet.ForcedSaleOutcome)
         );
-
-        // Tiered-KYC check for the liquidator — identical to {RiskFacet.triggerLiquidation}:
-        // the bonus valued through the one shared rule, rounded down (#2419).
-        uint256 bonusNumeraire = NumeraireValueFacet(address(this))
-            .getNumeraireValue(loan.principalAsset, out.keeperBonus, false);
-        if (!ProfileFacet(address(this)).meetsKYCRequirement(msg.sender, bonusNumeraire))
-            revert KYCRequired();
 
         // Brought back: the sale host booked the part sale and stated it.
         if (out.loanOpen) return;

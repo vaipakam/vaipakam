@@ -64,7 +64,6 @@ import { RefillRuleCard, useRefillHeld } from './RefillRuleCard';
 const DEFAULT_REFUSAL_KEY: Readonly<Record<DefaultRefusal, CopyKey>> = {
   paused: 'position.defaultRefusedPaused',
   sequencer: 'position.defaultRefusedSequencer',
-  admission: 'position.defaultRefused',
   price: 'position.defaultRefusedPrice',
   lastSale: 'position.defaultRefusedLastSale',
 };

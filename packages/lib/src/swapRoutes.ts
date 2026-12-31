@@ -382,9 +382,6 @@ const QUOTER_V2_ABI = [
   },
 ] as const;
 
-/** Every fee tier the chain's V3 quoter prices for this sale, in tier
- *  order; empty when the chain has no venue or no tier quotes. QuoterV2 is
- *  non-view (it reverts internally to return), hence `call`. */
 /** True for an error that is the CHAIN refusing a call (a revert), as
  *  opposed to the call never being answered (a timeout, a transport
  *  failure, a rate limit). A quoter reverting means "no pool at this
@@ -400,44 +397,69 @@ export function isRevertError(err: unknown): boolean {
   return walk.call(err, (e) => revertNames.includes((e as Error).name)) !== null;
 }
 
-/** Every UniV3 tier that quotes, plus whether any tier went UNANSWERED
- *  (as opposed to reverting for want of a pool) — so a caller never reads
- *  "no answer" as "no pool". */
+/** One fee tier's question to the chain's V3 quoter, as a contract read a
+ *  caller can also put in an aggregate; null when the chain has no venue.
+ *  QuoterV2 is non-view (it reverts internally to return), so it is only ever
+ *  simulated. */
+export function uniV3QuoteCall(
+  chainId: number,
+  sale: { sellToken: Address; buyToken: Address; sellAmount: bigint },
+  fee: number,
+) {
+  const venue = UNIV3_VENUES[chainId];
+  if (!venue) return null;
+  return {
+    address: venue.quoter,
+    abi: QUOTER_V2_ABI,
+    functionName: 'quoteExactInputSingle',
+    args: [
+      {
+        tokenIn: sale.sellToken,
+        tokenOut: sale.buyToken,
+        amountIn: sale.sellAmount,
+        fee,
+        sqrtPriceLimitX96: 0n,
+      },
+    ],
+  } as const;
+}
+
+/** One fee tier asked on its own: what the sale would bring, `'none'` when
+ *  the chain answers that this tier has no price for it, `'unanswered'` when
+ *  the call was never answered. */
+export async function quoteUniV3Tier(
+  client: Pick<PublicClient, 'call'>,
+  chainId: number,
+  sale: { sellToken: Address; buyToken: Address; sellAmount: bigint },
+  fee: number,
+): Promise<bigint | 'none' | 'unanswered'> {
+  const ask = uniV3QuoteCall(chainId, sale, fee);
+  if (ask === null) return 'none';
+  try {
+    const result = await client.call({ to: ask.address, data: encodeFunctionData(ask) });
+    if (!result.data) return 'none';
+    const [amountOut] = decodeFunctionResult({ abi: ask.abi, functionName: ask.functionName, data: result.data });
+    return amountOut > 0n ? amountOut : 'none';
+  } catch (err) {
+    return isRevertError(err) ? 'none' : 'unanswered';
+  }
+}
+
+/** Every fee tier the chain's V3 quoter prices for this sale, in tier order
+ *  (empty when the chain has no venue or no tier quotes), plus whether any
+ *  tier went UNANSWERED (as opposed to reverting for want of a pool), so a
+ *  caller never reads "no answer" as "no pool". */
 export async function quoteUniV3Tiers(
   client: Pick<PublicClient, 'call'>,
   chainId: number,
   sale: { sellToken: Address; buyToken: Address; sellAmount: bigint },
 ): Promise<{ tiers: { fee: number; expectedOutput: bigint }[]; unanswered: boolean }> {
-  const venue = UNIV3_VENUES[chainId];
-  if (!venue) return { tiers: [], unanswered: false };
   const quoted: { fee: number; expectedOutput: bigint }[] = [];
   let unanswered = false;
-  for (const fee of venue.feeTiers) {
-    try {
-      const data = encodeFunctionData({
-        abi: QUOTER_V2_ABI,
-        functionName: 'quoteExactInputSingle',
-        args: [
-          {
-            tokenIn: sale.sellToken,
-            tokenOut: sale.buyToken,
-            amountIn: sale.sellAmount,
-            fee,
-            sqrtPriceLimitX96: 0n,
-          },
-        ],
-      });
-      const result = await client.call({ to: venue.quoter, data });
-      if (!result.data) continue;
-      const [amountOut] = decodeFunctionResult({
-        abi: QUOTER_V2_ABI,
-        functionName: 'quoteExactInputSingle',
-        data: result.data,
-      });
-      if (amountOut > 0n) quoted.push({ fee, expectedOutput: amountOut });
-    } catch (err) {
-      if (!isRevertError(err)) unanswered = true;
-    }
+  for (const fee of UNIV3_VENUES[chainId]?.feeTiers ?? []) {
+    const answer = await quoteUniV3Tier(client, chainId, sale, fee);
+    if (answer === 'unanswered') unanswered = true;
+    else if (answer !== 'none') quoted.push({ fee, expectedOutput: answer });
   }
   return { tiers: quoted, unanswered };
 }
@@ -447,6 +469,25 @@ const FACTORY_ABI = [
 ] as const;
 const ROUTER_ABI = [
   { type: 'function', name: 'ROUTER', stateMutability: 'view', inputs: [], outputs: [{ type: 'address' }] },
+] as const;
+
+/** The V3 factory the chain's quoter prices pools of; null when the chain has
+ *  no venue. Throws when it cannot be read. */
+export async function uniV3QuoterFactory(client: Pick<PublicClient, 'readContract'>, chainId: number): Promise<Address | null> {
+  const venue = UNIV3_VENUES[chainId];
+  return venue ? client.readContract({ address: venue.quoter, abi: FACTORY_ABI, functionName: 'factory' }) : null;
+}
+
+/** `UniswapV3Factory.getPool`: the zero address where the pair has no pool at
+ *  that fee. */
+export const UNIV3_GET_POOL_ABI = [
+  {
+    type: 'function',
+    name: 'getPool',
+    stateMutability: 'view',
+    inputs: [{ type: 'address' }, { type: 'address' }, { type: 'uint24' }],
+    outputs: [{ type: 'address' }],
+  },
 ] as const;
 
 /**

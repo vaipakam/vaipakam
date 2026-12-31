@@ -29,7 +29,7 @@ import {LibPriceGuard} from "./LibPriceGuard.sol";
  *         Rounding is the caller's decision, because only the caller knows
  *         which direction is conservative for it. The convention the
  *         protocol uses: a DEBT or principal leg rounds UP, a COLLATERAL leg
- *         rounds DOWN, and a threshold comparison (KYC, metrics) rounds DOWN.
+ *         rounds DOWN, and a threshold comparison (metrics) rounds DOWN.
  */
 library LibNumeraireValue {
     /// @notice Decimals of every value this library produces.

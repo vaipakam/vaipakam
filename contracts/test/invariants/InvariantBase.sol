@@ -110,7 +110,7 @@ contract InvariantBase is Test {
 
     // Pre-funded actor pool — invariant suites pull from these rather than
     // spraying calls from `msg.sender` (which would churn vault creation
-    // and leave most calls reverting on KYC / country checks).
+    // and leave most calls reverting).
     address[3] public lenders;
     address[3] public borrowers;
 
@@ -201,7 +201,6 @@ contract InvariantBase is Test {
             LibVaipakam.PERIODIC_MIN_PRINCIPAL_FOR_FINER_CADENCE_FLOOR
         );
 
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
         RiskFacet(address(diamond)).updateRiskParams(mockUsdc, 8000);
         RiskFacet(address(diamond)).updateRiskParams(mockWeth, 8000);
 
@@ -598,9 +597,6 @@ contract InvariantBase is Test {
     }
 
     function _onboardActor(address user) internal {
-        vm.prank(user);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(user, LibVaipakam.KYCTier.Tier2);
 
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user);
         vm.startPrank(user);

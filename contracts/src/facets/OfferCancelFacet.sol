@@ -5,7 +5,6 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibLoanCollateral} from "../libraries/LibLoanCollateral.sol";
 import {LibProtectedAccount} from "../libraries/LibProtectedAccount.sol";
-import {LibScanPage} from "../libraries/LibScanPage.sol";
 // #195 / #3744 — an inline access gate admits the manager of the offer
 // token's holder OR any caller against an expired offer; see
 // `cancelOffer` for the full rule.
@@ -28,7 +27,6 @@ import {IVaipakamErrors} from "../interfaces/IVaipakamErrors.sol";
 import {VaultFactoryFacet} from "./VaultFactoryFacet.sol";
 import {VaipakamNFTFacet} from "./VaipakamNFTFacet.sol";
 import {EncumbranceMutateFacet} from "./EncumbranceMutateFacet.sol";
-import {ProfileFacet} from "./ProfileFacet.sol";
 
 /**
  * @title OfferCancelFacet
@@ -47,8 +45,6 @@ import {ProfileFacet} from "./ProfileFacet.sol";
  *             create-time to that holder's vault, retires the position
  *             NFT, and emits `OfferCanceled` + `OfferCanceledDetails`
  *             + `OfferClosed(reason=Cancelled)`.
- *           - `getCompatibleOffers(user, offset, limit)` — paginated
- *             open-book scan filtered by trade-pair compatibility.
  *           - `getOffer(offerId)` / `getOfferDetails(offerId)` —
  *             struct-returning views; latter is the README §13.3
  *             alias.
@@ -897,51 +893,6 @@ contract OfferCancelFacet is DiamondReentrancyGuard, DiamondPausable, IVaipakamE
         // so the event isn't double-declared in this facet's exported ABI;
         // both teardown paths flow through this entry.
         emit OfferCanceled(saleOfferId, s.offers[saleOfferId].creator, msg.sender);
-    }
-
-    /// @notice Open offer IDs whose creator's country is trade-compatible
-    ///         with `user`'s, one bounded scan of the active-offer list at a
-    ///         time.
-    /// @dev    Consults {ProfileFacet.getUserCountry} for both sides and
-    ///         {LibVaipakam.canTradeBetween}. Walks `activeOfferIdsList`
-    ///         (maintained by LibMetricsHooks), so cancelled and accepted
-    ///         offers are never inspected.
-    ///
-    ///         #2930 — bounded by rows READ ({LibScanPage}): reads at most
-    ///         `maxScan` rows from `cursor`. The cursor is a position in the
-    ///         active list, not a count of matches; a page may be empty with
-    ///         the scan unfinished, and the end is `nextCursor` reaching the
-    ///         list's length. (It used to take an offset counted in matches,
-    ///         so a filter few offers passed read the whole book per call.)
-    /// @param  user       The user whose country drives the filter.
-    /// @param  cursor     Position in the active-offer list to start from.
-    /// @param  maxScan    Most list rows this call reads.
-    /// @return offerIds   The compatible offer IDs among the rows read.
-    /// @return nextCursor Position to resume from; the list's length once
-    ///                    the scan has reached the end.
-    function getCompatibleOffers(
-        address user,
-        uint256 cursor,
-        uint256 maxScan
-    ) external view returns (uint256[] memory offerIds, uint256 nextCursor) {
-        LibVaipakam.Storage storage s = LibVaipakam.storageSlot();
-        uint256[] storage src = s.activeOfferIdsList;
-        (uint256 i, uint256 end) = LibScanPage.window(src.length, cursor, maxScan);
-        uint256[] memory buffer = new uint256[](end - i);
-        uint256 filled;
-        if (i < end) {
-            string memory userCountry = ProfileFacet(address(this)).getUserCountry(user);
-            for (; i < end; ++i) {
-                uint256 id = src[i];
-                string memory creatorCountry = ProfileFacet(address(this))
-                    .getUserCountry(s.offers[id].creator);
-                if (LibVaipakam.canTradeBetween(userCountry, creatorCountry)) {
-                    buffer[filled++] = id;
-                }
-            }
-        }
-        offerIds = LibScanPage.trim(buffer, filled);
-        nextCursor = end;
     }
 
     /**

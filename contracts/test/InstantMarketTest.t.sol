@@ -15,7 +15,6 @@ import {InstantFillFacet} from "../src/facets/InstantFillFacet.sol";
 import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {FeeEntitlementFacet} from "../src/facets/FeeEntitlementFacet.sol";
 import {LibTestVaultBeacon} from "./helpers/LibTestVaultBeacon.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {VaultFactoryFacet} from "../src/facets/VaultFactoryFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {IVaipakamErrors} from "../src/interfaces/IVaipakamErrors.sol";
@@ -74,10 +73,6 @@ abstract contract InstantMarketBase is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(a);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(a);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(a, LibVaipakam.KYCTier.Tier2);
     }
 
     /// @dev A funded slot 0 with the instant-market consents on.

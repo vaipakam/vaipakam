@@ -69,14 +69,14 @@ function allGood(plan: readonly ForcedCloseReadEntry[]): MulticallSlot[] {
         return ok(46_725_021n);
       case 'loan':
         return ok(LOAN);
+      case 'collateral':
+        return ok([0, []]);
       case 'defaultable':
         return ok(true);
       case 'sequencer':
         return ok(true);
       case 'paused':
         return ok(false);
-      case 'kyc':
-        return ok([true, '0x']);
       case 'priceCollateral':
       case 'pricePrincipal':
         return ok(PRICED);
@@ -131,7 +131,6 @@ describe('forcedCloseReadPlan', () => {
     const byKey = Object.fromEntries(planWith(ASSET).map((e) => [e.key, e.contract]));
     expect(byKey.loan.args).toEqual([7n]);
     expect(byKey.defaultable.args).toEqual([7n]);
-    expect(byKey.kyc.args).toEqual([7n]);
     // As the default itself would read it.
     expect(byKey.ltv.functionName).toBe('previewAsCloseOut');
     expect(byKey.ltv.args).toEqual([[{ id: 7n, kind: 1 }]]);
@@ -230,11 +229,11 @@ describe('forcedCloseFacts', () => {
       active: true,
       consentFromBoth: true,
       assetType: 'erc20',
+      collateralIsBasket: false,
       collateralIsNft: false,
       defaultable: true,
       sequencerHealthy: true,
       paused: false,
-      lenderKycAdmitted: true,
       collateralLeft: true,
       liquidAtOpening: true,
       pairPrice: 'priced',
@@ -257,17 +256,6 @@ describe('forcedCloseFacts', () => {
     const refused = ok([rawCloseOutRefusal('calculateLTV', '0xdeadbeef')]);
     const slots = allGood(plan).map((s, i) => (plan[i].key === 'ltv' ? refused : s));
     expect(forcedCloseFacts(plan, slots).ltvCollapsed).toBeUndefined();
-  });
-
-  // #2083 — the contract's own verdict on its lender-KYC gate.
-  it('reads the KYC admission verdict, and an unread or odd one as unread', () => {
-    const plan = planWith(ASSET);
-    const at = (slot: MulticallSlot) =>
-      forcedCloseFacts(plan, allGood(plan).map((s, i) => (plan[i].key === 'kyc' ? slot : s)));
-    expect(at(ok([false, '0x5bfa8f2b'])).lenderKycAdmitted).toBe(false);
-    expect(at(fail).lenderKycAdmitted).toBeUndefined();
-    expect(at(ok('true')).lenderKycAdmitted).toBeUndefined();
-    expect(at(fail).defaultable).toBe(true);
   });
 
   it('needs BOTH halves of the LTV comparison', () => {
@@ -501,5 +489,30 @@ describe('pairPriceOf', () => {
       pairPriceOf({ collateral: priced, principal: priced, collateralDecimals: undefined, principalDecimals: 6 }),
     ).toBeUndefined();
     expect(at(priced, ['0', 1n, 8])).toBeUndefined();
+  });
+});
+
+describe('the collateral shape in the aggregate (#4537)', () => {
+  const at = (answer: MulticallSlot, collateralAsset: string = ASSET, assetType = 0) => {
+    const plan = planWith(ASSET);
+    const slots = allGood(plan).map((slot, i) =>
+      plan[i].key === 'collateral' ? answer : plan[i].key === 'loan' ? ok({ ...LOAN, collateralAsset, assetType }) : slot,
+    );
+    return forcedCloseFacts(plan, slots).collateralIsBasket;
+  };
+
+  it('is the view’s own answer', () => {
+    expect(at(ok([1, []]), `0x${'0'.repeat(40)}`)).toBe(true);
+    expect(at(ok([0, []]))).toBe(false);
+  });
+
+  it('is no basket when the view fails but a single asset is named, and unknown when none is', () => {
+    expect(at(fail)).toBe(false);
+    expect(at(fail, `0x${'0'.repeat(40)}`)).toBeUndefined();
+  });
+
+  it('is never a basket on a rental, which has no collateral and needs no answer from the view', () => {
+    expect(at(fail, `0x${'0'.repeat(40)}`, 1)).toBe(false);
+    expect(at(fail, `0x${'0'.repeat(40)}`, 2)).toBe(false);
   });
 });

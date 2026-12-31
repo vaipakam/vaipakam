@@ -22,7 +22,6 @@ import {OfferPreviewFacet} from "../src/facets/OfferPreviewFacet.sol";
 import {OfferAcceptFacet} from "../src/facets/OfferAcceptFacet.sol";
 import {CollateralConcentrationFacet} from "../src/facets/CollateralConcentrationFacet.sol";
 import {LibCollateralStamp} from "../src/libraries/LibCollateralStamp.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {LibOpeningAssets} from "../src/libraries/LibOpeningAssets.sol";
 import {LibSignedOffer} from "../src/libraries/LibSignedOffer.sol";
@@ -58,11 +57,9 @@ import {LibTestFees} from "./helpers/LibTestFees.sol";
  *         materialize → match → loan-init path clears the HF (>=1.5e18) /
  *         LTV gates `LibOfferMatch.previewMatch` enforces.
  *
- *         The keeper is a fresh actor with no KYC/country wiring — that is
- *         intentional: KYC enforcement is off on the retail deploy and the
+ *         The keeper is a fresh actor with no wiring: the
  *         matcher is only sanctions-screened, so a plain EOA is a faithful
- *         keeper. The signer likewise needs no compliance wiring (signing
- *         IS consent; KYC enforcement is off).
+ *         keeper. The signer likewise needs no wiring (signing IS consent).
  */
 contract SignedOfferMatcherTest is SetupTest {
     address internal signer;
@@ -277,7 +274,7 @@ contract SignedOfferMatcherTest is SetupTest {
         LibTestTiming.waitOutTermsAge(address(diamond), offerId); // #3443
     }
 
-    /// @dev Provision a fresh actor (KYC + country + diamond approvals + wallet
+    /// @dev Provision a fresh actor (diamond approvals + wallet
     ///      balance) so they can create an on-chain counterparty offer that
     ///      clears the compliance + funding chokepoints.
     function _newCounterparty(string memory name)
@@ -291,12 +288,6 @@ contract SignedOfferMatcherTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(actor);
         ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(actor);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(
-            actor, LibVaipakam.KYCTier.Tier2
-        );
     }
 
     // ─── 0. #3327 part 2: a match fills one offer of a signed set ─────────

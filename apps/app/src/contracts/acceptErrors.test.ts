@@ -32,21 +32,20 @@ describe('the mirrored vocabulary', () => {
     // whole list, so these exist to make a silent RE-NUMBERING of the
     // members the accept path added most recently fail loudly here too.
     expect(ACCEPT_ERROR_NAMES[ACCEPT_OK]).toBe('None');
-    expect(ACCEPT_ERROR_NAMES[14]).toBe('SalePositionBelowSolvencyFloor');
-    expect(ACCEPT_ERROR_NAMES[16]).toBe('SaleListingTermsStale');
-    expect(ACCEPT_ERROR_NAMES[17]).toBe('ProtocolPaused');
-    expect(ACCEPT_ERROR_NAMES[18]).toBe('RetiredVaultUpgradeRequired');
-    expect(ACCEPT_ERROR_NAMES[19]).toBe('SelfTrade');
+    expect(ACCEPT_ERROR_NAMES[12]).toBe('SalePositionBelowSolvencyFloor');
+    expect(ACCEPT_ERROR_NAMES[14]).toBe('SaleListingTermsStale');
+    expect(ACCEPT_ERROR_NAMES[15]).toBe('ProtocolPaused');
+    expect(ACCEPT_ERROR_NAMES[16]).toBe('SelfTrade');
+    expect(ACCEPT_ERROR_NAMES[55]).toBe('PayeeHasNoVault');
+    expect(ACCEPT_ERROR_NAMES).toHaveLength(56);
   });
 
   it('has words for every member, and only `None` clears', () => {
     expect(acceptBlockReason(ACCEPT_OK)).toBeNull();
     for (let code = 1; code < ACCEPT_ERROR_NAMES.length; code += 1) {
-      // #3204 — a retired member is never produced and deliberately reads
-      // as the generic refusal; it is pinned on its own below. #3552 — so
-      // are the signed-offer members: only the signed-offer preview reports
-      // them, and this app reads `previewAccept`.
-      if (ACCEPT_ERROR_NAMES[code].startsWith('Retired')) continue;
+      // #3552 — the signed-offer members deliberately read as the generic
+      // refusal: only the signed-offer preview reports them, and this app
+      // reads `previewAccept`. They are pinned on their own below.
       if (ACCEPT_ERROR_NAMES[code].startsWith('SignedOffer')) continue;
       const reason = acceptBlockReason(code);
       expect(reason, `${ACCEPT_ERROR_NAMES[code]} has no copy`).toBeTruthy();
@@ -55,10 +54,6 @@ describe('the mirrored vocabulary', () => {
       // already gives.
       expect(reason).not.toBe(copy.errors.acceptBlocked.unknown);
     }
-    // #3204 — the retired vault-version code reads as the generic refusal.
-    expect(acceptBlockReason(ACCEPT_ERROR_NAMES.indexOf('RetiredVaultUpgradeRequired'))).toBe(
-      copy.errors.acceptBlocked.unknown,
-    );
     // #3552 — the signed-offer members, appended after `TermsTooFresh`,
     // read as the generic refusal here: never as an all-clear.
     const firstSigned = ACCEPT_ERROR_NAMES.indexOf('SignedOfferMalformed');
@@ -88,7 +83,7 @@ describe('the mirrored vocabulary', () => {
   });
 
   it('names codes for logs without pretending to know unknown ones', () => {
-    expect(acceptErrorName(16)).toBe('SaleListingTermsStale');
+    expect(acceptErrorName(14)).toBe('SaleListingTermsStale');
     expect(acceptErrorName(250)).toBe('Unknown(250)');
   });
 
@@ -104,21 +99,21 @@ describe('the mirrored vocabulary', () => {
     if (!i18n.isInitialized) {
       await i18n.init({ lng: 'en', fallbackLng: 'en', resources: { en: { translation: {} } } });
     }
-    const englishStale = acceptBlockReason(16);
-    const englishSelfTrade = acceptBlockReason(19);
+    const englishStale = acceptBlockReason(14);
+    const englishSelfTrade = acceptBlockReason(16);
     i18n.addResourceBundle('es', 'translation', {
       copy: { errors: { acceptBlocked: { saleListingStale: 'ESPAÑOL' } } },
     });
     try {
       await i18n.changeLanguage('es');
-      expect(acceptBlockReason(16)).toBe('ESPAÑOL');
+      expect(acceptBlockReason(14)).toBe('ESPAÑOL');
       // A key this bundle lacks falls back to the English source, not
       // to a raw key path.
-      expect(acceptBlockReason(19)).toBe(englishSelfTrade);
+      expect(acceptBlockReason(16)).toBe(englishSelfTrade);
     } finally {
       await i18n.changeLanguage('en');
     }
-    expect(acceptBlockReason(16)).toBe(englishStale);
+    expect(acceptBlockReason(14)).toBe(englishStale);
   });
 });
 
@@ -192,7 +187,7 @@ describe('assertAcceptPreviewClearLive', () => {
 
   it('blocks with the code’s own words, not a generic failure', async () => {
     await expect(
-      assertAcceptPreviewClearLive({ publicClient: clientReturning(16), ...GATE }),
+      assertAcceptPreviewClearLive({ publicClient: clientReturning(14), ...GATE }),
     ).rejects.toThrow(copy.errors.acceptBlocked.saleListingStale);
   });
 

@@ -688,6 +688,16 @@ export function ForcedCloseCard({
       receipt: 'standard',
       saleIncentive: false,
     },
+    'basket-elsewhere': {
+      body: copy.forcedClose.basketElsewhere,
+      // Reached only after `defaultable` answered true.
+      overdue: true,
+      actionBlock: false,
+      outcomeNote: null,
+      claimNote: null,
+      receipt: 'standard',
+      saleIncentive: false,
+    },
     'blocked-no-consent': {
       body: copy.forcedClose.blockedNoConsent,
       overdue: true,
@@ -727,17 +737,6 @@ export function ForcedCloseCard({
     },
     'blocked-paused': {
       body: copy.forcedClose.blockedPaused,
-      overdue: false,
-      actionBlock: false,
-      outcomeNote: null,
-      claimNote: null,
-      receipt: 'standard',
-      saleIncentive: false,
-    },
-    'blocked-kyc': {
-      body: copy.forcedClose.blockedKyc,
-      // Resolved BEFORE the repayment window, as the contract checks it,
-      // so the chain has not said the loan is overdue.
       overdue: false,
       actionBlock: false,
       outcomeNote: null,

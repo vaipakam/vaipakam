@@ -49,8 +49,8 @@ import { chainNotServed } from './servedChain';
  *  `NFTStatusUpdated` and `PrepayListingUpdated`, spending the two
  *  refresh eth_calls on ordinary market activity). Source of truth:
  *  the ConfigFacet event list + AdminFacet's protocol-global setters.
- *  Deliberately EXCLUDED: per-user/per-asset events (KYCTierUpdated,
- *  KeeperAccessUpdated, TradeAllowanceSet, AssetPauseEnabled, ...) —
+ *  Deliberately EXCLUDED: per-user/per-asset events (KeeperAccessUpdated,
+ *  AssetPauseEnabled, ...) —
  *  they never change the served bundle/flags. Over-inclusion of a
  *  rare global setter is harmless (one redundant refresh); the 6h
  *  backstop covers any future setter missing from this list. */
@@ -103,8 +103,6 @@ const CONFIG_EVENT_NAMES: ReadonlySet<string> = new Set([
   // AdminFacet / ProfileFacet protocol-globals
   'AutoExtendEnabledSet',
   'AutoRefinanceEnabledSet',
-  'KYCEnforcementSet',
-  'KYCThresholdsUpdated',
   'KeepersPausedSet',
   'LenderIntentEnabledSet',
   'AggregatorAdaptersPausedSet',

@@ -1509,12 +1509,11 @@ to a decision. Listed by category.
   second warp is a no-op — so Foundry tests use distinct absolute warp
   targets.
 
-### 12.4 Retail-deploy gating policy — sanctions ON; KYC and country-pair OFF
+### 12.4 Retail-deploy gating policy — sanctions ON; no KYC or country-pair code
 
-- **KYC and country-pair gating: OFF on retail.** Both are runtime-
-  disabled. The industrial-user variant is a SEPARATE deploy on a
-  separate fork with these flipped on — don't enable on the retail
-  deploy. See ADR-0002.
+- **KYC and country-pair gating: not in the retail build (#3979).** The
+  launch check refuses a Diamond that routes any of it. A build that needs
+  such rules adds them in a SEPARATE fork. See ADR-0002.
 
 - **Sanctions screening: REQUIRED on retail.** Distinct from KYC.
   `ProfileFacet.setSanctionsOracle(<supported-sanctions-oracle>)` MUST

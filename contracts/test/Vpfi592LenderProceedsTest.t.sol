@@ -204,8 +204,8 @@ contract Vpfi592LenderProceedsTest is SetupTest {
             borrower, mockERC20, 1000
         );
 
-        // Both legs illiquid: collateral-illiquid → in-kind branch; principal-
-        // illiquid → the KYC value path is skipped (no price mock needed).
+        // Both legs illiquid: collateral-illiquid → in-kind branch (no price
+        // mock needed).
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Illiquid);
         mockOracleLiquidity(
             mockCollateralERC20, LibVaipakam.LiquidityStatus.Illiquid

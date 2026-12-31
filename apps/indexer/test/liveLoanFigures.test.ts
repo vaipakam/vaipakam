@@ -15,6 +15,8 @@ import {
   LIVE_LOAN_FIGURE_EVENTS,
   rereadLoanFigures,
 } from '../src/liveLoanFigures';
+import { zeroAddress } from 'viem';
+import { LOAN_FIGURE_COLUMNS } from '../src/loanFigures';
 import { handleLoansStats, handleLoansTimeseries } from '../src/loanRoutes';
 import { createBudget } from '../src/subrequestBudget';
 import { createSqliteD1, type SqliteD1 } from './helpers/sqliteD1';
@@ -52,7 +54,8 @@ const figures = (h: SqliteD1, loanId: number) =>
     .get(loanId);
 
 const detail = (over: Record<string, unknown> = {}) => ({
-  principal: 600n, collateralAmount: 1500n, startTime: 77n, durationDays: 20n, status: 0, ...over,
+  lender: '0xLEND', principal: 600n, collateralAsset: '0xCOLL', collateralTokenId: 0n, collateralAmount: 1500n,
+  interestRateBps: 500n, startTime: 77n, durationDays: 20n, status: 0, ...over,
 });
 
 /** A client answering getLoanDetails from `answer`, keeping what it was asked. */
@@ -69,7 +72,7 @@ const chain = (answer: (loanId: number, block: bigint | undefined) => unknown) =
   };
 };
 
-const scan = (h: SqliteD1, client: never, eventName: string, args: Record<string, unknown>, block = 150n) =>
+const scan = (h: SqliteD1, client: never, eventName: string, args: Record<string, unknown>, block = 150n, settled = 180n) =>
   processLoanLogs(
     [{ eventName, args: { loanId: 7n, ...args }, blockNumber: block, transactionHash: '0x' + '1'.repeat(64), transactionIndex: 0, logIndex: 0 }] as never,
     { DB: h.d1 } as unknown as Env,
@@ -77,7 +80,12 @@ const scan = (h: SqliteD1, client: never, eventName: string, args: Record<string
     new Map([[block, 500]]),
     client,
     DIAMOND,
+    settled,
   );
+
+/** The block the row's figures are of. */
+const figuresBlock = (h: SqliteD1, loanId: number) =>
+  (h.db.prepare('SELECT figures_block FROM loans WHERE loan_id = ?').get(loanId) as { figures_block: number | null }).figures_block;
 
 describe('the row of an open loan whose size changed', () => {
   it.each(LIVE_LOAN_FIGURE_EVENTS)('takes the loan’s own figures at the block of %s', async (name) => {
@@ -111,23 +119,39 @@ describe('the row of an open loan whose size changed', () => {
     expect(figures(h, 7)).toMatchObject({ principal: '1000', collateral_amount: '2000' });
   });
 
-  it('takes the newest record where the node keeps no state for the block, and names no block for it', async () => {
+  it('is read at the settled block where the node keeps no state for its own, and says so', async () => {
     const h = fresh();
     seed(h, 7, { last_event_block: 5 });
     const { client, reads } = chain((_id, block) => {
-      if (block !== undefined) throw new Error('no history');
+      if (block === 150n) throw new Error('no history');
       return detail({ principal: 550n });
     });
     await scan(h, client, 'PartialRepaid', {});
-    expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@undefined']);
-    expect(figures(h, 7)).toEqual({ principal: '550', collateral_amount: '1500', start_time: 77, duration_days: 20, last_event_block: null });
+    expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@180']);
+    expect(figures(h, 7)).toEqual({ principal: '550', collateral_amount: '1500', start_time: 77, duration_days: 20, last_event_block: 150 });
+    expect(figuresBlock(h, 7)).toBe(180);
   });
 
-  it('leaves the row to the closing event where the newest record is of a closed loan', async () => {
+  it('never takes a figure from a block the network may still replace', async () => {
+    const h = fresh();
+    seed(h, 7);
+    // Block 150 can't be read; the newest block (no number) says 400, and is replaced.
+    const { client } = chain((_id, block) => {
+      if (block !== undefined) throw new Error('not now');
+      return detail({ principal: 400n });
+    });
+    await expect(scan(h, client, 'PartialRepaid', {})).rejects.toThrow('not now');
+    expect(figures(h, 7)).toMatchObject({ principal: '1000', last_event_block: null });
+    // The scan stopped, so the block comes again, and the row takes the settled figure.
+    await scan(h, chain(() => detail()).client, 'PartialRepaid', {});
+    expect(figures(h, 7)).toMatchObject({ principal: '600', last_event_block: 150 });
+  });
+
+  it('leaves the row to the closing event where the loan has closed by the settled block', async () => {
     const h = fresh();
     seed(h, 7);
     const { client } = chain((_id, block) => {
-      if (block !== undefined) throw new Error('no history');
+      if (block === 150n) throw new Error('no history');
       return detail({ principal: 0n, collateralAmount: 0n, status: 1 });
     });
     await scan(h, client, 'PartialRepaid', {});
@@ -140,6 +164,84 @@ describe('the row of an open loan whose size changed', () => {
     const { client } = chain(() => { throw new Error('rpc down'); });
     await expect(scan(h, client, 'PartialCollateralWithdrawn', { newCollateralAmount: 1n })).rejects.toThrow('rpc down');
     expect(figures(h, 7)).toMatchObject({ principal: '1000', collateral_amount: '2000' });
+  });
+});
+
+describe('figures move only forwards', () => {
+  const at = (h: SqliteD1) => h.db
+    .prepare('SELECT principal, collateral_asset, collateral_amount, interest_rate_bps, figures_block, last_event_block FROM loans WHERE loan_id = 7')
+    .get();
+  /** Every step that writes a figure, with what it would write at an early block. */
+  const OLD = { principal: 900n, collateralAmount: 1900n, borrower: '0xB0', lender: '0xLEND', borrowerTokenId: 5n, lenderTokenId: 1n };
+  const WRITERS: [string, Record<string, unknown>][] = [
+    ...LIVE_LOAN_FIGURE_EVENTS.map((n): [string, Record<string, unknown>] => [n, { periodEndAt: 1n }]),
+    ['CollateralAdded', { newCollateralAmount: 1900n }],
+    ['SharedTopUpMoved', { fromLoanId: 7n, fromCollateralAfter: 1900n, toLoanId: 8n, toCollateralAfter: 1n }],
+    ['CollateralSwapped', { newAsset: '0xOLD', newAmount: 1900n }],
+    ['LoanTermsChanged', { newRateBps: 900n, newStartTime: 5n, newDurationDays: 90n }],
+    ['LoanObligationTransferred', { newBorrower: '0xB0', newBorrowerTokenId: 5n }],
+    ['BasketReduced', {}],
+    ['InternalMatchExecuted', { loanIdA: 7n, loanIdB: 0n, loanIdC: 0n }],
+  ];
+
+  it.each(WRITERS)('%s of an earlier block leaves later figures as they stand', async (name, args) => {
+    const h = fresh();
+    seed(h, 7);
+    await scan(h, chain(() => detail()).client, 'PartialRepaid', {}, 170n);
+    const before = at(h);
+    expect(before).toMatchObject({ principal: '600', figures_block: 170, last_event_block: 170 });
+    await scan(h, chain(() => detail(OLD)).client, name, args, 150n);
+    expect(at(h)).toEqual(before);
+    // Its own block again, and a later one, do write.
+    await scan(h, chain(() => detail(OLD)).client, 'PartialRepaid', {}, 170n);
+    expect(at(h)).toMatchObject({ principal: '900', figures_block: 170 });
+  });
+
+  it('a later event that changes no figure does not hold back the figures of an earlier block', async () => {
+    const h = fresh();
+    seed(h, 7, { last_event_block: 175 });
+    await scan(h, chain(() => detail()).client, 'PartialRepaid', {}, 150n);
+    expect(at(h)).toMatchObject({ principal: '600', figures_block: 150, last_event_block: 175 });
+  });
+
+  it('figures read ahead of the scan stand while it catches up, the collateral’s own asset among them', async () => {
+    const h = fresh();
+    seed(h, 7);
+    const ahead = chain((_id, block) => {
+      if (block === 150n) throw new Error('no history');
+      return detail({ collateralAsset: '0xNEW', collateralAmount: 77n });
+    });
+    await scan(h, ahead.client, 'PartialRepaid', {});
+    await scan(h, ahead.client, 'CollateralAdded', { newCollateralAmount: 1900n }, 160n);
+    await scan(h, ahead.client, 'CollateralSwapped', { newAsset: '0xNEW', newAmount: 77n }, 170n);
+    expect(at(h)).toMatchObject({ collateral_asset: '0xnew', collateral_amount: '77', figures_block: 180, last_event_block: 170 });
+    await scan(h, ahead.client, 'CollateralAdded', { newCollateralAmount: 90n }, 190n, 200n);
+    expect(at(h)).toMatchObject({ collateral_amount: '90', figures_block: 190 });
+  });
+
+  it('a row opened from the loan’s own record takes it at the settled block, and names it', async () => {
+    const h = fresh();
+    const record = { ...detail({ principal: 700n }), lender: '0xLEND', borrower: '0xBORR', assetType: 0, collateralAssetType: 0,
+      principalAsset: '0xLENDING', tokenId: 0n, lenderTokenId: 1n, borrowerTokenId: 2n, allowsPartialRepay: true };
+    const { client } = chain((_id, block) => (block === 180n ? record : { ...record, principal: 1n }));
+    await scan(h, client, 'LoanInitiated', { offerId: 3n, lender: '0xLEND', borrower: '0xBORR', principal: 1000n, collateralAmount: 2000n });
+    expect(at(h)).toMatchObject({ principal: '700', figures_block: 180, last_event_block: 180 });
+  });
+
+  it('no statement writes a figure of a loan’s row in another way', () => {
+    const dir = new URL('../src/', import.meta.url);
+    const found: string[] = [];
+    let seen = 0;
+    for (const f of readdirSync(dir).filter((n) => n.endsWith('.ts'))) {
+      const text = readFileSync(new URL(f, dir), 'utf8');
+      for (const m of text.matchAll(/`UPDATE loans\b([^`]*)`/g)) {
+        seen++;
+        const set = m[1].split(/\bWHERE chain_id\b/)[0];
+        for (const c of LOAN_FIGURE_COLUMNS) if (new RegExp(`(?<![\\w])${c}\\s*=`).test(set)) found.push(`${f}: ${c}`);
+      }
+    }
+    expect(seen).toBeGreaterThan(15);
+    expect(found).toEqual([]);
   });
 });
 
@@ -196,6 +298,33 @@ describe('the one re-read of rows written before', () => {
     expect(reads).toEqual(['getLoanDetails(1)@900', 'getLoanDetails(2)@399', 'getLoanDetails(3)@499']);
     expect(figures(h, 2)).toMatchObject({ principal: '600' });
     expect(figures(h, 3)).toMatchObject({ principal: '1000' });
+  });
+
+  it('records the block it read, so an older figure can’t come back, and never writes over a later one', async () => {
+    const h = fresh();
+    seed(h, 1, { principal: '600', collateral_amount: '1500', start_time: 77, duration_days: 20 }); // already right
+    seed(h, 2, { figures_block: 950, principal: '300' }); // later figures than the read's
+    seed(h, 3);
+    for (const id of [1, 2, 3]) event(h, id);
+    const { client } = chain(() => detail());
+    await pass(h, client, T);
+    expect(await pass(h, client, LATER)).toBe(1);
+    expect([1, 2, 3].map((id) => figuresBlock(h, id))).toEqual([900, 950, 900]);
+    expect(figures(h, 2)).toMatchObject({ principal: '300' });
+    expect(figures(h, 3)).toMatchObject({ principal: '600', last_event_block: null });
+  });
+
+  it('leaves a loan opened and closed in one block as it stands: the block before has no such loan', async () => {
+    const h = fresh();
+    seed(h, 1, { status: 'repaid', terminal_block: 400 });
+    event(h, 1);
+    const { client, reads } = chain(() => detail({
+      lender: zeroAddress, collateralAsset: zeroAddress, principal: 0n, collateralAmount: 0n, interestRateBps: 0n, startTime: 0n, durationDays: 0n,
+    }));
+    await pass(h, client, T);
+    await pass(h, client, LATER);
+    expect(reads).toEqual(['getLoanDetails(1)@399']);
+    expect(figures(h, 1)).toMatchObject({ principal: '1000', collateral_amount: '2000' });
   });
 
   it('tries a loan it can’t read again for a day, then leaves it and goes on', async () => {

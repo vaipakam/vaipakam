@@ -1,7 +1,7 @@
 {
   "report": "swallowed-failures",
   "counts": {
-    "entries": 146
+    "entries": 147
   },
   "entries": [
     "AdminFacet._notePause() try#1 catch#1 (src/facets/AdminFacet.sol)",
@@ -65,6 +65,7 @@
     "LibLaunchReadiness._lapseSchedule(address) try#2 catch#1 (src/governance/LibLaunchReadiness.sol)",
     "LibLaunchReadiness._lapseSchedule(address) try#3 catch#1 (src/governance/LibLaunchReadiness.sol)",
     "LibLaunchReadiness._noFeeRiseWaiting(address) try#1 catch#1 (src/governance/LibLaunchReadiness.sol)",
+    "LibLaunchReadiness._noIdentitySurface(address) try#1 catch#1 (src/governance/LibLaunchReadiness.sol)",
     "LibLaunchReadiness._priceFeed(address,address) lowlevel#1 (src/governance/LibLaunchReadiness.sol)",
     "LibLaunchReadiness._quoteRegistered(address,address) lowlevel#1 (src/governance/LibLaunchReadiness.sol)",
     "LibLaunchReadiness._readReach(address) try#1 catch#1 (src/governance/LibLaunchReadiness.sol)",

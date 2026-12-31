@@ -36,6 +36,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
 import { ACTIVE_RENTAL_SQL } from '../src/rentalRights';
 import { LAST_EVENT_SET, LAST_EVENT_UPSERT_SET } from '../src/lastEvent';
+import { FIGURES_BLOCK_SET, FIGURES_NOT_LATER, loanFiguresSet, type LoanFigureColumn } from '../src/loanFigures';
 import { signedOfferCurrentSql, signedTakeableSql, signedTermAtSql, signedUnexpiredSql, storedTakeableSql, storedTermAtSql } from '@vaipakam/lib/offerTermSql';
 import { pairCollateralSql } from '../src/pairScope';
 import { signedOfferPublicSql } from '../src/signedOfferPublic';
@@ -86,6 +87,14 @@ function extractPreparedSql(): Extracted[] {
         .join(LAST_EVENT_SET)
         .split('${LAST_EVENT_UPSERT_SET}')
         .join(LAST_EVENT_UPSERT_SET)
+        // The one rule for a loan's figures, called with literal columns.
+        .replace(/\$\{loanFiguresSet\(([^)]*)\)\}/g, (_, cols: string) =>
+          loanFiguresSet(...(cols.match(/\w+/g) as LoanFigureColumn[])),
+        )
+        .split('${FIGURES_BLOCK_SET}')
+        .join(FIGURES_BLOCK_SET)
+        .split('${FIGURES_NOT_LATER}')
+        .join(FIGURES_NOT_LATER)
         // The one rule for which rentals are active, likewise a constant.
         .split('${ACTIVE_RENTAL_SQL}')
         .join(ACTIVE_RENTAL_SQL)
