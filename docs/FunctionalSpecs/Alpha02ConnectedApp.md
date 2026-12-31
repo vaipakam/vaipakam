@@ -4785,7 +4785,7 @@ Its intended behaviour, as the test oracle for this surface:
   holds rather than describing the pledge as an NFT. Before any
   spending approval is requested, the app also checks — where the
   protocol exposes it — that the replacement borrower would actually
-  be admitted (risk tier, per-pair consent, jurisdiction), so a
+  be admitted (risk tier, per-pair consent, sanctions screening), so a
   request that has gone ineligible since it was posted fails with a
   plain explanation instead of leaving a pointless approval behind a
   reverted handover; an unreadable check never blocks an otherwise

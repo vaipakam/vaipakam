@@ -1203,8 +1203,7 @@ protocol-operated insurance mechanism could read as the protocol offering
 insurance (a regulated activity). Any automated logic that recycles a surplus of
 that bucket (e.g. an above-`2%`-of-supply excess flowing through the
 governance-configured conversion path above) is **optional,
-disabled-by-default, and industrial-fork-gated** — the same pattern as KYC
-enforcement — and is **never active on the retail deploy**. On retail, any
+disabled by default and available only on an industrial fork**. On retail, any
 disposal of a bucket surplus is a deliberate multisig treasury action, not
 protocol behaviour.
 

@@ -88,7 +88,7 @@ Approved [canonical sections](../CanonicalSpec/README.md) govern covered rules.
   into a failure. The plan and execution use the same ordering and amounts.
 - Exit before liquidation is a fourth instruction: close by selling the least
   collateral that repays the debt, or reduce where partial repayment is allowed
-  to restore the owner's target and the loan's opening risk bound. It needs
+  to restore the owner's target. It needs
   no payment reserve; it uses that loan's collateral and ordinary swap-repayment
   settlement. Surplus remains the borrower position's claim.
 - An exit names a health trigger and maximum price tolerance. It normally
@@ -102,9 +102,10 @@ Approved [canonical sections](../CanonicalSpec/README.md) govern covered rules.
   Its caller chooses routes, not the amount or recipient, and receives no
   reward. The reference keeper's lowest-health-first order is a service policy,
   not another caller's authority over a shared reserve.
-- A reduction after maturity includes the late fee in sizing its sale. It
-  reaches the target and opening bound, using a conservative minimum to within
-  one unit where late fees widen the search.
+- A reduction sizes the sale to the owner’s target alone. For one asset or
+  a basket, the preview and execution compare health before and after using
+  all debt, including interest and any late fee. Health cannot fall. The
+  opening limit adds no further condition.
 
 ## Payments and borrower authority
 

@@ -182,8 +182,7 @@ epic; see below). One doc per functional domain:
   remittance receivers (the fixed-rate buy adapter/receiver was removed in
   #687-A)
 - Treasury & Founder Distribution
-- Compliance — sanctions screening (KYC / country-pair gates are dormant
-  on the retail deploy — see the project CLAUDE.md)
+- Compliance — retail sanctions screening and asset risk requirements
 - Admin, Governance & Config — timelock, pause / guardian, kill-switches,
   protocol configuration
 

@@ -1058,30 +1058,17 @@ outside-source evidence. It cannot promote the tier. See the canonical
 
 ## Listing NFT collateral during grace
 
-- While a loan backed by an NFT is in its grace window, anyone other than the
-  borrower-position holder may put the collateral up for sale at the protocol
-  floor: the asking price that pays the lender and the treasury what they are
-  owed plus the configured buffer. Without a keeper nobody makes that call,
-  the grace window passes unsold, and the lender takes the NFT in kind at
-  default even when a buyer at the floor existed. The keeper makes it.
-- It checks every minute, on every chain it serves, because the shortest
-  configured grace window is six hours and every minute of it without a floor listing is
-  a minute a buyer cannot take the NFT.
-- It works only loans whose terms allow a prepay listing, whose collateral is
-  an NFT and whose principal is a token, and whose borrower has not opted out
-  of auto-listing. Whether a loan is in grace comes from the loan's own
-  deadlines, pause credit included, against the chain's clock. With no
-  listing up it posts one at the floor; a listing above the floor, or built on
-  amounts that have since grown, is moved down to it. A listing already at or
-  below the floor on current amounts is left alone.
-- The price is always the protocol's floor at the moment the call lands; the
-  keeper never chooses one. Each listing is reported with its asking price,
-  and each loan the protocol declines is reported with the protocol's own
-  reason and tried again later.
-- Nothing is listed on a chain where prepay listings are switched off or no
-  buffer is configured, and the report says so. The keeper pays only gas and
-  moves no value to itself. It does not withdraw a listing once grace ends;
-  the default that follows is a separate duty.
+- When enabled, the keeper checks each served chain every minute for
+  token loans backed by NFTs whose terms permit a prepay listing. It uses
+  the loan’s own grace deadlines and pause credit and respects opt-outs.
+- The keeper starts the [NFT grace sale](LoanSettlement.md#nft-grace-sale)
+  and renews the marketplace order for the current descending price segment.
+  The protocol sets the price, starting high and reaching the buffered debt
+  at grace end. A cheaper borrower listing remains until the price reaches it.
+- If the marketplace refuses an order, the keeper reports why and the
+  platform sale continues. The keeper pays gas and receives no proceeds.
+  It reports disabled listings or a missing buffer. The duty starts disabled.
+  Default after grace is a separate duty.
 - The duty tries at most six loans per chain per run. Active-loan windows
   rotate, so a busy chain can take several runs to reach a loan; a minute's
   schedule is not a promise that every eligible NFT is listed that minute.
