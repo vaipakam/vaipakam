@@ -8,12 +8,14 @@ export type Search = Parameters<typeof matches>[1]
 
 // Compare whole requests only. A match is an illustration, never a batch instruction.
 export function requestBundle(rows: Quote[], q: Search, now: number) {
-  if (!q.lend || !q.account || q.amount <= 0n || !Number.isInteger(q.days) || q.days < 1 ||
-      q.days > 365 || !Number.isInteger(q.apr) || q.apr <= 0 || q.apr > 10000) return
+  // Markets allows "Any term" and no rate floor. Orders still need concrete terms.
+  const validTerm = (days: number) => Number.isInteger(days) && days >= 1 && days <= 365
+  if (!q.lend || !q.account || q.amount <= 0n || (q.days !== Infinity && !validTerm(q.days)) ||
+      !Number.isInteger(q.apr) || q.apr < 0 || q.apr > 10000) return
   const seen = new Set<number>()
   const book = matches(rows, q, now).filter(o => {
-    if ((o.network ?? networkId) !== networkId || seen.has(o.id) || o.direct >= q.amount || !Number.isInteger(o.rate) || o.rate > 10000 ||
-        !Number.isInteger(o.days) || o.days < 1) return false
+    if ((o.network ?? networkId) !== networkId || seen.has(o.id) || o.direct >= q.amount || !Number.isInteger(o.rate) ||
+        o.rate < 0 || o.rate > 10000 || !validTerm(o.days)) return false
     seen.add(o.id)
     return true
   }).slice(0, requestLimit)
@@ -21,7 +23,7 @@ export function requestBundle(rows: Quote[], q: Search, now: number) {
   let score = 0n
   function consider(orders: Quote[]) {
     const weighted = orders.reduce((n,o) => n + o.direct * BigInt(o.rate), 0n)
-    if (weighted > score || (weighted === score && orders.length < best.length)) {
+    if (!best.length || weighted > score || (weighted === score && orders.length < best.length)) {
       best = orders
       score = weighted
     }

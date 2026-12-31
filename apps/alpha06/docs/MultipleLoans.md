@@ -22,3 +22,30 @@ Keep one amount and one APR limit. Compare full combinations without asking user
 ## Verification
 
 Test exact coverage, per-leg bounds, duplicate IDs, missing inputs, own orders, expiry, collateral and timing. On a fresh local deployment exercise both wallets at 390 and 1366 px in light and dark. Check that comparisons cause no signing, inspect screenshots and verify transaction reviews independently. Live keeper priority and public matching are outside local verification.
+
+## Root check
+
+The shared rule for direct eligibility is planning.ts exclusion via matches. Keep it unchanged. A missing lender date means Infinity in Trade.Ticket and a blank APR means zero, removing the corresponding filter. Validate actual order durations even in this mode. Home still requires complete inputs. Strict exact principal belongs at the combination level, since applying it to each part would exclude every split.
+
+Two selection functions are needed because the sides have different objectives and execution rights. routing.allocate already handles borrower costs, aggregate collateral and full coverage. Reuse it. multiLoan.requestBundle is the single host for lender combinations, including optional filters, the 48-request bound and exact rate weighting. Both use matches and routing.summarize. No page implements its own eligibility or pricing algorithm.
+
+Caller inventory from source searches for matches, allocate, requestBundle, routeStep and route consumers in apps/alpha06/src
+
+| Path | Compatibility |
+| --- | --- |
+| SimpleOrder → quickMatches and Trade.Ticket → directSearch → matches | Individual results work unchanged. Home and Markets add a sibling comparison. |
+| planning.depth, alternatives and smallerLoan → matches | Unchanged. They keep their existing search overrides. No combination is added to depth. |
+| SimpleOrder → HomeRoutes and Trade.Ticket → allocate → Allocation | Home adds the shared plan and collapsible summary. Markets retains preferences and review actions. |
+| Allocation → routeStep → main → AtomicDialog → atomic.ts, or ReviewDialog → protocol.prepare → routeBlocker | Unchanged. Atomic preparation reconstructs each step. Separate confirmation advances through main only after review. |
+| Both pages → InstantBorrow → InstantReview | Home adds the existing optional check. The Markets comparison and instant quote checks stay unchanged. HomeFunding projections remain independent. |
+| HomeRoutes and Trade.Ticket → Requests → requestBundle → matches | New shared lender illustration. Each button passes one existing take to main → ReviewDialog → protocol.prepare. No atomic route, persistent budget or chained submission. |
+
+No keeper pass, Diamond self-call or indexer handler calls these client functions. No change to their interfaces is needed. Routing tests exercise per-leg limits and the freshCombination browser cases exercise both consumers.
+
+## Alternatives considered
+
+A single cross-side transaction builder would incorrectly reuse borrower approval and collateral checks for lenders. Summing all posted Auto-lend estimates with individual orders could double-count one deposit. A keeper priority change would require separate protocol work and could not guarantee a pending transaction's final order.
+
+## Recommendation
+
+Use the existing immediate and posted paths with separate consent. Compare costs for borrowers and rates for lenders. Show the exact loan terms again before every signature.

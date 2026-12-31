@@ -325,6 +325,11 @@ test('compare whole requests by weighted rate then count within lender limits', 
   const request = (id:number,size:number,rate:number) => ({...offer(id,size,rate),lender:false})
   const x = request(1,10,600), y = request(2,20,510), z = request(3,10,550), w = request(4,10,570)
   assert.equal(requestBundle([x,y],q,100)?.apr,540)
+  const any = {...q,days:Infinity}
+  assert.equal(requestBundle([x,y],any,100)?.apr,540)
+  assert.equal(requestBundle([x,{...y,days:365}],{...any,apr:0},100)?.apr,540)
+  for (const days of [0,366,Infinity,NaN])
+    assert.equal(requestBundle([x,{...y,days}],any,100),undefined)
   assert.deepEqual(requestBundle([x,y,z,w],q,100)?.orders,[x,w,z])
   assert.equal(requestBundle([x,{...y,rate:560},z,w],q,100)?.orders.length,2)
   for (const change of [{id:1},{rate:499},{days:31},{expiry:100},{owner:'Alice'},{collateral:4n},{filled:true},{pair:'other'}])
