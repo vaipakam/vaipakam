@@ -660,7 +660,7 @@ export function Confirm({ data, action, close, homeMinimum, offerReinvest }: { o
               <div>{a('walletCap')} · <bdi>{exact(preview.debit)} {data.coin}</bdi></div>
             </section>
           ) : preview && action.kind === 'Add funds' && preview.debit === 0n && preview.existing > 0n ? (
-            <section className="approvalReset retainedApproval">
+            <section className="retainedApproval">
               <strong>Vaipakam · {network.name}</strong>
               <bdi>{diamond}</bdi>
               <div>{vaultCoverage(locale)}</div>
