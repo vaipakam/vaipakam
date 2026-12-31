@@ -985,17 +985,19 @@ const openStagingSql = (floor: string) => `
     SELECT CASE kind WHEN 'StagingRecordClosed' THEN 'record' ELSE 'domain' END AS what, k, MAX(pos) AS pos
       FROM ev WHERE kind IN ('StagingRecordClosed', 'StagingDomainCleared')
      GROUP BY what, k
-  )
-  SELECT o.what AS what, o.k AS k, o.who AS who, o.pos AS pos
-    FROM opened o LEFT JOIN closed c ON c.what = o.what AND c.k = o.k
-   WHERE c.pos IS NULL OR c.pos < o.pos`;
+  ),
+  open_staging AS (
+    SELECT o.what AS what, o.k AS k, o.who AS who, o.pos AS pos
+      FROM opened o LEFT JOIN closed c ON c.what = o.what AND c.k = o.k
+     WHERE c.pos IS NULL OR c.pos < o.pos
+  )`;
 
 /** Distinct owners of an open staging record or domain on `chainId` —
  *  candidates the sanctions-hold pass classifies even when no evidence event
  *  names them (a claimant held with no observation chain, a cleared one). */
 export async function listOpenStagingOwners(db: D1Database, chainId: number, fromBlock: number): Promise<string[]> {
   const rows = await db
-    .prepare(`SELECT DISTINCT who FROM (${openStagingSql('?2')}) ORDER BY who`)
+    .prepare(`${openStagingSql('?2')} SELECT DISTINCT who FROM open_staging ORDER BY who`)
     .bind(chainId, fromBlock)
     .all<{ who: string | null }>();
   return (rows.results ?? [])
@@ -1014,7 +1016,8 @@ export async function listOpenStagingRecordKeysForUser(
 ): Promise<string[]> {
   const rows = await db
     .prepare(
-      `SELECT k FROM (${openStagingSql('?3')})
+      `${openStagingSql('?3')}
+       SELECT k FROM open_staging
         WHERE what = 'record' AND who = ?2
         ORDER BY pos`,
     )
@@ -1039,7 +1042,7 @@ export interface OpenStaging {
  *  {@link listOpenStagingOwners}; each one's state is read on chain. */
 export async function listOpenStaging(db: D1Database, chainId: number, fromBlock: number): Promise<OpenStaging[]> {
   const rows = await db
-    .prepare(`SELECT what, k, who, pos FROM (${openStagingSql('?2')}) ORDER BY pos`)
+    .prepare(`${openStagingSql('?2')} SELECT what, k, who, pos FROM open_staging ORDER BY pos`)
     .bind(chainId, fromBlock)
     .all<{ what: string; k: string | null; who: string | null; pos: number }>();
   return (rows.results ?? []).flatMap((r) =>

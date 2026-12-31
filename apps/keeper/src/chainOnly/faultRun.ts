@@ -3,7 +3,8 @@
  * of consecutive transport faults that may let the keeper enter case B.
  *
  * Only a failure that leaves the database's state unknown to us counts as a
- * fault: no answer (the request failed or timed out) or a 5xx from the API.
+ * fault: no answer (the request failed or timed out), a 5xx from the API, or a
+ * 429 from the SHARED database, which cannot take more work now.
  * Any answer the database or the API GAVE (a 4xx, an authentication refusal,
  * a statement error, a lease row naming another holder) is a decision made
  * somewhere else, and the keeper STOPS on it (Security condition 1): revoking
@@ -16,26 +17,32 @@
  * starts it again.
  */
 
+import type { KeeperDbName } from '@vaipakam/lib/keeperDbPolicy';
+
 /** What one failed database call says about the database. */
 export type DbFailureKind =
-  /** No answer, a timeout, or a 5xx: the database's state is unknown. */
+  /** No answer, a timeout, a 5xx, or a 429 from the shared database: its state is unknown. */
   | 'transport'
   /** An answer that refused or failed the request: never an outage. */
   | 'refused';
 
 /**
- * Classify a failed database call. Reads the shape `host/d1Http.ts` throws
+ * Classify a failed call to database `db`. Reads the shape `host/d1Http.ts` throws
  * (`noAnswer`, `status`) and nothing else, so an error of any other shape is
  * `refused`: the keeper only enters the mode on a failure it can name as a
  * transport fault.
  */
-export function classifyDbFailure(err: unknown): DbFailureKind {
+export function classifyDbFailure(err: unknown, db: KeeperDbName): DbFailureKind {
   const seen = new Set<unknown>();
   for (let e: unknown = err; e && typeof e === 'object' && !seen.has(e); e = (e as { cause?: unknown }).cause) {
     seen.add(e);
     const x = e as { noAnswer?: unknown; status?: unknown };
     const status = typeof x.status === 'number' ? x.status : undefined;
-    // A 4xx is a refusal even when its body was then lost: the headers already
+    // The shared database says it has more work than it can take: it is not
+    // answering, whoever caused it. The keeper's own database saying so stays
+    // a refusal, because the lease and the journal live there.
+    if (status === 429 && db === 'shared') return 'transport';
+    // Any other 4xx is a refusal even when its body was then lost: the headers already
     // said no (a revoked token is a 401 or 403), and a refusal means stop.
     if (status !== undefined && status >= 400 && status <= 499) return 'refused';
     // Then no answer: a body that never arrived after 2xx or 5xx headers

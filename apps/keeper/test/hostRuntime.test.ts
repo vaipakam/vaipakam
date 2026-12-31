@@ -4,8 +4,9 @@
  * Cloudflare, so these tests pin the places the two hosts could differ.
  */
 import { describe, expect, it } from 'vitest';
-import { D1HttpDatabase, D1HttpError } from '../host/d1Http';
-import { buildHostEnv, HOST_SETTINGS } from '../host/hostEnv';
+import { createD1HttpDatabase, D1HttpError } from '../host/d1Http';
+import { HOST_SETTINGS } from '../host/databases';
+import { buildHostEnv } from '../host/hostEnv';
 import { createHostTick } from '../host/hostTick';
 import { createSchemaGate } from '@vaipakam/lib/d1SchemaGate';
 import {
@@ -29,7 +30,7 @@ function api(responses: unknown[]) {
     const { status = 200, json } = next as { status?: number; json: unknown };
     return new Response(JSON.stringify(json), { status });
   }) as unknown as typeof fetch;
-  const db = new D1HttpDatabase({ accountId: ACCOUNT, databaseId: DATABASE, apiToken: TOKEN, fetchFn });
+  const db = createD1HttpDatabase({ accountId: ACCOUNT, databaseId: DATABASE, apiToken: TOKEN, fetchFn });
   return { db, sent };
 }
 
@@ -93,8 +94,8 @@ describe('D1 HTTP adapter', () => {
   });
 
   it('refuses a malformed account or database id before any request', () => {
-    expect(() => new D1HttpDatabase({ accountId: 'nope', databaseId: DATABASE, apiToken: TOKEN })).toThrow(/account id/);
-    expect(() => new D1HttpDatabase({ accountId: ACCOUNT, databaseId: '../x', apiToken: TOKEN })).toThrow(/database id/);
+    expect(() => createD1HttpDatabase({ accountId: 'nope', databaseId: DATABASE, apiToken: TOKEN })).toThrow(/account id/);
+    expect(() => createD1HttpDatabase({ accountId: ACCOUNT, databaseId: '../x', apiToken: TOKEN })).toThrow(/database id/);
   });
 });
 
@@ -133,9 +134,9 @@ describe('host env', () => {
   });
 
   it('leaves DB absent and names what is missing when the D1 settings are incomplete', () => {
-    const { env, missingD1 } = buildHostEnv({ KEEPER_ENABLED: 'false' });
+    const { env, databaseProblem } = buildHostEnv({ KEEPER_ENABLED: 'false' });
     expect(env.DB).toBeUndefined();
-    expect(missingD1).toEqual(Object.values(HOST_SETTINGS));
+    expect(databaseProblem).toBe('CLOUDFLARE_ACCOUNT_ID, D1_DATABASE_ID, CLOUDFLARE_D1_API_TOKEN unset');
   });
 
   it('wraps every secret resolveEnv reads as a binding, and no other field', async () => {

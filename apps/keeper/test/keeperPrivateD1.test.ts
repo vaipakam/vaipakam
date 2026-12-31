@@ -48,6 +48,8 @@ const EXPECTED_PRIVATE = [
   'keeper_commitment_scan',
   'keeper_cutover',
   'keeper_cutover_row',
+  // How many requests each program sends its databases.
+  'keeper_db_requests',
   'keeper_decision',
   'keeper_decision_history',
   'keeper_deployment',
