@@ -1,0 +1,72 @@
+import type { Address } from 'viem'
+import { draftMetrics, type Prices } from './ltv.ts'
+
+export type FundedRule = {
+  owner: Address
+  slot: number
+  balance: bigint
+  couldFill: bigint
+  maxExposure: bigint
+  livePrincipal: bigint
+  minFillAmount: bigint
+  minRateBps: bigint
+  maxDurationDays: number
+  maxInitLtvBps: number
+  lendUntil: bigint
+  acceptsProRata: boolean
+  requiresKeeperAuth: boolean
+}
+
+export type FundingBook = { timestamp: bigint; prices: Prices; rules: FundedRule[]; limited: boolean }
+type Request = { account: Address; amount: bigint; minimum: bigint; collateral: bigint; apr: number; dueBy: number }
+
+// Indicative only. previewIntent needs the ID of an already posted request.
+// Never add two slots drawing on the same lender's balance.
+export function fundingOptions(book: FundingBook, q: Request) {
+  const { amount, minimum, collateral, apr, dueBy } = q
+  if (
+    minimum <= 0n ||
+    minimum > amount ||
+    !Number.isSafeInteger(apr) ||
+    apr < 1 ||
+    apr > 10000 ||
+    !Number.isSafeInteger(dueBy)
+  )
+    return []
+  const days = (BigInt(dueBy) - book.timestamp) / 86400n
+  if (days < 1n || days > 365n) return []
+  const maturity = book.timestamp + days * 86400n
+  const seen = new Set<string>()
+  return book.rules
+    .flatMap((rule) => {
+      if (
+        rule.owner.toLowerCase() === q.account.toLowerCase() ||
+        !rule.acceptsProRata ||
+        rule.requiresKeeperAuth ||
+        rule.minRateBps < 0n ||
+        rule.minRateBps > BigInt(apr) ||
+        rule.maxDurationDays < days ||
+        (rule.lendUntil !== 0n && rule.lendUntil < maturity) ||
+        rule.maxInitLtvBps < 1 ||
+        rule.maxInitLtvBps > 10000 ||
+        rule.minFillAmount <= 0n ||
+        rule.couldFill > rule.balance ||
+        rule.couldFill + rule.livePrincipal > rule.maxExposure
+      )
+        return []
+      const size = rule.couldFill < amount ? rule.couldFill : amount
+      if (size < minimum || size < rule.minFillAmount) return []
+      // Round the draft's proportional pledge down for a conservative screen.
+      const risk = draftMetrics(book.prices, size, (collateral * size) / amount, 10000)
+      if (!risk || risk.target > rule.maxInitLtvBps) return []
+      return [{ owner: rule.owner, slot: rule.slot, size, rate: Number(rule.minRateBps) }]
+    })
+    .sort((a, b) => a.rate - b.rate || (a.size === b.size ? a.slot - b.slot : a.size > b.size ? -1 : 1))
+    .filter((row) => {
+      const key = row.owner.toLowerCase()
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, 10)
+}

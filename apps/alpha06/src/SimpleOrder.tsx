@@ -20,6 +20,7 @@ import { SlidersHorizontal } from 'lucide-react'
 import { limitText } from './limitText.ts'
 import type { Props } from './QuickStart.tsx'
 
+const HomeFunding = lazy(() => import('./HomeFunding.tsx'))
 const HomeAuto = lazy(() => import('./HomeAuto.tsx'))
 export default function SimpleOrder({
   pair,
@@ -225,6 +226,7 @@ export default function SimpleOrder({
             {limitText[lang][0]}
           </button>
         </div>
+        {!lend && ready && <h3>{matchText(lang)('offers')}</h3>}
         <small>
           {feed ? (
             <>
@@ -261,6 +263,34 @@ export default function SimpleOrder({
             </button>
           </div>
         ))}
+        {!lend &&
+          ready &&
+          deadline &&
+          deadline.expiry > time / 1000 &&
+          (account ? (
+            <Suspense fallback={<small>{t('Loading…')}</small>}>
+              <HomeFunding
+                key={account}
+                pair={pair}
+                time={time}
+                account={account}
+                amount={a}
+                minimum={minimum}
+                collateral={c}
+                apr={rate}
+                dueBy={deadline.dueBy}
+              />
+            </Suspense>
+          ) : (
+            <section className="homeFunding quickHead">
+              <h3>
+                Auto-lend <Help topic="lending/auto-lend" />
+              </h3>
+              <button type="button" onClick={connect}>
+                {t('Connect wallet')}
+              </button>
+            </section>
+          ))}
         {!lend && ready && (
           <details>
             <summary>{w[9]}</summary>
