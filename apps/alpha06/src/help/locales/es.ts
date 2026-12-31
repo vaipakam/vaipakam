@@ -31,7 +31,7 @@ export default {
     "markets/pair": [
       "Tokens del préstamo y de la garantía",
       "Se presta el primer token. El segundo garantiza cada préstamo de esta red.",
-      "El libro muestra las órdenes del par en el primer token, salvo indicación de garantía. Los mismos símbolos en otra red corresponden a mercados y saldos distintos.",
+      "En Inicio, busca cualquier símbolo. Usa una barra para indicar primero el préstamo y luego la garantía. El recuento muestra órdenes abiertas, sin garantía de coincidencia. El libro muestra las órdenes del par en el primer token, salvo indicación de garantía. Los mismos símbolos en otra red corresponden a mercados y saldos distintos.",
     ],
     "markets/apr-groups": [
       "Agrupación por APR",

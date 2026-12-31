@@ -2,7 +2,7 @@ import { routingGuide } from '../routeOptions.ts'
 // Stable public paths. Keep transaction data and wallet addresses out of these links.
 import { marketLabels as m } from './marketText.ts'
 export const topics = {
-  'markets/pair': ['Loan and collateral tokens', 'The first token is lent or borrowed. The second is the collateral for each loan on this network.', 'The order book shows offers and requests for this pair. Amounts are in the loan token unless the collateral token is shown. The same symbols on another network refer to separate markets and balances.'],
+  'markets/pair': ['Loan and collateral tokens', 'The first token is lent or borrowed. The second is the collateral for each loan on this network.', 'On Home, search either symbol. Use a slash to specify the loan token first and collateral second. Counts show open orders. A match depends on the terms. The order book shows offers and requests for this pair. Amounts are in the loan token unless the collateral token is shown. The same symbols on another network refer to separate markets and balances.'],
   'markets/order-term': [m.loanTerm.en, m.exactFilter.en, m.direct.en+' '+m.by.en],
   'borrowing/timing': [m.timing.en, m.by.en + ' ' + m.on.en, m.worked.en],
   'markets/request-terms': [m.requests.en, m.demand.en, m.compare.en+' '+m.matched.en],

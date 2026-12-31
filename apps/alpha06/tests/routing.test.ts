@@ -186,6 +186,9 @@ test('Home ranks only eligible counterparties, by APR, at most ten', () => {
   assert.deepEqual(quickMatches(requests,{...lend,days:29},100),[])
   assert.equal(busyPairs([pairs[1],pairs[0]],orders,100)[0].count,12)
   assert.equal(busyPairs(pairs,orders,200)[0].count,0)
+  const open = busyPairs(pairs,[orders[0], {...orders[1], open:0n}, {...orders[2],filled:true}, {...orders[3],expiry:99}],100)
+  assert.deepEqual(open[0].rows,[orders[0], {...orders[2],filled:true}])
+  assert.equal(open[0].count,2)
 })
 
 import { amountFilter, initialLimits } from '../src/orderLimits.ts'

@@ -1,11 +1,12 @@
-import { useContext, useState, useEffect, lazy, Suspense } from 'react'
+import { PairPicker } from './PairPicker.tsx'
+import { useContext, useState, lazy, Suspense } from 'react'
 import type { Address } from 'viem'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { network } from './chains.ts'
 import { Badge } from './Networks.tsx'
 import { pairs, type Feed } from './model.ts'
 import type { Trade } from './protocol.ts'
-import { busyPairs } from './quickMatch.ts'
+import type { busyPairs } from './quickMatch.ts'
 import { quickWords } from './quickWords.ts'
 import type { HomeSearch } from './orderLimits.ts'
 import './quick.css'
@@ -21,17 +22,11 @@ export type Props = {
   connect: () => void
 }
 
-export function QuickStart(props: Props) {
+export function QuickStart({ time, ranked, ...props }: Props & { time: number; ranked: ReturnType<typeof busyPairs> }) {
   const t = useDisplayText()
   const words = quickWords[useContext(DisplayLanguage)]
   const [lend, side] = useState(props.previous?.lend ?? true)
   const [id, choose] = useState(props.previous?.pair.id ?? '')
-  const [time, tick] = useState(() => Date.now())
-  useEffect(() => {
-    const timer = setInterval(() => tick(Date.now()), 10000)
-    return () => clearInterval(timer)
-  }, [])
-  const ranked = busyPairs(pairs, props.feed?.orders ?? [], time / 1000)
   const pair = pairs.find((p) => p.id === id)
   return (
     <section className="panel quick">
@@ -45,18 +40,7 @@ export function QuickStart(props: Props) {
         </div>
         <Badge id={network.id} />
       </div>
-      <label>
-        {words[0]}
-        <select value={id} onChange={(e) => choose(e.target.value)}>
-          <option value="">{words[1]}</option>
-          {ranked.map(({ pair: p, count }) => (
-            <option key={p.id} value={p.id}>
-              {p.coin} / {p.pledge}
-              {props.feed ? ' · ' + count : ''}
-            </option>
-          ))}
-        </select>
-      </label>
+      <PairPicker rows={ranked} loaded={!!props.feed} selected={pair} choose={choose} />
       {pair && (
         <Suspense fallback={<p role="status">{t('Loading…')}</p>}>
           <SimpleOrder key={pair.id + String(lend)} {...props} pair={pair} lend={lend} time={time} />
