@@ -12,19 +12,19 @@
  *    wire order — the cross-check that the stub/app hashing agrees
  *    with `LibSignedOffer.hashStruct` byte-for-byte.
  */
-import { encodeFunctionData } from 'viem';
 import { signedOfferMessage, type SignedOfferMessage } from '@vaipakam/lib/signedOfferSet';
 import type { SignedOrderWire } from '@vaipakam/lib/signedOfferWire';
-import { anvilRpc, setBalance } from './anvil';
 import {
   DIAMOND,
   DIAMOND_ABI_VIEM,
   ERC20_MIN_ABI,
   forkChain,
   pub,
+  WETH,
   walletFor,
   confirm,
 } from './chain';
+import { ensureWeth } from './seed';
 import { accountFor, type Role } from './wallets';
 
 const STUB_ORIGIN = `http://127.0.0.1:${Number(process.env.APP_E2E_STUB_PORT ?? 8788)}`;
@@ -98,16 +98,10 @@ export async function signedFilledAmount(orderHash: `0x${string}`): Promise<bigi
 }
 
 /**
- * Give `role` a vault FREE balance of `amount` of `token` — the
- * direct-transfer + counter-record pattern the contracts test suite
- * uses (`SetupTest._fundActorVault`): move the tokens to the user's
- * vault proxy, then tick `recordVaultDepositERC20` AS the Diamond
- * (the counter setter is `onlyDiamondInternal`; on the fork we
- * impersonate the Diamond address via anvil — the e2e analogue of the
- * unit suite's `vm.prank(address(diamond))`). No user-facing deposit
- * entry exists for plain assets: production free balance arises from
- * protocol flows (refunds, repayments), which is exactly why the
- * gasless ticket only WARNS on a shortfall.
+ * Give `role` a vault FREE balance of `amount` of `token`, added the way a
+ * person adds it: an approval, then the user's own `depositToVault`, which
+ * creates the vault on the first one. The balance is then the signer's own
+ * holding, which is what a signed order may spend.
  */
 export async function fundVaultFreeBalance(
   role: Role,
@@ -116,47 +110,23 @@ export async function fundVaultFreeBalance(
 ): Promise<void> {
   const account = accountFor(role);
   const wallet = walletFor(account);
-
-  // Ensure the vault proxy exists (idempotent), then resolve it.
-  const createHash = await wallet.writeContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getOrCreateUserVault',
-    args: [account.address],
-    account,
-    chain: forkChain,
-  });
-  await confirm(createHash, 'getOrCreateUserVault');
-  const proxy = (await pub.readContract({
-    address: DIAMOND,
-    abi: DIAMOND_ABI_VIEM,
-    functionName: 'getUserVaultAddress',
-    args: [account.address],
-  })) as `0x${string}`;
-
-  // Real tokens into the proxy (the fill later disburses them).
-  const transferHash = await wallet.writeContract({
+  if (token === WETH) await ensureWeth(role, amount);
+  const approveHash = await wallet.writeContract({
     address: token,
     abi: ERC20_MIN_ABI,
-    functionName: 'transfer',
-    args: [proxy, amount],
+    functionName: 'approve',
+    args: [DIAMOND, amount],
     account,
     chain: forkChain,
   });
-  await confirm(transferHash, 'transfer (fund the vault)');
-
-  // Tick the protocol-tracked counter as the Diamond (msg.sender ==
-  // address(this) satisfies onlyDiamondInternal).
-  await anvilRpc('anvil_impersonateAccount', [DIAMOND]);
-  await setBalance(DIAMOND, 10n ** 18n); // gas for the impersonated tx
-  const data = encodeFunctionData({
+  await confirm(approveHash, 'approve (fund the vault)');
+  const depositHash = await wallet.writeContract({
+    address: DIAMOND,
     abi: DIAMOND_ABI_VIEM,
-    functionName: 'recordVaultDepositERC20',
-    args: [account.address, token, amount],
+    functionName: 'depositToVault',
+    args: [0, token, 0n, amount], // kind 0 = ERC-20
+    account,
+    chain: forkChain,
   });
-  const recordHash = await anvilRpc<`0x${string}`>('eth_sendTransaction', [
-    { from: DIAMOND, to: DIAMOND, data, gas: '0x2dc6c0' },
-  ]);
-  await confirm(recordHash, 'recordVaultDepositERC20');
-  await anvilRpc('anvil_stopImpersonatingAccount', [DIAMOND]);
+  await confirm(depositHash, 'depositToVault');
 }

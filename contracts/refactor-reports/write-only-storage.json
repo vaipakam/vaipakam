@@ -1,8 +1,8 @@
 {
   "report": "write-only-storage",
   "counts": {
-    "entries": 212,
-    "fieldsWritten": 1881
+    "entries": 210,
+    "fieldsWritten": 1874
   },
   "entries": [
     "IRateReference.Series.openedAt",
@@ -106,7 +106,6 @@
     "LibVaipakam.RemitReservation.fundedFromRecovery",
     "LibVaipakam.Storage.absorbedReleasedTotal",
     "LibVaipakam.Storage.allowanceTarget",
-    "LibVaipakam.Storage.allowedTrades",
     "LibVaipakam.Storage.auctionHeld",
     "LibVaipakam.Storage.balanceKeyTuple",
     "LibVaipakam.Storage.baseBuybackReserved",
@@ -125,7 +124,6 @@
     "LibVaipakam.Storage.intentExtensionBytes",
     "LibVaipakam.Storage.interestRateBpsSum",
     "LibVaipakam.Storage.internalVehicleLoanCount",
-    "LibVaipakam.Storage.kycVerified",
     "LibVaipakam.Storage.lifetimePrincipalLent",
     "LibVaipakam.Storage.loanConcentrationAtInit",
     "LibVaipakam.Storage.loanKeeperEnabled",

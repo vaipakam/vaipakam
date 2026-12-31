@@ -23,6 +23,7 @@
  * A normal tick that reaches its passes refreshes the record
  * (`runKeeperTick`'s good-tick hook), only while the mode is armed.
  */
+import type { KeeperDbName } from '@vaipakam/lib/keeperDbPolicy';
 import { classifyDbFailure, type DbObservation } from '../src/chainOnly/faultRun';
 import { decideTick, INITIAL_STATE, readMaxHours, type ChainOnlyCase, type ControllerState, type Stay } from '../src/chainOnly/controller';
 import { buildRecord, validateRecord, type RecordVerdict } from '../src/chainOnly/record';
@@ -84,7 +85,7 @@ export function chainOnlyArmed(env: WorkerEnv): boolean {
 export const PROBE_TIMEOUT_MS = 5_000;
 
 /** Ask one database for `SELECT 1`, and say how it answered within {@link PROBE_TIMEOUT_MS}. */
-export async function probeDb(db: D1Database | undefined, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<DbObservation> {
+export async function probeDb(db: D1Database | undefined, name: KeeperDbName, timeoutMs: number = PROBE_TIMEOUT_MS): Promise<DbObservation> {
   if (db === undefined) return { kind: 'refused' };
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timedOut = new Promise<DbObservation>((resolve) => {
@@ -95,7 +96,7 @@ export async function probeDb(db: D1Database | undefined, timeoutMs: number = PR
       await db.prepare('SELECT 1').first();
       return { kind: 'answered' };
     } catch (err) {
-      return { kind: classifyDbFailure(err) };
+      return { kind: classifyDbFailure(err, name) };
     }
   })();
   try {
@@ -289,7 +290,7 @@ export function createChainOnlyHost(deps: ChainOnlyHostDeps) {
     }
 
     const prev = loadState(s);
-    const [shared, keeper] = await Promise.all([probeDb(env.DB), probeDb(env.KEEPER_DB)]);
+    const [shared, keeper] = await Promise.all([probeDb(env.DB, 'shared'), probeDb(env.KEEPER_DB, 'keeper')]);
     const runnerId = env.KEEPER_RUNNER_ID?.trim() ?? '';
     const build = keeperBuild();
 

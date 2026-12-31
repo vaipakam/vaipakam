@@ -43,8 +43,8 @@
 //      BORROWER's /claims lists it under "Borrowing reserves" and it is
 //      withdrawn from there. No reserve and no approval is left standing.
 //   6. Read-only: on a past-grace loan of this Diamond, if one exists, the
-//      forced close-out card renders and makes no KYC refusal claim (retail
-//      runs with KYC enforcement off). With none, NOT VERIFIED, named.
+//      forced close-out card renders and resolves a state past the repayment
+//      window. With none, NOT VERIFIED, named.
 //
 // FUNDS MOVED, all on Base Sepolia with testnet tokens: no funds move to set
 // limits (gas only). Each deposit moves RESERVE of the loan's principal asset
@@ -208,7 +208,6 @@ for (const [k, v] of Object.entries({
   'autoExtend.reserve.receiptAdd.youReceive': R?.receiptAdd?.youReceive,
   'autoExtend.reserve.receiptWithdraw.youReceive': R?.receiptWithdraw?.youReceive,
   'autoExtend.claims.title': AE?.claims?.title,
-  'forcedClose.blockedKyc': EN.forcedClose?.blockedKyc,
   'receipt.heading': EN.receipt?.heading,
 })) {
   if (typeof v !== 'string') blockedSync(`en.json no longer carries copy.${k}`);
@@ -468,8 +467,8 @@ const MANIFEST = createManifest({
       ? [
           {
             id: 'forcedClose',
-            claim: 'on a past-grace loan the forced close-out card renders and claims no KYC refusal',
-            checks: { card: `the forced-close card renders for the lender on loan ${pastGrace[0].id} and neither declares nor states the KYC block` },
+            claim: 'on a past-grace loan the forced close-out card renders and resolves a state past the repayment window',
+            checks: { card: `the forced-close card renders for the lender on loan ${pastGrace[0].id} and resolves a state past the repayment window` },
           },
         ]
       : []),
@@ -493,7 +492,7 @@ const MANIFEST = createManifest({
       : [
           {
             id: 'forcedClose',
-            claim: 'on a past-grace loan the forced close-out card renders and claims no KYC refusal',
+            claim: 'on a past-grace loan the forced close-out card renders and resolves a state past the repayment window',
             reason: pastGraceOther.length
               ? `the past-grace loans on this Diamond (${pastGraceOther.join(', ')}) are lent by neither signing wallet, and the card is shown only to the lender`
               : 'no Active loan on this Diamond is past its grace period, so the card is not observable',
@@ -1245,9 +1244,8 @@ try {
     await go(fcPage, `/positions/${fcId}`);
     const fc = fcPage.getByTestId('forced-close-card');
     const shown = await fc.waitFor({ state: 'visible', timeout: 90_000 }).then(() => true, () => false);
-    // The card renders while its facts are still unread ("unknown"), and
-    // could become blocked-kyc once the admission read answers: judge only a
-    // resolved state.
+    // The card renders while its facts are still unread ("unknown"): judge
+    // only a resolved state.
     const state = shown
       ? await pollUntil(
           'the forced-close facts resolve',
@@ -1269,8 +1267,7 @@ try {
       unsettled('forcedClose', 'card', `loan ${fcId} was defaultable at startup but the card reads not-yet at block ${await fc.getAttribute('data-forced-close-block')}, so the overdue case was not exercised`);
     } else {
       const block = await fc.getAttribute('data-forced-close-block');
-      const text = squash(await fc.innerText());
-      check('forcedClose', 'card', `the forced-close card on loan ${fcId} claims no KYC refusal`, state !== 'blocked-kyc' && !text.includes(squash(EN.forcedClose.blockedKyc)), `state ${state}, read at block ${block}`);
+      check('forcedClose', 'card', `the forced-close card on loan ${fcId} resolves a state past the repayment window`, state !== 'not-applicable', `state ${state}, read at block ${block}`);
     }
   }
 } catch (err) {

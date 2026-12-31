@@ -20,8 +20,8 @@
  * the listing faithfully and re-signing reproduces the same bad
  * vehicle. `ProtocolPaused` must not give a listing-, offer- or
  * buyer-specific reason, since none of them are actionable while the
- * protocol is paused. (`RetiredVaultUpgradeRequired` is never
- * produced since #3204 and reads as the generic refusal.) Those are honoured below and should not be reworded casually.
+ * protocol is paused. Those are honoured below and
+ * should not be reworded casually.
  *
  * WHAT THIS SURFACE MUST NOT CLAIM: `previewAccept`'s struct carries
  * `effectivePrincipal`, `interestRateBps`, `collateralAmount`,
@@ -46,9 +46,7 @@ export const ACCEPT_ERROR_NAMES = [
   'SanctionedAcceptor',
   'SanctionedCreator',
   'AssetPaused',
-  'CountriesNotCompatible',
   'RiskAndTermsConsentRequired',
-  'KYCRequired',
   'OfferExpired',
   'OfferPartiallyFilled',
   'SaleLoanNotActive',
@@ -59,8 +57,6 @@ export const ACCEPT_ERROR_NAMES = [
   'SaleAdmissionBlocked',
   'SaleListingTermsStale',
   'ProtocolPaused',
-  // #3204 — retired with the mandatory vault version; never produced.
-  'RetiredVaultUpgradeRequired',
   'SelfTrade',
   'RefinanceRequestUntakeable',
   'CadenceNotAdmitted',
@@ -162,9 +158,7 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   SanctionedAcceptor: 'flaggedAcceptor',
   SanctionedCreator: 'flaggedCreator',
   AssetPaused: 'assetPaused',
-  CountriesNotCompatible: 'countryBlocked',
   RiskAndTermsConsentRequired: 'consentRequired',
-  KYCRequired: 'kycBlocked',
   OfferExpired: 'expired',
   OfferPartiallyFilled: 'partiallyFilled',
   SaleLoanNotActive: 'saleLoanNotActive',
@@ -175,14 +169,13 @@ const ACCEPT_ERROR_COPY_KEY: Record<AcceptErrorName, AcceptBlockedKey | null> = 
   SaleAdmissionBlocked: 'saleAdmissionBlocked',
   SaleListingTermsStale: 'saleListingStale',
   ProtocolPaused: 'protocolPaused',
-  RetiredVaultUpgradeRequired: null,
   SelfTrade: 'selfTrade',
   RefinanceRequestUntakeable: 'refinanceUntakeable',
   CadenceNotAdmitted: 'cadenceNotAdmitted',
   PriceGuardRefused: 'priceGuardRefused',
   TermsTooFresh: 'termsTooFresh',
   // #3552 — never produced by the preview this app reads (see the names
-  // above), so, like `RetiredVaultUpgradeRequired`, no copy; one would
+  // above), so no copy; one would
   // still render the generic refusal, never an all-clear.
   SignedOfferMalformed: null,
   SignedOfferDeadlinePassed: null,

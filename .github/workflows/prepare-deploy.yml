@@ -90,6 +90,7 @@ jobs:
       - uses: ./.github/actions/setup-foundry
         with:
           cache: 'false'
+      - uses: ./.github/actions/more-memory
       - name: Build once
         id: build
         run: |
@@ -116,6 +117,7 @@ jobs:
       - uses: ./.github/actions/setup-foundry
         with:
           cache: 'false'
+      - uses: ./.github/actions/more-memory
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
@@ -145,6 +147,7 @@ jobs:
       - uses: ./.github/actions/setup-foundry
         with:
           cache: 'false'
+      - uses: ./.github/actions/more-memory
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build
@@ -177,6 +180,7 @@ jobs:
       - uses: ./.github/actions/setup-foundry
         with:
           cache: 'false'
+      - uses: ./.github/actions/more-memory
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: build

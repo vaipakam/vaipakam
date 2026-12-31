@@ -1,3 +1,4 @@
+import { ruleText, ruleReuse } from './ruleCopy.ts'
 import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { useTransactionText } from './transactionContext.ts'
@@ -118,7 +119,7 @@ export default function SimpleOrder({
         </div>
         <div className="quickFields">
           <label>
-            {m(lend ? 'toLend' : 'toBorrow')}
+            {lend ? ruleText(lang)('Maximum lent at once') : m('toBorrow')}
             <span className="input">
               <input
                 inputMode="decimal"
@@ -150,6 +151,7 @@ export default function SimpleOrder({
             <h3>
               Auto-lend <Help topic="lending/auto-lend" />
             </h3>
+            <small>{ruleReuse(lang)}</small>
             {ready &&
               (!account ? (
                 <button className="primary" onClick={connect}>
@@ -162,6 +164,9 @@ export default function SimpleOrder({
                   <HomeAuto key={account} pair={pair} account={account} time={time} date={date} cap={a} rate={rate} />
                 </Suspense>
               ))}
+            <a className="oneTimeOffer" href={'#/markets/' + pair.id + '/post-lend'}>
+              {ruleText(lang)('Post a one-time lending offer')} →
+            </a>
           </section>
         )}
         {!lend && (
@@ -237,7 +242,7 @@ export default function SimpleOrder({
           )}
         </small>
         {lend && <small>{w[10]}</small>}
-        {!ready && <p>{lend ? m('toLend') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
+        {!ready && <p>{lend ? ruleText(lang)('Maximum lent at once') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
         {ready && !!feed && !list.length && <p>{w[8]}</p>}
         {list.map((o) => (
           <div key={o.id} className="quickRow">

@@ -13,13 +13,21 @@
  *  Codex #1517 r1), while DISABLE — the recovery lever for a vault
  *  that enabled it elsewhere — works via a real write.
  *
- *  Both tests mutate the shared serial fork's borrower and CI retries
- *  once, so each restores Blue-chip + strict-OFF via direct chain
- *  writes in `finally` (Codex #1517 r4) — a mid-test timeout must not
- *  poison the retry's starting expectations or later specs.
+ *  The third test follows the raise to the next step that adds to the
+ *  vault: a higher level loosened it, so in a browser that was not told yet
+ *  the app stops that step once, says why and sends nothing, and the same
+ *  press again goes through.
+ *
+ *  They run on `riskUser`, a wallet of their own: lowering the level again
+ *  does not take the settings version back, so a shared role would carry
+ *  that stop into every later spec. CI retries once, so each test also
+ *  restores Blue-chip + strict-OFF via direct chain writes in `finally`
+ *  (Codex #1517 r4) — a mid-test timeout must not poison the retry's
+ *  starting expectations.
  */
 import { test, expect } from '../lib/wallet-fixture';
 import { connectWallet } from '../lib/wallet-fixture';
+import { consentAndWaitEnabled, lenderOfferFormToReview } from '../lib/flows';
 import { confirm, DIAMOND, DIAMOND_ABI_VIEM, forkChain, pub, walletFor } from '../lib/chain';
 import type { Account } from 'viem';
 
@@ -62,7 +70,7 @@ async function resetRiskState(account: Account): Promise<void> {
 test('risk level renders true chain state, raises with consent, lowers immediately', async ({
   launchWallet,
 }) => {
-  const { page, account } = await launchWallet('borrower');
+  const { page, account } = await launchWallet('riskUser');
   // Normalize FIRST too: a poisoned state from an earlier aborted run
   // must not fail the baseline expectations below.
   await resetRiskState(account);
@@ -105,7 +113,7 @@ test('risk level renders true chain state, raises with consent, lowers immediate
 test('strict mode: enable is honestly withheld, disable works against real chain state', async ({
   launchWallet,
 }) => {
-  const { page, account } = await launchWallet('borrower');
+  const { page, account } = await launchWallet('riskUser');
   await resetRiskState(account);
   try {
     await page.goto('/risk-access', { waitUntil: 'domcontentloaded' });
@@ -144,6 +152,51 @@ test('strict mode: enable is honestly withheld, disable works against real chain
     await expect(
       page.getByText(/turning it on isn’t offered here yet/i),
     ).toBeVisible({ timeout: 30_000 });
+  } finally {
+    await resetRiskState(account);
+  }
+});
+
+test('after a raise, the next step that adds to the vault is stopped once and then goes through', async ({
+  launchWallet,
+}) => {
+  const { page, account } = await launchWallet('riskUser');
+  const read = <T,>(functionName: string, args: readonly unknown[]) =>
+    pub.readContract({
+      address: DIAMOND,
+      abi: DIAMOND_ABI_VIEM,
+      functionName,
+      args: args as unknown[],
+    }) as Promise<T>;
+  const openOffers = async () =>
+    (await read<readonly [readonly bigint[], bigint]>('getUserOffersPaginated', [account.address, 0n, 200n]))[0].length;
+  await resetRiskState(account);
+  try {
+    // The first test may have raised it already; the count never falls, so
+    // one applied raise is enough for this one.
+    if ((await read<bigint>('settingsVersion', [account.address])) === 0n) {
+      await riskWrite(account, 'setVaultRiskTier', 1);
+    }
+    const version = await read<bigint>('settingsVersion', [account.address]);
+    expect(version, 'a raise that applied moves the settings version').toBeGreaterThan(0n);
+
+    const before = await openOffers();
+    const post = await lenderOfferFormToReview(page);
+    await consentAndWaitEnabled(page, post);
+    await post.click();
+    await expect(page.getByText(/a setting that protects your vault was loosened/i)).toBeVisible({
+      timeout: 60_000,
+    });
+    expect(await openOffers(), 'the stopped press sent nothing').toBe(before);
+
+    await consentAndWaitEnabled(page, post);
+    await post.click();
+    await expect(page.getByText(/lending offer posted/i)).toBeVisible({ timeout: 90_000 });
+    expect(await openOffers()).toBe(before + 1);
+    expect(
+      await read<bigint>('settingsVersion', [account.address]),
+      'posting an offer loosens nothing',
+    ).toBe(version);
   } finally {
     await resetRiskState(account);
   }

@@ -19,6 +19,7 @@ import { claimRunnerLease } from '../src/runnerLease';
 import { runKeeperTick } from '../src/tick';
 import { reportRequestCounts } from '../src/requestCounts';
 import { buildHostEnv } from './hostEnv';
+import { createDbRequestWatch } from './dbRequests';
 import { createPrivateDbGate, type PrivateDbCheck } from './privateDbGate';
 import { createChainOnlyHost } from './chainOnlyHost';
 import { createProviderWatch } from './providerWatch';
@@ -58,15 +59,19 @@ export function createHostTick(deps: HostTickDeps) {
   const runTick = deps.runTick ?? runKeeperTick;
   const chainOnly = deps.chainOnly ?? createChainOnlyHost({ log: deps.log });
   const providerWatch = deps.providerWatch ?? createProviderWatch({ log: (l) => deps.log(`[keeper-host] ${l}`) });
+  const requestWatch = createDbRequestWatch({ program: 'keeper', log: (l) => deps.log(`[keeper-host] ${l}`) });
   return async (scheduledTimeMs: number, launch: Launch): Promise<void> => {
     // Rebuilt per tick, as a Worker resolves its bindings per invocation.
-    const { env } = buildHostEnv(deps.vars(), deps.fetchFn);
+    const vars = deps.vars();
+    const { env } = buildHostEnv(vars, deps.fetchFn);
     // What each job spent of the providers' request quota, once an hour, in
     // either mode (requestCounts.ts).
     reportRequestCounts((l) => deps.log(`[keeper-host] ${l}`));
     // #4921 — what the last ticks learned of the providers, in either mode and
     // whatever the databases answer. Never awaited: it holds back no pass.
     void providerWatch(env);
+    // How many requests the databases are sent; never awaited either.
+    void requestWatch(vars, String(env.KEEPER_RUNNER_ID), env.KEEPER_DB);
     // #4850 — the chain-only step decides first; it calls back into the
     // ordinary path below when the tick is a normal one.
     await chainOnly(env, scheduledTimeMs, launch, async (onGoodTick, schemaOk, tracked) => {

@@ -13,7 +13,6 @@ import {LoanFacet} from "../src/facets/LoanFacet.sol";
 import {LibVaipakam} from "../src/libraries/LibVaipakam.sol";
 import {ERC20Mock} from "./mocks/ERC20Mock.sol";
 import {ERC20} from "@openzeppelin/contracts/token/ERC20/ERC20.sol";
-import {ProfileFacet} from "../src/facets/ProfileFacet.sol";
 import {ProtectedAccountFacet} from "../src/facets/ProtectedAccountFacet.sol";
 import {VaultPayoutFacet} from "../src/facets/VaultPayoutFacet.sol";
 import {VaipakamNFTFacet} from "../src/facets/VaipakamNFTFacet.sol";
@@ -87,14 +86,6 @@ contract CancelAfterPartialFillTest is SetupTest {
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         vm.prank(lender3);
         ERC20(mockERC20).approve(address(diamond), type(uint256).max);
-        vm.prank(lender2);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(lender3);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender2, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender3, LibVaipakam.KYCTier.Tier2);
     }
 
     // ─────────────────────────────────────────────────────────────────

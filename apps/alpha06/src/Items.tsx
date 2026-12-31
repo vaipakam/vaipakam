@@ -1,3 +1,4 @@
+import { orderDeadline } from './boundOrder.ts'
 import { useAdvancedText, useTokenNotice, useTransactionText } from './transactionContext.ts'
 import { fixedNftLoan, loanDraft } from './nftLoan.ts'
 import { LoanSummary } from './NftLoan.tsx'
@@ -9,7 +10,7 @@ import { FundFlow } from './FundFlow.tsx'
 import { Help } from './help/Guide.tsx'
 import { TokenChecks } from './TokenChecks.tsx'
 import { knownItem } from './discovery.ts'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { type Address, type Hex } from 'viem'
 import { type Network, network, networkId, tokens } from './chains.ts'
 import { Badge, type Books } from './Networks.tsx'
@@ -21,9 +22,10 @@ import {
   collections,
   collectible,
   submitItem,
+  OrderDeclined,
   type ItemReview,
 } from './collectibles.ts'
-import { diamond, explorer } from './protocol.ts'
+import { clients, diamond, explorer } from './protocol.ts'
 import { useAccess, PairAccess } from './PairAccess.tsx'
 import { useWalletProvider } from './walletContext.ts'
 
@@ -102,6 +104,8 @@ function Editor({
   const [days, setDays] = useState(String(offer?.durationDays ?? 3))
   const [apr, setRate] = useState(String((offer?.interestRateBps ?? 500) / 100))
   const [review, show] = useState<ItemReview>()
+  const [retry, retain] = useState<OrderDeclined>()
+  const deadline = review?.boundSend ? orderDeadline(review.time, review.offer?.expiresAt ?? review.params.expiresAt) : undefined
   const [busy, wait] = useState(false)
   const [message, say] = useState('')
   const [hash, track] = useState<Hex>()
@@ -109,6 +113,37 @@ function Editor({
   const [agreed, agree] = useState(false)
   const [done, finish] = useState(false)
   const provider = useWalletProvider()
+  useEffect(() => {
+    if (!retry || busy || !review || deadline === undefined) return
+    const clear = () => {
+      retain(undefined)
+      show(undefined)
+      agree(false)
+      say('Review the next step')
+    }
+    if (review.provider !== provider) return clear()
+    // A wallet prompt can outlive the page clock's estimate. Only the
+    // connected chain can invalidate this retained order on expiry.
+    const { guard, latest } = clients(review.provider, review.account)
+    let active = true
+    let timer: ReturnType<typeof setTimeout>
+    const check = async () => {
+      try {
+        await guard()
+        const head = await latest(review.block)
+        await guard()
+        if (active && head.timestamp > deadline) return clear()
+      } catch {
+        // A failed read is inconclusive. Confirmation still checks the chain.
+      }
+      if (active) timer = setTimeout(check, 30_000)
+    }
+    void check()
+    return () => {
+      active = false
+      clearTimeout(timer)
+    }
+  }, [retry, provider, review, deadline, busy])
   const pair = useMemo(
     () => (contract && validNumber(id) ? collectible(contract, BigInt(id), rent) : undefined),
     [contract, id, rent],
@@ -128,14 +163,13 @@ function Editor({
     try {
       if (review) {
         if (!agreed || review.provider !== provider) throw Error()
-        await submitItem(
-          review,
-          (s, h) => {
-            say(s)
-            if (h) track(h)
-          },
-          warning,
-        )
+        const progress = (s: string, h?: Hex) => {
+          say(s)
+          if (h) track(h)
+        }
+        if (retry) await retry.confirm(progress)
+        else await submitItem(review, progress, warning)
+        retain(undefined)
         show(undefined)
         agree(false)
         finish(review.approved || review.boundSend)
@@ -164,9 +198,18 @@ function Editor({
         say('')
       }
     } catch (e) {
+      if (e instanceof OrderDeclined) {
+        retain(e)
+        track(e.receipt)
+        say('')
+        agree(false)
+        return
+      }
+      retain(undefined)
       const error = e instanceof Error ? e.message : ''
       const reason = refusals.find((key) => nftLoanCopy[key].en === error)
-      if (error === 'Protected NFT in vault') say(txText('Protected NFTs must come from your wallet with the order. Withdraw the NFT first and wait for release.'))
+      if (error === 'Rental unavailable.') say(r('previewFailed'))
+      else if (error === 'Protected NFT in vault') say(txText('Protected NFTs must come from your wallet with the order. Withdraw the NFT first and wait for release.'))
       else if (/^Wallet units required · [0-9]+ · Available in vault · [0-9]+$/.test(error)) say(error)
       else say(error.startsWith('Token check') ? notice(error, false) : l(reason ?? 'incomplete'))
       show(undefined)
@@ -315,7 +358,9 @@ function Editor({
             </p>
           )}
           {review.tokenWarning && <p role="alert">{notice(review.tokenWarning)}</p>}
-          {!review.paysCash && !review.approved && !review.vault ? <p>{txText('Create your vault')}</p> : <FundFlow
+          {deadline !== undefined && <p>{txText('Order authorization ends')} · <time dateTime={new Date(Number(deadline)*1000).toISOString()}>{new Date(Number(deadline)*1000).toLocaleString()}</time></p>}
+          {!retry && !review.paysCash && !review.approved && !review.vault ? <p>{txText('Create your vault')}</p> : <FundFlow
+            announce={!!retry}
             amount={
               review.paysCash
                 ? exact(review.total) + ' mUSDC'
@@ -325,9 +370,9 @@ function Editor({
                   ' × ' +
                   review.order.quantity
             }
-            from={!review.paysCash && review.approved ? 'Your vault' : 'Your wallet'}
+            from={!review.paysCash && (retry || review.approved) ? 'Your vault' : 'Your wallet'}
             to={
-              !review.paysCash && !review.approved ? 'Your vault' : !offer
+              !retry && !review.paysCash && !review.approved ? 'Your vault' : !offer
                 ? 'Reserved in your vault'
                 : rent
                   ? review.paysCash
@@ -338,6 +383,7 @@ function Editor({
                     : 'Pledged collateral'
             }
             effect={
+              retry ? 'The NFT transfer was confirmed. Only the same order will be requested again.' :
               review.boundSend ? 'The transfer authorizes this order. Confirm the order separately. If it fails, the NFT stays in your vault.' : !review.paysCash ? (review.approved ? 'Sign to use the NFT in your vault.' : 'Only this NFT moves. Review the order separately.') : review.approved
                 ? 'The transaction uses an existing permission. A separate vault signature authorizes these terms.'
                 : 'Approval grants permission. Completing the order requires a separate confirmation.'
@@ -356,11 +402,11 @@ function Editor({
             <p>{a('fees')}</p>
           )}
           <p>{a('share', { rate: pct(Number(review.share)) })}</p>
-          {!review.paysCash && review.vault && !review.approved && (
+          {!retry && !review.paysCash && review.vault && !review.approved && (
             <p>{txText('Send NFT to your vault')} · <bdi>{String(review.transfer)}</bdi> → <bdi>{review.vault}</bdi></p>
           )}
           <p>
-            {review.approved
+            {retry || review.approved
               ? offer
                 ? review.paysCash
                   ? rent
@@ -378,7 +424,7 @@ function Editor({
           </p>
           {review.band?.outside && (
             <label className="check risk">
-              <input type="checkbox" checked={warning} disabled={busy} onChange={(e) => ack(e.target.checked)} />
+              <input type="checkbox" checked={warning} disabled={busy || !!retry} onChange={(e) => ack(e.target.checked)} />
               {a('unusual')} · {a(review.band.above ? 'above' : 'below')}
             </label>
           )}
@@ -390,6 +436,7 @@ function Editor({
           <button
             disabled={busy}
             onClick={() => {
+              retain(undefined)
               show(undefined)
               agree(false)
             }}
@@ -406,7 +453,7 @@ function Editor({
         >
           {!review
             ? t('Review terms')
-            : !review.approved
+            : retry ? txText('Confirm order again') : !review.approved
               ? review.boundSend ? txText('Send NFT and authorize this order') : review.paysCash ? a('permission') : txText(review.vault ? 'Send NFT to your vault' : 'Create your vault')
               : offer
                 ? cash

@@ -537,17 +537,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(newLender); ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
         vm.prank(borrower);  ERC20(mockCollateralERC20).approve(address(diamond), type(uint256).max);
 
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
-        vm.prank(lender);    ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(newLender); ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);  ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newLender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(owner);
         RiskFacet(address(diamond)).updateRiskParams(mockERC20, 8000);
@@ -2892,7 +2881,7 @@ contract EarlyWithdrawalFacetTest is Test {
     ///
     ///      The fifth and final instance, and the one that showed the rule was
     ///      being stated but not kept: "staleness speaks only when nothing else
-    ///      has" was written while sanctions, asset-pause, country, KYC and
+    ///      has" was written while sanctions, asset-pause and
     ///      self-trade all still ran AFTER it, because those live outside the
     ///      sale branch the check had been moved to the end of. `OfferCreateFacet`
     ///      refuses a sanctioned creator, so "relist" is once more a remedy the
@@ -3316,13 +3305,11 @@ contract EarlyWithdrawalFacetTest is Test {
     function testSaleVehicleAllowsCollateralIncrease() public {
         uint256 saleOfferId = _listSaleOffer();
         (address buyer, uint256 buyerPk) = makeAddrAndKey("v2TopUpBuyer");
-        // Fund + KYC the buyer so the accept can pull principal into their vault.
+        // Fund the buyer so the accept can pull principal into their vault.
         ERC20Mock(mockERC20).mint(buyer, 100000 ether);
         vm.prank(buyer); ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         address buyerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
         vm.prank(buyer); ERC20(mockERC20).approve(buyerVault, type(uint256).max);
-        vm.prank(buyer); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
 
         LibAcceptTerms.AcceptTerms memory t = LibAcceptTestSigner.buildSaleTerms(
             address(diamond), buyer, saleOfferId, true, activeLoanId
@@ -3414,8 +3401,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(buyer); ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         address buyerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
         vm.prank(buyer); ERC20(mockERC20).approve(buyerVault, type(uint256).max);
-        vm.prank(buyer); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
 
         LibAcceptTerms.AcceptTerms memory t = LibAcceptTestSigner.buildSaleTerms(
             address(diamond), buyer, saleOfferId, true, activeLoanId
@@ -3722,8 +3707,6 @@ contract EarlyWithdrawalFacetTest is Test {
         address v = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(borrower2);
         vm.prank(borrower2); ERC20(mockERC20).approve(v, type(uint256).max);
         vm.prank(borrower2); ERC20(mockCollateralERC20).approve(v, type(uint256).max);
-        vm.prank(borrower2); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(borrower2, LibVaipakam.KYCTier.Tier2);
 
         vm.prank(lender);
         uint256 offerId = LibTestOfferPost.poster().createOffer(address(diamond), 
@@ -3821,8 +3804,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(buyer); ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         address buyerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
         vm.prank(buyer); ERC20(mockERC20).approve(buyerVault, type(uint256).max);
-        vm.prank(buyer); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
     }
 
     /// @dev List, accept and settle a real sale in one flow (the accept
@@ -5390,8 +5371,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(buyer); ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         address buyerVault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
         vm.prank(buyer); ERC20(mockERC20).approve(buyerVault, type(uint256).max);
-        vm.prank(buyer); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
 
         LibAcceptTerms.AcceptTerms memory t = LibAcceptTestSigner.buildSaleTerms(
             address(diamond), buyer, saleOfferId, true, activeLoanId
@@ -5598,41 +5577,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(address(diamond));
         EarlyWithdrawalSettleFacet(address(diamond)).completeLoanSaleInternal(activeLoanId);
         vm.clearMockedCalls();
-    }
-
-    /// @dev Covers _enforceCountryAndKYC country mismatch path
-    function testSellLoanRevertsCountriesNotCompatible() public {
-        // PHASE 1: country-pair sanctions disabled at protocol level.
-        vm.skip(true);
-        // Mock getUserCountry to return incompatible countries
-        vm.mockCall(
-            address(diamond),
-            abi.encodeWithSelector(ProfileFacet.getUserCountry.selector, newLender),
-            abi.encode("IR")
-        );
-        LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
-
-        vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.CountriesNotCompatible.selector);
-        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(activeLoanId, buyOfferId, 0, type(uint256).max, type(uint64).max);
-        vm.clearMockedCalls();
-    }
-
-    /// @dev Covers _enforceCountryAndKYC KYC failure path
-    function testSellLoanRevertsKYCRequired() public {
-        // Phase 1 pass-through default; enable enforcement so the KYC
-        // tier downgrade below actually triggers the revert.
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newLender, LibVaipakam.KYCTier.Tier0);
-
-        vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(activeLoanId, buyOfferId, 0, type(uint256).max, type(uint64).max);
-
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newLender, LibVaipakam.KYCTier.Tier2);
     }
 
     /// @dev Covers CrossFacetCallFailed("New lender not found") when tempLoanId > 0 but newLender == address(0).
@@ -5995,27 +5939,6 @@ contract EarlyWithdrawalFacetTest is Test {
         LibVaipakam.Loan memory loan = LoanFacet(address(diamond)).getLoanDetails(activeLoanId);
         assertEq(loan.lender, newLender);
         vm.clearMockedCalls();
-    }
-
-    // ─── Test J: sellLoanViaBuyOffer KYC required for new lender ────────────
-
-    /// @dev Covers KYCRequired revert in _enforceCountryAndKYC for sellLoanViaBuyOffer.
-    ///      Set new lender to Tier0, high-value principal should trigger KYC check.
-    function testSellLoanViaBuyOfferKYCRequired() public {
-        // Phase 1 pass-through default; flip enforcement on for this path.
-        AdminFacet(address(diamond)).setKYCEnforcement(true);
-        // Downgrade newLender KYC to Tier0
-        LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newLender, LibVaipakam.KYCTier.Tier0);
-
-        vm.prank(lender);
-        vm.expectRevert(IVaipakamErrors.KYCRequired.selector);
-        EarlyWithdrawalDirectFacet(address(diamond)).sellLoanViaBuyOffer(activeLoanId, buyOfferId, 0, type(uint256).max, type(uint64).max);
-
-        // Restore KYC
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(newLender, LibVaipakam.KYCTier.Tier2);
     }
 
     // ─── Test K: completeLoanSale with ERC721 collateral release ────────────
@@ -6543,10 +6466,6 @@ contract EarlyWithdrawalFacetTest is Test {
         // Hand the lender NFT to a third party WITHOUT consolidation, so the
         // caller (NFT holder) and the stored `loan.lender` diverge.
         address nftHolder = makeAddr("gap1817NftHolder");
-        vm.prank(nftHolder);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(nftHolder, LibVaipakam.KYCTier.Tier2);
         uint256 lenderTokenId =
             LoanFacet(address(diamond)).getLoanDetails(activeLoanId).lenderTokenId;
         LibTestPositionNFT.move(address(diamond), lenderTokenId, nftHolder);
@@ -6910,7 +6829,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // newLender (the buy-offer creator / incoming lender) is BlueChipOnly
         // (default) => refused before the lender position migrates. The revert
-        // fires after the country/KYC check and before any settlement, so no
+        // fires before any settlement, so no
         // cross-facet mocks are needed.
         LibTestTiming.backdateTerms(address(diamond), buyOfferId); // #3443
         vm.expectRevert(
@@ -7115,9 +7034,7 @@ contract EarlyWithdrawalFacetTest is Test {
             "third-party buyer is not blocked"
         );
 
-        // The loan's current borrower cannot self-buy the lender side. (`borrower`
-        // is already country/KYC-registered from setUp, so the preview reaches the
-        // sale blockers rather than an earlier compliance gate.)
+        // The loan's current borrower cannot self-buy the lender side.
         OfferAcceptFacet.AcceptPreview memory pb =
             OfferPreviewFacet(address(diamond)).previewAccept(saleOfferId, borrower);
         assertEq(
@@ -7184,8 +7101,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(buyer); ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         address bv = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
         vm.prank(buyer); ERC20(mockERC20).approve(bv, type(uint256).max);
-        vm.prank(buyer); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
 
         // Post-listing partial repay shrinks the live principal.
         LibVaipakam.Loan memory ld =
@@ -7535,7 +7450,7 @@ contract EarlyWithdrawalFacetTest is Test {
 
         // Ordering parity (Codex #1505 r3): the maturity classifier sits
         // where `_acceptOffer` checks it — right after expiry, BEFORE
-        // sanctions / pause / consent / KYC. A sanctioned buyer previewing
+        // sanctions / pause / consent. A sanctioned buyer previewing
         // the same past-maturity vehicle must still see the maturity
         // classifier (the revert the transaction would actually produce),
         // not the later sanctions one.
@@ -7699,8 +7614,6 @@ contract EarlyWithdrawalFacetTest is Test {
         vm.prank(buyer); ERC20(mockERC20).approve(address(diamond), type(uint256).max);
         address bv = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(buyer);
         vm.prank(buyer); ERC20(mockERC20).approve(bv, type(uint256).max);
-        vm.prank(buyer); ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(buyer, LibVaipakam.KYCTier.Tier2);
 
         // A real seller approves what a flow needs, not an unlimited standing
         // allowance. Drop the harness's blanket grant.

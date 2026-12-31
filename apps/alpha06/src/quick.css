@@ -217,3 +217,6 @@
 .homeReturns label { flex-wrap: wrap; cursor: pointer; }
 .homeReturns input { flex-shrink: 0; }
 .fundingTotal strong { color: var(--green); }
+
+.homeRule .homeMinimum bdi { font-weight: 600; white-space: normal }
+.homeRule .oneTimeOffer { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; white-space: normal }

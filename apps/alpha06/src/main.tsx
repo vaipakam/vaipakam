@@ -598,7 +598,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           )
         ) : page === 'home' ? (
           <>
-            <Home previous={homeSearch} advanced={search => { orderNetworks.change([networkId]); setHomeSearch(search); location.hash = '/orders/home' }} account={account} review={start} connect={connect} t={t} connected={!!account} feed={content} />
+            <Home previous={homeSearch} advanced={search => { orderNetworks.change([networkId]); setHomeSearch(search); location.hash = '#/orders/home' }} account={account} review={start} connect={connect} t={t} connected={!!account} feed={content} />
             <div className="section guideLinks">
               <a href="#/guide">{t('User guide')} →</a>
               <a href="#/insights">{t('Insights')} →</a>

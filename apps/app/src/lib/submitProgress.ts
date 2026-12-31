@@ -47,6 +47,32 @@ export function plannedApprovePrompts(
   return current > 0n ? 2 : 1;
 }
 
+/** One token a step takes from the wallet. */
+export interface TokenPull {
+  token: `0x${string}`;
+  amount: bigint;
+}
+
+/** Every approval a step that takes several tokens asks for: what the review
+ *  lists before the first prompt, and what the submit counts. `known` is
+ *  false for a token whose allowance is not read, whose `prompts` is then a
+ *  ceiling. */
+export function planPulls<P extends TokenPull>(
+  pulls: readonly P[],
+  allowances: readonly (bigint | undefined)[],
+): { approvals: (P & { prompts: number; known: boolean })[]; prompts: number; known: boolean } {
+  const approvals = pulls.map((p, i) => ({
+    ...p,
+    prompts: plannedApprovePrompts(allowances[i], p.amount),
+    known: allowances[i] !== undefined,
+  }));
+  return {
+    approvals: approvals.filter((a) => a.prompts > 0),
+    prompts: approvals.reduce((n, a) => n + a.prompts, 0),
+    known: approvals.every((a) => a.known),
+  };
+}
+
 export interface Stepper {
   /** Advance to the next wallet prompt of the given kind. Clamped to
    *  the planned total so a plan/reality drift (allowance changed

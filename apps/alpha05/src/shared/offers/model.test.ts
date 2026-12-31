@@ -60,7 +60,7 @@ describe('whether an offer can be taken', () => {
   it('puts a read failure and the offer state ahead of the preview', () => {
     expect(notTakeable('open', preview(), 'rpc down')).toEqual({ kind: 'unread', reason: 'rpc down' });
     expect(notTakeable('expired', preview({ error: 'OfferExpired' as AcceptPreview['error'] }), null)).toEqual({ kind: 'state', state: 'expired' });
-    expect(notTakeable('open', preview({ error: 'KYCRequired' as AcceptPreview['error'] }), null)).toEqual({ kind: 'refused', error: 'KYCRequired' });
+    expect(notTakeable('open', preview({ error: 'AssetPaused' as AcceptPreview['error'] }), null)).toEqual({ kind: 'refused', error: 'AssetPaused' });
     // The review makes the missing vault first, so the offer stays takeable.
     expect(notTakeable('open', preview({ error: 'PayeeHasNoVault' }), null)).toBeNull();
     expect(notTakeable('open', preview(), null)).toBeNull();

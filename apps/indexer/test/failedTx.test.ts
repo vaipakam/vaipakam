@@ -7,6 +7,7 @@
  */
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { bearerMatches } from '@vaipakam/lib/bearerAuth';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 
 // The real deployment record, with the deploy block moved down so the small
@@ -31,7 +32,6 @@ import {
   parseFailedTxWrite,
   pruneOldFailedTx,
   FAILED_TX_RETENTION_DAYS,
-  writerAuthorized,
   type D1Write,
   type FailedTxPassState,
 } from '../src/failedTx';
@@ -134,8 +134,8 @@ describe('POST /internal/failed-tx', () => {
     const s = setup();
     expect((await s.post({ kind: 'records', chainId: CHAIN, records: [record()] }, null)).status).toBe(401);
     expect((await s.post({ kind: 'records', chainId: CHAIN, records: [record()] }, 'wrong')).status).toBe(401);
-    expect(await writerAuthorized(`Bearer ${TOKEN}`, undefined)).toBe(false);
-    expect(await writerAuthorized(`Bearer ${TOKEN}`, TOKEN)).toBe(true);
+    expect(await bearerMatches(`Bearer ${TOKEN}`, undefined)).toBe(false);
+    expect(await bearerMatches(`Bearer ${TOKEN}`, TOKEN)).toBe(true);
     expect(s.rows('SELECT * FROM failed_tx')).toEqual([]);
   });
 

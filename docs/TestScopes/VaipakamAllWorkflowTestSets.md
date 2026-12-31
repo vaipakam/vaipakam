@@ -17,11 +17,10 @@ This document is the canonical-whitepaper and FunctionalSpecs aligned test-set c
 - Deploy mock ERC20 principal asset, collateral asset, illiquid ERC20 asset, and prepay asset.
 - Deploy mock ERC721 and ERC1155 rental assets that support temporary user rights.
 - Deploy Vaipakam diamond/facets, Vaipakam NFT, vault factory, vault implementation, oracle/risk configuration, treasury, and admin controls.
-- Create users for lender, borrower, new lender, new borrower, liquidator, treasury, admin, sanctioned user, and KYC-threshold user.
+- Create users for lender, borrower, new lender, new borrower, liquidator, treasury, admin, and sanctioned user.
 - Create user vaults through the protocol.
 - Configure risk params for liquid ERC20 assets.
 - Configure illiquid ERC20 or oracle-missing assets.
-- Configure KYC/country profile data for compliant and blocked users.
 
 ## Offer Creation Tests
 
@@ -607,13 +606,13 @@ Assertions:
 
 ## Compliance Tests
 
-### Sanctions And Country Compatibility
+### Sanctions
 
 Objective: verify blocked counterparties cannot enter new positions.
 
 Steps:
 
-1. Configure incompatible or sanctioned profile data.
+1. Flag a wallet on the sanctions list.
 2. Attempt normal offer acceptance.
 3. Attempt borrower preclose Option 2 with a new borrower.
 4. Attempt lender early-withdrawal with a new lender.
@@ -622,23 +621,6 @@ Assertions:
 
 - Blocked normal acceptance reverts.
 - Blocked counterparty-change flows revert.
-
-### KYC Thresholds
-
-Objective: verify KYC requirements are based on the canonical whitepaper and FunctionalSpecs transaction-value rules.
-
-Steps:
-
-1. Configure a below-threshold transaction.
-2. Configure transactions between Tier 1 and Tier 2 thresholds.
-3. Configure transaction above full KYC threshold.
-4. Include NFT rental transaction-value tests based on total rental value.
-
-Assertions:
-
-- Below-threshold path does not require extra KYC.
-- Tiered threshold checks are enforced.
-- NFT rental KYC value is based on rental value, not NFT collateral valuation.
 
 ## Phase 2 Test Placeholders
 

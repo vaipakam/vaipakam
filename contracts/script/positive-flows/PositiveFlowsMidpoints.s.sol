@@ -81,6 +81,11 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
     ///      offers ask. At half, the whole module stays below that level.
     uint256 private constant LEND = LOAN_AMOUNT / 2;
     uint256 private constant PLEDGE = COLLATERAL_AMOUNT / 2;
+    /// @dev What the listed loan lends against {PLEDGE}. {LEND} opens a loan at
+    ///      exactly the lowest health factor a new loan may have, and a listing
+    ///      asks for that floor again: a few seconds of interest between the
+    ///      two transactions would refuse it.
+    uint256 private constant LISTED_LEND = LEND / 2;
     /// @dev The days a rental runs.
     uint256 private constant RENTAL_DAYS = 7;
 
@@ -151,6 +156,12 @@ contract PositiveFlowsMidpoints is PositiveFlowsStaged {
             LibVaipakam.CreateOfferParams memory p = _lenderTerms();
             p.allowsPartialRepay = true;
             return _postAs(lenderKey, p, address(usdc), LEND);
+        }
+        if (index == 11) {
+            LibVaipakam.CreateOfferParams memory p = _lenderTerms();
+            p.amount = LISTED_LEND;
+            p.amountMax = LISTED_LEND;
+            return _postAs(lenderKey, p, address(usdc), LISTED_LEND);
         }
         return _postAs(lenderKey, _lenderTerms(), address(usdc), LEND);
     }

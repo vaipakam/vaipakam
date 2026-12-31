@@ -14,7 +14,6 @@ import {LibBasketSaleTerms} from "../libraries/LibBasketSaleTerms.sol";
 import {LibTiming} from "../libraries/LibTiming.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
 import {LibEntitlement} from "../libraries/LibEntitlement.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibLenderSide} from "../libraries/LibLenderSide.sol";
 import {LibLoan} from "../libraries/LibLoan.sol";
 import {LibFacet} from "../libraries/LibFacet.sol";
@@ -74,8 +73,7 @@ import {RiskAccessFacet} from "./RiskAccessFacet.sol";
  *      Storage is unchanged: both facets read the same {LibVaipakam} slot, so
  *      this is a pure relocation of routed selectors, not a migration.
  *
- *      Sanctions/KYC enforced via {LibCompliance}. The borrower and loan terms
- *      are unchanged — only the lender relationship transfers.
+ *      The borrower and loan terms are unchanged — only the lender relationship transfers.
  */
 contract EarlyWithdrawalDirectFacet is
     DiamondReentrancyGuard,
@@ -817,8 +815,8 @@ contract EarlyWithdrawalDirectFacet is
 
         // #1921 (#1503 item 5) — resolve the loan's CURRENT borrower once. The
         // borrower position NFT may have changed hands since origination, so the
-        // stored `loan.borrower` is stale; both the self-buy guard and the
-        // compliance recheck below key on the live holder. Same resolution the
+        // stored `loan.borrower` is stale; the self-buy guard keys on
+        // the live holder. Same resolution the
         // listed route does in `LoanFacet.initiateLoan` (Codex #959 round-8 P1).
         address currentBorrower = LibPositionNFT.ownerOf(loan.borrowerTokenId);
         // Reject the loan's OWN current borrower buying the lender side of their
@@ -830,16 +828,6 @@ contract EarlyWithdrawalDirectFacet is
         // `LoanFacet.initiateLoan`; this direct route had no equivalent.
         if (buyOffer.creator == currentBorrower)
             revert SaleBuyerIsBorrower(loanId, currentBorrower);
-
-        // ── Sanctions & KYC: new lender (Noah) must pass normal initiation checks ─
-        // #1921 — validate the buyer against the loan's LIVE counterparty (the
-        // current borrower holder), not the stale `loan.borrower`. The generic
-        // offer KYC/country checks cover only lender-vs-buyer, not the borrower
-        // whose live loan the buyer is stepping into. No-op on the retail deploy
-        // (KYC/country off); load-bearing on the industrial fork where a
-        // borrower's tier/country may have degraded since origination. Mirrors
-        // the Option-2 (`initiateLoan`) sale-vehicle compliance recheck.
-        LibCompliance.enforceCountryAndKyc(address(this), buyOffer.creator, currentBorrower, loan);
 
         // #671 phase 2 (Codex #729 r4) — re-gate the BUYER against the loan's
         // asset pair. This direct Option-1 sale bypasses acceptOffer /

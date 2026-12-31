@@ -22,6 +22,7 @@ import {
   type TokenSecurityVerdict,
 } from '../data/tokenSecurity';
 import type { IndexedOffer } from '../data/indexer';
+import { offerBasketShape } from '../data/basketLegs';
 
 export type OfferRiskLevel = 'block' | 'warn' | 'unchecked';
 
@@ -29,8 +30,10 @@ const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000';
 
 /** The ERC-20 legs of an offer the screen applies to: the lending
  *  asset (or the rental's prepay asset — an NFT contract is not a
- *  token) plus the ERC-20 collateral. Curated legs drop out via
- *  needsSecurityCheck. */
+ *  token) plus the ERC-20 collateral, which for a basket is every leg the
+ *  indexer has read. Curated legs drop out via needsSecurityCheck. Legs
+ *  not read yet cannot be listed here: `offerRiskLevel` marks such an
+ *  offer "unchecked", so it never reads as clear. */
 export function offerScreenableLegs(offer: IndexedOffer): ScreenableLeg[] {
   const candidates: string[] = [];
   if (offer.assetType === AssetType.ERC20) {
@@ -41,7 +44,10 @@ export function offerScreenableLegs(offer: IndexedOffer): ScreenableLeg[] {
   ) {
     candidates.push(offer.prepayAsset);
   }
-  if (
+  const basket = offerBasketShape(offer);
+  if (basket.kind === 'basket') {
+    candidates.push(...(basket.legs ?? []).map((l) => l.asset));
+  } else if (
     offer.collateralAssetType === AssetType.ERC20 &&
     offer.collateralAsset.toLowerCase() !== ZERO_ADDRESS
   ) {
@@ -52,9 +58,17 @@ export function offerScreenableLegs(offer: IndexedOffer): ScreenableLeg[] {
     .map((address) => ({ chainId: offer.chainId, address }));
 }
 
+/** The offer's collateral is a basket whose legs are not read yet, so the
+ *  tokens it names are unknown. */
+function basketLegsUnread(offer: IndexedOffer): boolean {
+  const basket = offerBasketShape(offer);
+  return basket.kind === 'basket' && (basket.legs === null || basket.legs.length === 0);
+}
+
 /** Worst concrete signal across the offer's screenable legs, or null
  *  when there is nothing to show (curated/clean legs, unscreened
- *  chain, or the screen is still loading). */
+ *  chain, or the screen is still loading). A basket whose legs are not read
+ *  yet has tokens nothing screened, so it is at least "unchecked". */
 export function offerRiskLevel(
   offer: IndexedOffer,
   verdicts: Record<string, TokenSecurityVerdict | undefined>,
@@ -64,7 +78,7 @@ export function offerRiskLevel(
     warn: 2,
     unchecked: 1,
   };
-  let worst: OfferRiskLevel | null = null;
+  let worst: OfferRiskLevel | null = basketLegsUnread(offer) ? 'unchecked' : null;
   for (const leg of offerScreenableLegs(offer)) {
     const v = verdicts[legVerdictKey(leg.chainId, leg.address)];
     const level: OfferRiskLevel | null =

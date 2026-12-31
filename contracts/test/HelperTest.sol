@@ -216,7 +216,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](257); // +setBorrowerClaimPaidRaw +setBorrowerSurplusClaimRaw (was 253); #4525 -setTreasuryFeeBpsRaw (was 254); -clearLoanIndexRegimeRaw -removeUserLoanIdRaw -getLoanHolderIndexExactRaw (was 257); +creditDepositoryHoldingRaw (was 256); #3379 +setIntentOriginOwnerRaw (was 255); #3334 +checkGrantRaw (was 254); #3851 +getOfferIdToLoanIdRaw (was 253); #4137 -setBackstopAbsorbCashRaw (was 254); #3396 PK-1 +encumberParkedLegRaw (was 253); #4184 +setCanonicalVpfiChainRaw (was 252); #3844 +setTakeoverOfferLoanRaw (was 251); #3649 +setFeeFloorsRaw (was 250); #3538 +setFallbackGate (was 249); #3569 -setTreasuryAddress (was 250); #910 +setKeeperTierRaw +setTierLiqDiscountBpsRaw (was 248); #3272 p2 -setEthUsdFeedRaw -setWethContractRaw (was 250); #3205 -getLockedTokenCount -getOperatorApprovalEpoch -getOperatorApprovalGrantEpoch -forceSetLockWithoutCounter (was 254); #3204 -setVaultVersionRaw -setMandatoryVaultVersionRaw (was 256); #2828 -clearTransportBatchDaysRaw (was 257); protected vault +setTrackedHoldingRaw (was 256); #1209 r2 +pushSellerClaimRaw (was 255); #1209 -setLenderPaidThroughRaw -setLenderPaidThroughWithPrincipalRaw -setLenderMarkVoidedRaw -setLenderTenureStartRaw (was 259); #2961 +setPacketDisposedRaw (was 258); #2876 +setOfferPrepayListingExecutorRaw (was 257); #1980 -setBorrowerLifVpfiHeldRaw (was 258); #918 setDayDeliveryProvedByRaw -> setDayDeliveryLandedRaw (net 0); #2910 PR 2 -setRemitReservationFinalizedRaw -setReleasedRemitHistoryRaw -setRemitReservationReleasedRaw (was 261); #2910 -setRecoveryAttributionRaw (was 262); #2875 item 3 +setRecycleBucketAbsorbedRaw -setRecycleCustodyRelocatedRaw -setReleasedRemitStrandedRaw -setRemitReleasedCountRaw (was 264, net 262); #2875 -clearDayLapseClockRaw -setReceivedRemitRaw (was 266); #1944 +setDayDeliveryProvedByRaw -setMirrorCommitReservedRaw (net 0); #2740 -getPrincipalPlusAccruedInterest -getTreasuryAndPrecloseFee +getSaleLegs (was 267); #2736 +setTierLtvCacheRaw (was 266); #1820 +guardedVpfiOutAndBackRaw (was 265); pre-d6 retirement -setRemitSplitOnWireRaw -unadmitTransportBatchRaw -setPacketDayListRaw +clearPacketAttestedRaw +relocateFreshIngressRaw (was 266); #2621 +setExpectedSourceChainIdsRaw (was 265); #2559 r5 +setPerkCreditsRaw (was 264); #2559 r2 +setPerkStateRaw (was 263); #1219 Codex #2556 r1 +setArmingFeeRateRaw (was 262); #1566 S3 +1-0 (swap-to-repay lot raw) (was 261); #1566 S2b +setFallbackVaultCustodyRaw (was 260); #2459 r6 +setChainConsumedRecycledRaw; #2459 r5 -uncreditFreshInHolderRaw -uncreditFreshForPacketRaw (the demotion no longer unwinds custody); #2459 r4 +setAggregatorAdapterRaw; PR 1 re-review +2 raw (expiry begun, re-credit tally); A2-iii +3 raw (attested caps, ledger reservation, day needs); 3b-ii-A2 r22 +loanSideRewardPaidRaw; #2342 +setLegacyFrozenVpfiRaw; 3b-ii-A2 +13 raw reads +5 raw writes; #1566 closure 2 — +creditInflowRawWithBefore (was 200); slice 4 PR B +5; cutover PR 2 +5; transport epochs 3b-i r3 +3; #2258 raw release +3; 3b-ii-A +1, then -1 with the pre-list scene (Codex #2296 items 2 and 4); r26 +1 flexible caps; 3b-ii-A2 r21 +1 ledger reservation
+        selectors = new bytes4[](255); // #3979 -setKYCEnforcementFlag -canTradeBetweenStorageGated (was 257); +setBorrowerClaimPaidRaw +setBorrowerSurplusClaimRaw (was 253); #4525 -setTreasuryFeeBpsRaw (was 254); -clearLoanIndexRegimeRaw -removeUserLoanIdRaw -getLoanHolderIndexExactRaw (was 257); +creditDepositoryHoldingRaw (was 256); #3379 +setIntentOriginOwnerRaw (was 255); #3334 +checkGrantRaw (was 254); #3851 +getOfferIdToLoanIdRaw (was 253); #4137 -setBackstopAbsorbCashRaw (was 254); #3396 PK-1 +encumberParkedLegRaw (was 253); #4184 +setCanonicalVpfiChainRaw (was 252); #3844 +setTakeoverOfferLoanRaw (was 251); #3649 +setFeeFloorsRaw (was 250); #3538 +setFallbackGate (was 249); #3569 -setTreasuryAddress (was 250); #910 +setKeeperTierRaw +setTierLiqDiscountBpsRaw (was 248); #3272 p2 -setEthUsdFeedRaw -setWethContractRaw (was 250); #3205 -getLockedTokenCount -getOperatorApprovalEpoch -getOperatorApprovalGrantEpoch -forceSetLockWithoutCounter (was 254); #3204 -setVaultVersionRaw -setMandatoryVaultVersionRaw (was 256); #2828 -clearTransportBatchDaysRaw (was 257); protected vault +setTrackedHoldingRaw (was 256); #1209 r2 +pushSellerClaimRaw (was 255); #1209 -setLenderPaidThroughRaw -setLenderPaidThroughWithPrincipalRaw -setLenderMarkVoidedRaw -setLenderTenureStartRaw (was 259); #2961 +setPacketDisposedRaw (was 258); #2876 +setOfferPrepayListingExecutorRaw (was 257); #1980 -setBorrowerLifVpfiHeldRaw (was 258); #918 setDayDeliveryProvedByRaw -> setDayDeliveryLandedRaw (net 0); #2910 PR 2 -setRemitReservationFinalizedRaw -setReleasedRemitHistoryRaw -setRemitReservationReleasedRaw (was 261); #2910 -setRecoveryAttributionRaw (was 262); #2875 item 3 +setRecycleBucketAbsorbedRaw -setRecycleCustodyRelocatedRaw -setReleasedRemitStrandedRaw -setRemitReleasedCountRaw (was 264, net 262); #2875 -clearDayLapseClockRaw -setReceivedRemitRaw (was 266); #1944 +setDayDeliveryProvedByRaw -setMirrorCommitReservedRaw (net 0); #2740 -getPrincipalPlusAccruedInterest -getTreasuryAndPrecloseFee +getSaleLegs (was 267); #2736 +setTierLtvCacheRaw (was 266); #1820 +guardedVpfiOutAndBackRaw (was 265); pre-d6 retirement -setRemitSplitOnWireRaw -unadmitTransportBatchRaw -setPacketDayListRaw +clearPacketAttestedRaw +relocateFreshIngressRaw (was 266); #2621 +setExpectedSourceChainIdsRaw (was 265); #2559 r5 +setPerkCreditsRaw (was 264); #2559 r2 +setPerkStateRaw (was 263); #1219 Codex #2556 r1 +setArmingFeeRateRaw (was 262); #1566 S3 +1-0 (swap-to-repay lot raw) (was 261); #1566 S2b +setFallbackVaultCustodyRaw (was 260); #2459 r6 +setChainConsumedRecycledRaw; #2459 r5 -uncreditFreshInHolderRaw -uncreditFreshForPacketRaw (the demotion no longer unwinds custody); #2459 r4 +setAggregatorAdapterRaw; PR 1 re-review +2 raw (expiry begun, re-credit tally); A2-iii +3 raw (attested caps, ledger reservation, day needs); 3b-ii-A2 r22 +loanSideRewardPaidRaw; #2342 +setLegacyFrozenVpfiRaw; 3b-ii-A2 +13 raw reads +5 raw writes; #1566 closure 2 — +creditInflowRawWithBefore (was 200); slice 4 PR B +5; cutover PR 2 +5; transport epochs 3b-i r3 +3; #2258 raw release +3; 3b-ii-A +1, then -1 with the pre-list scene (Codex #2296 items 2 and 4); r26 +1 flexible caps; 3b-ii-A2 r21 +1 ledger reservation
         // APPEND VIA A CURSOR, never a hand-written index (#1457 r11).
         //
         // Hand-numbered slots made a specific merge outcome silent: two
@@ -299,7 +299,6 @@ contract HelperTest {
         selectors[n++] = TestMutatorFacet.setFallbackGate.selector;
         selectors[n++] = TestMutatorFacet.setNextLoanId.selector;
         selectors[n++] = TestMutatorFacet.setNextOfferId.selector;
-        selectors[n++] = TestMutatorFacet.setKYCEnforcementFlag.selector;
         // #687-B: 5 staking accrual mutator/getters removed with the 5% yield;
         // the 5 former tail entries fill the freed slots ([6],[11]-[14]) so this
         // fixed-size set stays complete.
@@ -341,10 +340,6 @@ contract HelperTest {
         // 62-entry selector list need not be re-indexed.
         selectors[n++] = TestMutatorFacet.setLocalEidForTest.selector;
         selectors[n++] = TestMutatorFacet.pushRewardEntry.selector;
-        // Gated default-DENY country-pair check — exposed for the
-        // industrial-fork coverage in `CountryPairGatedTest`. Retail
-        // never calls the gated branch.
-        selectors[n++] = TestMutatorFacet.canTradeBetweenStorageGated.selector;
         // T-032 — direct `s.wethContract` writer for the
         // `NotificationFeeTest` fixture (OracleAdminFacet isn't cut
         // into the minimal test diamond, so the production
@@ -778,7 +773,6 @@ contract HelperTest {
         selectors[2] = OfferAcceptFacet.acceptOfferInternal.selector;
         // #980 — `previewAccept` moved to OfferPreviewFacet
         // (`getOfferPreviewFacetSelectors`).
-        // #627 — the public KYC-value view moved to OfferAcceptTermsFacet (#4734).
         // #3851 stage 2 — Diamond-only accept of a stored slice named by id.
         selectors[3] = OfferAcceptFacet.acceptStoredInternal.selector;
         // #3851 — `verifyAndBindAccept` moved to OfferAcceptTermsFacet
@@ -866,12 +860,11 @@ contract HelperTest {
     /// @dev #4537 A3b — `BasketLoanFacet`. Mirrors
     ///      `DeployDiamond._getBasketLoanSelectors`.
     function getBasketLoanFacetSelectors() public pure returns (bytes4[] memory selectors) {
-        selectors = new bytes4[](5);
+        selectors = new bytes4[](4);
         selectors[0] = BasketLoanFacet.takeBasketCollateralIn.selector;
         selectors[1] = BasketLoanFacet.openBasketCollateral.selector;
-        selectors[2] = BasketLoanFacet.basketTransactionValue.selector;
-        selectors[3] = BasketLoanFacet.basketLegAssets.selector;
-        selectors[4] = BasketLoanFacet.previewBasketAccept.selector;
+        selectors[2] = BasketLoanFacet.basketLegAssets.selector;
+        selectors[3] = BasketLoanFacet.previewBasketAccept.selector;
     }
 
     /// @dev #4537 A3b — `BasketAcceptFacet`. Mirrors
@@ -1047,22 +1040,21 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](11);
-        selectors[10] = OfferCancelFacet.closeOfferInPause.selector;
+        selectors = new bytes4[](10);
+        selectors[9] = OfferCancelFacet.closeOfferInPause.selector;
         selectors[0] = OfferCancelFacet.cancelOffer.selector;
-        selectors[1] = OfferCancelFacet.getCompatibleOffers.selector;
-        selectors[2] = OfferCancelFacet.getOffer.selector;
-        selectors[3] = OfferCancelFacet.getOfferDetails.selector;
+        selectors[1] = OfferCancelFacet.getOffer.selector;
+        selectors[2] = OfferCancelFacet.getOfferDetails.selector;
         // #662/#725 — linked-loan getter for the AcceptTerms.linkedLoanId field.
-        selectors[4] = OfferCancelFacet.getOfferLinkedLoanId.selector;
+        selectors[3] = OfferCancelFacet.getOfferLinkedLoanId.selector;
         // #951 v2 — permissionless stale-sale-listing teardown.
-        selectors[5] = OfferCancelFacet.teardownStaleSaleListing.selector;
+        selectors[4] = OfferCancelFacet.teardownStaleSaleListing.selector;
         // #3336 — the dead-vehicle read the keeper's teardown sweep uses.
-        selectors[6] = OfferCancelFacet.isOfferRouteDead.selector;
+        selectors[5] = OfferCancelFacet.isOfferRouteDead.selector;
         // #3744 — the offer escrow refund host, the holder's collection, its read.
-        selectors[7] = OfferCancelFacet.refundOfferEscrow.selector;
-        selectors[8] = OfferCancelFacet.collectOfferRefund.selector;
-        selectors[9] = OfferCancelFacet.getOfferRefundHeld.selector;
+        selectors[6] = OfferCancelFacet.refundOfferEscrow.selector;
+        selectors[7] = OfferCancelFacet.collectOfferRefund.selector;
+        selectors[8] = OfferCancelFacet.getOfferRefundHeld.selector;
         return selectors;
     }
 
@@ -1112,74 +1104,72 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](56);
+        selectors = new bytes4[](54);
         selectors[0] = AdminFacet.getTreasury.selector;
         selectors[1] = AdminFacet.setZeroExProxy.selector;
         selectors[2] = AdminFacet.setallowanceTarget.selector;
         selectors[3] = AdminFacet.pause.selector;
         selectors[4] = AdminFacet.unpause.selector;
         selectors[5] = AdminFacet.paused.selector;
-        selectors[6] = AdminFacet.setKYCEnforcement.selector;
-        selectors[7] = AdminFacet.isKYCEnforcementEnabled.selector;
-        selectors[8] = AdminFacet.pauseAsset.selector;
-        selectors[9] = AdminFacet.unpauseAsset.selector;
-        selectors[10] = AdminFacet.isAssetPaused.selector;
-        selectors[11] = AdminFacet.addSwapAdapter.selector;
-        selectors[12] = AdminFacet.removeSwapAdapter.selector;
-        selectors[13] = AdminFacet.reorderSwapAdapters.selector;
-        selectors[14] = AdminFacet.getSwapAdapters.selector;
-        selectors[15] = AdminFacet.setPancakeswapV3Factory.selector;
-        selectors[16] = AdminFacet.getPancakeswapV3Factory.selector;
-        selectors[17] = AdminFacet.setSushiswapV3Factory.selector;
-        selectors[18] = AdminFacet.getSushiswapV3Factory.selector;
+        selectors[6] = AdminFacet.pauseAsset.selector;
+        selectors[7] = AdminFacet.unpauseAsset.selector;
+        selectors[8] = AdminFacet.isAssetPaused.selector;
+        selectors[9] = AdminFacet.addSwapAdapter.selector;
+        selectors[10] = AdminFacet.removeSwapAdapter.selector;
+        selectors[11] = AdminFacet.reorderSwapAdapters.selector;
+        selectors[12] = AdminFacet.getSwapAdapters.selector;
+        selectors[13] = AdminFacet.setPancakeswapV3Factory.selector;
+        selectors[14] = AdminFacet.getPancakeswapV3Factory.selector;
+        selectors[15] = AdminFacet.setSushiswapV3Factory.selector;
+        selectors[16] = AdminFacet.getSushiswapV3Factory.selector;
         // Auto-pause primitive (Phase 1 follow-up).
-        selectors[19] = AdminFacet.autoPause.selector;
-        selectors[20] = AdminFacet.pausedUntil.selector;
+        selectors[17] = AdminFacet.autoPause.selector;
+        selectors[18] = AdminFacet.pausedUntil.selector;
         // T-092 (#508) — auto-lifecycle admin kill switches.
-        selectors[21] = AdminFacet.setAutoRefinanceEnabled.selector;
-        selectors[22] = AdminFacet.setAutoExtendEnabled.selector;
+        selectors[19] = AdminFacet.setAutoRefinanceEnabled.selector;
+        selectors[20] = AdminFacet.setAutoExtendEnabled.selector;
         // Codex round-1 P2 — getters.
-        selectors[23] = AdminFacet.getAutoRefinanceEnabled.selector;
-        selectors[24] = AdminFacet.getAutoExtendEnabled.selector;
+        selectors[21] = AdminFacet.getAutoRefinanceEnabled.selector;
+        selectors[22] = AdminFacet.getAutoExtendEnabled.selector;
         // #633 — per-venue swap-adapter pause + feature kill-switches.
-        selectors[25] = AdminFacet.setSwapAdapterDisabled.selector;
-        selectors[26] = AdminFacet.isSwapAdapterDisabled.selector;
-        selectors[27] = AdminFacet.setAggregatorAdaptersPaused.selector;
-        selectors[28] = AdminFacet.setKeepersPaused.selector;
-        selectors[29] = AdminFacet.setPeerLtvReadsPaused.selector;
-        selectors[30] = AdminFacet.keepersPaused.selector;
-        selectors[31] = AdminFacet.unpauseIfPauseEpoch.selector;
-        selectors[32] = AdminFacet.launch.selector;
-        selectors[33] = AdminFacet.pausedSecondsAt.selector;
-        selectors[34] = AdminFacet.getPauseIntervals.selector;
-        selectors[35] = AdminFacet.autoPauseCooldownSeconds.selector;
-        selectors[36] = AdminFacet.autoPauseAvailableAt.selector;
-        selectors[37] = AdminFacet.setAutoPauseCooldownSeconds.selector;
+        selectors[23] = AdminFacet.setSwapAdapterDisabled.selector;
+        selectors[24] = AdminFacet.isSwapAdapterDisabled.selector;
+        selectors[25] = AdminFacet.setAggregatorAdaptersPaused.selector;
+        selectors[26] = AdminFacet.setKeepersPaused.selector;
+        selectors[27] = AdminFacet.setPeerLtvReadsPaused.selector;
+        selectors[28] = AdminFacet.keepersPaused.selector;
+        selectors[29] = AdminFacet.unpauseIfPauseEpoch.selector;
+        selectors[30] = AdminFacet.launch.selector;
+        selectors[31] = AdminFacet.pausedSecondsAt.selector;
+        selectors[32] = AdminFacet.getPauseIntervals.selector;
+        selectors[33] = AdminFacet.autoPauseCooldownSeconds.selector;
+        selectors[34] = AdminFacet.autoPauseAvailableAt.selector;
+        selectors[35] = AdminFacet.setAutoPauseCooldownSeconds.selector;
         // #1637 — reads for the two kill switches.
-        selectors[38] = AdminFacet.aggregatorAdaptersPaused.selector;
-        selectors[39] = AdminFacet.peerLtvReadsPaused.selector;
+        selectors[36] = AdminFacet.aggregatorAdaptersPaused.selector;
+        selectors[37] = AdminFacet.peerLtvReadsPaused.selector;
         // #3173 — the bounded escape period.
-        selectors[40] = AdminFacet.setEscapeGraceSeconds.selector;
-        selectors[41] = AdminFacet.getEscapeGraceSeconds.selector;
+        selectors[38] = AdminFacet.setEscapeGraceSeconds.selector;
+        selectors[39] = AdminFacet.getEscapeGraceSeconds.selector;
         // #4325 — the per-address keeper stop.
-        selectors[42] = AdminFacet.stopKeeper.selector;
-        selectors[43] = AdminFacet.unstopKeeper.selector;
-        selectors[44] = AdminFacet.isKeeperStopped.selector;
+        selectors[40] = AdminFacet.stopKeeper.selector;
+        selectors[41] = AdminFacet.unstopKeeper.selector;
+        selectors[42] = AdminFacet.isKeeperStopped.selector;
         // The pause an unpause names, for the platform and for one asset.
-        selectors[45] = AdminFacet.pauseState.selector;
-        selectors[46] = AdminFacet.assetPauseState.selector;
-        selectors[47] = AdminFacet.unpauseAssetIfPauseCount.selector;
+        selectors[43] = AdminFacet.pauseState.selector;
+        selectors[44] = AdminFacet.assetPauseState.selector;
+        selectors[45] = AdminFacet.unpauseAssetIfPauseCount.selector;
         // #3978 — the per-asset pause's ground and notice.
-        selectors[48] = AdminFacet.attachAssetPauseNotice.selector;
-        selectors[49] = AdminFacet.getAssetPause.selector;
+        selectors[46] = AdminFacet.attachAssetPauseNotice.selector;
+        selectors[47] = AdminFacet.getAssetPause.selector;
         // #4498 — the watcher's timed pause of one asset.
-        selectors[50] = AdminFacet.autoPauseAsset.selector;
-        selectors[51] = AdminFacet.setAssetAutoPauseCeiling.selector;
-        selectors[52] = AdminFacet.assetAutoPauseLimits.selector;
+        selectors[48] = AdminFacet.autoPauseAsset.selector;
+        selectors[49] = AdminFacet.setAssetAutoPauseCeiling.selector;
+        selectors[50] = AdminFacet.assetAutoPauseLimits.selector;
         // #3824 rule 4 — the feature switches' restart and their stop reads.
-        selectors[53] = AdminFacet.restartFeature.selector;
-        selectors[54] = AdminFacet.featureStopState.selector;
-        selectors[55] = AdminFacet.swapVenuesOn.selector;
+        selectors[51] = AdminFacet.restartFeature.selector;
+        selectors[52] = AdminFacet.featureStopState.selector;
+        selectors[53] = AdminFacet.swapVenuesOn.selector;
         return selectors;
     }
 
@@ -1188,49 +1178,39 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](35);
-        selectors[0] = ProfileFacet.updateKYCStatus.selector;
-        selectors[1] = ProfileFacet.getUserCountry.selector;
-        selectors[2] = ProfileFacet.isKYCVerified.selector;
-        selectors[3] = ProfileFacet.setTradeAllowance.selector;
-        selectors[4] = ProfileFacet.setUserCountry.selector;
-        selectors[5] = ProfileFacet.updateKYCTier.selector;
-        selectors[6] = ProfileFacet.getKYCTier.selector;
-        selectors[7] = ProfileFacet.meetsKYCRequirement.selector;
-        selectors[8] = ProfileFacet.updateKYCThresholds.selector;
-        selectors[9] = ProfileFacet.getKYCThresholds.selector;
-        selectors[10] = ProfileFacet.setKeeperAccess.selector;
-        selectors[11] = ProfileFacet.getKeeperAccess.selector;
-        selectors[12] = ProfileFacet.approveKeeper.selector;
-        selectors[13] = ProfileFacet.revokeKeeper.selector;
-        selectors[14] = ProfileFacet.isApprovedKeeper.selector;
-        selectors[15] = ProfileFacet.getApprovedKeepers.selector;
-        selectors[16] = ProfileFacet.setLoanKeeperEnabled.selector;
-        selectors[17] = ProfileFacet.setOfferKeeperEnabled.selector;
-        selectors[18] = ProfileFacet.setSanctionsOracle.selector;
-        selectors[19] = ProfileFacet.getSanctionsOracle.selector;
-        selectors[20] = ProfileFacet.isSanctionedAddress.selector;
+        selectors = new bytes4[](25);
+        selectors[0] = ProfileFacet.setKeeperAccess.selector;
+        selectors[1] = ProfileFacet.getKeeperAccess.selector;
+        selectors[2] = ProfileFacet.approveKeeper.selector;
+        selectors[3] = ProfileFacet.revokeKeeper.selector;
+        selectors[4] = ProfileFacet.isApprovedKeeper.selector;
+        selectors[5] = ProfileFacet.getApprovedKeepers.selector;
+        selectors[6] = ProfileFacet.setLoanKeeperEnabled.selector;
+        selectors[7] = ProfileFacet.setOfferKeeperEnabled.selector;
+        selectors[8] = ProfileFacet.setSanctionsOracle.selector;
+        selectors[9] = ProfileFacet.getSanctionsOracle.selector;
+        selectors[10] = ProfileFacet.isSanctionedAddress.selector;
         // Phase 6 additions
-        selectors[21] = ProfileFacet.setKeeperActions.selector;
-        selectors[22] = ProfileFacet.getKeeperActions.selector;
-        selectors[23] = ProfileFacet.isLoanKeeperEnabled.selector;
-        selectors[24] = ProfileFacet.isOfferKeeperEnabled.selector;
+        selectors[11] = ProfileFacet.setKeeperActions.selector;
+        selectors[12] = ProfileFacet.getKeeperActions.selector;
+        selectors[13] = ProfileFacet.isLoanKeeperEnabled.selector;
+        selectors[14] = ProfileFacet.isOfferKeeperEnabled.selector;
         // #1123 — confirmed-flagged registry sync (permissionless) + read + the
         // self-only movement-gate host.
-        selectors[25] = ProfileFacet.refreshSanctionsFlag.selector;
-        selectors[26] = ProfileFacet.isSanctionsConfirmedFlagged.selector;
-        selectors[27] = ProfileFacet.enforcePositionMoveNotSanctioned.selector;
-        selectors[28] = ProfileFacet.enforcePositionSaleMove.selector;
+        selectors[15] = ProfileFacet.refreshSanctionsFlag.selector;
+        selectors[16] = ProfileFacet.isSanctionsConfirmedFlagged.selector;
+        selectors[17] = ProfileFacet.enforcePositionMoveNotSanctioned.selector;
+        selectors[18] = ProfileFacet.enforcePositionSaleMove.selector;
         // #1144 — registry-aware prepay-sale fill bar.
-        selectors[29] = ProfileFacet.isRecipientBarred.selector;
+        selectors[19] = ProfileFacet.isRecipientBarred.selector;
         // #1347 — per-offer creator Full VPFI tariff opt-in.
-        selectors[30] = ProfileFacet.setOfferCreatorFullTariff.selector;
+        selectors[20] = ProfileFacet.setOfferCreatorFullTariff.selector;
         // #2984 — the three-way sanctions read.
-        selectors[31] = ProfileFacet.sanctionsStatus.selector;
+        selectors[21] = ProfileFacet.sanctionsStatus.selector;
         // #3974 — the strict opening screen's marker.
-        selectors[32] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
-        selectors[33] = ProfileFacet.latchOfferKeepersToLoan.selector;
-        selectors[34] = ProfileFacet.openingSanctionsStatus.selector;
+        selectors[22] = ProfileFacet.sanctionsOpeningScreenStrict.selector;
+        selectors[23] = ProfileFacet.latchOfferKeepersToLoan.selector;
+        selectors[24] = ProfileFacet.openingSanctionsStatus.selector;
         return selectors;
     }
 
@@ -2290,11 +2270,10 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](4); // Adjust count
+        selectors = new bytes4[](3); // Adjust count
         selectors[0] = DefaultedFacet.triggerDefault.selector;
         selectors[1] = DefaultedFacet.isLoanDefaultable.selector;
-        selectors[2] = DefaultedFacet.defaultKycAdmission.selector;
-        selectors[3] = DefaultedFacet.endFailedSaleRecord.selector;
+        selectors[2] = DefaultedFacet.endFailedSaleRecord.selector;
     }
 
     function getRiskFacetSelectors()
@@ -2678,7 +2657,7 @@ contract HelperTest {
         pure
         returns (bytes4[] memory selectors)
     {
-        selectors = new bytes4[](16);
+        selectors = new bytes4[](15);
         selectors[0] = AccessControlFacet.initializeAccessControl.selector;
         selectors[1] = AccessControlFacet.grantRole.selector;
         selectors[2] = AccessControlFacet.revokeRole.selector;
@@ -2688,13 +2667,12 @@ contract HelperTest {
         selectors[6] = AccessControlFacet.DEFAULT_ADMIN_ROLE.selector;
         selectors[7] = AccessControlFacet.ADMIN_ROLE.selector;
         selectors[8] = AccessControlFacet.PAUSER_ROLE.selector;
-        selectors[9] = AccessControlFacet.KYC_ADMIN_ROLE.selector;
-        selectors[10] = AccessControlFacet.RISK_ADMIN_ROLE.selector;
-        selectors[11] = AccessControlFacet.emergencyRevokeRole.selector;
-        selectors[12] = AccessControlFacet.transferAdmin.selector;
-        selectors[13] = AccessControlFacet.VAULT_ADMIN_ROLE.selector;
-        selectors[14] = AccessControlFacet.EMERGENCY_REVOKER_ROLE.selector;
-        selectors[15] = AccessControlFacet.roleEpoch.selector;
+        selectors[9] = AccessControlFacet.RISK_ADMIN_ROLE.selector;
+        selectors[10] = AccessControlFacet.emergencyRevokeRole.selector;
+        selectors[11] = AccessControlFacet.transferAdmin.selector;
+        selectors[12] = AccessControlFacet.VAULT_ADMIN_ROLE.selector;
+        selectors[13] = AccessControlFacet.EMERGENCY_REVOKER_ROLE.selector;
+        selectors[14] = AccessControlFacet.roleEpoch.selector;
         return selectors;
     }
 

@@ -1214,6 +1214,7 @@ function RentNftFlow() {
         collateralAmount: BigInt(selected.collateralAmount),
         interestRateBps: BigInt(selected.interestRateBps),
         durationDays: BigInt(offerTermNow(selected)),
+        dueBy: BigInt(selected.dueBy ?? 0),
         tokenId: BigInt(selected.tokenId),
         collateralTokenId: BigInt(selected.collateralTokenId),
         quantity: BigInt(selected.quantity || '1'),

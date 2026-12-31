@@ -663,7 +663,7 @@ export const EXEMPT_GROUPS = {
   serviceOperator:
     "A service operator's own accounting (capacity deposits, arming fees, keeper rewards, day-closure walks, the auto-pause watcher). Not a lending position's activity.",
   screening:
-    "Sanctions screening evidence, and the KYC and country records the retail deploy leaves dormant. A flagged wallet is told by the app's banner, never by a feed row; the funds consequences that are the wallet's own are rows (see PARTIES).",
+    "Sanctions screening evidence. A flagged wallet is told by the app's banner, never by a feed row; the funds consequences that are the wallet's own are rows (see PARTIES).",
   rewardInternal:
     "Reward bookkeeping that restates or prepares another row's outcome: index compaction, the claim window moving on, tier caches and broadcasts, a delivery record being opened, a payout's accounting companion.",
 } as const;
@@ -835,15 +835,12 @@ const EXEMPT: ReadonlyMap<string, ExemptGroup> = new Map<string, ExemptGroup>([
   // screening
   ...(
     [
-      'KYCStatusUpdated',
-      'KYCTierUpdated',
       'RewardSanctionsEvidenceCleared',
       'RewardSanctionsEvidenceRecorded',
       'RewardSanctionsWindowRecorded',
       'SanctionsFlagRefreshed',
       'ServiceCapacitySanctionsMarkerHealed',
       'ServiceCapacitySanctionsRefused',
-      'UserCountrySet',
       'VaultBannedFromAdoption',
     ] as const
   ).map((k) => [k, 'screening'] as const),

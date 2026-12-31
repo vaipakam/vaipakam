@@ -11,7 +11,7 @@ export async function visit(
   bundle,
   stage,
   { account, provider, pair },
-  { orders = [], id, other, ruleSlot, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
+  { orders = [], id, handover, other, ruleSlot, proof, onPosted, width: viewport, theme, captureRole, fixtureTokens, fixtureDiamond=deployments[84532].diamond } = {},
 ) {
   const request = (method, params = []) => provider.request({ method, params })
   const block = await request('eth_getBlockByNumber', ['latest', false])
@@ -230,6 +230,10 @@ export async function visit(
       if (method === 'eth_sendTransaction' || method === 'eth_signTypedData_v4') {
         walletWrites++
         assert.equal((params[0].from ?? params[0]).toLowerCase(), account.toLowerCase())
+        if (stage === 'protectedTransfer' && walletWrites === 2) {
+          assert.equal(method, 'eth_sendTransaction')
+          return null
+        }
         if (reject === method) {
           reject = false
           return null
@@ -249,7 +253,7 @@ export async function visit(
         refusedReads++
         throw Error('Test funding window read unavailable')
       }
-      if (stage==='rentalRequest' && method==='eth_call' && params[0].data?.startsWith('0x01ffc9a7acf6e2fb')) {
+      if (stage==='rentalRequest' && method==='eth_call' && params[0].data?.startsWith('0x01ffc9a7ad092b5c')) {
         throw Error('Collection support unavailable for this review')
       }
       if (stage === 'freshTerms' && method === 'eth_sendTransaction') {
@@ -492,6 +496,8 @@ export async function visit(
       const low = limits.locator('input').first()
       const high = limits.locator('input').last()
       await limits.waitFor({timeout:15000})
+      assert.equal(new URL(page.url()).hash,'#/orders/home')
+      assert.equal(new URL(page.url()).search,'')
       assert.equal(await low.inputValue(), lend?'':'100')
       assert.equal(await high.inputValue(),'100')
       const match = page.locator('.order').filter({hasText:'#'+orders[0].id})
@@ -531,6 +537,26 @@ export async function visit(
       await result.locator('button').click()
       await btn('Confirm loan',dialog).waitFor({timeout:20000})
       await captureFresh('-review')
+      await page.keyboard.press('Escape')
+      await dialog.waitFor({state:'hidden'})
+      await quick.locator('.moreOrders').click()
+      await limits.locator('.limitsContext').waitFor()
+      await limits.locator('.limitInputs button').click()
+      await limits.locator('select:enabled').waitFor()
+      assert.equal(new URL(page.url()).hash,'#/orders')
+      assert.equal(await low.inputValue(),'')
+      assert.equal(await high.inputValue(),'')
+      await page.evaluate(()=>location.hash='/home')
+      await click(lend?'Lend':'Borrow',quick)
+      await quick.locator('select').selectOption('mUSDC-mWETH')
+      const link = quick.locator('.oneTimeOffer')
+      await quick.locator('.quickForm').waitFor()
+      if (lend) {
+        await link.press('Enter')
+        await ticket.locator('button[aria-pressed=true]').filter({hasText:'One-time'}).waitFor({timeout:15000})
+        assert.equal(new URL(page.url()).hash,'#/markets/mUSDC-mWETH/post-lend')
+        await captureFresh('-one-time')
+      } else assert.equal(await link.count(),0)
       assert.equal(tx.length,0)
     }
     const freshReview = async (lend) => {
@@ -745,6 +771,13 @@ export async function visit(
         assert.equal(tx.length,1)
         await onPosted()
       },
+      async freshHandoverLender(){
+        await btn('Manage lending',loanRow()).waitFor()
+        assert.equal(await loanRow().locator('.handover').count(),0)
+        await loanRow().evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-no-handover')
+        assert.equal(walletWrites,0)
+      },
       async freshLenderManage(){
         await click('Manage lending',loanRow())
         await dialog.getByText('Principal outstanding').waitFor()
@@ -850,6 +883,20 @@ export async function visit(
         await captureFresh((other?'-lender':'-borrower')+(closed?'-after':'-grace'))
         assert.equal(tx.length,0)
       },
+      async freshHandover(){
+        if (handover) {
+          const box = loanRow().locator('.handover')
+          await box.locator('summary').click()
+          await box.getByLabel('Request number').fill(String(handover))
+          await click('Check request',box)
+          await box.getByText(/Simulation passed at block/).waitFor()
+          await box.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh('-handover')
+          await box.locator('summary').click()
+        }
+        assert.equal(walletWrites,0)
+      },
       async freshPosition(){
         await click('Manage borrowing',loanRow())
         await dialog.getByText("Principal outstanding").waitFor()
@@ -886,6 +933,38 @@ export async function visit(
         await width()
         await captureFresh('-unused-approval')
         assert.equal(tx.length,2)
+      },
+      async freshFunding() {
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click('Lend', ticket)
+        const card = ticket.locator('.sharedFunding')
+        const owner = captureRole === 'lender'
+        const check = async (panel) => {
+          assert.equal(await panel.locator('.fundingAmount bdi').textContent(), owner ? '100 mUSDC' : '0 mUSDC')
+          await panel.locator('summary').press('Enter')
+          assert.deepEqual(await panel.locator('dd').allTextContents(), owner ? ['100 mUSDC','100 mUSDC'] : [])
+          await panel.evaluate(el=>el.scrollIntoView({block:'center'}))
+          assert.ok(await panel.evaluate(el=>el.scrollWidth <= el.clientWidth + 1))
+          await width()
+        }
+        await check(card)
+        await captureFresh()
+        await card.locator('.topicInfo').press('Enter')
+        await page.locator('.guidePanel[open]').waitFor()
+        await captureFresh('-help')
+        await page.keyboard.press('Escape')
+        await page.locator('.guidePanel[open]').waitFor({state:'hidden'})
+        const old = await card.locator('summary').elementHandle()
+        await click('Recheck rules', card)
+        await old.waitForElementState('hidden')
+        await check(card)
+        await page.evaluate(()=>{location.hash='#/portfolio/auto'})
+        const portfolio = page.locator('#auto')
+        await portfolio.locator('.assetOptions button').filter({hasText:'mUSDC'}).click()
+        await check(portfolio.locator('.sharedFunding'))
+        await captureFresh('-portfolio')
+        assert.equal(walletWrites, 0)
+        assert.equal(tx.length, 0)
       },
       async freshRuleBook() {
         await page.evaluate(()=>location.hash='/home')
@@ -966,6 +1045,12 @@ export async function visit(
         if (!await btn(date,dialog).count()) await click('Next month',dialog)
         await click(date,dialog)
         await quick.locator('.homeRule .ltvChoices button').first().click()
+        const rule = quick.locator('.homeRule')
+        assert.match(await quick.innerText(), /Maximum lent at once/)
+        assert.match(await rule.innerText(), /After a repayment, this rule can lend other funds/)
+        assert.equal(await rule.locator('.homeMinimum bdi').innerText(),'125 mUSDC')
+        await rule.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-minimum')
         await quick.locator('.homeRule button.primary').click()
         await click('Check availability',dialog)
         const token = fixtureTokens.liquidToken2
@@ -1011,6 +1096,10 @@ export async function visit(
         await quick.locator('.homeReturns').evaluate(el=>el.scrollIntoView({block:'center'}))
         await captureFresh('-opt-in')
         await click('Review rule',quick)
+        await dialog.waitFor()
+        assert.match(await dialog.innerText(),/Maximum lent at once · 500 mUSDC · Minimum per loan · 125 mUSDC/)
+        assert.match(await dialog.innerText(),/After a repayment, this rule can lend other funds/)
+        await captureFresh('-rule-review')
         const confirm = async () => {
           await click('Check availability',dialog)
           const submit = dialog.locator('button.primary').filter({hasText:/^Confirm /})
@@ -1090,6 +1179,42 @@ export async function visit(
       rentalRequest:()=>itemReview(true,true),
       nftLend:()=>itemReview(false,true),
       rentalListing:()=>itemReview(true),
+      async protectedTransfer() {
+        await page.evaluate(()=>location.hash='/markets/nft/new')
+        await page.getByLabel('Token ID').fill(String(id))
+        await page.getByLabel(/Loan amount/).fill('100')
+        await click('Review terms')
+        const send = btn('Send NFT and authorize this order')
+        await send.waitFor()
+        const box = page.getByLabel('I accept the terms and risks of this step.')
+        await box.check()
+        await send.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-transfer')
+        await page.clock.setFixedTime(new Date(now + 30 * 60_000))
+        await send.click()
+        const again = btn('Confirm order again')
+        await again.waitFor()
+        assert.equal(tx.length, 1)
+        assert.ok(await again.isDisabled())
+        const movement = page.locator('.fundFlow[aria-label="Movement of funds"]')
+        await movement.getByText(/Network fees may apply separately/).waitFor()
+        const text = await movement.innerText()
+        assert.ok(text.includes('Your vault') && text.includes('Reserved in your vault'))
+        assert.ok(text.includes('Only the same order') && !text.includes('Your wallet'))
+        await movement.locator('.topicInfo').press('Enter')
+        await page.locator('.guidePanel[open]').waitFor()
+        await page.keyboard.press('Escape')
+        await page.locator('.guidePanel[open]').waitFor({state:'hidden'})
+        assert.equal(tx.length, 1)
+        await box.check()
+        await again.evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-retry')
+        await again.click()
+        await again.waitFor({state:'hidden'})
+        assert.equal(tx.length, 2)
+        assert.equal(walletWrites, 3)
+      },
       nftRequest:()=>itemReview(false),
       async privateOffer() {
         await link('portfolio/orders')
@@ -1995,7 +2120,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['freshTerms','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshTerms','freshFunding','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )

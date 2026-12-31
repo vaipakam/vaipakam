@@ -418,20 +418,9 @@ contract RepayFacetTest is Test {
         MockRentableNFT721(mockNft721).approve(address(diamond), 1);
 
         // Set countries
-        vm.prank(lender);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        vm.prank(borrower);
-        ProfileFacet(address(diamond)).setUserCountry("FR");
 
         // Set trade allowance (assume allowed)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "FR", true);
 
-        // Set KYC (Tier2 = full KYC; also sets legacy kycVerified = true)
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(lender, LibVaipakam.KYCTier.Tier2);
-        vm.prank(owner);
-        ProfileFacet(address(diamond)).updateKYCTier(borrower, LibVaipakam.KYCTier.Tier2);
 
         // Mock Oracle: Liquid for ERC20, Illiquid for NFT
         mockOracleLiquidity(mockERC20, LibVaipakam.LiquidityStatus.Liquid);

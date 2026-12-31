@@ -107,7 +107,9 @@ rh_fork_launch() {
     return 1
   fi
   mkdir -p "$log_dir"
-  anvil --fork-url "$src" --fork-block-number "$block" --chain-id "$chain_id" \
+  # A real network refuses a transaction that asks for more than 2^24 gas
+  # (EIP-7825); a fork does so only when told to.
+  anvil --enable-tx-gas-limit --fork-url "$src" --fork-block-number "$block" --chain-id "$chain_id" \
     --host 127.0.0.1 --port "$port" --accounts 0 "$@" > >(rh_redact >> "$log_dir/anvil-$slug.log") 2>&1 &
   pid=$!
   RH_FORK_PIDS+=("$pid")

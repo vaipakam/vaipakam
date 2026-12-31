@@ -151,7 +151,6 @@ abstract contract CustodyInvariantBase is SetupTest {
     }
 
     function _onboardCustodyActors() private {
-        ProfileFacet(address(diamond)).setTradeAllowance("US", "US", true);
         for (uint256 i; i < 2; ++i) {
             (custodyLenders[i], custodyLenderPks[i]) = makeAddrAndKey(string.concat("custodyLender", vm.toString(i)));
             _onboardCustodyActor(custodyLenders[i]);
@@ -164,9 +163,6 @@ abstract contract CustodyInvariantBase is SetupTest {
     }
 
     function _onboardCustodyActor(address user) private {
-        vm.prank(user);
-        ProfileFacet(address(diamond)).setUserCountry("US");
-        ProfileFacet(address(diamond)).updateKYCTier(user, LibVaipakam.KYCTier.Tier2);
         address vault = VaultFactoryFacet(address(diamond)).getOrCreateUserVault(user);
         address[3] memory tokens = _custodyTokens();
         vm.startPrank(user);

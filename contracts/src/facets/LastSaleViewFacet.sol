@@ -4,7 +4,6 @@ pragma solidity ^0.8.29;
 import {LibVaipakam} from "../libraries/LibVaipakam.sol";
 import {LibBasketSale} from "../libraries/LibBasketSale.sol";
 import {LibCollateralSettlement} from "../libraries/LibCollateralSettlement.sol";
-import {LibCompliance} from "../libraries/LibCompliance.sol";
 import {LibFallback} from "../libraries/LibFallback.sol";
 import {LibLastSale} from "../libraries/LibLastSale.sol";
 import {LibLoanClock} from "../libraries/LibLoanClock.sol";
@@ -273,8 +272,6 @@ contract LastSaleViewFacet is ILastSale, IVaipakamErrors {
             refusal = abi.encodeWithSelector(SequencerUnhealthy.selector);
         } else if (!rec.ended) {
             refusal = abi.encodeWithSelector(LastResortNotOpen.selector, loanId);
-        } else if (!LibCompliance.mayDefault(loan)) {
-            refusal = abi.encodeWithSelector(KYCRequired.selector);
         }
     }
 

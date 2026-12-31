@@ -368,7 +368,7 @@ export function Book({ rows, account, review, home, market }: { home?: HomeSearc
             <input disabled={!coin} dir="ltr" inputMode="decimal" placeholder="0.00" value={limits[key]}
               aria-describedby="orderBoundsHint" aria-invalid={error==='range'} onChange={e=>setLimits({...limits,[key]:e.target.value})}/>
           </label>)}
-          <button onClick={()=>{ if (scope) { location.hash = '/orders'; return } setLimits(initialLimits(undefined,market)); choose('All'); days(''); set(''); order('APR by side') }}>{words[5]}</button>
+          <button onClick={()=>{ if (scope) { location.hash = '#/orders'; return } setLimits(initialLimits(undefined,market)); choose('All'); days(''); set(''); order('APR by side') }}>{words[5]}</button>
         </div>
         {error ? <p role="alert" id="orderBoundsHint">{words[error==='range'?4:7]}</p>
           : <small id="orderBoundsHint">{words[6]}</small>}

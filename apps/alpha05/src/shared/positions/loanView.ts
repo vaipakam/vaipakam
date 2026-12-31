@@ -121,11 +121,11 @@ export interface Holders {
 }
 
 /** The gate that refuses a default the timing already allows. */
-export type DefaultRefusal = 'paused' | 'sequencer' | 'admission' | 'price' | 'lastSale';
+export type DefaultRefusal = 'paused' | 'sequencer' | 'price' | 'lastSale';
 
 /** The one default verdict (see `LoanView.defaultable`), from the gates in
  *  the order `triggerDefault` applies them after the timing. */
-export function defaultVerdict(g: { timing: boolean | null; paused: boolean | null; sequencerHealthy: boolean | null; admitted: boolean | null; price: PriceWait | 'unread' }): {
+export function defaultVerdict(g: { timing: boolean | null; paused: boolean | null; sequencerHealthy: boolean | null; price: PriceWait | 'unread' }): {
   defaultable: boolean | null;
   refusal: DefaultRefusal | null;
 } {
@@ -133,9 +133,8 @@ export function defaultVerdict(g: { timing: boolean | null; paused: boolean | nu
   if (g.timing === null) return { defaultable: null, refusal: null };
   if (g.paused === true) return { defaultable: false, refusal: 'paused' };
   if (g.sequencerHealthy === false) return { defaultable: false, refusal: 'sequencer' };
-  if (g.admitted === false) return { defaultable: false, refusal: 'admission' };
   if (g.price === 'price' || g.price === 'lastSale') return { defaultable: false, refusal: g.price };
-  if (g.paused === null || g.sequencerHealthy === null || g.admitted === null || g.price === 'unread') return { defaultable: null, refusal: null };
+  if (g.paused === null || g.sequencerHealthy === null || g.price === 'unread') return { defaultable: null, refusal: null };
   return { defaultable: true, refusal: null };
 }
 
@@ -158,10 +157,9 @@ export interface LoanView {
   /** Whether a default may be started now: true only when every gate
    *  `triggerDefault` applies that a read can answer passes: the timing
    *  verdict (`isLoanDefaultable`), the global pause (`paused`), the
-   *  sequencer (`sequencerHealthy`) and the lender admission
-   *  (`defaultKycAdmission`, which refuses only where the network turns
-   *  that check on). `null` when a needed read failed. One verdict, so no
-   *  surface can say "may now start" on part of the rule. */
+   *  sequencer (`sequencerHealthy`) and, for a loan priced at opening, the
+   *  price its close-out needs. `null` when a needed read failed. One
+   *  verdict, so no surface can say "may now start" on part of the rule. */
   defaultable: boolean | null;
   /** When the timing allows a default but another gate refuses it, which
    *  one, so the page says why it cannot start yet. */
@@ -324,7 +322,6 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     periodic,
     periodicOn,
     timingDefaultable,
-    admission,
     paused,
     sequencerHealthy,
     health,
@@ -345,7 +342,6 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
     scheduled ? answerOrNull(read<readonly [number, bigint, bigint, bigint, bigint, bigint, boolean]>(PERIODIC, 'previewPeriodicSettle', [loanId])) : null,
     scheduled ? answerOrNull(read<boolean>(NUMERAIRE, 'getPeriodicInterestEnabled')) : null,
     live ? answerOrNull(read<boolean>(DEFAULTED, 'isLoanDefaultable', [loanId])) : null,
-    live ? answerOrNull(read<readonly [boolean, Hex]>(DEFAULTED, 'defaultKycAdmission', [loanId])) : null,
     answerOrNull(read<boolean>(ADMIN, 'paused')),
     live ? answerOrNull(read<boolean>(ORACLE, 'sequencerHealthy')) : null,
     // What a close-out would read: the figures the loan's health card states.
@@ -390,7 +386,7 @@ export async function readLoanView(client: PublicClient, diamond: Hex, loanId: b
   const basket = isBasketLoan(loan);
   const priced = loan.assetType === 0 && (basket || (loan.principalLiquidity !== ILLIQUID && loan.collateralLiquidity !== ILLIQUID));
   const price = timingDefaultable === true && priced ? await readPriceWait(client, diamond, loanId, basket, block.number) : null;
-  const verdict = defaultVerdict({ timing: timingDefaultable, paused, sequencerHealthy, admitted: admission ? admission[0] : null, price });
+  const verdict = defaultVerdict({ timing: timingDefaultable, paused, sequencerHealthy, price });
 
   const view: LoanView = {
     loan,
