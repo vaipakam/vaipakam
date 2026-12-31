@@ -49,3 +49,17 @@ A single cross-side transaction builder would incorrectly reuse borrower approva
 ## Recommendation
 
 Use the existing immediate and posted paths with separate consent. Compare costs for borrowers and rates for lenders. Show the exact loan terms again before every signature.
+
+## Follow-up design and root check
+
+A confirmed direct lender take consumes the principal from the current search. SimpleOrder and Trade.Ticket pass the same scoped review callback to individual and combined request buttons. ReviewDialog invokes that callback only after successful execution of a loan. Approval resets, access setup, abandoned reviews and other wallets cannot spend this draft. A fully spent Markets budget must stop results until explicitly edited, since an empty Markets limit ordinarily means unrestricted search. Never resize an existing Auto-lend rule. Other ReviewDialog callers stay unchanged.
+
+orderBook.ts hosts the suggested minimum. Keep the familiar four-part suggestion for standing Auto-lend rules and existing tickets. Add an explicit eight-part alternative to SimpleOrder and Trade for ordinary flexible orders only. Round up and respect the protocol floor. More parts incur separate management and transaction costs. The app has no reliable conversion for future gas, so do not invent a gas estimate or change consent silently. Direct acceptance can close a flexible request at its minimum. Match-only residuals remain available to the protocol matcher.
+
+The lender batch shares the strict send path in atomic.ts with borrower acceptance. Check every signed nonce, size principal approval by total, simulate all items together, verify each receipt and keep activation confined to isolated tests until protocol clearance. AtomicDialog remains borrower-only. No production wallet or user setting can select the test path.
+
+instant.ts is the shared execution boundary for HomeRoutes and Trade via InstantBorrow. In addition to the existing direct plus instant fallback, rank native source lists at a single block under the three live limits. Use a joint preview to account for shared deposits. Require full principal, no skips and per-fill APR protection. Revalidate the same plan and simulate the actual transaction. A native list is one borrowing. Existing separate direct acceptance and single-source checks stay intact. The UI must distinguish discovery from guaranteed funding.
+
+### Alternatives considered and recommendation
+
+Keep keeper execution outside the frontend. Improve candidate allocation in the app by considering exact cover and bounded combinations before splitting across more sources. A separate keeper change would need replay and operator checks in its own repository scope. Never send automatically, silently relax limits or sum independent previews. Prefer the cheapest qualifying route including fees, with the existing preference for fewer loans available in Markets.

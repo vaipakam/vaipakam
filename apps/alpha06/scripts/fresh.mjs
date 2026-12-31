@@ -22,7 +22,9 @@ import assert from 'node:assert/strict'
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 const collateral = process.argv.includes('--collateral')
 const rentals = process.argv.includes('--rentals')
-const url = 'http://127.0.0.1:8548'
+const joint = process.argv.includes('--joint')
+const chainId = joint ? 421614 : 84532
+const url = joint ? 'http://127.0.0.1:8551' : 'http://127.0.0.1:8548'
 const tmp = await mkdtemp(join(tmpdir(), 'alpha06-fresh-'))
 const node = await spawnAnvil({ url, chainId: 31337, genesisNumber: 2_000_000, gasLimit: 60_000_000 })
 const original = globalThis.fetch
@@ -32,21 +34,26 @@ try {
     return original(input, init)
   }
   await mineFixtureBlocks(node.control)
-  const { diamond, artifact, adminKey } = await deployFromSource(url)
+  const { diamond, artifact, adminKey } = await deployFromSource(url,{presentAs:chainId})
   const client = createPublicClient({ transport: http(url, { retryCount: 0 }) })
   const blockNumber = await client.getBlockNumber()
   const routes = registrationReport(await registeredActions(client, diamond, blockNumber))
   console.log('Local Anvil', blockNumber, routes.summary)
   assert.ok(routes.complete, routes.summary)
   const tokens = await proveFixtureCollateral(url, diamond, artifact)
-  const sc = new ScenarioChain(node, { diamond, artifact, adminKey, confident: tokens }, 84532)
+  const sc = new ScenarioChain(node, { diamond, artifact, adminKey, confident: tokens }, chainId)
   await sc.diamondWrite('admin', 'publishTos', [1, termsHash])
   await sc.diamondWrite('admin', 'setLenderIntentEnabled', [true])
   await sc.diamondWrite('admin', 'setInstantMarketEnabled', [true])
   console.log('Local deployment ready', diamond)
   if (rentals || collateral) assert.match(artifact.testnetMocks.rentalNft, /^0x[0-9a-f]{40}$/i)
   const file = join(tmp, 'deployments.json')
-  await writeFile(file, JSON.stringify(bundleWith(artifact)))
+  const local = bundleWith(artifact)
+  if (joint) {
+    local[chainId] = {...artifact,chainId,chainSlug:'arbitrum-sepolia'}
+    process.env.VITE_DEFAULT_CHAIN_ID = String(chainId)
+  }
+  await writeFile(file, JSON.stringify(local))
   // Alpha06 imports the JSON subpath directly. Alias only in these temporary builds.
   const config = {
     configFile: false,
@@ -57,6 +64,7 @@ try {
   await build({ ...config, build: { outDir: bundle, target: 'es2022' } })
   const output = await build({
     ...config,
+    define: { __ALPHA06_ANVIL_BATCH__: 'true' },
     build: {
       target: 'node22',
       write: false,
@@ -74,6 +82,8 @@ try {
     diamond,
     () => stampFixtureConfidence(url, diamond, tokens),
     async (stage, session, fixture) => {
+      if (joint && stage !== 'freshJoint') return
+      if (stage === 'freshJoint') owners.set(session.account,'borrower')
       if (stage === 'freshTerms') owners.set(session.account, fixture.id === 0 ? 'lender' : 'borrower')
       if (stage === 'rentalListing' || stage === 'rentalOwner' || stage === 'supplyRental')
         owners.set(session.account, 'owner')
@@ -110,8 +120,12 @@ try {
     },
     rentals,
     collateral,
+    joint,
   )
-  if (collateral || rentals) {
+  if (joint) {
+    assert.deepEqual(completed.sort(), ['dark','light'].flatMap(theme => [390,1366].map(width => 'freshJoint-borrower-'+width+'-'+theme)).sort())
+    console.log('Verified joint browser cases', completed.length)
+  } else if (collateral || rentals) {
     const expected = []
     for (const [stage, side] of collateral
       ? [

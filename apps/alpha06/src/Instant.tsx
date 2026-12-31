@@ -1,3 +1,4 @@
+import {matchText} from './matchText.ts'
 import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
 import { instantText } from './instantCopy.ts'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
@@ -241,7 +242,7 @@ export function InstantBorrow({
     <section className="match">
       <b>{translate('Compare instant routes')}</b>
       <p>
-        {translate('Check Auto-lend and pro-rata orders for your chosen term. A combined route needs one exact direct order, one slot and wallet collateral.')}{' '}
+        {matchText(locale)('joint')}{' '}
         {translate(valid
           ? 'This uses your full collateral entry.'
           : 'Choose a date and enter the amount, collateral and maximum APR.')}
@@ -353,7 +354,7 @@ function InstantReview({
           ))}
           {q.fills.length > 1 && (
             <p>
-              {txText('Weighted APR')} {pct(q.apr)}. {a('mixed')}
+              {txText('Weighted APR')} {pct(q.apr)}. {q.native ? matchText(locale)('joint') : a('mixed')}
             </p>
           )}
           {q.stamp && <p className="fundFlow">{stampText(q.stamp)}</p>}

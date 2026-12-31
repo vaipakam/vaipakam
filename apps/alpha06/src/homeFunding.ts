@@ -37,7 +37,7 @@ export function fundingOptions(book: FundingBook, q: Request) {
   if (days < 1n || days > 365n) return []
   const maturity = book.timestamp + days * 86400n
   const seen = new Set<string>()
-  return book.rules
+  const options = book.rules
     .flatMap((rule) => {
       if (
         rule.owner.toLowerCase() === q.account.toLowerCase() ||
@@ -62,13 +62,30 @@ export function fundingOptions(book: FundingBook, q: Request) {
       return [{ owner: rule.owner, slot: rule.slot, size, floor: minimum > rule.minFillAmount ? minimum : rule.minFillAmount, rate: Number(rule.minRateBps) }]
     })
     .sort((a, b) => a.rate - b.rate || (a.size === b.size ? a.slot - b.slot : a.size > b.size ? -1 : 1))
-    .filter((row) => {
+  const rows = options.filter((row) => {
       const key = row.owner.toLowerCase()
       if (seen.has(key)) return false
       seen.add(key)
       return true
     })
     .slice(0, 10)
+  // A cheaper sibling may strand part of the request. Substitute only when
+  // coverage improves, still counting each shared deposit once. Bound work
+  // independently of the size of the index response.
+  let covered = potentialFunding(rows, amount)
+  for (const candidate of options.slice(0,48)) {
+    if (covered === amount) break
+    const index = rows.findIndex(r => r.owner.toLowerCase() === candidate.owner.toLowerCase())
+    if (index < 0 || rows[index] === candidate) continue
+    const trial = rows.slice()
+    trial[index] = candidate
+    const next = potentialFunding(trial, amount)
+    if (next > covered) {
+      rows[index] = candidate
+      covered = next
+    }
+  }
+  return rows.sort((a,b)=>a.rate-b.rate)
 }
 
 // Each displayed lender contributes at most one fill. Each subset supports

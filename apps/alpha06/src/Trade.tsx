@@ -1,3 +1,4 @@
+import { useLoanBudget } from './useLoanBudget.ts'
 import { Requests } from './Combination.tsx'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
@@ -82,6 +83,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
   const a = parse(principal),
     c = parse(security),
     r = Number(parse(apr, 2))
+  const budget = useLoanBudget(account, pair.id, lend && find && !auto, a, amount, review)
   const floor = access.data?.minimum ?? 0n
   const [allow, toggle] = useState(true)
   const [custom, minimize] = useState('')
@@ -349,12 +351,13 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   inputMode="decimal"
                   placeholder="0.00"
                   value={principal}
-                  onChange={(e) => amount(e.target.value)}
+                  onChange={(e) => { budget.clear(); amount(e.target.value) }}
                 />
                 <Token coin={pair.coin} />
                 {pair.coin}
               </span>
             </label>
+            {budget.updated && <small role="status">{msg('remaining')} · {exact(a)} {pair.coin}</small>}
             {!find && !!floor && (
               <small>
                 {m('minOrder')} · <bdi dir="ltr">{exact(floor)} {pair.coin}</bdi>
@@ -409,7 +412,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
             {find ? (
               <>
                 {lend && valid && account && access.ready && hasSnapshot && (
-                  <Requests pair={pair} rows={orders} query={query} now={now} review={review} />
+                  <Requests pair={pair} rows={orders} query={query} now={now} review={budget.open} />
                 )}
                 {!lend && (
                   <details className="routingOptions">
@@ -479,7 +482,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                           <div><dt>{msg('shortfall')}</dt><dd><bdi dir="ltr">{exact(a - smaller.direct)} {pair.coin}</bdi></dd></div>
                           <div><dt>{txText('Collateral')}</dt><dd><bdi dir="ltr">{exact(smaller.collateral)} {pair.pledge}</bdi></dd></div>
                         </dl>
-                        <button type="button" onClick={() => review(direct(pair, smaller))}>{msg('smaller')}</button>
+                        <button type="button" onClick={() => budget.open(direct(pair, smaller))}>{msg('smaller')}</button>
                       </div>
                     )}
                     {!list.length && <button type="button" onClick={() => mode(false)}>{msg(smaller ? 'original' : 'post')}</button>}
@@ -496,7 +499,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                                 <bdi dir="ltr">{q.rate / 100}% APR</bdi> · {durationLabel(language, q.days)}
                                 {q.dueBy && <small>{txText('Due by')} <bdi dir="ltr">{utcStamp(q.dueBy)}</bdi></small>}
                               </b>
-                              <button type="button" onClick={() => review(direct(pair, q))}>
+                              <button type="button" onClick={() => budget.open(direct(pair, q))}>
                                 {msg('review')} <bdi dir="ltr">#{q.id}</bdi>
                               </button>
                             </div>
@@ -539,6 +542,11 @@ export function Ticket({initialPost, compareTerm, snapshot,
                           {pair.coin}
                         </span>
                       </label>
+                      {suggestedFill(a, floor, true) < minimum &&
+                        <button className="smallerFill" type="button" onClick={() => minimize(exact(suggestedFill(a, floor, true)))}>
+                          {msg('smallParts')} · {exact(suggestedFill(a, floor, true))} {pair.coin}
+                        </button>}
+                      {!lend && partial && <small>{msg('closes')}</small>}
                       <Slider
                         label={txText('Minimum per fill')}
                         min={floor || 1n}

@@ -41,7 +41,7 @@ import { confirmed } from './confirmations.ts'
 import { versionPrefix } from './vaultVersion.ts'
 import { strictCalls, routeGas, executionFee } from './atomicPlan.ts'
 import {
-  instantPlan,
+  instantPlan, sourceLists, sameFills,
   coversPostedCollateral,
   withinPostedRange,
   postedReady,
@@ -294,7 +294,7 @@ async function eligible(s: Context, k: Key, t: Terms, source: Source, f: Fill) {
   return fits(rule.maxInitLtvBps)
 }
 
-async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]) {
+async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[], capacity: number) {
   const { slots, limited } = await candidates(s, k, t)
   const offers = (t.orders ?? [])
     .filter(
@@ -349,6 +349,15 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
       a.source.slot - b.source.slot ||
       Number((a.source.offerId ?? 0n) - (b.source.offerId ?? 0n)),
   )
+  const lists = sourceLists(sorted,t.amount,capacity)
+  const native = new Set<Source[]>()
+  for (const list of lists.slice(0,16)) {
+    const plan = await jointPreview(s,k,t,list,until,fee).catch(() => undefined)
+    if (plan) {
+      native.add(list)
+      plans.push(plan)
+    }
+  }
   let attempts = 0
   if (sorted.length > 1) {
     outer: for (const [i, first] of sorted.entries()) {
@@ -387,8 +396,19 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
   return plans.sort((a, b) => comparePlans(a, b, t.preference)).map(({ sources, fills }) => ({
     sources,
     fills,
-    limited: limited || offers.length > 48 || attempts > 16,
+    native: native.has(sources),
+    limited: limited || offers.length > 48 || attempts > 16 || lists.length > 16 || sorted.length > 48,
   }))
+}
+
+async function jointPreview(s: Context, k: Key, t: Terms, sources: Source[], until: bigint, fee: bigint[]) {
+  const value = await s.read<Preview>('previewBorrowInstant', ...instantArgs(t, sources, until), k.account)
+  const plan = instantPlan(t, sources, value, fee)
+  if (!plan) return
+  for (const [i, source] of sources.entries()) {
+    if (!(await admitted(s,k,source.owner)) || !(await eligible(s,k,t,source,plan.fills[i]))) return
+  }
+  return plan
 }
 
 // Each acceptance has its own amount floor and APR ceiling. Two independent
@@ -428,7 +448,7 @@ async function previewPlan(
 export async function quoteInstant(
   k: Key,
   terms: Terms,
-  prior?: { sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
+  prior?: { native: boolean; sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
 ) {
   const tokenWarning = await requireTokens(legs(k.pair), k.provider)
   const s = await snapshot(k)
@@ -440,7 +460,7 @@ export async function quoteInstant(
   const access = await checkAccess(k)
   const until = prior?.until ?? s.block.timestamp + 300n
   if (until <= s.block.timestamp) throw Error('Quote expired. Check again.')
-  const [allowance, ltv, [limit, gasLimit], [maxSources, maxFills]] = await Promise.all([
+  const [allowance, ltv, [limit, gasLimit], [maxSources, maxFills], [enabled, configured]] = await Promise.all([
     s.client.readContract({
       address: s.pledge,
       abi: erc20Abi,
@@ -451,16 +471,19 @@ export async function quoteInstant(
     s.read<bigint>('calculateLTV', s.loan, t.amount, s.pledge, t.collateral),
     s.read<bigint[]>('getInstantFillLimit'),
     s.read<bigint[]>('getInstantSourceLimit'),
+    s.read<[boolean,number]>('getInstantMarketConfig'),
   ])
-  if (!limit || !maxSources || !maxFills) throw Error('Instant borrowing is unavailable.')
+  const capacity = Math.min(3,Number(limit),Number(maxSources),Number(maxFills),configured)
+  if (!enabled || !Number.isInteger(capacity) || capacity < 1) throw Error('Instant borrowing is unavailable.')
   await collateralCheck(s, t)
   // During discovery an unusable offer must not hide the next affordable
   // route. After review only revalidate the exact sources the user saw.
-  const routes = prior ? [prior] : await ranked(s, k, t, until, access.fee!)
+  const routes = prior ? [prior] : await ranked(s, k, t, until, access.fee!, capacity)
   if (!routes.length)
     throw Error('No full instant quote found within the search limits. Try direct offers or Set rate.')
-  const checked = await firstVerified(routes, async ({ sources, fills, limited }) => {
-    const q = await previewPlan(
+  const checked = await firstVerified(routes, async ({ sources, fills, limited, native }) => {
+    if (native && sources.length > capacity) throw Error('The full amount is unavailable. Check again.')
+    const q = native ? await jointPreview(s,k,t,sources,until,access.fee!) : await previewPlan(
       s,
       k,
       t,
@@ -477,7 +500,7 @@ export async function quoteInstant(
       ),
     )
     if (warnings.some(([mask, band]) => Boolean(mask) !== band.outside)) throw Error('Rate warning unavailable.')
-    const index = sources.length === 2 ? sources.findIndex((x) => x.offerId) : -1
+    const index = !native && sources.length === 2 ? sources.findIndex((x) => x.offerId) : -1
     let direct
     if (index >= 0) {
       const take = t.orders!.find((o) => BigInt(o.id) === sources[index].offerId)!
@@ -505,13 +528,13 @@ export async function quoteInstant(
         throw Error('Direct order changed. Check again.')
       direct = { review, offer, index }
     }
-    return { sources, limited, q, warnings, direct }
+    return { sources, limited, q, warnings, direct, native }
   })
-  const { sources, limited, q, warnings, direct } = checked
+  const { sources, limited, q, warnings, direct, native } = checked
   const health = await Promise.all(q.fills.map(f => openingHealth(s.read, s.loan, f.amount, s.pledge, f.collateral, stamp.line)))
   const version = await vaultVersion(s.client, k.account, s.block.number)
   const digest = json([
-    version,
+    native, capacity, version,
     tokenWarning,
     stamp,
     q,
@@ -530,6 +553,7 @@ export async function quoteInstant(
     t,
     stamp,
     direct,
+    native,
     source: sources[0],
     health,
     limited,
@@ -602,7 +626,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     await sender(account, provider, progress)('approve', [diamond, q.wallet], assets[k.pair.pledge])
     await check(q.wallet)
   }
-  const calls = q.fills.map((f, i) =>
+  const calls = q.native ? [instantArgs({...t,apr:q.rate},q.sources,until,ack)] : q.fills.map((f, i) =>
     instantArgs(
       { ...t, amount: f.amount, collateral: f.collateral, apr: Number(f.rateBps) },
       q.sources[i],
@@ -655,13 +679,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     simulated.some((r, i) => {
       if (i === q.direct?.index) return false
       const [, fills] = r as [bigint, Fill[]]
-      const f = q.fills[i]
-      return (
-        fills.length !== 1 ||
-        fills[0].amount !== f.amount ||
-        fills[0].collateral !== f.collateral ||
-        fills[0].rateBps !== f.rateBps
-      )
+      return !sameFills(fills, q.native ? q.fills : [q.fills[i]])
     })
   )
     throw Error('Loan changed. Check again.')
@@ -714,9 +732,9 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     fromWallet += f.collateral
   }
   if (
-    loans.length !== calls.length ||
+    loans.length !== q.fills.length ||
     summaries.length !== 1 ||
-    new Set(loans.map((l) => l.loanId)).size !== calls.length ||
+    new Set(loans.map((l) => l.loanId)).size !== q.fills.length ||
     fromWallet > q.wallet ||
     loans.some((l, i) => {
       if (i === q.direct?.index) return !l.loanId
@@ -728,12 +746,14 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
         !isAddressEqual(r.lendingAsset, assets[t.pair.coin]) ||
         !isAddressEqual(r.collateralAsset, assets[t.pair.pledge]) ||
         l.borrowingId !== r.borrowingId ||
-        r.loansOpened !== 1n ||
-        r.totalBorrowed !== f.amount ||
+        r.skipped.length !== 0 ||
+        l.sourceIndex !== (q.native ? BigInt(i) : 0n) ||
+        r.loansOpened !== (q.native ? BigInt(q.fills.length) : 1n) ||
+        r.totalBorrowed !== (q.native ? t.amount : f.amount) ||
         l.amount !== f.amount ||
         l.rateBps > f.rateBps ||
         l.collateral !== f.collateral ||
-        r.collateralLocked !== f.collateral
+        r.collateralLocked !== (q.native ? t.collateral : f.collateral)
       )
     })
   )

@@ -17,6 +17,7 @@
     "test:rentals": "pnpm --filter @vaipakam/anvil-harness exec node ../../apps/alpha06/scripts/anvilState.mjs rentals",
     "test:collateral": "pnpm --filter @vaipakam/anvil-harness exec node ../../apps/alpha06/scripts/anvilState.mjs collateral",
     "test:fresh": "pnpm --filter @vaipakam/anvil-harness exec node ../../apps/alpha06/scripts/anvilState.mjs fresh",
+    "test:joint": "pnpm --filter @vaipakam/anvil-harness exec node ../../apps/alpha06/scripts/anvilState.mjs joint",
     "test:services": "pnpm --dir ../keeper exec node ../alpha06/scripts/anvilState.mjs services",
     "test:match-screens": "node --experimental-strip-types scripts/matchScreens.mjs",
     "test:date-sources": "node scripts/dateSources.mjs",
