@@ -4,7 +4,7 @@ import { useWalletProvider } from './walletContext.ts'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
 import { exact, pct, short, type Pair } from './model.ts'
 import { homeFundingBook } from './automatic.ts'
-import { fundingOptions, type FundingBook } from './homeFunding.ts'
+import { fundingOptions, potentialFunding, type FundingBook } from './homeFunding.ts'
 import { fundingWords } from './fundingWords.ts'
 import { Help } from './help/Guide.tsx'
 
@@ -81,6 +81,10 @@ export default function HomeFunding({ pair, time, ...draft }: Props) {
       </small>
       {rows.length > 0 && (
         <>
+          <div className="fundingTotal">
+            <small>{w[6]}</small>
+            <strong dir="ltr">{exact(potentialFunding(rows, draft.amount))} / {exact(draft.amount)} {pair.coin}</strong>
+          </div>
           <ul>
             {rows.map((row) => (
               <li key={row.owner}>

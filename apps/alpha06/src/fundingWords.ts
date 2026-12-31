@@ -1,4 +1,4 @@
-// Heading, explanation, empty result, partial scan, unavailable, APR floor.
+// Heading, explanation, empty result, partial scan, unavailable, APR floor, estimate, second transaction, permission scope.
 export const fundingWords = {
   en: [
     'Potential after posting',
@@ -7,6 +7,9 @@ export const fundingWords = {
     'Partial results',
     'Could not check rules',
     'Min APR',
+    'Estimated funding from shown rules',
+    'Review separately after creating the rule. Requires another wallet transaction.',
+    'Other active rules can use these funds. This permission survives date changes until disabled or the rule is cancelled.',
   ],
   es: [
     'Posibles coincidencias al publicar',
@@ -15,6 +18,9 @@ export const fundingWords = {
     'Resultados parciales',
     'No se pudieron comprobar las reglas',
     'APR mín.',
+    'Financiación estimada de las reglas mostradas',
+    'Revisa por separado tras crear la regla. Requiere otra transacción.',
+    'Otras reglas activas pueden usar estos fondos. El permiso persiste al cambiar la fecha hasta desactivarlo o cancelar la regla.',
   ],
   fr: [
     'Possibilités après publication',
@@ -23,6 +29,9 @@ export const fundingWords = {
     'Résultats partiels',
     'Vérification des règles impossible',
     'Taux annuel min.',
+    'Financement estimé des règles affichées',
+    'Vérifiez après la création de la règle. Une autre transaction est nécessaire.',
+    'Les autres règles actives peuvent utiliser ces fonds. Un changement de date conserve cette autorisation jusqu’à sa désactivation ou l’annulation de la règle.',
   ],
   de: [
     'Mögliche Treffer nach Veröffentlichung',
@@ -31,6 +40,9 @@ export const fundingWords = {
     'Teilergebnisse',
     'Regeln konnten nicht geprüft werden',
     'Min. Jahreszins',
+    'Geschätzte Finanzierung durch angezeigte Regeln',
+    'Nach dem Erstellen separat prüfen. Eine weitere Transaktion ist erforderlich.',
+    'Andere aktive Regeln können das Guthaben nutzen. Die Erlaubnis bleibt bei Datumsänderungen bis zum Widerruf oder Löschen der Regel bestehen.',
   ],
   ta: [
     'வெளியிட்ட பின் வாய்ப்புகள்',
@@ -39,6 +51,9 @@ export const fundingWords = {
     'பகுதி முடிவுகள்',
     'விதிகளைச் சரிபார்க்க முடியவில்லை',
     'குறைந்தபட்ச APR',
+    'காட்டிய விதிகளின் மதிப்பிடப்பட்ட நிதி',
+    'விதியை உருவாக்கிய பிறகு தனியாகச் சரிபார்க்கவும். இன்னொரு பரிவர்த்தனை தேவை.',
+    'மற்ற செயலில் உள்ள விதிகளும் இந்த நிதியைப் பயன்படுத்தலாம். தேதி மாறினாலும் அனுமதியை நிறுத்தும் வரை அல்லது விதியை ரத்து செய்யும் வரை இது தொடரும்.',
   ],
   hi: [
     'प्रकाशन के बाद संभावित मिलान',
@@ -47,6 +62,9 @@ export const fundingWords = {
     'आंशिक परिणाम',
     'नियमों की जाँच नहीं हो सकी',
     'न्यूनतम APR',
+    'दिखाए गए नियमों से अनुमानित राशि',
+    'नियम बनाने के बाद अलग से जाँचें। एक और लेनदेन ज़रूरी है।',
+    'अन्य सक्रिय नियम भी इस राशि का उपयोग कर सकते हैं। तारीख बदलने पर भी अनुमति बंद करने या नियम रद्द करने तक जारी रहेगी।',
   ],
   zh: [
     '发布后的潜在匹配',
@@ -55,6 +73,9 @@ export const fundingWords = {
     '部分结果',
     '无法检查规则',
     '最低年利率',
+    '所示规则的预计资金',
+    '创建规则后单独审核。需要另一笔钱包交易。',
+    '其他有效规则可使用这些资金。更改日期后授权仍然有效，直至关闭或取消规则。',
   ],
   ja: [
     '掲載後のマッチ候補',
@@ -63,6 +84,9 @@ export const fundingWords = {
     '一部の結果',
     'ルールを確認できません',
     '最低年利率',
+    '表示中のルールによる調達見込み',
+    'ルール作成後に別途確認します。もう一度取引が必要です。',
+    '他の有効なルールもこの資金を使えます。日付を変更しても、無効化またはルールの取消まで許可は続きます。',
   ],
   ko: [
     '등록 후 매칭 후보',
@@ -71,6 +95,9 @@ export const fundingWords = {
     '일부 결과',
     '규칙을 확인할 수 없습니다',
     '최저 연이율',
+    '표시된 규칙의 예상 자금',
+    '규칙 생성 후 별도로 검토하세요. 추가 거래가 필요합니다.',
+    '다른 활성 규칙도 이 자금을 사용할 수 있습니다. 날짜를 변경해도 해제하거나 규칙을 취소할 때까지 권한이 유지됩니다.',
   ],
   ar: [
     'تطابق محتمل بعد النشر',
@@ -79,5 +106,8 @@ export const fundingWords = {
     'نتائج جزئية',
     'تعذّر فحص القواعد',
     'أدنى معدل سنوي',
+    'التمويل التقديري من القواعد المعروضة',
+    'راجع بشكل منفصل بعد إنشاء القاعدة. يتطلب ذلك معاملة أخرى.',
+    'يمكن للقواعد النشطة الأخرى استخدام هذه الأموال. يظل الإذن بعد تغيير التاريخ حتى تعطيله أو إلغاء القاعدة.',
   ],
 }

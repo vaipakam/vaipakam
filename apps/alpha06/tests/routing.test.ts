@@ -281,3 +281,14 @@ test('Home projects one funded slot per lender and filters live Due By boundarie
   assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[60n])
   assert.deepEqual(fundingOptions(shared,{...q,collateral:199n}),[])
 })
+
+import { potentialFunding } from '../src/homeFunding.ts'
+test('displayed funding respects every minimum and never exceeds the request', () => {
+  const fill = (floor: bigint, size: bigint) => ({floor, size})
+  assert.equal(potentialFunding([],100n),0n)
+  assert.equal(potentialFunding([fill(60n,70n),fill(60n,80n)],100n),80n)
+  assert.equal(potentialFunding([fill(40n,70n),fill(60n,80n)],100n),100n)
+  assert.equal(potentialFunding([fill(75n,80n),fill(50n,50n),fill(50n,50n)],100n),100n)
+  assert.equal(potentialFunding([fill(25n,30n),fill(30n,40n)],100n),70n)
+  assert.equal(potentialFunding([fill(10n,100n),fill(20n,100n)],100n),100n)
+})

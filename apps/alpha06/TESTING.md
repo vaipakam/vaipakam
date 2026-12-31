@@ -863,3 +863,17 @@ book and open help by keyboard without signing or changing the draft. Capture bo
 at 390 and 1366 pixels in both themes. Verify no sums across shared slots. Check disabled,
 expired and stale reads separately from a successful empty scan. Indexed direct offers
 keep their own review buttons. Only a posted request can receive a standing-rule match.
+
+Check the estimated amount against the requested amount. Two lenders requiring at least
+60 each cannot jointly fill 100. Flexible fills of 40 and 60 can reach 100. Exclude
+direct orders, hide the estimate when no rules match and cap it at the request.
+
+### Home reinvestment consent
+
+Run the fresh approval journey with both disposable wallets at both viewport sizes in
+each theme. Verify the option starts unchecked. Select it and create a dated rule.
+Read getRelendReturns before the second review and confirm both flags are false.
+Opening the review must send nothing. Check the new risk acknowledgement, confirm
+the separate transaction and verify both flags are true on the new slot. Closing
+after creation must leave reinvestment off. An unverified or changed rule must not
+advance to the second review. Do not infer keeper activity from this permission.

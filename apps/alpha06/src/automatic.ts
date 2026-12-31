@@ -4,7 +4,7 @@ import { lendingBalanceArgs, lendingBalanceCommitment, NO_RENEWAL } from '@vaipa
 import { signCommitment } from './vaultCommitment.ts'
 import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
-import { parseAbi, isAddressEqual } from 'viem'
+import { parseAbi, isAddressEqual, type Hex } from 'viem'
 import { takeOutcome } from './receipt.ts'
 import { fundingApproval, payoutReview } from './planning.ts'
 import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
@@ -244,6 +244,7 @@ async function check(data: Data, action: Action) {
     existing = 0n,
     approval: bigint | undefined,
     warning = '',
+    createdSlot: number | undefined,
     extra = '',
     debit = 0n,
     fee: bigint | undefined,
@@ -316,6 +317,7 @@ async function check(data: Data, action: Action) {
         ' for this term (' +
         band.distanceBps +
         ' basis points from the reference).'
+    createdSlot = slot
     extra = json([slot, mask, band])
     functionName = 'setLenderIntent'
     args = [
@@ -400,7 +402,7 @@ async function check(data: Data, action: Action) {
       args = token ? [diamond, approval] : []
     }
   }
-  const review = { existing, approval, queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
+  const review = { createdSlot, existing, approval, queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
     version: functionName === 'addLendingBalance' ? await vaultVersion(client, account, blockNumber) : 0n,
     minimum: undefined as bigint|undefined, payable: undefined as bigint|undefined }
   if (action.kind === 'Take back') {
@@ -586,4 +588,26 @@ export async function homeFundingBook(pair: Pair, account: Address, provider: EI
   }
   await guard()
   return { timestamp, rules, limited, prices: { debt, pledge: collateral } }
+}
+
+// A dated rule is created with reinvestment off. Pin the optional second
+// review to the confirmed creation block and the exact slot we simulated.
+export async function createdRule(key: Data, plan: Plan, slot: number, hash: Hex) {
+  const { client, guard } = clients(key.provider, key.account)
+  await guard()
+  const receipt = await client.getTransactionReceipt({ hash })
+  if (receipt.status !== 'success' || receipt.transactionHash !== hash ||
+      !receipt.to || !isAddressEqual(receipt.to, diamond) || !isAddressEqual(receipt.from, key.account))
+    throw Error('Check the receipt before trying again.')
+  const block = await client.getBlock({ blockHash: receipt.blockHash })
+  const data = await automatic({ account: key.account, provider: key.provider, coin: key.coin })
+  const rule = data.rules.find(r => r.slot === slot && isAddressEqual(r.collateralAsset, assets[plan.pair.pledge]))
+  if (!rule || rule.again || rule.chosen || rule.detail.termsSetAt !== block.timestamp ||
+      rule.detail.linkKind || rule.requiresKeeperAuth || !rule.acceptsProRata ||
+      rule.lendUntil !== plan.until || rule.lendUntil <= data.timestamp ||
+      rule.maxDurationDays !== plan.days || rule.maxExposure !== plan.cap ||
+      rule.minFillAmount !== plan.min || rule.minRateBps !== BigInt(plan.rate) || rule.maxInitLtvBps !== plan.ltv)
+    throw Error('Rule changed.')
+  await guard()
+  return { data, rule }
 }

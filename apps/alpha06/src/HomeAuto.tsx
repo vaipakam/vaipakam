@@ -1,6 +1,8 @@
 import { useState, useEffect, useContext } from 'react'
 import type { Address } from 'viem'
 import { homeBalance, type Action } from './automatic.ts'
+import { fundingWords } from './fundingWords.ts'
+import { Help } from './help/Guide.tsx'
 import { Confirm } from './Auto.tsx'
 import { useWalletProvider } from './walletContext.ts'
 import { assets, exact, type Pair } from './model.ts'
@@ -22,6 +24,8 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
     [attempt, retry] = useState(0),
     [failed, fail] = useState(false)
   const [target, select] = useState<number>()
+  const [optIn, opt] = useState(false)
+  useEffect(() => opt(false), [account, provider, pair, date, cap, rate, target])
   const [action, choose] = useState<Action>()
   const refresh = () => {
     set(undefined)
@@ -137,6 +141,15 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
         </small>
       )}
       {!!limit && <LtvChoices upper={limit} value={target} change={select} />}
+      {!duplicate && plan && !stop && (
+        <div className="homeReturns">
+          <label className="check">
+            <input type="checkbox" checked={optIn} disabled={!!action} onChange={e => opt(e.target.checked)} />
+            {l('Reinvest returns')}
+          </label>
+          <small>{fundingWords[locale][7]} <Help topic="lending/reinvestment" /></small>
+        </div>
+      )}
       {stop && <p role="alert">{stop}</p>}
       {duplicate ? (
         <a href="#/portfolio/auto">{l('See all shared rules')} →</a>
@@ -157,6 +170,7 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
           data={data}
           action={action}
           homeMinimum={min}
+          offerReinvest={optIn && action.kind === 'Create rule'}
           close={() => {
             choose(undefined)
             refresh()

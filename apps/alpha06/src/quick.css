@@ -206,3 +206,14 @@
 .homeFunding li > div:last-child { text-align: end; }
 .homeFunding small { line-height: 1.45; }
 .homeFunding .quickHead > button { font-size: .875rem; padding: .45rem .75rem; }
+.homeReturns, .fundingTotal {
+  display: grid;
+  gap: .4rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--green) 7%, transparent);
+  padding: .85rem;
+  overflow-wrap: anywhere;
+}
+.homeReturns label { flex-wrap: wrap; cursor: pointer; }
+.homeReturns input { flex-shrink: 0; }
+.fundingTotal strong { color: var(--green); }

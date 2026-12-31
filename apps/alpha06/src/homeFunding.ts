@@ -59,7 +59,7 @@ export function fundingOptions(book: FundingBook, q: Request) {
       // Round the draft's proportional pledge down for a conservative screen.
       const risk = draftMetrics(book.prices, size, (collateral * size) / amount, 10000)
       if (!risk || risk.target > rule.maxInitLtvBps) return []
-      return [{ owner: rule.owner, slot: rule.slot, size, rate: Number(rule.minRateBps) }]
+      return [{ owner: rule.owner, slot: rule.slot, size, floor: minimum > rule.minFillAmount ? minimum : rule.minFillAmount, rate: Number(rule.minRateBps) }]
     })
     .sort((a, b) => a.rate - b.rate || (a.size === b.size ? a.slot - b.slot : a.size > b.size ? -1 : 1))
     .filter((row) => {
@@ -69,4 +69,19 @@ export function fundingOptions(book: FundingBook, q: Request) {
       return true
     })
     .slice(0, 10)
+}
+
+// Each displayed lender contributes at most one fill. Each subset supports
+// an interval [sum of minima, sum of caps]. At most 2^10 subsets.
+export function potentialFunding(rows: { floor: bigint; size: bigint }[], amount: bigint) {
+  let best = 0n
+  function visit(start: number, low: bigint, high: bigint) {
+    if (high > best) best = high < amount ? high : amount
+    for (let i = start; i < Math.min(rows.length, 10) && best < amount; i++) {
+      const { floor, size } = rows[i]
+      if (floor > 0n && floor <= size && low + floor <= amount) visit(i + 1, low + floor, high + size)
+    }
+  }
+  visit(0, 0n, 0n)
+  return best
 }
