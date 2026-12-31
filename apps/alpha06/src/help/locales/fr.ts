@@ -96,7 +96,7 @@ export default {
     "markets/orders": [
       "Ordres ouverts",
       "Chaque exécution crée un prêt aux conditions convenues. Avec une date limite, seuls les jours entiers restants comptent. L’échéance peut tomber plus tôt.",
-      "Filtrez par réseau et paire pour voir le solde et les conditions. Le reliquat peut être annulé dans le portefeuille de positions, même après expiration, sans modifier les prêts existants.",
+      "Choisissez un actif pour filtrer le montant direct. Si un montant est défini, les ordres nécessitant un appariement sont exclus. Filtrez par réseau et paire pour voir le solde et les conditions. Le reliquat peut être annulé dans le portefeuille de positions, même après expiration, sans modifier les prêts existants.",
     ],
     "markets/risks": [
       "Vérifications et risques",

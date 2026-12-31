@@ -7,17 +7,25 @@ import { pairs, type Feed } from './model.ts'
 import type { Trade } from './protocol.ts'
 import { busyPairs } from './quickMatch.ts'
 import { quickWords } from './quickWords.ts'
+import type { HomeSearch } from './orderLimits.ts'
 import './quick.css'
 
 const SimpleOrder = lazy(() => import('./SimpleOrder.tsx'))
 
-export type Props = { feed?: Feed; account?: Address; review: (trade: Trade) => void; connect: () => void }
+export type Props = {
+  previous?: HomeSearch
+  advanced: (search: HomeSearch) => void
+  feed?: Feed
+  account?: Address
+  review: (trade: Trade) => void
+  connect: () => void
+}
 
 export function QuickStart(props: Props) {
   const t = useDisplayText()
   const words = quickWords[useContext(DisplayLanguage)]
-  const [lend, side] = useState(true)
-  const [id, choose] = useState('')
+  const [lend, side] = useState(props.previous?.lend ?? true)
+  const [id, choose] = useState(props.previous?.pair.id ?? '')
   const [time, tick] = useState(() => Date.now())
   useEffect(() => {
     const timer = setInterval(() => tick(Date.now()), 10000)

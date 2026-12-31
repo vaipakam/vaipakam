@@ -18,6 +18,8 @@ import { useAccess, PairAccess } from './PairAccess.tsx'
 import { suggestedFill } from './orderBook.ts'
 import { quickMatches } from './quickMatch.ts'
 import { quickWords } from './quickWords.ts'
+import { SlidersHorizontal } from 'lucide-react'
+import { limitText } from './limitText.ts'
 import type { Props } from './QuickStart.tsx'
 
 export default function SimpleOrder({
@@ -28,16 +30,19 @@ export default function SimpleOrder({
   account,
   review,
   connect,
+  advanced,
+  previous,
 }: Props & { pair: Pair; lend: boolean; time: number }) {
   const lang = useContext(DisplayLanguage)
   const w = quickWords[lang]
   const t = useDisplayText(),
     tx = useTransactionText(),
     m = marketText(lang)
-  const [amount, setAmount] = useState(''),
-    [security, setSecurity] = useState(''),
-    [date, setDate] = useState('')
-  const [apr, setApr] = useState(''),
+  const restore = previous?.pair.id === pair.id && previous.lend === lend ? previous : undefined
+  const [amount, setAmount] = useState(restore?.amount ?? ''),
+    [security, setSecurity] = useState(restore?.security ?? ''),
+    [date, setDate] = useState(restore?.date ?? '')
+  const [apr, setApr] = useState(restore?.apr ?? ''),
     [target, setTarget] = useState<number>()
   const [allow, split] = useState(false)
   // Keep the draft on first connection, reset wallet choices on disconnect or switch.
@@ -175,9 +180,28 @@ export default function SimpleOrder({
         )}
       </div>
       <section className="quickResults">
-        <h3>
-          {w[6]} <Help topic="markets/orders" />
-        </h3>
+        <div className="quickFilterHead">
+          <h3>
+            {w[6]} <Help topic="markets/orders" />
+          </h3>
+          <button
+            className="moreOrders"
+            onClick={() =>
+              advanced({
+                pair,
+                lend,
+                amount,
+                apr,
+                date,
+                security: target ? (c ? exact(c) : '') : security,
+                complete: ready,
+              })
+            }
+          >
+            <SlidersHorizontal size={16} aria-hidden />
+            {limitText[lang][0]}
+          </button>
+        </div>
         <small>
           {feed ? (
             <>

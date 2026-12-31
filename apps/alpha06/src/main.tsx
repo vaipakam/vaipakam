@@ -128,6 +128,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const [help, showHelp] = useState(false),
     [trade, review] = useState<Trade>(),
     [loading, spin] = useState(false)
+  const [homeSearch, setHomeSearch] = useState<import('./orderLimits.ts').HomeSearch>()
   const [draft, renew] = useState<Renewal>()
   const [dock, setDock] = useState<HTMLDivElement | null>(null)
   const [badge, slot] = useState<HTMLSpanElement | null>(null)
@@ -161,6 +162,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
     const change = () => {
       const next = route()
       renew((old) => (next[0] === 'markets' && next[1] === old?.pair ? old : undefined))
+      if (next[0] !== 'home' && !(next[0] === 'orders' && next[1] === 'home')) setHomeSearch(undefined)
       go(next)
       window.scrollTo(0, 0)
     }
@@ -230,7 +232,9 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
   const activityNetworks = useAccountNetworks()
   const historyNetworks = useAccountNetworks(true)
   const positionNetworks = useAccountNetworks()
-  const networks = useNetworks(marketLog ? 'full' : scope, content, error, marketLog ? activityNetworks : undefined)
+  const orderNetworks = useAccountNetworks(true)
+  const fromHome = page === 'orders' && id === 'home' && homeSearch
+  const networks = useNetworks(marketLog ? 'full' : scope, content, error, marketLog ? activityNetworks : fromHome ? orderNetworks : undefined)
   useEffect(() => {
     if (!pair && !(itemPage && payload)) return
     try {
@@ -594,7 +598,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
           )
         ) : page === 'home' ? (
           <>
-            <Home account={account} review={start} connect={connect} t={t} connected={!!account} feed={content} />
+            <Home previous={homeSearch} advanced={search => { orderNetworks.change([networkId]); setHomeSearch(search); location.hash = '#/orders/home' }} account={account} review={start} connect={connect} t={t} connected={!!account} feed={content} />
             <div className="section guideLinks">
               <a href="#/guide">{t('User guide')} →</a>
               <a href="#/insights">{t('Insights')} →</a>
@@ -644,7 +648,7 @@ function App({ light, appearance, theme }: { light: boolean; appearance: string;
             <div className="headingHelp"><h1>{t('Orders')}</h1><Help topic="markets/orders"/></div>
             <p>{t('Compare posted offers and requests across token pairs.')}</p>
             <section className="panel">
-              <Book
+              <Book key={id} home={id === "home" ? homeSearch : undefined}
                 rows={books.flatMap((b) => currentOrders(b.feed.orders))}
                 account={account}
                 review={start}

@@ -278,3 +278,26 @@ test('Auto-lend rules share the deposit and retain individual protocol bounds', 
   assert.equal(individualLimit(100n, { ...first, couldFill: 0n }), 0n)
   assert.equal(individualLimit(0n, { ...first, couldFill: 0n }), 0n)
 })
+
+test('the lender pledge is the smallest amount satisfying both caps at unequal oracle scales', () => {
+  for (const prices of [
+    { debt: [123456789n, 8], pledge: [314159n, 3] },
+    { debt: [913n, 1], pledge: [73n, 6] },
+  ] as const) {
+    for (const line of [7500, 8999]) {
+      const bounds = { line, required: 15n * scale / 10n }
+      const ceiling = openingRange(7000n, line, false, bounds.required)!.upper
+      for (const bps of [ceiling - 1n, ceiling]) {
+        for (const principal of [1n, scale - 1n, scale, scale + 1n, 100000n * scale]) {
+          const pledge = targetAmount(prices, true, principal, bps, bounds)!
+          const fits = (amount: bigint) => {
+            const m = draftMetrics(prices, principal, amount, line)
+            return !!m && m.target <= bps && m.hf >= bounds.required
+          }
+          assert.ok(fits(pledge))
+          assert.ok(!fits(pledge - 1n))
+        }
+      }
+    }
+  }
+})

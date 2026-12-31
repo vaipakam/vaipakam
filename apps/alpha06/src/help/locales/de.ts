@@ -96,7 +96,7 @@ export default {
     "markets/orders": [
       "Offene Aufträge",
       "Jede Ausführung eröffnet einen Kredit zu vereinbarten Bedingungen. Bei einer Frist zählen verbleibende volle Tage. Die Fälligkeit kann früher liegen.",
-      "Netzwerk und Paar filtern die Aufträge. Details zeigen Restbetrag und Bedingungen. Das Portfolio erlaubt auch nach Ablauf die Stornierung des Restes. Bestehende Kredite bleiben unverändert.",
+      "Wählen Sie einen Kreditwert für den direkt verfügbaren Betrag. Bei einem Betragsfilter entfallen reine Matching-Aufträge. Netzwerk und Paar filtern die Aufträge. Details zeigen Restbetrag und Bedingungen. Das Portfolio erlaubt auch nach Ablauf die Stornierung des Restes. Bestehende Kredite bleiben unverändert.",
     ],
     "markets/risks": [
       "Tokenprüfung und Risiken",
