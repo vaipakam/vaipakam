@@ -3401,3 +3401,58 @@ html[dir="rtl"] .flowArrow {
 .handoverCheck input {background:var(--input); padding:.6rem .85rem; border:1px solid var(--line); border-radius:.75rem; min-height:44px}
 .handoverCheck button { min-height:44px; }
 .handover[open] { border-block-start:1px solid var(--line); padding-block-start:.8rem; }
+.matchBreakdown .smallerOrders {
+  display:grid;
+  gap:.25rem;
+  border-block-start:1px solid var(--line);
+  padding-block:.65rem;
+  font-size:.9rem;
+  line-height:1.5;
+  font-variant-numeric:tabular-nums;
+}
+.smallerOrders bdi { font-weight:600 }
+.sharedFunding {
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:12px;
+  margin-block:16px;
+  padding:16px;
+  border:1px solid var(--line);
+  border-radius:16px;
+  background:var(--bg);
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+.sharedFunding .fundingTitle, .sharedFunding dl > div {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:6px 14px;
+  flex-wrap:wrap;
+}
+.sharedFunding h2 { margin:0; font-size:16px }
+.sharedFunding .fundingAmount { display:flex; align-items:center; gap:8px; font-size:22px }
+.sharedFunding .fundingAmount bdi { min-width:0 }
+.sharedFunding details { padding:0 12px; border-radius:12px; background:var(--panel); border:1px solid var(--line) }
+.sharedFunding summary {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  cursor:pointer;
+  padding:10px 8px;
+  margin-inline:-8px;
+  font-weight:600;
+  line-height:1.5;
+  border-radius:8px;
+}
+.sharedFunding summary::-webkit-details-marker { display:none }
+.sharedFunding summary bdi { padding:1px 9px; border-radius:20px; background:var(--line) }
+.sharedFunding summary svg { margin-inline-start:auto; flex:none }
+.sharedFunding details[open] summary { margin-bottom:8px }
+.sharedFunding details[open] summary svg { transform:rotate(180deg) }
+.sharedFunding p { margin-block:0 12px; line-height:1.5 }
+.sharedFunding small { display:block; line-height:1.5; color:var(--muted) }
+.sharedFunding details small { margin-block:10px }
+.sharedFunding dl { margin:10px 0 }
+.sharedFunding dl > div { border-block-start:1px solid var(--line); padding-block:10px }
+.sharedFunding dd { margin:0; font-weight:600 }

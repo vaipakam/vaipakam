@@ -81,3 +81,17 @@ test('rental preview must confirm daily price without interest or collateral', (
   for (const value of [undefined, {...ok,errorCode:23}, {...ok,effectivePrincipal:6n},
     {...ok,interestRateBps:1n}, {...ok,collateralAmount:1n}]) assert.equal(rentalMatches(value,2n),false)
 })
+
+import { canStartTransfer, declined, orderDeadline } from '../src/boundOrder.ts'
+
+test('a protected order can outlast the initial review but never outlast an earlier offer cutoff', () => {
+  assert.equal(orderDeadline(100n, 0n), 1300n)
+  assert.equal(orderDeadline(100n, 800n), 800n)
+  assert.equal(canStartTransfer(100n, 400n, 700n), true)
+  assert.equal(canStartTransfer(100n, 401n, 1300n), false)
+  assert.equal(canStartTransfer(100n, 400n, 699n), false)
+  assert.equal(canStartTransfer(100n, 99n, 1300n), false)
+  assert.equal(declined({cause:{code:4001}}), true)
+  assert.equal(declined({code:-32002}), false)
+  assert.equal(declined(new Error('User rejected request')), false)
+})

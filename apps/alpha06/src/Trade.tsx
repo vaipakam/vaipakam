@@ -568,6 +568,12 @@ export function Ticket({initialPost, compareTerm, snapshot,
                         <dt>{m('unchecked')}</dt><dd>{snapshot.unchecked}</dd>
                         <dt>{m('wholeSize')}</dt><dd>{snapshot.whole}</dd>
                       </dl>
+                      {snapshot.smaller > 0 && (
+                        <div className="smallerOrders">
+                          <span>{m('belowMinimum')} · <bdi dir="ltr">{snapshot.smaller}</bdi></span>
+                          <span>{m('largest')} · <bdi dir="ltr">{exact(snapshot.largestSmaller)} {pair.coin}</bdi></span>
+                        </div>
+                      )}
                       <small>{m('limits')} <bdi dir="ltr">{snapshot.stamp}</bdi></small>
                     </details>
                   )}

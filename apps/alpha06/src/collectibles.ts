@@ -1,6 +1,8 @@
 import { ACCEPT_COMMITMENT_TYPES, acceptCommitmentMessage } from '@vaipakam/lib/acceptCommitment'
+import { parseAbi, type Hex } from 'viem'
+import { orderDeadline, canStartTransfer, declined } from './boundOrder.ts'
 import { verifyVault, walletUnits } from './vaultDestination.ts'
-import { nftSendData, offerPostCommitment, offerStake, PROOF_SEND, randomCommitmentNonce, vaultProof, type VaultCommitment } from '@vaipakam/lib/offerPostCommitment'
+import { commitmentHash, nftSendData, offerPostCommitment, offerStake, PROOF_SEND, randomCommitmentNonce, vaultProof, type VaultCommitment } from '@vaipakam/lib/offerPostCommitment'
 import factory from '@vaipakam/contracts/abis/VaultFactoryFacet.json'
 import vaultAbi from '@vaipakam/contracts/abis/VaipakamVaultImplementation.json'
 import { borrowerPayout, nftUnits } from './nftLoan.ts'
@@ -78,7 +80,10 @@ export function parameters(order: Listing, time: bigint) {
 export function rentalBuffer(live: bigint, snapshot?: number) {
   return snapshot ? BigInt(snapshot) : live
 }
-export async function checkItem(order: Listing, account: Address, provider: EIP1193Provider, id?: bigint) {
+export function checkItem(order: Listing, account: Address, provider: EIP1193Provider, id?: bigint) {
+  return inspectItem(order, account, provider, id)
+}
+async function inspectItem(order: Listing, account: Address, provider: EIP1193Provider, id?: bigint, arrival?: Hex) {
   const tokenWarning = await requireTokens(legs(order.pair), provider)
   const { client, guard, latest } = clients(provider, account)
   await guard()
@@ -195,7 +200,14 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
       transfer = walletUnits(order.quantity, available, boundSend)
       approved = transfer === 0n
     }
-    if (!approved) {
+    if (arrival) {
+      if (!vault || !boundSend) throw Error('Vault settings changed.')
+      const [token, quantity, counts] = await client.readContract({
+        address: vault, blockNumber, functionName: 'nftSendOf', args: [arrival, nft.contract],
+        abi: parseAbi(['function nftSendOf(bytes32,address) view returns (uint256,uint256,bool)']),
+      })
+      if (!counts || token !== nft.token || quantity !== order.quantity) throw Error('NFT commitment changed.')
+    } else if (!approved) {
       const args = {address:nft.contract, blockNumber}
       if (nft.standard === 1) {
         const owner = await client.readContract({...args,abi:erc721Abi,functionName:'ownerOf',args:[nft.token]})
@@ -230,19 +242,30 @@ export async function checkItem(order: Listing, account: Address, provider: EIP1
   }
 }
 export type ItemReview = Awaited<ReturnType<typeof checkItem>>
+export class OrderDeclined extends Error {
+  readonly confirm: (progress: Progress) => Promise<Hex>
+  readonly receipt: Hex
+  constructor(receipt: Hex, confirm: (progress: Progress) => Promise<Hex>) {
+    super('Order confirmation declined.')
+    this.receipt = receipt
+    this.confirm = confirm
+  }
+}
+
 export async function submitItem(review: ItemReview, progress: Progress, acknowledge = false) {
   if (acknowledge !== Boolean(review.band?.outside)) throw Error('Check the unusual annual rate.')
   const { account, provider, order, id, approved, offer, time } = review
   const nft = order.pair.collectible!
-  const recheck = async () => {
-    const fresh = await checkItem(order, account, provider, id)
+  const deadline = orderDeadline(time, offer?.expiresAt ?? review.params.expiresAt)
+  const recheck = async (arrival?: Hex) => {
+    const fresh = await inspectItem(order, account, provider, id, arrival)
     if (
       fresh.tokenWarning !== review.tokenWarning ||
       fresh.band?.outside !== review.band?.outside ||
       fresh.band?.termAverage1e18 !== review.band?.termAverage1e18 ||
-      fresh.time > time + 300n ||
+      fresh.time > (arrival ? deadline : time + 300n) ||
       fresh.time < time ||
-      fresh.transfer !== review.transfer || fresh.available !== review.available ||
+      fresh.transfer !== review.transfer || (!arrival && fresh.available !== review.available) ||
       fresh.boundSend !== review.boundSend || fresh.vault !== review.vault || fresh.version !== review.version ||
       fresh.approved !== approved ||
       fresh.total !== review.total ||
@@ -262,7 +285,6 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
     if (review.version === undefined) throw Error('Vault settings unavailable.')
     // A protected NFT can only be committed by the transfer that brings
     // it in. Bind that transfer to this order, including nonce and deadline.
-    const deadline = time+300n
     const params = {...review.params,rateFarFromAverageAcknowledged:acknowledge}
     let commitment: VaultCommitment | null = null
     let terms: Awaited<ReturnType<typeof acceptanceTerms>> | undefined
@@ -282,24 +304,57 @@ export async function submitItem(review: ItemReview, progress: Progress, acknowl
           BigInt(String(m.setAsideTokenId)) !== nft.token || BigInt(String(m.setAsideAmount)) !== order.quantity)
         throw Error('NFT commitment changed.')
     }
+    const { client, guard, latest } = clients(provider, account)
+    if (commitment && !canStartTransfer(time, (await latest()).timestamp, deadline))
+      throw Error('Review changed or expired.')
     const data = nftSendData(commitment,review.version)
     const args = [account,review.vault,nft.token]
     const receipt = nft.standard === 2
       ? await send('safeTransferFrom',[...args,review.transfer,data],nft.contract,erc1155Abi)
       : await send('safeTransferFrom',[...args,data],nft.contract,erc721Abi)
     if (!commitment) return receipt
-    const {client,guard,latest} = clients(provider,account)
-    await guard()
-    const head = await latest()
-    if (head.timestamp>deadline || await vaultVersion(client,account,head.number)!==review.version)
-      throw Error('Review changed or expired.')
-    if (offer && nft.rent) {
-      const result = await client.readContract({ address: diamond, abi: portfolioAbi, functionName: 'previewAccept',
-        args: [offer.id, account], blockNumber: head.number }) as import('./routing.ts').Acceptance
-      if (!rentalMatches(result, order.amount)) throw Error('Rental unavailable.')
+    const arrival = commitmentHash(commitment)
+    const proof = offer ? undefined : vaultProof(commitment, PROOF_SEND, '0x')
+    // Only the second step is retained. A timeout, replacement or ambiguous
+    // broadcast must never offer another submission.
+    let available = true
+    const confirm = async (notify: Progress): Promise<Hex> => {
+      if (!available) throw Error('Review changed or expired.')
+      available = false
+      await guard()
+      const included = await client.getTransactionReceipt({ hash: receipt })
+      if (included.status !== 'success' || included.transactionHash !== receipt ||
+          included.from.toLowerCase() !== account.toLowerCase() ||
+          included.to?.toLowerCase() !== nft.contract.toLowerCase()) throw Error('NFT commitment changed.')
+      await recheck(arrival)
+      const head = await latest(included.blockNumber)
+      if (head.timestamp > deadline || await vaultVersion(client,account,head.number)!==review.version)
+        throw Error('Review changed or expired.')
+      const [confirmed, pending] = await Promise.all([
+        client.getTransactionCount({address:account, blockTag:'latest'}),
+        client.getTransactionCount({address:account, blockTag:'pending'}),
+      ])
+      if (confirmed !== pending) throw Error('Pending wallet transaction.')
+      if (offer && nft.rent) {
+        const result = await client.readContract({ address: diamond, abi: portfolioAbi, functionName: 'previewAccept',
+          args: [offer.id, account], blockNumber: head.number }) as import('./routing.ts').Acceptance
+        if (!rentalMatches(result, order.amount)) throw Error('Rental unavailable.')
+      }
+      let submitted = false
+      const post = sender(account, provider, (status, hash) => {
+        if (hash) submitted = true
+        notify(status, hash)
+      })
+      try {
+        return offer ? await post('acceptOffer',[offer.id,terms,'0x'])
+          : await post('createOffer',[params,deadline,proof])
+      } catch (error) {
+        if (submitted || !declined(error)) throw error
+        available = true
+        throw new OrderDeclined(receipt, confirm)
+      }
     }
-    return offer ? send('acceptOffer',[offer.id,terms,'0x'])
-      : send('createOffer',[params,deadline,vaultProof(commitment,PROOF_SEND,'0x')])
+    return confirm(progress)
   }
   if (!offer)
     return postOffer(

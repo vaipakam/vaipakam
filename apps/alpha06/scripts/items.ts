@@ -1,5 +1,5 @@
 import { itemBalance, withdrawItem } from '../src/itemVault.ts'
-import { erc721Abi, erc1155Abi, toFunctionSelector, toHex } from 'viem'
+import { toFunctionSelector, createWalletClient, encodeFunctionData, http, erc721Abi, erc1155Abi, toHex } from 'viem'
 import assert from 'node:assert/strict'
 import { parseAbi, parseEventLogs, parseEther, type Address, type EIP1193Provider } from 'viem'
 import { assets } from '../src/model.ts'
@@ -24,6 +24,7 @@ import {
   collections,
   collectible,
   checkItem,
+  OrderDeclined,
   submitItem,
 } from '../src/collectibles.ts'
 import type { Visit } from './direct.ts'
@@ -120,6 +121,7 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         hash: await submitItem(review, console.log, Boolean(review.band?.outside)),
       })
     }
+    if (collateralOnly && !cashMaker) await protectedOrder(a, order, visit)
     const posted = await run(cashMaker ? b : a)
     const id = parseEventLogs({
       abi: parseAbi(['event OfferCreated(uint256 indexed offerId,address indexed creator,uint8 offerType)']),
@@ -151,6 +153,7 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
       }} as EIP1193Provider
       await assert.rejects(checkItem(order, taker.account, missing, id), /Rental unavailable/)
     }
+    if (collateralOnly && cashMaker) await protectedOrder(a, { ...order, stored721: raw }, visit, id)
     const accepted = await run(cashMaker ? a : b, id)
     assert.equal(accepted.status, 'success')
     const row = (await client.readContract({
@@ -322,5 +325,89 @@ export async function items(a: Actor, b: Actor, visit: Visit, rentalsOnly = fals
         a.account.toLowerCase(),
       )
     console.log('Verified NFT', cashMaker ? 'cash maker' : 'NFT maker', rent ? 'rental' : 'collateral')
+  }
+}
+
+
+// Only the local fresh journey supplies this URL and disposable accounts.
+async function protectedOrder(actor: Actor, order: Parameters<typeof checkItem>[0], visit: Visit, id?: bigint) {
+  const { account: lender, provider: lp } = actor
+  const { client: c } = clients(lp, lender)
+  const url = 'http://127.0.0.1:8548'
+  const rpc = (method: string, params: unknown[] = []) => lp.request({ method, params } as never)
+  assert.match(String(await rpc('web3_clientVersion')), /anvil/i)
+  const saved = await rpc('evm_snapshot')
+  try {
+    let review = await checkItem(order, lender, lp, id)
+    if (!review.vault) {
+      await submitItem(review, console.log, !!review.band?.outside)
+      review = await checkItem(order, lender, lp, id)
+    }
+    const vault = review.vault
+    assert.ok(vault)
+    const recovery = (await createWalletClient({transport:http(url)}).getAddresses())[5]
+    const expiry = (await c.getBlock()).timestamp + 3600n
+    const wallet = createWalletClient({ account: recovery, transport: http(url) })
+    const sig = await wallet.signTypedData({
+      domain: { name: 'Vaipakam Vault', version: '1', chainId: 84532, verifyingContract: vault },
+      types: {
+        RecoveryProof: [
+          { name: 'account', type: 'address' },
+          { name: 'diamond', type: 'address' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'expiry', type: 'uint64' },
+        ],
+      },
+      primaryType: 'RecoveryProof',
+      message: { account: lender, diamond, nonce: 0n, expiry },
+    })
+    const owner = [lender, 0n, '0x'] as const
+    const protection = parseAbi([
+      'function requestRecoveryAddress(address,(address,uint64,bytes),(address,uint64,bytes))',
+      'function enable(uint32,(address,uint64,bytes))',
+
+    ])
+    for (const data of [
+      encodeFunctionData({
+        abi: protection,
+        functionName: 'requestRecoveryAddress',
+        args: [recovery, owner, [recovery, expiry, sig]],
+      }),
+      encodeFunctionData({ abi: protection, functionName: 'enable', args: [172800, owner] }),
+
+    ])
+      await sender(lender, lp, console.log)(
+        'protect',
+        [data],
+        vault,
+        parseAbi(['function protect(bytes) returns (bytes)']),
+      )
+
+    if (!id && order.pair.collectible?.standard === 1)
+      await visit('protectedTransfer', actor, { id: Number(order.pair.collectible.token) })
+    const writes: string[] = []
+    const provider = {request: async (request: any) => {
+      if (request.method === 'eth_sendTransaction') {
+        writes.push(request.params[0].data)
+        if (writes.length === 2) throw Object.assign(Error('User rejected request'), {code:4001})
+      }
+      return lp.request(request)
+    }} as EIP1193Provider
+    const bound = await checkItem(order, lender, provider, id)
+    assert.ok(bound.boundSend)
+    const refused = await submitItem(bound, console.log, !!bound.band?.outside).catch(e=>e)
+    assert.ok(refused instanceof OrderDeclined, String(refused))
+    assert.equal(writes.length, 2)
+    await rpc('evm_increaseTime',[360])
+    await rpc('evm_mine')
+    const hash = await refused.confirm(console.log)
+    assert.equal((await c.getTransactionReceipt({hash})).status,'success')
+    assert.equal(writes.length, 3)
+    assert.equal(writes[1],writes[2])
+    await assert.rejects(refused.confirm(console.log))
+    console.log('Confirmed only the protected NFT order after six minutes', id ? 'accept' : 'post')
+  } finally {
+    assert.ok(await rpc('evm_revert',[saved]))
+    await rpc('anvil_mine',['0x8','0x1'])
   }
 }
