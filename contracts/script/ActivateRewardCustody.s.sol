@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {TxGas} from "./lib/TxGas.sol";
 import {console} from "forge-std/console.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 
@@ -355,7 +356,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         AdminFacet(diamond).pause(); // always, immediately before: counted, so the activation states epoch + 1
         if (funding != 0) IERC20(vpfi).approve(diamond, funding);
         _applyAnswers(diamond, a);
-        RewardCustodyFacet(diamond).activateRewardCustody(a.pauseEpoch + 1, a.writeDown);
+        RewardCustodyFacet(diamond).activateRewardCustody{gas: TxGas.WHOLE_ROUTING}(a.pauseEpoch + 1, a.writeDown);
         vm.stopBroadcast();
 
         string memory json = _serialize(diamond, holder, f, a, "direct");
@@ -430,7 +431,7 @@ contract ActivateRewardCustody is RewardCustodyCeremonyBase {
         console.log("Pause epoch (born-in pause):", a.pauseEpoch);
 
         Signers.start(adminSigner);
-        RewardCustodyFacet(diamond).activateRewardCustody(a.pauseEpoch, false);
+        RewardCustodyFacet(diamond).activateRewardCustody{gas: TxGas.WHOLE_ROUTING}(a.pauseEpoch, false);
         vm.stopBroadcast();
         activated = true;
 
