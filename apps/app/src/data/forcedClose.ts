@@ -128,6 +128,11 @@ export type ForcedCloseReadiness =
    *  whole `triggerDefault` reverts `LastSaleRunning` for every caller until
    *  someone buys, the borrower repays, or the sale ends unsold. */
   | 'blocked-last-sale'
+  /** Past grace on a loan whose collateral is a BASKET (#4537). Its default
+   *  is a separate entry (`triggerBasketDefault`) with a sale plan per leg,
+   *  which this app does not send, so the card says so and offers nothing.
+   *  None of the single-collateral answers below describes it. */
+  | 'basket-elsewhere'
   /** A read this decision depends on has not answered, or failed.
    *
    *  Distinct from `not-yet` because they are opposite errors: showing
@@ -193,6 +198,10 @@ export interface ForcedCloseInput {
    *  branch (its explicit ERC-721 / ERC-1155 vault-withdraw legs),
    *  consent gate included. `undefined` = the loan is unread. */
   collateralIsNft: boolean | undefined;
+  /** The collateral is a basket of ERC-20 legs. The single-collateral reads
+   *  (match, prices, loan-to-value) do not answer for one.
+   *  `undefined` = unread. */
+  collateralIsBasket: boolean | undefined;
   /** `loan.riskAndTermsConsentFromBoth`, as stored at init.
    *
    *  Read on the in-kind ILLIQUID route only — the LTV-collapse route
@@ -289,6 +298,10 @@ export function decideForcedClose(input: ForcedCloseInput): ForcedCloseReadiness
   // The chain's answer, never a local recomputation.
   if (input.defaultable === undefined) return 'unknown';
   if (!input.defaultable) return 'not-yet';
+
+  // Everything below is the single-collateral route.
+  if (input.collateralIsBasket === undefined) return 'unknown';
+  if (input.collateralIsBasket) return 'basket-elsewhere';
 
   // BEFORE the pair's price — see the doc comment above. Still ahead of
   // every collateral question, because the price reads fail for

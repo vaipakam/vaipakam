@@ -100,6 +100,8 @@ export function useRentalBufferBps(): { bps: number; ready: boolean } {
  *  chain with retuned buckets the fallback label is a wrong term. */
 export function useGraceLabel(durationDays: number): {
   label: string;
+  /** The live window; undefined until the latest read has succeeded. */
+  seconds: bigint | undefined;
   ready: boolean;
   isError: boolean;
   refetch: () => void;
@@ -119,6 +121,7 @@ export function useGraceLabel(durationDays: number): {
   });
   return {
     label: formatGraceSeconds(data ?? defaultGraceSeconds(durationDays)),
+    seconds: isError ? undefined : data,
     ready: data !== undefined,
     isError,
     refetch: () => void refetch(),

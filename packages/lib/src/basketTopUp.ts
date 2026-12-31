@@ -87,7 +87,10 @@ export type TopUpClosed =
   | 'notOwner'
   | 'sharedBorrowing'
   | 'reserveHeld'
+  /** Every leg answered, and none is priced. */
   | 'noPricedLeg'
+  /** No leg is known to be priced, and at least one could not be read. */
+  | 'legPricesUnread'
   | 'noLeg'
   | 'legUnpriced'
   | 'legPriceUnread'
@@ -135,7 +138,7 @@ export function topUpSteps(f: BasketTopUpFacts, wallet: string): TopUpSteps {
   }
   const shared = f.countedLoans.length > 1 || (f.countedLoans.length === 1 && f.countedLoans[0] !== f.loanId);
   return {
-    leg: shared ? closed('sharedBorrowing') : f.reserved > 0n ? closed('reserveHeld') : legChoices.length === 0 ? closed('noPricedLeg') : OPEN,
+    leg: shared ? closed('sharedBorrowing') : f.reserved > 0n ? closed('reserveHeld') : legChoices.length === 0 ? closed(noChoice(f)) : OPEN,
     legChoices,
     fund: shared ? closed('sharedBorrowing') : legStep(f, leg),
     arm: shared ? closed('sharedBorrowing') : armStep(f, leg),
@@ -150,6 +153,12 @@ function baseRefusal(f: BasketTopUpFacts, wallet: string): TopUpClosed | null {
   if (!f.holdsBorrowerPosition) return 'notHolder';
   if (f.borrowingId !== 0n && !same(f.owner, wallet)) return 'notOwner';
   return null;
+}
+
+/** Why no leg may be named: "none is priced" is said only when every leg
+ *  answered; a leg that could not be read leaves it unknown. */
+function noChoice(f: BasketTopUpFacts): TopUpClosed {
+  return f.legs.some((l) => l.priced === null) ? 'legPricesUnread' : 'noPricedLeg';
 }
 
 function legStep(f: BasketTopUpFacts, leg: TopUpLeg | null): TopUpStep {
