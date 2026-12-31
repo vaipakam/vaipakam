@@ -1,3 +1,6 @@
+import { ruleReuse } from './ruleCopy.ts'
+import { automationText } from './automationCopy.ts'
+import { individualLimit } from './sharedFunding.ts'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import {useContext} from 'react'
 import {ruleText} from './ruleCopy.ts'
@@ -13,7 +16,7 @@ import { useWalletProvider } from './walletContext.ts'
 import { InstantRule } from './Instant.tsx'
 import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
-import { Repeat2 } from 'lucide-react'
+import { ChevronDown, Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
 import { fundingWords } from './fundingWords.ts'
 import { createdRule, approved, resetConfirmed, autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
@@ -172,6 +175,7 @@ function Asset({
   const l=ruleText(locale)
   const a=useAdvancedText()
   const tx=useTransactionText()
+  const m = marketText(locale)
   const selectedProvider = useWalletProvider()
   const [data, set] = useState<Awaited<ReturnType<typeof displayedRules>>>(),
     [attempt, retry] = useState(0),
@@ -194,23 +198,49 @@ function Asset({
     }
   }, [account, coin, refresh, selectedProvider, attempt])
   if (failed) return <p role="alert">{l('Rules unavailable. Check your network.')} <button onClick={() => retry(n => n + 1)}>{l('Recheck rules')}</button></p>
-  if (!data) return <p>{l('Reading your lending balance…')}</p>
+  if (!data || data.account !== account || data.coin !== coin || data.provider !== selectedProvider) return <p>{l('Reading your lending balance…')}</p>
   const amount = parse(input)
   return (
     <>
-      <div className="section between">
-        <h2>
-          <Token coin={coin} /> {exact(data.available)} {coin} {l('available to lend')}
-          <Help topic="lending/auto-lend"/>
-        </h2>
-        <small>{l('As of')} {new Date(Number(data.timestamp) * 1000).toLocaleString(locale)}</small>
-        <button disabled={!!action} onClick={() => retry(n => n + 1)}>
-          {l('Recheck rules')}
-        </button>
-      </div>
-      <p>
-        {l('Rules using your lending balance')} · {coin} · {data.rules.length}. {l('Stopping one rule leaves funds available to your other rules.')}
-      </p>
+      <section className="sharedFunding">
+        <div className="fundingTitle">
+          <h2>{m('sharedUnlent')} <Help topic="lending/auto-lend"/></h2>
+          <small>{network.name}</small>
+        </div>
+        <strong className="fundingAmount">
+          <Token coin={coin} /> <bdi dir="ltr">{exact(data.available)} {coin}</bdi>
+        </strong>
+        <details>
+          <summary>
+            <span>{automationText(locale)('Rules')}</span>
+            <bdi>{data.rules.length}</bdi>
+            <ChevronDown aria-hidden="true" size={18}/>
+          </summary>
+          <p>{m('sharedNote')}</p>
+          {data.enabled && data.rules.length > 0 && (
+            <>
+              <strong>{m('aloneLimit')}</strong>
+              <dl>
+                {data.rules.map(rule => {
+                  const limit = individualLimit(data.available, rule)
+                  return (
+                    <div key={rule.collateralAsset + rule.slot}>
+                      <dt><bdi>{symbol(rule.collateralAsset) ?? rule.collateralAsset}</bdi> · {a('rule')} {rule.slot + 1}</dt>
+                      <dd><bdi dir="ltr">{limit === undefined ? '—' : exact(limit) + ' ' + coin}</bdi></dd>
+                    </div>
+                  )
+                })}
+              </dl>
+              <small>{m('fundingLimits')}</small>
+            </>
+          )}
+          {data.rules.length > 1 && <small>{l('Stopping one rule leaves funds available to your other rules.')}</small>}
+        </details>
+        <div className="fundingTitle">
+          <small>{l('As of')} {new Date(Number(data.timestamp) * 1000).toLocaleString(locale)}</small>
+          <button disabled={!!action} onClick={() => retry(n => n + 1)}>{l('Recheck rules')}</button>
+        </div>
+      </section>
       <Stops data={data} />
       <section className="fundFlow">
         <strong>{l('Reinvestment')} <Help topic="lending/reinvestment"/></strong>
@@ -593,8 +623,9 @@ export function Confirm({ data, action, close, homeMinimum, offerReinvest }: { o
           {p && (
             <>
               <p>
-                {txText('Maximum principal')} · {exact(p.cap)} {data.coin} · {txText('Minimum per fill')} · {exact(p.min)} {data.coin} · {txText('Collateral')} · {p.pair.pledge}
+                {l('Maximum lent at once')} · {exact(p.cap)} {data.coin} · {l('Minimum per loan')} · {exact(p.min)} {data.coin} · {txText('Collateral')} · {p.pair.pledge}
               </p>
+              {homeMinimum !== undefined && <p>{ruleReuse(locale)}</p>}
               <p>
                 {a('autoLimits',{rate:pct(p.rate),ltv:pct(p.ltv),days:p.days})} ·{' '}
                 {p.continuous ? a('noEnd') : a('end')+' '+new Date(Number(p.until) * 1000).toUTCString()}

@@ -241,12 +241,12 @@ export default {
     "borrowing/repayment": [
       "Tilgung und Umschuldung",
       "Nach vollständiger Tilgung kann der Inhaber der Kreditnehmerposition die übrige Sicherheit abrufen. Teilzahlung lässt die Frist bestehen.",
-      "Die Verwaltung zeigt Quelle, Betrag und Freigabelimit. Nach Fälligkeit stehen Zinsen und Verzugskosten zusammen. Bedingungen und Automatik haben eigene Optionen. Sammelzahlung gilt für gelistete Kredite. Umschuldung löst die Schuld mit einem separat geprüften Kredit ab.",
+      "Übernahme per Anfragenummer prüfen. Kredit und Sicherheit müssen übereinstimmen, bei ERC-1155 auch die ID und mindestens die Stückzahl. Nur Lesezugriff. Die Verwaltung zeigt Quelle, Betrag und Freigabelimit. Nach Fälligkeit stehen Zinsen und Verzugskosten zusammen. Bedingungen und Automatik haben eigene Optionen. Sammelzahlung gilt für gelistete Kredite. Umschuldung löst die Schuld mit einem separat geprüften Kredit ab.",
     ],
     "nfts/renting": [
       "NFT-Miete",
       "Die Miete überträgt zeitweise Nutzungsrechte, kein Eigentum.",
-      "Angebote stellen ein NFT bereit, Gesuche fragen es an. Jeder Auftrag nennt Sammlung, Token-ID und Menge. Der Tagespreis gilt für alle Einheiten. Der Eigentümer reserviert das NFT. Der Mieter zahlt die Miete samt Rücklage für Verzug voraus. Freigabe und Beginn sind getrennt.\nDer Tresor des Eigentümers erfasst die Nutzung. Eine kompatible ERC-721-Sammlung kann den Mieter ebenfalls eintragen. Andere Apps erkennen das Recht eventuell nicht. Das Portfolio zeigt das Nutzungsende. Eine Pause kann die Abrechnung verschieben, ohne die Nutzung zu verlängern.\nDie Tagesmiete wird vom Guthaben abgezogen. Bei früher Rückgabe zählt jeder angefangene Tag, außer bei voller Laufzeitberechnung. Restmiete und übrige Rücklage werden separat abgerufen. Bei Ausfall entfällt die Erstattung. Jeder Inhaber erhält seine Ansprüche in seinem Tresor.",
+      "Die Prüfung kontrolliert Tagespreis und Zulässigkeit der Annahme. Angebote stellen ein NFT bereit, Gesuche fragen es an. Jeder Auftrag nennt Sammlung, Token-ID und Menge. Der Tagespreis gilt für alle Einheiten. Der Eigentümer reserviert das NFT. Der Mieter zahlt die Miete samt Rücklage für Verzug voraus. Freigabe und Beginn sind getrennt.\nDer Tresor des Eigentümers erfasst die Nutzung. Eine kompatible ERC-721-Sammlung kann den Mieter ebenfalls eintragen. Andere Apps erkennen das Recht eventuell nicht. Das Portfolio zeigt das Nutzungsende. Eine Pause kann die Abrechnung verschieben, ohne die Nutzung zu verlängern.\nDie Tagesmiete wird vom Guthaben abgezogen. Bei früher Rückgabe zählt jeder angefangene Tag, außer bei voller Laufzeitberechnung. Restmiete und übrige Rücklage werden separat abgerufen. Bei Ausfall entfällt die Erstattung. Jeder Inhaber erhält seine Ansprüche in seinem Tresor.",
     ],
     "nfts/collateral": [
       "NFT als Sicherheit",

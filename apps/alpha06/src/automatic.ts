@@ -61,6 +61,7 @@ type Summary = {
   slot: number
   maxExposure: bigint
   livePrincipal: bigint
+  couldFill: bigint
   minRateBps: bigint
   minFillAmount: bigint
   maxInitLtvBps: number

@@ -798,10 +798,42 @@ Use the independent protocol fixture from vaipakam-messages at bb24840aa26ed416f
 ### Follow-ups before mainnet
 
 - Verify the deployment record supplies a vault proxy init-code hash for each enabled network. Confirm a missing hash blocks mainnet sends.
-- Allow enough time for a protected NFT transfer and the subsequent order. Test a longer shared deadline and refuse to start the transfer when too little time remains. Current limit is five minutes from review.
-- Keep an unfinished bound order in memory while the page remains open. Retry only the order with identical terms, nonce and proof after confirming the transfer and checking for a pending or completed order. Invalidate on account, network, deployment, settings or expiry changes. Never resubmit the NFT transfer.
+
+### Protected NFT order continuity
+
+Run the local collateral journey with protection enabled. Reject the order after transfer and advance six minutes. Verify one NFT transfer, identical order bytes on retry and no further use after success. Exercise both a posted request and acceptance. Check that an ambiguous wallet error, an expired review or insufficient remaining time cannot authorize a new transfer through retry.
 
 Cancel a never-filled private offer. The amount consumed must remain zero while the ended order is unavailable for filling. A failed fallback retry must leave the split and the balance unchanged. Exercise NFT wallet sends in place of blanket NFT approvals in each browser direction.
+
+On the follow-up branch for #5324, compare every acceptance code against the contract enum. Check the temporary terms delay at 20, the six specific refusals at 50–55 and the unknown code at 56. Release only with matching deployments.
+
+Handover • In the fresh two-holder loan, a third disposable account posts a named request. Check that a normal offer fails, a missing allowance is distinguished, and an eligible request passes a read-only simulation with an isolated test allowance. Verify no wallet writes and no lender control. Roll back before repayment. Test changes in amount, collection, ID, quantity, unsupported collateral and ERC-721 separately.
+
+Rental review checks previewAccept for the exact taker on listings and requests. Test daily price, refusal and unavailable responses. Repeat before submitting and after any protected transfer. Rehearse both directions on local Anvil including ERC-1155 units.
+### Minimum fill visibility
+
+In a posting ticket expand the amount and APR summary with Enter. Check the
+smaller subset against the same pair, timestamp and opposite orders. With
+a full amount of 28 and qualifying sizes 10 and 20, expect two smaller
+orders and a largest balance of 20. Change the amount to 10. Both disappear
+from that subset without changing APR. Confirm that missing minimum data,
+self orders, duplicates and rates outside the limit never inflate the subset.
+Check lender and borrower directions, a one-unit minimum change and the
+smallest sufficient pledge near the opening health cap in npm test.
+Run scripts/dateSources.mjs after building for keyboard, touch, RTL, enlarged
+text and both themes. Check both wallet roles in the local Anvil posting
+journeys. No live indexing, keeper execution or language sign-off is implied.
+### Shared Auto-lend funds
+
+Run tests/channels.test.ts and the freshFunding stage of the Anvil rehearsal.
+Make two competing rules against 100 mUSDC. Expect one 100 balance and two
+individual 100 limits. Verify that the second wallet sees zero and no rule
+rows. Expand by keyboard, open help, return and refresh without a wallet
+transaction on desktop and mobile in both themes. Revert the extra rule before
+the instant borrowing journey. Missing, over-budget and sub-minimum positive
+figures must display as unknown. A protocol zero remains zero.
+
+Protected NFT retry • Set browser time 30 minutes ahead of Anvil. Decline the second prompt. Verify the vault reservation, network fees and movement help remain visible. Opening help sends nothing. Renew consent and confirm only the original order. Reject expired orders using the chain timestamp.
 
 Home quick start • Pick a loan and collateral pair, choose a UTC date and enter limits. With both wallets on local Anvil, open and close the post controls, inspect the matching row, then open its ordinary loan review with zero writes. Exercise both viewports in both themes. Check amount, deadline, own order, expired, APR, collateral and ten-row limits in routing tests.
 
@@ -811,23 +843,6 @@ On Home, verify the heading help focus outline clears the quick form after Escap
 Use both fresh Home roles with the same local contract fixture. At 1366 and 390 pixels in both themes, activate Advanced filters with Enter. Verify the selected network, counterparty side, pair and direct amount. Borrow starts with equal endpoints and Lend with an upper bound. An inverted range must show a warning and no results. Correct it, return to Home and open review without sending. Check that the address bar contains no entered amounts or wallet information. Run the routing tests for exact token units, unequal assets, match-only rows, stale dates and offer constraints. Starting in Orders, choose a loan asset before setting either endpoint. Changing assets must clear both bounds. Clearing all filters restores the full list.
 
 Check lender rounding near the LTV cap with unequal feed scales. The computed pledge must cover both the target LTV and required health. Removing one base unit must violate at least one bound.
-
-## Disposable market preview
-
-Run `pnpm test:anvil-state` for the local-only build adapter and refusal on missing isolation points.
-Run `pnpm preview:anvil --fresh --check` with ports 8545 and 4317 free. This exercises both sides of the
-order book, checks the ten Auto-lend rules against five shared balances, builds the app and
-checks the HTTP feed before stopping. With the preview running, a second launch must refuse
-the occupied port and leave the first market intact. Verify the Anvil label, the Connect wallet picker and the Orders list on desktop and mobile. Cancel the picker and check that no account connects. Reopen and select Anvil · Account 7.
-Public indexer, extension and keeper
-behaviour require separate testing.
-
-Run `pnpm preview:anvil` again. Confirm that compilation and seeding are skipped.
-Accept a lending offer in the local wallet and wait for the final save. Restart without
-flags to confirm 30 orders, then restart with `--resume` and check the accepted offer
-is gone and the original loan still exists via getLoanDetails. Refuse a session after
-changing the deployment. The cache tests cover corrupt files and preservation of a
-previous valid snapshot after a failed save.
 
 ## Home dated Auto-lend
 
@@ -883,5 +898,25 @@ A locked lender or one without current terms must be excluded in both modes.
 Pair access is mandatory only when the gate is on.
 Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
 
+### Home Auto-lend limits and one-time offers
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 100 cases.
+
 ### Home pair selection
 Run test:keyboard after building. At 390 and 1366 px in each theme, open the picker, try an unknown token, search a directional pair with mixed case, use Down and Enter, then reopen and dismiss with Escape. Check focus returns and the order of the two assets is preserved. Without market data, show no numeric counts. In test:fresh both wallet roles search by symbol, select a pair, dismiss a reopened picker with an amount entered, then verify matches, advanced filters and transaction review. The picker itself never signs.
+
+## Disposable market preview
+
+Run `pnpm test:anvil-state` for the local-only build adapter and refusal on missing isolation points.
+Run `pnpm preview:anvil --fresh --check` with ports 8545 and 4317 free. This exercises both sides of the
+order book, checks the ten Auto-lend rules against five shared balances, builds the app and
+checks the HTTP feed before stopping. With the preview running, a second launch must refuse
+the occupied port and leave the first market intact. Verify the Anvil label, the Connect wallet picker and the Orders list on desktop and mobile. Cancel the picker and check that no account connects. Reopen and select Anvil · Account 7.
+Public indexer, extension and keeper
+behaviour require separate testing.
+
+Run `pnpm preview:anvil` again. Confirm that compilation and seeding are skipped.
+Accept a lending offer in the local wallet and wait for the final save. Restart without
+flags to confirm 30 orders, then restart with `--resume` and check the accepted offer
+is gone and the original loan still exists via getLoanDetails. Refuse a session after
+changing the deployment. The cache tests cover corrupt files and preservation of a
+previous valid snapshot after a failed save.

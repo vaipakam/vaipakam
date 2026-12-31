@@ -1,3 +1,4 @@
+import { ruleReuse } from './ruleCopy.ts'
 import { useState, useEffect, useContext } from 'react'
 import type { Address } from 'viem'
 import { homeBalance, type Action } from './automatic.ts'
@@ -134,6 +135,9 @@ export default function HomeAuto({ account, pair, date, time, cap, rate }: Draft
           {l('Recheck rules')}
         </button>
       </div>
+      {min > 0n && min <= cap && (
+        <span className="homeMinimum">{l('Minimum per loan')} · <bdi>{exact(min)} {coin}</bdi></span>
+      )}
       {data.rules.length > 0 && (
         <small>
           {l('Rules using your lending balance')} · {data.rules.length}.{' '}

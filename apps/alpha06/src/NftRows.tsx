@@ -1,3 +1,4 @@
+import { Handover } from './Handover.tsx'
 import { useTransactionText } from './transactionContext.ts'
 import type { Address, EIP1193Provider } from 'viem'
 import { useEffect, useState } from 'react'
@@ -70,6 +71,7 @@ export function NftRows({ rows, blockNumber, account }: {
             {row.standard === 1 ? 'ERC-721 · ' : row.standard === 2 ? 'ERC-1155 · ' : ''}
             {t('Quantity')} <bdi>{loading ? '…' : quantity?.toString() ?? tx('Unavailable')}</bdi>
           </small>
+          {row.borrower && row.status === 0 && <Handover key={account + row.id} account={account} id={row.id} unique={!row.rent && row.standard === 1}/>}
         </div>
         <div className="rowControls"><ManageItem id={row.id} borrower={row.borrower} account={account} /></div>
       </article>

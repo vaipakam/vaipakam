@@ -223,8 +223,8 @@ test('fixed rental terms use one daily price across units and exact, bounded tok
   }
 })
 
-test('renter record check follows the vault interface including its explicit ERC-165 function',()=>{
-  const selectors=['setUser(uint256,address,uint64)','userOf(uint256)','userExpires(uint256)','supportsInterface(bytes4)']
+test('renter record check asks for the id ERC-4907 publishes, as the vault does',()=>{
+  const selectors=['setUser(uint256,address,uint64)','userOf(uint256)','userExpires(uint256)']
   const id=selectors.reduce((acc,f)=>acc^BigInt(toFunctionSelector(f)),0n)
   assert.equal(rentalInterface,'0x'+id.toString(16))
 })
