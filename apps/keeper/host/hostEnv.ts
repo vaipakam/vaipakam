@@ -37,8 +37,6 @@ export interface HostEnvResult {
   env: WorkerEnv;
   /** Why not both databases are bound, or null when they are (`databases.ts`). */
   databaseProblem: string | null;
-  /** The way they are reached, or null when not both are bound. */
-  databaseRoute: string | null;
 }
 
 export function buildHostEnv(
@@ -63,8 +61,8 @@ export function buildHostEnv(
 
   if (out.KEEPER_RUNNER_ID === undefined) out.KEEPER_RUNNER_ID = `host:${hostname()}`;
 
-  const { db, keeperDb, problem, route } = openDatabases(vars, fetchFn);
+  const { db, keeperDb, problem } = openDatabases(vars, fetchFn);
   if (db) out.DB = db;
   if (keeperDb) out.KEEPER_DB = keeperDb;
-  return { env: out as WorkerEnv, databaseProblem: problem, databaseRoute: route };
+  return { env: out as WorkerEnv, databaseProblem: problem };
 }

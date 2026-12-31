@@ -3,13 +3,16 @@
  * (`host/databases.ts`), the way through the keeper's own database service
  * from end to end, and the count of the requests it sends (`host/dbRequests.ts`).
  */
+import { execFile } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { handleRequest } from '../../keeper-db/src/service';
 import type { Env as ServiceEnv } from '../../keeper-db/src/env';
 import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
 import { classifyDbFailure } from '../src/chainOnly/faultRun';
 import { D1HttpError } from '../host/d1Http';
-import { openDatabases } from '../host/databases';
+import { databaseStartLine, openDatabases } from '../host/databases';
 import { countedDbFetch, createDbRequestWatch, dbAlertLine, perFiveMinutes } from '../host/dbRequests';
 import { createKeeperD1, createSharedD1 } from './helpers/schemas';
 
@@ -69,6 +72,24 @@ describe('openDatabases', () => {
       expect(opened.problem).not.toMatch(/db\.example|kkkk|account-token/);
     }
   });
+});
+
+describe('what a program says of its databases at its start', () => {
+  it('names the way, or why there is none', () => {
+    expect(databaseStartLine(SERVICE)).toBe("databases: the keeper's own database service");
+    expect(databaseStartLine(ACCOUNT)).toBe("databases: Cloudflare's D1 API");
+    expect(databaseStartLine({ ...ACCOUNT, CLOUDFLARE_D1_API_TOKEN: '' })).toBe('no databases: CLOUDFLARE_D1_API_TOKEN unset; every run will decline');
+    for (const k of ['CLOUDFLARE_ACCOUNT_ID', 'D1_DATABASE_ID']) {
+      expect(databaseStartLine({ ...ACCOUNT, [k]: 'mistyped' })).toBe(`no databases: ${k} is not an id; no database is bound; every run will decline`);
+    }
+  });
+
+  it.each([['keeper-host', []], ['safety-relayer', ['--safety-relayer']], ['auto-pause', ['--auto-pause']]] as const)('%s says it, with a leftover account token named', async (tag, args) => {
+    const env = { PATH: process.env.PATH, HOME: process.env.HOME, ...ACCOUNT, ...SERVICE };
+    const { stdout } = await promisify(execFile)(process.execPath, ['--import', 'tsx', 'host/main.ts', ...args, '--check'], { cwd: fileURLToPath(new URL('..', import.meta.url)), env });
+    expect(stdout).toContain(`[${tag}] databases: the keeper's own database service; CLOUDFLARE_D1_API_TOKEN is set and not used, so remove it\n`);
+    expect(stdout).not.toMatch(/kkkk|account-token/);
+  }, 60_000);
 });
 
 describe('through the service, end to end', () => {

@@ -16,7 +16,7 @@
  * not quietly put an account token back in use.
  */
 import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
-import { accountEndpoint, openD1Http, type D1HttpEndpoint } from './d1Http';
+import { accountEndpoint, isD1Id, openD1Http, type D1HttpEndpoint } from './d1Http';
 import { countedDbFetch } from './dbRequests';
 
 /** The settings the machine's programs read that a Worker never sees. */
@@ -81,6 +81,9 @@ export function openDatabases(vars: Record<string, string | undefined>, fetchFn?
     // Both handles would be one database, the barrier gone. Neither is bound.
     return none(`${HOST_SETTINGS.databaseId} names the keeper's private database; no database is bound`);
   }
+  for (const k of [HOST_SETTINGS.accountId, HOST_SETTINGS.databaseId]) {
+    if (vars[k] && !isD1Id(vars[k])) return none(`${k} is not an id; no database is bound`);
+  }
   const missing = ACCOUNT_SETTINGS.filter((k) => !vars[k]);
   const handle = (id: string | undefined) => (accountId && apiToken && id ? open(accountEndpoint({ accountId, databaseId: id, apiToken })) : undefined);
   const db = handle(databaseId);
@@ -91,4 +94,15 @@ export function openDatabases(vars: Record<string, string | undefined>, fetchFn?
     problem: missing.length > 0 ? `${missing.join(', ')} unset` : null,
     route: missing.length > 0 ? null : "Cloudflare's D1 API",
   };
+}
+
+/**
+ * What every program says at its start, and in `--check`: the way it reaches
+ * its databases, or why it has none. Not fatal: each of its runs declines and
+ * says so too. An operator reads this line before revoking the account token
+ * (`apps/keeper-db/README.md`), so no program may start without it.
+ */
+export function databaseStartLine(vars: Record<string, string | undefined>): string {
+  const { problem, route } = openDatabases(vars);
+  return problem === null ? `databases: ${route}` : `no databases: ${problem}; every run will decline`;
 }

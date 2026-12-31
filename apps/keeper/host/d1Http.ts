@@ -56,6 +56,8 @@ interface D1HttpResult {
 
 const DEFAULT_API = 'https://api.cloudflare.com/client/v4';
 const ID = /^[0-9a-f-]{32,36}$/i;
+/** Whether `v` has the form of an account's or a database's id. */
+export const isD1Id = (v: string): boolean => ID.test(v);
 
 /** A D1 failure from the HTTP API, carrying the API's own messages. */
 export class D1HttpError extends Error {
@@ -246,8 +248,8 @@ export function openD1Http(endpoint: D1HttpEndpoint): D1Database {
 
 /** The address of a database on Cloudflare's own API. */
 export function accountEndpoint({ accountId, databaseId, apiToken, ...rest }: D1HttpConfig): D1HttpEndpoint {
-  if (!ID.test(accountId)) throw new D1HttpError('D1 HTTP: account id is not an id');
-  if (!ID.test(databaseId)) throw new D1HttpError('D1 HTTP: database id is not an id');
+  if (!isD1Id(accountId)) throw new D1HttpError('D1 HTTP: account id is not an id');
+  if (!isD1Id(databaseId)) throw new D1HttpError('D1 HTTP: database id is not an id');
   return { url: `${DEFAULT_API}/accounts/${accountId}/d1/database/${databaseId}/query`, token: apiToken, ...rest };
 }
 
