@@ -109,11 +109,7 @@ export default function SimpleOrder({
   return (
     <div className="quickLayout">
       <div className="quickForm">
-        <div className="quickHead">
-          <span className="quickCoins">
-            <Token coin={pair.coin} />
-            <Token coin={pair.pledge} />
-          </span>
+        <div className="quickRate">
           <span>
             {w[3]} <b>{market[0] ? pct(market[0].rate) : '—'}</b> <Help topic="markets/interest" />
           </span>

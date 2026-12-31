@@ -82,28 +82,6 @@
 .quick .dateTrigger {
   margin-block-start: 0.45rem;
 }
-.quickCoins {
-  display: flex;
-  align-items: center;
-}
-.quickCoins .token + .token {
-  margin-inline-start: -0.35rem;
-}
-.quick .quickHead:has(.quickCoins) {
-  justify-content: flex-start;
-}
-.quick .quickHead:has(.quickCoins) span {
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
-  flex-wrap: wrap;
-}
-.quick .quickHead:has(.quickCoins) {
-  gap: 0.6rem;
-}
-.quick .quickHead:has(.quickCoins) .quickCoins {
-  gap: 0;
-}
 .quick .quickRow small {
   margin-top: 0.3rem;
 }
@@ -166,3 +144,56 @@
   gap:.5rem;
 }
 .quickFilterHead .moreOrders { display:inline-flex; gap:.45rem; align-items:center; color:var(--green); font-size:.9rem; padding:.6rem .8rem; white-space:normal }
+.quick .pairTrigger, .pairOptions button, .pairSearch, .quickRate > span {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.quick .pairTrigger {
+  width: 100%;
+  justify-content: space-between;
+  text-align: start;
+  padding: .75rem 1rem;
+  background: var(--input);
+  border-radius: 14px;
+}
+.pairTrigger > span { display: grid; gap: .25rem }
+.pairTrigger strong { font-size: 1.06rem }
+.quick .pairTrigger:hover, .pairSearch:focus-within { border-color: var(--green) }
+.quick .identity b { color: var(--ink) }
+.pairPicker dialog { padding: clamp(.85rem, 4vw, 1.4rem); width: min(28rem, 96vw) }
+.pairSearch { margin-block: 1rem; background: var(--input); padding-inline: .8rem; border: 1px solid var(--line); border-radius: 12px; color: var(--muted) }
+.quick .pairSearch input { border: none; padding-inline: 0; background: transparent }
+.pairLegend { margin-block-end: .5rem }
+.pairOptions { overflow-y: auto; max-height: min(47dvh, 22rem); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; padding: 4px }
+.pairOptions button { width: 100%; min-height: 54px; border: 1px solid transparent; background: transparent; padding: .55rem; border-radius: 12px; flex-wrap: wrap }
+.pairOptions button:hover { background: var(--wash) }
+.pairOptions button[aria-pressed=true] { background: var(--tint); color: var(--green) }
+.pairOptions .identity, .pairTrigger .identity { display: flex; align-items: center; gap: .65rem }
+.pairOptions .token, .pairTrigger .token { width: 26px; height: 26px }
+.pairCount { margin-inline-start: auto; background: var(--tint); color: var(--green); border-radius: 1rem; min-width: 2.2rem; padding: .2rem .55rem; font-size: .85rem; font-weight: 600 }
+.pairCount[data-empty=true] { color: var(--muted); background: var(--input); font-weight: 400 }
+.quickRate > span { flex-wrap: wrap; color: var(--muted) }
+.quickRate b { font-size: 1.12rem }
+.quickResults { align-content: start }
+.quickRow { padding-block: .8rem; gap: .6rem }
+.quick .quickRow small { margin-top: .15rem }
+@media (min-width: 880px) {
+  .quick { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); column-gap: 2rem; align-items: center }
+  .quick > .quickHead { flex-wrap: nowrap }
+  .quick .switch { flex: 1 }
+  .quickLayout, .quickFoot { grid-column: 1/-1 }
+}
+@media (max-width: 520px) {
+  .quick { gap: .85rem }
+  .quick .pairTrigger { padding: .65rem .75rem }
+  .pairOptions button { gap: .4rem; padding-inline: .35rem }
+  .quickResults { background: var(--input); padding: .85rem; border: 1px solid var(--line); border-radius: 14px }
+}
+.quick .pairSearch input { min-height: 46px; font-size: 16px; border-radius: 0 }
+.quick .pairSearch:focus-within { outline: 2px solid var(--green); outline-offset: 2px }
+.quick .pairSearch input:focus-visible { outline: none }
+.quick .pairOptions button { justify-content: flex-start; font-size: .98rem }
+.pairOptions + small { margin-top: .65rem }
+.quick .pairOptions button + button { margin-top: .15rem }
+.quick .pairOptions button:focus-visible { outline-offset: -2px }

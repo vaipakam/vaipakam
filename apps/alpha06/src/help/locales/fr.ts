@@ -31,7 +31,7 @@ export default {
     "markets/pair": [
       "Jetons du prêt et de la garantie",
       "Le premier jeton est prêté. Le second garantit chaque prêt sur ce réseau.",
-      "Le carnet affiche les ordres de la paire en jetons du prêt, sauf indication contraire. Les mêmes symboles sur un autre réseau correspondent à des marchés et soldes distincts.",
+      "Sur Accueil, cherchez un symbole. Avec une barre oblique, indiquez le prêt puis la garantie. Le nombre indique les ordres ouverts, sans garantie de correspondance. Le carnet affiche les ordres de la paire en jetons du prêt, sauf indication contraire. Les mêmes symboles sur un autre réseau correspondent à des marchés et soldes distincts.",
     ],
     "markets/apr-groups": [
       "Regroupement par taux annuel",
