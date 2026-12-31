@@ -15,7 +15,8 @@ import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
-import { approved, resetConfirmed, autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
+import { fundingWords } from './fundingWords.ts'
+import { createdRule, approved, resetConfirmed, autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { GateNotice, Dialog, Token } from './ui.tsx'
 import { marketText } from './help/marketText.ts'
@@ -486,7 +487,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
     </details>
   )
 }
-export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bigint; data: Data; action: Action; close: () => void }) {
+export function Confirm({ data, action, close, homeMinimum, offerReinvest }: { offerReinvest?: boolean; homeMinimum?: bigint; data: Data; action: Action; close: () => void }) {
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
   const a = useAdvancedText()
@@ -504,6 +505,8 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
     [ack, check] = useState(false),
     [recycle, consent] = useState(false)
   const [receipts, record] = useState<{hash: Hex; reset: boolean}[]>([])
+  const [nextRule, reviewRule] = useState<Awaited<ReturnType<typeof createdRule>>>()
+  const [lookupFailed, failed] = useState(false)
   const reset = preview?.approval === 0n
   const p = 'plan' in action ? action.plan : undefined
   async function run() {
@@ -558,6 +561,7 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
       wait(false)
     }
   }
+  if (nextRule) return <Confirm data={nextRule.data} action={{kind:'Reinvest', rule:nextRule.rule}} close={close} />
   return (
     <Dialog topic="lending/auto-lend" title={actionName + ' · ' + data.coin} close={busy ? undefined : close}>
       {!hash && (
@@ -578,7 +582,7 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
                 {action.kind === 'Stop rule'
                   ? a('stopRule')
                   : action.kind === 'Reinvest'
-                    ? a('recommit')
+                    ? a('recommit') + ' ' + fundingWords[locale][8]
                     : a('manual')}
               </p>
             </>
@@ -598,6 +602,7 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
               <p>
                 {homeMinimum !== undefined && marketText(locale)('ruleWindow') + ' '}
                 {a('autoRule')} {a(p.continuous ? 'continuous' : 'noReinvest')}
+                {offerReinvest && ' ' + fundingWords[locale][7]}
               </p>
             </>
           )}
@@ -673,6 +678,19 @@ export function Confirm({ data, action, close, homeMinimum }: { homeMinimum?: bi
       <p className="destination" role="status">
         <Notice text={txText(message)}/>
       </p>
+      {offerReinvest && p && hash && message === autoConfirmed && (
+        <>
+          <p>{a('noReinvest')}</p>
+          {lookupFailed ? <p role="alert">{l('Rules unavailable. Check your network.')}</p> :
+            <button className="primary" disabled={busy} onClick={async () => {
+              if (busy || preview?.createdSlot === undefined) return
+              wait(true)
+              try { reviewRule(await createdRule(data, p, preview.createdSlot, hash)) }
+              catch { failed(true) }
+              finally { wait(false) }
+            }}>{l('Reinvest returns')} →</button>}
+        </>
+      )}
       {homeMinimum !== undefined && p && hash && !busy && message === autoConfirmed && (
         <a className="ruleManagement" href="#/portfolio/auto" onClick={close}>{l('See all shared rules')} →</a>
       )}

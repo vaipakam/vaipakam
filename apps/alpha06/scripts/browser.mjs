@@ -912,10 +912,12 @@ export async function visit(
         } else {
           assert.match(await status.innerText(),/Potential after posting/)
           assert.equal(await rows.count(),1)
+          assert.equal(await panel.locator('.fundingTotal strong').innerText(),'100 / 100 mUSDC')
           assert.match(await rows.innerText(),/100 mUSDC/)
           assert.match(await rows.innerText(),/5.50%/)
           await inputs.nth(1).fill('5.49')
           assert.equal(await rows.count(),0)
+          assert.equal(await panel.locator('.fundingTotal').count(),0)
           await inputs.nth(1).fill('5.50')
           await rows.first().waitFor()
           await panel.locator('.topicInfo').press('Enter')
@@ -1003,6 +1005,38 @@ export async function visit(
         await page.keyboard.press('Escape')
         await btn('Review rule',quick).waitFor({timeout:20000})
         assert.equal(await amount.inputValue(),'500')
+        const opt = quick.locator('.homeReturns input')
+        assert.equal(await opt.isChecked(),false)
+        await opt.check()
+        await quick.locator('.homeReturns').evaluate(el=>el.scrollIntoView({block:'center'}))
+        await captureFresh('-opt-in')
+        await click('Review rule',quick)
+        const confirm = async () => {
+          await click('Check availability',dialog)
+          const submit = dialog.locator('button.primary').filter({hasText:/^Confirm /})
+          await submit.waitFor({timeout:20000})
+          assert.ok(await submit.isDisabled())
+          for(const box of await dialog.getByRole('checkbox').all())await box.check()
+          await submit.click()
+          await dialog.getByText(/Confirmed. Close to refresh/).waitFor({timeout:30000})
+        }
+        await confirm()
+        const setting = async () => BigInt(await request('eth_call',[{to:fixtureDiamond,data:encodeFunctionData({
+          abi:parseAbi(['function getRelendReturns(address,address,address,uint8) view returns(bool,bool)']),
+          functionName:'getRelendReturns',args:[account,token,fixtureTokens.mWeth,0],
+        })},'latest']))
+        assert.equal(tx.length,4)
+        assert.equal(await setting(),0n)
+        await captureFresh('-created')
+        await click('Reinvest returns →',dialog)
+        await dialog.getByText(/Anyone can return eligible repayments/).waitFor({timeout:20000})
+        assert.equal(tx.length,4)
+        await width()
+        await captureFresh('-review-returns')
+        await confirm()
+        assert.equal(tx.length,5)
+        assert.equal(await setting(),(1n<<256n)+1n)
+        await captureFresh('-reinvested')
       },
       freshHomeLend:()=>quickReview(true),
       freshHomeBorrow:()=>quickReview(false),
