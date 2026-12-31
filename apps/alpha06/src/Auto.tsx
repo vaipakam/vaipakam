@@ -1,3 +1,4 @@
+import { ruleReuse } from './ruleCopy.ts'
 import { automationText } from './automationCopy.ts'
 import { individualLimit } from './sharedFunding.ts'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
@@ -17,7 +18,8 @@ import { Slider } from './Slider.tsx'
 import { useEffect, useState } from 'react'
 import { ChevronDown, Repeat2 } from 'lucide-react'
 import type { Address, Hex } from 'viem'
-import { displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
+import { fundingWords } from './fundingWords.ts'
+import { createdRule, approved, resetConfirmed, autoConfirmed, displayedRules, previewAuto, sendAuto, type Data, type Action, type Rule } from './automatic.ts'
 import { exact, names, pairs, parse, pct, symbol, type SymbolName } from './model.ts'
 import { GateNotice, Dialog, Token } from './ui.tsx'
 import { marketText } from './help/marketText.ts'
@@ -515,7 +517,7 @@ function NewRule({ data, choose, market }: { market?: MarketChoice; data: Data; 
     </details>
   )
 }
-function Confirm({ data, action, close }: { data: Data; action: Action; close: () => void }) {
+export function Confirm({ data, action, close, homeMinimum, offerReinvest }: { offerReinvest?: boolean; homeMinimum?: bigint; data: Data; action: Action; close: () => void }) {
   const locale=useContext(DisplayLanguage)
   const l=ruleText(locale)
   const a = useAdvancedText()
@@ -532,6 +534,10 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
     [agree, accept] = useState(false),
     [ack, check] = useState(false),
     [recycle, consent] = useState(false)
+  const [receipts, record] = useState<{hash: Hex; reset: boolean}[]>([])
+  const [nextRule, reviewRule] = useState<Awaited<ReturnType<typeof createdRule>>>()
+  const [lookupFailed, failed] = useState(false)
+  const reset = preview?.approval === 0n
   const p = 'plan' in action ? action.plan : undefined
   async function run() {
     if (busy || hash) return
@@ -543,16 +549,31 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
         confirmShort(false)
         set(await previewAuto(data, action))
         status('')
-      } else
-        status(
-          await sendAuto(data, action, preview, (s, h) => {
-            status(s)
-            if (h) {
-              sent = true
-              track(h)
-            }
-          }),
-        )
+      } else {
+        let submitted: Hex | undefined
+        const outcome = await sendAuto(data, action, preview, (s, h) => {
+          status(s)
+          if (h) {
+            submitted = h
+            sent = true
+            track(h)
+          }
+        })
+        status(outcome)
+        if (submitted && action.kind === 'Add funds' && (outcome === resetConfirmed || outcome === approved)) {
+          const receipt = { hash: submitted, reset }
+          record(list => [...list, receipt])
+          set(undefined)
+          accept(false)
+          check(false)
+          confirmShort(false)
+          const next = await previewAuto(data, action)
+          if (next.existing !== preview.approval) throw Error('Approval changed. Review again.')
+          set(next)
+          track(undefined)
+          status('')
+        }
+      }
     } catch (e) {
       const reason = refusal(e)
       set(undefined)
@@ -570,6 +591,7 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
       wait(false)
     }
   }
+  if (nextRule) return <Confirm data={nextRule.data} action={{kind:'Reinvest', rule:nextRule.rule}} close={close} />
   return (
     <Dialog topic="lending/auto-lend" title={actionName + ' · ' + data.coin} close={busy ? undefined : close}>
       {!hash && (
@@ -590,22 +612,28 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
                 {action.kind === 'Stop rule'
                   ? a('stopRule')
                   : action.kind === 'Reinvest'
-                    ? a('recommit')
+                    ? a('recommit') + ' ' + fundingWords[locale][8]
                     : a('manual')}
               </p>
             </>
           )}
+          {homeMinimum !== undefined && action.kind === 'Add funds' && (
+            <p>{l('Minimum per loan')} · {exact(homeMinimum)} {data.coin}. {marketText(locale)('ruleWindow')}</p>
+          )}
           {p && (
             <>
               <p>
-                {txText('Maximum principal')} · {exact(p.cap)} {data.coin} · {txText('Minimum per fill')} · {exact(p.min)} {data.coin} · {txText('Collateral')} · {p.pair.pledge}
+                {l('Maximum lent at once')} · {exact(p.cap)} {data.coin} · {l('Minimum per loan')} · {exact(p.min)} {data.coin} · {txText('Collateral')} · {p.pair.pledge}
               </p>
+              {homeMinimum !== undefined && <p>{ruleReuse(locale)}</p>}
               <p>
                 {a('autoLimits',{rate:pct(p.rate),ltv:pct(p.ltv),days:p.days})} ·{' '}
                 {p.continuous ? a('noEnd') : a('end')+' '+new Date(Number(p.until) * 1000).toUTCString()}
               </p>
               <p>
+                {homeMinimum !== undefined && marketText(locale)('ruleWindow') + ' '}
                 {a('autoRule')} {a(p.continuous ? 'continuous' : 'noReinvest')}
+                {offerReinvest && ' ' + fundingWords[locale][7]}
               </p>
             </>
           )}
@@ -624,7 +652,14 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           {preview?.queued && <p className="destination">{txText('Release requires the full amount to arrive. A token that deducts a transfer fee can block release.')}</p>}
           {preview?.route && <p className="destination">{l('Expected route')} · {preview.route}</p>}
           {action.kind === 'Add funds' && <p>{l('Adding funds requires a vault signature. Token approval alone does not add funds.')} {l('Each rule’s Reinvest setting controls whether returned funds can be lent again. Adding funds does not change that setting.')}</p>}
-          {preview && action.kind === 'Add funds' && (
+          {reset && preview ? (
+            <section className="approvalReset">
+              <strong>Vaipakam · {network.name}</strong>
+              <bdi>{diamond}</bdi>
+              <div>{a('resetAmount', {amount: exact(preview.existing) + ' ' + data.coin})}</div>
+              <div>{a('walletCap')} · <bdi>{exact(preview.debit)} {data.coin}</bdi></div>
+            </section>
+          ) : preview && action.kind === 'Add funds' && (
             <p>
               {a('walletCap')} · {exact(preview.debit)} {data.coin}.{' '}
               {preview.token
@@ -657,15 +692,39 @@ function Confirm({ data, action, close }: { data: Data; action: Action; close: (
           >
             {!preview
               ? a('check')
-              : preview.token
+              : reset
+                ? txText('Reset token allowance to zero')
+                : preview.token
                 ? a('approveAmount')
                 : txText('Confirm') + ' ' + (actionName === action.kind ? actionName.toLowerCase() : actionName)}
           </button>
         </>
       )}
+      {receipts.map(r => r.hash !== hash && (
+        <p key={r.hash} className="approvalReceipt">
+          {r.reset ? l('Approval reset confirmed.') : l('Wallet approval confirmed.')}{' '}
+          <a href={explorer + '/tx/' + r.hash} target="_blank" rel="noreferrer">{txText('View receipt')}</a>
+        </p>
+      ))}
       <p className="destination" role="status">
         <Notice text={txText(message)}/>
       </p>
+      {offerReinvest && p && hash && message === autoConfirmed && (
+        <>
+          <p>{a('noReinvest')}</p>
+          {lookupFailed ? <p role="alert">{l('Rules unavailable. Check your network.')}</p> :
+            <button className="primary" disabled={busy} onClick={async () => {
+              if (busy || preview?.createdSlot === undefined) return
+              wait(true)
+              try { reviewRule(await createdRule(data, p, preview.createdSlot, hash)) }
+              catch { failed(true) }
+              finally { wait(false) }
+            }}>{l('Reinvest returns')} →</button>}
+        </>
+      )}
+      {homeMinimum !== undefined && p && hash && !busy && message === autoConfirmed && (
+        <a className="ruleManagement" href="#/portfolio/auto" onClick={close}>{l('See all shared rules')} →</a>
+      )}
       {hash && (
         <a href={explorer + '/tx/' + hash} target="_blank" rel="noreferrer">
           {txText('View receipt')}

@@ -1,3 +1,5 @@
+import { ruleReuse } from '../ruleCopy.ts'
+import { fundingWords } from '../fundingWords.ts'
 import { preferenceLabels } from '../preferenceLabels.ts'
 import { guideCopy } from './catalogue.ts'
 import { marketText } from './marketText.ts'
@@ -67,9 +69,13 @@ export function article(id: Topic, language: Language) {
     case 'markets/terms': return local(t('fills'), t('splitBrief'), t('splitDetail') + '\n' + t('smallerHelp') + ' ' + t('firstReason') + ' ' + t('limits'))
     case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))
     case 'lending/loan-term': return local(t('loan'), t('demand'), t('onceWindow')+' '+t('direct'))
+    case 'lending/reinvestment': {
+      const [title,brief,detail] = guideCopy(language)?.articles[id] ?? topics[id]
+      return local(title, brief, detail+' '+fundingWords[language][7]+' '+fundingWords[language][8])
+    }
     case 'lending/auto-lend': {
       const [title,brief,detail] = guideCopy(language)?.articles[id] ?? topics[id]
-      return {title,brief,detail:t('sharedNote')+' '+t('fundingLimits')+' '+t('ruleWindow')+' '+detail,language:guideCopy(language)?.articles[id] ? language : 'en' as const}
+      return {title,brief,detail:t('sharedNote')+' '+t('fundingLimits')+' '+t('ruleWindow')+' '+detail+' '+fundingWords[language][1]+' '+ruleReuse(language),language:guideCopy(language)?.articles[id] ? language : 'en' as const}
     }
     default: {
       const translated = guideCopy(language)?.articles[id]

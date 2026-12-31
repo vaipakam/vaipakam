@@ -225,3 +225,87 @@ test('Home opens a lender ceiling or borrower exact range with matching constrai
   assert.equal(lender.low,'')
   assert.ok(amountFilter(lender,'alice',now).accepts({...row,lender:false,direct:parse('99')}))
 })
+
+import {homeRule} from '../src/homeRule.ts'
+test('Home Auto-lend keeps the UTC deadline across funding days and requires a complete day after the wait',()=>{
+ const plan=(now:string,ltv=4500,min=25n)=>homeRule(pairs[0],'2027-01-10',Date.parse(now+'Z'),100n,min,500,ltv,6000,10n,60n)
+ const start=plan('2027-01-01T09:00:00')!
+ assert.equal(start.continuous,false)
+ assert.equal(start.days,9)
+ assert.equal(start.until,BigInt(Date.parse('2027-01-10T23:59:59Z')/1000))
+ assert.equal(plan('2027-01-06T09:00:00')!.days,4)
+ assert.equal(plan('2027-01-06T09:00:00')!.until,start.until)
+ assert.equal(plan('2027-01-09T23:58:59')!.days,1)
+ assert.equal(plan('2027-01-09T23:59:00'),undefined)
+ for(const ltv of [0,6001,NaN])assert.equal(plan('2027-01-02T09:00:00',ltv),undefined)
+ for(const min of [0n,9n,101n])assert.equal(plan('2027-01-02T09:00:00',4500,min),undefined)
+})
+
+import { suggestedFill } from '../src/orderBook.ts'
+test('Home keeps smaller loans eligible and refuses a cap below the market floor', () => {
+  const plan = (cap: bigint) => homeRule(pairs[0], '2027-01-10', Date.parse('2027-01-01T00:00Z'),
+    cap, suggestedFill(cap, 100n), 300, 4500, 6000, 100n, 60n)
+  assert.equal(plan(95n), undefined)
+  assert.equal(plan(100n)?.min, 100n)
+  assert.equal(plan(250n)?.min, 100n)
+  assert.equal(plan(501n)?.min, 126n)
+})
+
+import { fundingApproval } from '../src/planning.ts'
+test('Add funds clears only mismatched nonzero approvals before requesting the exact shortfall', () => {
+  assert.equal(fundingApproval(250n,500n), 0n)
+  assert.equal(fundingApproval(750n,500n), 0n)
+  assert.equal(fundingApproval(500n,0n), 0n)
+  assert.equal(fundingApproval(0n,0n), undefined)
+  assert.equal(fundingApproval(0n,125n), 125n)
+  assert.equal(fundingApproval(125n,125n), undefined)
+})
+
+import { fundingOptions, type FundingBook, type FundedRule } from '../src/homeFunding.ts'
+test('Home projects one funded slot per lender and filters live Due By boundaries', () => {
+  const owner = '0x1111111111111111111111111111111111111111'
+  const account = '0x2222222222222222222222222222222222222222'
+  const rule: FundedRule = { owner, slot:0, balance:100n, couldFill:100n, maxExposure:100n,
+    livePrincipal:0n, minFillAmount:50n, minRateBps:500n, maxDurationDays:3, maxInitLtvBps:5000,
+    lendUntil:259201n, acceptsProRata:true, requiresKeeperAuth:false }
+  const book: FundingBook = {timestamp:1n, prices:{debt:[1n,0],pledge:[1n,0]}, rules:[rule],limited:false}
+  const q = {account,amount:100n, minimum:100n,collateral:200n,apr:500,dueBy:259202} as const
+  const run = (patch:Partial<FundedRule>) => fundingOptions({...book,rules:[{...rule,...patch}]},q)
+  assert.equal(run({}).length,1)
+  for(const change of [{owner:account},{couldFill:99n},{balance:99n},{livePrincipal:1n},{minFillAmount:101n},
+      {minRateBps:501n},{maxDurationDays:2},{maxInitLtvBps:4999},{lendUntil:259200n},
+      {acceptsProRata:false},{requiresKeeperAuth:true}] as Partial<FundedRule>[]) assert.deepEqual(run(change),[])
+  assert.equal(fundingOptions(book,{...q,dueBy:86400}).length,0)
+  const shared = {...book,rules:[rule,{...rule,slot:1,minRateBps:400n,couldFill:60n}]}
+  assert.deepEqual(fundingOptions(shared,q).map(x=>x.size),[100n])
+  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[60n])
+  assert.deepEqual(fundingOptions(shared,{...q,collateral:199n}),[])
+})
+
+import { potentialFunding } from '../src/homeFunding.ts'
+test('displayed funding respects every minimum and never exceeds the request', () => {
+  const fill = (floor: bigint, size: bigint) => ({floor, size})
+  assert.equal(potentialFunding([],100n),0n)
+  assert.equal(potentialFunding([fill(60n,70n),fill(60n,80n)],100n),80n)
+  assert.equal(potentialFunding([fill(40n,70n),fill(60n,80n)],100n),100n)
+  assert.equal(potentialFunding([fill(75n,80n),fill(50n,50n),fill(50n,50n)],100n),100n)
+  assert.equal(potentialFunding([fill(25n,30n),fill(30n,40n)],100n),70n)
+  assert.equal(potentialFunding([fill(10n,100n),fill(20n,100n)],100n),100n)
+})
+
+import { fundingAllowed } from '../src/homeFunding.ts'
+test('a lender must always be able to open loans and only needs pair access while gated', () => {
+  for (const gated of [true, false]) {
+    assert.equal(fundingAllowed(true, false, gated, true), false)
+    assert.equal(fundingAllowed(false, true, gated, true), false)
+    assert.equal(fundingAllowed(true, true, gated, true), true)
+    assert.equal(fundingAllowed(true, true, gated, false), !gated)
+  }
+})
+
+import { slotReady } from '../src/homeFunding.ts'
+test('even aged rules wait for the on-chain post-pause deadline', () => {
+  assert.equal(slotReady([5000n, true], 6000n), false)
+  assert.equal(slotReady([5000n, false], 4999n), false)
+  assert.equal(slotReady([5000n, false], 5000n), true)
+})

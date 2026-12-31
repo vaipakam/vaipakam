@@ -1,5 +1,7 @@
 // Each browser run has its own snapshot. Count a case only after rollback.
 const roles = {
+  freshRuleBook: ['lender','borrower'],
+  freshApproval: ['lender','borrower'],
   freshTerms: ['lender','borrower'],
   freshHomeLend:['lender'], freshHomeBorrow:['borrower'],
   freshDated: ['lender'], freshLend: ['lender'], freshBorrow: ['borrower'], freshPosition: ['borrower'],

@@ -3457,3 +3457,16 @@ html[dir="rtl"] .flowArrow {
 .sharedFunding dl { margin:10px 0 }
 .sharedFunding dl > div { border-block-start:1px solid var(--line); padding-block:10px }
 .sharedFunding dd { margin:0; font-weight:600 }
+.approvalReset {
+  display: grid;
+  gap: .6rem;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: .9rem;
+  background: var(--input);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.approvalReset > bdi, .approvalReceipt { font-size: .9rem; color: var(--muted); }
+.approvalReceipt a { display: inline-block; padding-block: .4rem; }
