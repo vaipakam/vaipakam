@@ -13,7 +13,7 @@
     "viem": "^2.0.0"
   },
   "devDependencies": {
-    "js-yaml": "^4.1.1",
+    "js-yaml": "^4.3.3",
     "viem": "^2.48.4"
   },
   "exports": {
