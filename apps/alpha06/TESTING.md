@@ -899,7 +899,7 @@ Pair access is mandatory only when the gate is on.
 Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
 
 ### Home Auto-lend limits and one-time offers
-In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 108 cases.
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 116 cases.
 
 ### Fully vault-funded Auto-lend additions
 On both Anvil wallets, at 390 and 1366 px in light and dark, add 500 mUSDC from spendable vault funds with a 250 or 750 mUSDC allowance. Check that the review warns about the existing permission and possible wallet shortfall if funds change before execution. Require consent. Verify one protocol transaction, no token approval or reset, unchanged wallet balance and allowance, and a 500 mUSDC lending balance. Keep the positive shortfall reset scenarios and fresh allowance checks.
@@ -923,3 +923,6 @@ flags to confirm 30 orders, then restart with `--resume` and check the accepted 
 is gone and the original loan still exists via getLoanDetails. Refuse a session after
 changing the deployment. The cache tests cover corrupt files and preservation of a
 previous valid snapshot after a failed save.
+### Combined direct loans
+
+Run the routing tests and test:fresh. The freshCombination cases create two confirmed offers or requests in an isolated snapshot. Use 200 mUSDC, three days and two parts of 100 at 5% and 6%. On Home a 5.5% limit must remove the combination for either side. Restore the matching limit and compare the 5.50% weighted APR and both principals on Home and Markets. Check separate request review for lenders and all-or-nothing review for borrowers without sending. Capture both themes at 390 and 1366 px. The index responses use local on-chain orders. The fixture does not establish keeper execution order.

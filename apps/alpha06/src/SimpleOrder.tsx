@@ -21,6 +21,7 @@ import { SlidersHorizontal } from 'lucide-react'
 import { limitText } from './limitText.ts'
 import type { Props } from './QuickStart.tsx'
 
+const HomeRoutes = lazy(() => import('./HomeRoutes.tsx'))
 const HomeFunding = lazy(() => import('./HomeFunding.tsx'))
 const HomeAuto = lazy(() => import('./HomeAuto.tsx'))
 export default function SimpleOrder({
@@ -86,11 +87,8 @@ export default function SimpleOrder({
     )
     .sort((x, y) => (lend ? y.rate - x.rate : x.rate - y.rate))
   const ready = a > 0n && rate > 0 && rate <= 10000 && days > 0 && (lend || c > 0n)
-  const list = quickMatches(
-    rows,
-    { lend, pair: pair.id, account, amount: a, collateral: lend ? 0n : c, apr: rate, days },
-    time / 1000,
-  )
+  const query = { lend, pair: pair.id, account, amount: a, collateral: lend ? 0n : c, apr: rate, days }
+  const list = quickMatches(rows, query, time / 1000)
   const deadline = lend ? undefined : dueWindow(date)
   const floor = access.data?.minimum
   const minimum = allow && access.data?.split && floor !== undefined ? suggestedFill(a, floor) : a
@@ -227,6 +225,11 @@ export default function SimpleOrder({
             {limitText[lang][0]}
           </button>
         </div>
+        {lend && <small>{w[10]}</small>}
+        {account && <Suspense fallback={null}>
+          <HomeRoutes key={account + pair.id} pair={pair} rows={rows} query={query} now={time / 1000}
+            access={access.data} ready={ready && access.ready && !!feed} review={review} />
+        </Suspense>}
         {!lend && ready && <h3>{matchText(lang)('offers')}</h3>}
         <small>
           {feed ? (
@@ -237,7 +240,6 @@ export default function SimpleOrder({
             t('Waiting for market data')
           )}
         </small>
-        {lend && <small>{w[10]}</small>}
         {!ready && <p>{lend ? ruleText(lang)('Maximum lent at once') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
         {ready && !!feed && !list.length && <p>{w[8]}</p>}
         {list.map((o) => (

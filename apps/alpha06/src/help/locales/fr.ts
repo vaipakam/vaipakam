@@ -206,7 +206,7 @@ export default {
     "lending/offers": [
       "Offres ponctuelles",
       "Un prêteur peut accepter une demande ou publier ses conditions.",
-      "Prêter affiche marché, capital, garantie, taux et durée. Une offre peut rester ouverte. Annuler le solde conserve prêts et autorisations.",
+      "Prêter affiche marché, capital, garantie, taux et durée. Une offre peut rester ouverte. Annuler le solde conserve prêts et autorisations. Accueil et Marchés comparent jusqu’à trois demandes couvrant le montant. Chacune doit respecter votre taux minimal. Vérifiez-les séparément. Aucun fonds n’est réservé.",
     ],
     "lending/auto-lend": [
       "Prêt automatique",

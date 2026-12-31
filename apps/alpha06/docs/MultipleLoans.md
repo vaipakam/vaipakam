@@ -1,0 +1,24 @@
+# Comparing several loans on Home and Markets
+
+## Decision
+
+Keep one amount and one APR limit. Compare full combinations without asking users to split amounts manually. Each loan must pass the rate limit individually. For example, borrowing 200 using 100 at 5% and 100 at 7% gives a principal-weighted APR of 6%. A 6% ceiling rejects that combination. A 7% ceiling can admit it. The loans still have separate collateral, fees, deadlines, repayment and liquidation risk. A lower APR can cost more over a longer term.
+
+## What the protocol does
+
+- The functional specifications in docs/FunctionalSpecs/Alpha06ConnectedApp.md (Review and execution), LendingBalances.md (Discovery and execution) and KeeperOperations.md (ordinary matching and fresh offers) distinguish immediate execution from posted liquidity.
+- apps/keeper/src/matcher.ts and the external keeper's offerMatcher.ts walk candidates with bounded work. The platform matcher submits matchOffers for a pair and matchIntent for an eligible rule. The ordinary pass precedes the intent pass. Repeated fills can produce several loans if the remaining amount, minimum fill, timing, rate, collateral, risk settings and live switches allow it. There is no price-time guarantee or automatic all-or-nothing sweep.
+- LibOfferMatch and RateLinkFacet.matchRate choose the midpoint of overlapping effective rate ranges for matched orders. Direct acceptance and instant quotes have their own pricing. A posted rate or rule floor is not a promised execution rate.
+- InstantMarketFacet and InstantFillFacet apply live permission and network limits. Alpha06 instant.ts checks the quote and supports one exact direct leg with one consenting instant slot under stricter conditions. Ordinary Auto-lend estimates after posting do not prove instant availability. Never add these estimates to direct liquidity or count a shared lender balance twice.
+- Alpha06 routing.ts, atomic.ts and Allocation.tsx already support a borrower reviewing up to three whole direct offers, together or separately. The atomic route is borrower-specific. There is no equivalent verified lender batch in Alpha06.
+
+## Interaction
+
+1. Keep individual orders visible. When a complete combination exists, show the number of loans, principal, weighted APR and the contribution and terms of each order. Use the same result components on both pages. Keep details expandable on narrow screens.
+2. Borrowers compare direct routes by estimated interest plus fees using existing Markets preferences. Home defaults to cost. Respect the collateral total and minimum time on every leg. Use existing reviews and never submit on discovery. Offer the optional live instant comparison separately. Preserve the posted-request Auto-lend estimate, its freshness checks and its separate consent.
+3. For lenders compare whole requests under the maximum duration and above the APR floor. Respect any per-request collateral floor. Show an exact two or three request combination from a bounded sample, highest weighted APR first, fewer loans on a tie. This is an illustration, not a reservation or projected yield. Each request gets a separate review. Never chain signatures or imply the entered amount is a persistent spending limit. Recheck balances and orders between loans. Auto-lend remains the way to share one balance across future requests.
+4. Do not create a new order type or change matching, approvals, network caps, keeper settings or contracts. A stale or failed preview must not turn into another funding route automatically.
+
+## Verification
+
+Test exact coverage, per-leg bounds, duplicate IDs, missing inputs, own orders, expiry, collateral and timing. On a fresh local deployment exercise both wallets at 390 and 1366 px in light and dark. Check that comparisons cause no signing, inspect screenshots and verify transaction reviews independently. Live keeper priority and public matching are outside local verification.

@@ -206,7 +206,7 @@ export default {
     "lending/offers": [
       "Ofertas puntuales",
       "El prestamista acepta una solicitud o publica condiciones para otra billetera.",
-      "En Prestar se muestran mercado, capital, garantía, APR y plazo. La orden puede quedar abierta. Cancelar el resto mantiene préstamos y autorizaciones.",
+      "En Prestar se muestran mercado, capital, garantía, APR y plazo. La orden puede quedar abierta. Cancelar el resto mantiene préstamos y autorizaciones. Inicio y Mercados comparan hasta tres solicitudes que suman tu importe. Cada una debe cumplir la tasa mínima. Revísalas por separado. No se reservan fondos.",
     ],
     "lending/auto-lend": [
       "Préstamo automático",
