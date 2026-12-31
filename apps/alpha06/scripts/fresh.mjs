@@ -64,7 +64,7 @@ try {
   await build({ ...config, build: { outDir: bundle, target: 'es2022' } })
   const output = await build({
     ...config,
-    define: { __ALPHA06_ANVIL_BATCH__: 'true' },
+    mode: 'alpha06-isolated-journey',
     build: {
       target: 'node22',
       write: false,

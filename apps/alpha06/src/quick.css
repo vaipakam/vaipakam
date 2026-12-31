@@ -113,6 +113,8 @@
   width: 100%;
 }
 .quickResults .check {
+  min-width: 0;
+  overflow-wrap: anywhere;
   align-items: flex-start;
 }
 .quickResults .check input {
@@ -252,3 +254,8 @@
 .pairOptions + small { margin-top: .65rem }
 .quick .pairOptions button + button { margin-top: .15rem }
 .quick .pairOptions button:focus-visible { outline-offset: -2px }
+.quickResults .fillPermission {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}

@@ -143,10 +143,10 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       }
     }
     await deposit()
-    for (const rate of [550,650]) {
+    for (const days of [5,6]) {
       const state = await automatic(key)
       const now = Number(state.timestamp)*1000
-      const plan = homeRule(pair,utcDate(now,5),now,amount,amount,rate,4500,
+      const plan = homeRule(pair,utcDate(now,days),now,amount,amount,650,4500,
         state.limits[assets[pair.pledge].toLowerCase()],state.minimum,0n)!
       const action = {kind:'Create rule' as const,plan}
       await sendAuto(state,action,await previewAuto(state,action),console.log)
@@ -161,7 +161,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     const plan = await quoteInstant(target,terms)
     assert.ok(plan.native && plan.fills.length === 2)
     assert.deepEqual(plan.fills.map(f => f.amount),[amount,amount])
-    assert.equal(plan.apr,600)
+    assert.equal(plan.apr,650)
     await visit('freshJoint',target)
     const opened = await executeInstant(plan,plan.unusual,console.log)
     assert.equal(opened.loans.length,2)
@@ -214,6 +214,10 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
             return wallet.request(payload)
           }} as EIP1193Provider
           const plan = await previewAtomic({...t,amount:amount*2n,route:{orders,index:0,atomic:true}},viewer,probe)
+          if (plan.legs.some(({r}) => r.tokenWarning || r.warning)) {
+            await assert.rejects(borrowAtomic(plan,console.log,false),/Review the loan warnings/)
+            console.log('Verified lender warning acknowledgement required')
+          }
           const opened = await borrowAtomic(plan,console.log,true)
           assert.ok(rejected && opened.length === 2 && new Set(opened).size === 2)
           assert.equal(await allowance(),0n)

@@ -1145,7 +1145,7 @@ export async function visit(
         await click('Find matches',ticket)
         await fill('200','0.16','6.5')
         await click('Check instant rate')
-        await dialog.getByText(/Weighted APR 6[.]00%/).waitFor({timeout:25000})
+        await dialog.getByText(/Weighted APR 6[.]50%/).waitFor({timeout:25000})
         assert.equal(await dialog.getByText(/Auto-lend · Rule/).count(),2)
         await width()
         await captureFresh('-review')

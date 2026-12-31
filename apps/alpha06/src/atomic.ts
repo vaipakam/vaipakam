@@ -19,9 +19,8 @@ import {
 
 // Defined solely in the Node Anvil journey. No website, including local preview,
 // enables lender execution before independent protocol rollback clearance.
-declare const __ALPHA06_ANVIL_BATCH__: boolean
 function checkMode(trade: Trade) {
-  if (trade.lend && (typeof __ALPHA06_ANVIL_BATCH__ === 'undefined' || !__ALPHA06_ANVIL_BATCH__))
+  if (trade.lend && (typeof window !== 'undefined' || import.meta.env?.MODE !== 'alpha06-isolated-journey'))
     throw Error('Review each request separately.')
 }
 
@@ -40,7 +39,7 @@ export async function previewAtomic(trade: Trade, account: Address, provider: EI
       if (i || trade.lend) delete step.route
       step.lend = trade.lend
       const { review: r, offer } = await prepare(step, account, provider)
-      if (!offer || (trade.lend && (r.stake !== o.direct || r.tokenWarning || r.warning)) || r.stop || r.setup) throw Error(r.stop || 'Complete market access before borrowing.')
+      if (!offer || (trade.lend && r.stake !== o.direct) || r.stop || r.setup) throw Error(r.stop || 'Complete market access before borrowing.')
       return {
         r,
         offer,
@@ -86,6 +85,8 @@ export async function borrowAtomic(plan: Batch, progress: Progress, ack: boolean
     if (live.digest !== plan.digest || live.allowance !== expected || live.legs.some((l) => l.r.time >= deadline))
       throw Error('Terms, eligibility or approval changed. Review again.')
   }
+  if (trade.lend && legs.some(({r}) => r.tokenWarning || r.warning) && !ack)
+    throw Error('Review the loan warnings first.')
   if (legs.some((l) => l.r.band.outside) && !ack) throw Error('Confirm the unusual rates first.')
   await check(allowance)
   if (allowance === 0n) {

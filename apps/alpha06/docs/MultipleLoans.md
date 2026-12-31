@@ -60,6 +60,8 @@ The lender batch shares the strict send path in atomic.ts with borrower acceptan
 
 instant.ts is the shared execution boundary for HomeRoutes and Trade via InstantBorrow. In addition to the existing direct plus instant fallback, rank native source lists at a single block under the three live limits. Use a joint preview to account for shared deposits. Require full principal, no skips and per-fill APR protection. Revalidate the same plan and simulate the actual transaction. A native list is one borrowing. Existing separate direct acceptance and single-source checks stay intact. The UI must distinguish discovery from guaranteed funding.
 
+Native fills must share one reviewed APR. The contract accepts one ceiling, so unequal rates could reprice between simulation and inclusion. Filter before ranking, recheck the joint preview and enforce the shared rate when sending. Keep separately bounded routes available. Use the 32 million transaction limit on Arbitrum Sepolia and 16,777,216 elsewhere. Check the block and live protocol limits too.
+
 ### Alternatives considered and recommendation
 
 Keep keeper execution outside the frontend. Improve candidate allocation in the app by considering exact cover and bounded combinations before splitting across more sources. A separate keeper change would need replay and operator checks in its own repository scope. Never send automatically, silently relax limits or sum independent previews. Prefer the cheapest qualifying route including fees, with the existing preference for fewer loans available in Markets.

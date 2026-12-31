@@ -305,12 +305,14 @@ export default function SimpleOrder({
             <p>{w[11]}</p>
             {account && !access.ready && <PairAccess state={access} account={account} connect={connect} />}
             {access.data?.split && (
-              <label className="check">
-                <input type="checkbox" checked={allow} onChange={(e) => { split(e.target.checked); chooseSmaller(false) }} />
-                {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
-              </label>
+              <div className="fillPermission">
+                <label className="check">
+                  <input type="checkbox" checked={allow} onChange={(e) => { split(e.target.checked); chooseSmaller(false) }} />
+                  {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
+                </label>
+                <Help topic="markets/terms"/>
+              </div>
             )}
-            {access.data?.split && <Help topic="markets/terms"/>}
             {allow && access.data?.split && floor !== undefined && <>
               {suggestedFill(a, floor, true) < suggestedFill(a, floor) &&
                 <label className="check"><input type="checkbox" checked={smaller}

@@ -41,7 +41,7 @@ import { confirmed } from './confirmations.ts'
 import { versionPrefix } from './vaultVersion.ts'
 import { strictCalls, routeGas, executionFee } from './atomicPlan.ts'
 import {
-  instantPlan, sourceLists, sameFills,
+  instantPlan, sourceLists, sameFills, jointRate,
   coversPostedCollateral,
   withinPostedRange,
   postedReady,
@@ -404,7 +404,7 @@ async function ranked(s: Context, k: Key, t: Terms, until: bigint, fee: bigint[]
 async function jointPreview(s: Context, k: Key, t: Terms, sources: Source[], until: bigint, fee: bigint[]) {
   const value = await s.read<Preview>('previewBorrowInstant', ...instantArgs(t, sources, until), k.account)
   const plan = instantPlan(t, sources, value, fee)
-  if (!plan) return
+  if (!plan || jointRate(plan.fills) !== plan.rate) return
   for (const [i, source] of sources.entries()) {
     if (!(await admitted(s,k,source.owner)) || !(await eligible(s,k,t,source,plan.fills[i]))) return
   }
@@ -613,6 +613,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   const { account, provider } = k
   const { client, wallet, guard, latest } = clients(provider, account)
   const record = submission(account, diamond)
+  if (q.native && jointRate(q.fills) !== q.rate) throw Error('Check the rate for each loan.')
   record.assertClear()
   if (q.unusual !== ack) throw Error('Check the rate warning.')
   async function check(approval: bigint) {
@@ -687,6 +688,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   if (nonce !== (await client.getTransactionCount({ address: account, blockTag: 'pending' })))
     throw Error('Wait for pending wallet transactions before borrowing.')
   await guard()
+  if (q.native && jointRate(q.fills) !== q.rate) throw Error('Check the rate for each loan.')
   record.assertClear()
   progress('Confirm instant borrowing in your wallet. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract({ ...request, nonce })
