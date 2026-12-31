@@ -357,9 +357,10 @@ a commit. The template documents each line. In short:
 - **Database, one of two ways.** Either the keeper's own database service:
   `KEEPER_DB_SERVICE_URL` and `KEEPER_DB_SERVICE_TOKEN`, this program's own
   token ([`apps/keeper-db/README.md`](../../apps/keeper-db/README.md) says how
-  the service is made). The machine then holds no Cloudflare token, so leave
-  `CLOUDFLARE_D1_API_TOKEN` empty and revoke the old one once the keeper has
-  run on the service. With only one of the two set, no database is opened.
+  the service is made). This program then needs no Cloudflare token, so leave
+  its `CLOUDFLARE_D1_API_TOKEN` empty. Don't revoke the old token yet: the
+  other programs may still use it, and that README's step 4 says when it goes.
+  With only one of the two set, no database is opened.
   Or Cloudflare's own interface: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_API_TOKEN`, a token
   with the account's D1 Edit permission only. Cloudflare cannot limit a token
   to one database, so it can reach every D1 database on the account. Make one

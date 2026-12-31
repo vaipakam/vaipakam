@@ -61,7 +61,10 @@ A refusal names the program, the database and the reason, never a bound value.
    `KEEPER_DB_SERVICE_TOKEN` in the program's own env file, and empty
    `CLOUDFLARE_D1_API_TOKEN`. Restart the program and read its start line: it
    says the keeper's own database service is used.
-4. When every program on the machine runs this way, revoke the account token.
+4. Revoke the account token only when nothing uses it any more: the keeper, the
+   auto-pause watcher and the safety relayer, on every machine that has them, a
+   standby included. Read each program's start line first. One that still has
+   the old token loses its database at once, and its safety work stops with it.
 5. Take `vaipakam-keeper-db` out of `DEPLOY_LAG_HELD` in
    `.github/workflows/deploy-lag.yml`.
 
