@@ -21,13 +21,17 @@ export function draftMetrics(p: Prices, a: bigint, c: bigint, line: number) {
   if (!value) return
   const adjusted = (value * BigInt(line)) / 10000n
   return {
-    ltv: (debt * 10000n) / value,
+    // LibRiskMath.ltvBps rounds up. Use one ratio for display and cap checks.
     target: ceil(debt * 10000n, value),
     hf: (adjusted * scale) / debt,
     debt,
     value,
   }
 }
+export function draftLtvLabel(bps: bigint) {
+  return String(bps / 100n) + '.' + String(bps % 100n).padStart(2, '0') + '%'
+}
+
 export function healthLabel(hf: bigint) {
   const hundredths = (hf * 100n) / scale
   return hundredths === 0n && hf > 0n

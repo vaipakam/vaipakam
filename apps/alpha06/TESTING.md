@@ -949,3 +949,15 @@ For native instant quotes, check that the lender split warning appears before si
 ### Instant borrowing recovery
 
 In the fresh route comparison, check both roles at desktop and mobile widths in light and dark themes. With direct options visible, simulate an unresolved instant hash saved by a second tab. Recheck must show the receipt link and pending notice without direct options, consent or a wallet write. Clear the fixture record and verify direct options return. Exercise the real local joint fill separately. Also verify malformed receipts, unrelated wallets and stale clear attempts in the instant unit tests.
+
+Run the direct fork journey and the fresh Anvil combination journey. At the last wallet prompt for both direct and atomic borrowing, simulate an instant submission in another tab. Assert refusal before a Diamond send, unchanged loan identities, and successful fresh review and borrowing against the original orders after clearing the fixture hash. Token approval alone can precede the refusal.
+
+### Direct combinations on a crowded book
+
+Run tests/routing.test.ts. With 600 offers of 1 followed by 11 and 18,
+check the exact 30 route. Refuse it under a tighter aggregate collateral
+budget or lower APR cap. Three identical amounts can still come from three
+distinct orders. Keep the existing complete single and pair searches.
+Run test:match-screens for both themes and screen sizes.
+
+Draft LTV • In the risk preview, compare the percentage, slider announcement and cap band for pledges one base unit apart at the 70% cap. Expect 70.01% above it and 70.00% at it. Check the simulated 30% price fall at 71.43%. Open LTV help and keep both amounts unchanged.

@@ -1,4 +1,4 @@
-import { ruleReuse, vaultCoverage } from '../ruleCopy.ts'
+import { ruleReuse, vaultCoverageHelp } from '../ruleCopy.ts'
 import { matchText } from '../matchText.ts'
 import { fundingWords } from '../fundingWords.ts'
 import { preferenceLabels } from '../preferenceLabels.ts'
@@ -66,7 +66,7 @@ export function article(id: Topic, language: Language) {
       (language === 'en' ? topics[id][2] : [
         translate(language, 'One amount stays fixed while LTV or health adjusts the other. The marker shows the opening cap. Amber is the last 10 percentage points through the cap. Red means above it.'),
         translate(language, 'Colors only show distance from the cap. At 0% there is no loan. Rounding or the minimum order can raise the first step. Matches may differ from search limits. Auto-lend has its own LTV limit. Health on an active loan includes outstanding debt.'),
-      ].join(' ')) + '\n' + t('tradeoff') + ' ' + t('autoPledge'))
+      ].join(' ')) + '\n' + t('draftRounding') + ' ' + t('tradeoff') + ' ' + t('autoPledge'))
     case 'borrowing/weighted':
     case 'lending/instant': {
       const translated = guideCopy(language)?.articles[id]
@@ -83,7 +83,7 @@ export function article(id: Topic, language: Language) {
     }
     case 'lending/auto-lend': {
       const [title,brief,detail] = guideCopy(language)?.articles[id] ?? topics[id]
-      return {title,brief,detail:t('sharedNote')+' '+t('fundingLimits')+' '+t('ruleWindow')+' '+detail+' '+fundingWords[language][1]+' '+ruleReuse(language)+' '+vaultCoverage(language),language:guideCopy(language)?.articles[id] ? language : 'en' as const}
+      return {title,brief,detail:t('sharedNote')+' '+t('fundingLimits')+' '+t('ruleWindow')+' '+detail+' '+fundingWords[language][1]+' '+ruleReuse(language)+' '+vaultCoverageHelp(language),language:guideCopy(language)?.articles[id] ? language : 'en' as const}
     }
     default: {
       const translated = guideCopy(language)?.articles[id]

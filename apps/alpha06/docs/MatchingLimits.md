@@ -99,3 +99,14 @@ remaining balance and protocol limits can still block execution.
 Protocol references are docs/FunctionalSpecs/Alpha06ConnectedApp.md,
 BorrowingOperations.md and LendingBalances.md, and the principal bounds and
 collateral calculations in contracts/src/libraries/LibOfferMatch.sol.
+
+## Preserve distinct sizes during direct search
+
+For a borrower seeking 30, a book with 600 inexpensive offers of 1 followed
+by 11 and 18 can supply 1 + 11 + 18. Truncating the book before eliminating
+redundant copies hides that route. Walk the cost-ranked eligible offers until
+512 candidates survive, keeping up to three distinct orders per exact
+principal and collateral combination. Three copies can still form a route.
+Keep the entire eligible book for one or two loans. A three-loan search is
+still bounded and can miss a route. The change only affects discovery.
+Review each loan and simulate execution under the existing controls.

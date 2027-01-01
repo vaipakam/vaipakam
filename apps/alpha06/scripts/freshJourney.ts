@@ -1,3 +1,4 @@
+import { receiptBoundary } from './receiptBoundary.ts'
 import {previewAtomic,borrowAtomic} from '../src/atomic.ts'
 import {batchAbi} from '../src/claimPlan.ts'
 import {decodeFunctionData,erc20Abi} from 'viem'
@@ -191,6 +192,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       const book = (await recentOffers(viewer,wallet,pair,[])).snapshot.orders
       const orders = [...book.values()].filter(o => o !== undefined).filter(o => o.owner.toLowerCase() === maker.toLowerCase())
       assert.equal(orders.length,2)
+      if (lend) await receiptBoundary(viewer, wallet, pair, orders)
       await visit('freshCombination',{account:viewer,provider:wallet,pair},{orders})
       if (!lend) {
         await visit('freshBudget',{account:viewer,provider:wallet,pair},{orders})

@@ -663,7 +663,7 @@ export async function visit(
       const held=await edited.inputValue()
       await slider.press('Home')
       assert.equal(await edited.inputValue(),held)
-      await boxes.nth(0).fill('80') // 33.33% LTV stays below the Wave 10 fixture’s 40% warning threshold.
+      await boxes.nth(0).fill('80') // 33.34% protocol LTV stays below the Wave 10 fixture’s 40% warning threshold.
       await boxes.nth(1).fill('0.08')
       await risk.locator('summary').click()
       await risk.getByText(/−30%/).waitFor()
@@ -673,6 +673,8 @@ export async function visit(
       await risk.locator('[data-band=below]').waitFor()
       assert.equal(await slider.getAttribute('max'),'10000')
       assert.equal(await slider.getAttribute('min'),'0')
+      assert.equal(await metrics.locator('dd').first().innerText(), '33.34%')
+      assert.match(await slider.getAttribute('aria-valuetext'), /^33\.34% /)
       await captureFresh('-risk')
       await boxes.nth(0).fill('200')
       await risk.locator('[data-band=over]').waitFor()

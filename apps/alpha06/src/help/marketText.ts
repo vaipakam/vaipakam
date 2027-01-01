@@ -2,6 +2,18 @@ import type { Language } from '../language.ts'
 
 // Display strings only. Amounts, signed fields and dates stay outside the catalogue.
 export const marketLabels = {
+  draftRounding: {
+    en: "Draft LTV rounds up to the next 0.01 percentage point when needed, just as the protocol checks the cap.",
+    es: "La proporción préstamo-valor del borrador se redondea hacia arriba a la centésima de punto porcentual, igual que al comprobar el límite.",
+    fr: "Le ratio prêt/valeur estimé est arrondi au centième de point de pourcentage supérieur, comme lors du contrôle du plafond.",
+    de: "Der Beleihungsauslauf im Entwurf wird wie bei der Limitprüfung auf den nächsten Hundertstel-Prozentpunkt aufgerundet.",
+    ta: "வரம்பைச் சரிபார்க்கும்போது போலவே, வரைவு LTV தேவைப்பட்டால் அடுத்த 0.01 சதவீதப் புள்ளிக்கு உயர்த்தி வட்டமிடப்படும்.",
+    hi: "सीमा की जाँच की तरह, ज़रूरत पड़ने पर ड्राफ़्ट का LTV अगले 0.01 प्रतिशत अंक तक ऊपर की ओर पूर्णांकित होता है।",
+    zh: "草稿中的贷款价值比与协议检查上限时一样，必要时向上取整到 0.01 个百分点。",
+    ja: "下書きの LTV は上限の判定と同様に、小数第 3 位以下を切り上げてパーセントで表示します。",
+    ko: "초안의 LTV는 한도 확인 시와 같이 백분율의 소수점 셋째 자리에서 올림합니다.",
+    ar: "تُقرَّب نسبة القرض إلى قيمة الضمان في المسودة إلى أعلى لأقرب جزء من مئة نقطة مئوية، كما يحدث عند التحقق من الحد.",
+  },
   sharedUnlent: {
     en: "Shared unlent balance",
     es: "Saldo sin prestar compartido",
