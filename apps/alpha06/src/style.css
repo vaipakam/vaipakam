@@ -3470,3 +3470,13 @@ html[dir="rtl"] .flowArrow {
 }
 .approvalReset > bdi, .approvalReceipt { font-size: .9rem; color: var(--muted); }
 .approvalReceipt a { display: inline-block; padding-block: .4rem; }
+
+.ticket .fillChoice .smallerFill {
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+  height: auto;
+  padding-block: .65rem;
+}

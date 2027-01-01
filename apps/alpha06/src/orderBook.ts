@@ -3,9 +3,10 @@ import type { Trade } from './protocol.ts'
 
 export type Floor = { rateBps: number; atLeast: boolean; amount: string }
 export type PickRate = { lend: boolean; rate: number; reset?: boolean }
-export function suggestedFill(amount: bigint, floor: bigint) {
-  const quarter = (amount + 3n) / 4n
-  return floor > quarter ? floor : quarter
+export function suggestedFill(amount: bigint, floor: bigint, smaller = false) {
+  const parts = smaller ? 8n : 4n
+  const minimum = (amount + parts - 1n) / parts
+  return floor > minimum ? floor : minimum
 }
 type RateLimit = Pick<Trade, 'rate' | 'lend' | 'limit'>
 function rateBounds(t: RateLimit) {

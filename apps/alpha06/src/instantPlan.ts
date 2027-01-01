@@ -188,3 +188,43 @@ export function missingCheckpoint(skips: unknown[]) {
   return skips.some(x => x && typeof x === 'object' && 'reason' in x &&
     typeof x.reason === 'string' && x.reason.startsWith('0x2058db87'))
 }
+
+// A native call has one on-chain ceiling. A lower reviewed rate on
+// any leg could otherwise rise to the highest rate before inclusion.
+export function jointRate(fills: Fill[]) {
+  return fills.length && fills.every(f => f.rateBps === fills[0].rateBps)
+    ? Number(fills[0].rateBps) : undefined
+}
+
+// Individual previews are upper bounds only. A joint on-chain preview is
+// mandatory because two slots can spend the same owner's lending balance.
+export function sourceLists(rows: {source:Source; fill:Fill}[], amount: bigint, limit: number) {
+  const lists: Source[][] = []
+  const pool = rows.slice(0, 48)
+  if (limit < 2) return lists
+  for (let i = 0; i < pool.length; i++) {
+    const first = pool[i]
+    if (first.fill.amount >= amount) continue
+    for (let j = i + 1; j < pool.length; j++) {
+      const second = pool[j]
+      if (first.fill.rateBps !== second.fill.rateBps) continue
+      const left = amount - first.fill.amount - second.fill.amount
+      if (left <= 0n) lists.push([first.source, second.source])
+      // Leave room for another owner when earlier slots share a deposit.
+      if (limit >= 3 && (left > 0n || first.source.owner.toLowerCase() === second.source.owner.toLowerCase())) {
+        for (const last of pool.slice(j + 1)) {
+          if (last.fill.rateBps === first.fill.rateBps && last.fill.amount >= left) lists.push([first.source, second.source, last.source])
+          if (lists.length > 16) return lists
+        }
+      }
+      if (lists.length > 16) return lists
+    }
+  }
+  return lists
+}
+
+export function sameFills(actual: Fill[], expected: Fill[]) {
+  return actual.length === expected.length && actual.every((f,i) =>
+    f.sourceIndex === BigInt(i) && f.amount === expected[i].amount &&
+    f.collateral === expected[i].collateral && f.rateBps === expected[i].rateBps)
+}

@@ -127,7 +127,7 @@ export async function visit(
       }
       if(u.href==='https://indexer.vaipakam.com/health/ingest') return route.fulfill({
         headers:{'Access-Control-Allow-Origin':origin},
-        json:{chains:[{chainId:84532,replay: {replaying: false}, deployment:{diamond:fixtureDiamond,resetPending:false}}]},
+        json:{chains:[{chainId:stage==='freshJoint'?421614:84532,replay: {replaying: false}, deployment:{diamond:fixtureDiamond,resetPending:false}}]},
       })
       // Serve a controlled three-day estimate even on the two-day query.
       // The UI must reject the wrong term and never add it to the posted offer.
@@ -1139,6 +1139,42 @@ export async function visit(
         assert.equal(await setting(),(1n<<256n)+1n)
         await captureFresh('-reinvested')
       },
+      async freshJoint() {
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click('Borrow',ticket)
+        await click('Find matches',ticket)
+        await fill('200','0.16','6.5')
+        await click('Check instant rate')
+        await dialog.getByText(/Weighted APR 6[.]50%/).waitFor({timeout:25000})
+        assert.equal(await dialog.getByText(/Auto-lend · Rule/).count(),2)
+        await width()
+        await captureFresh('-review')
+        assert.equal(walletWrites,0)
+      },
+      async freshBudget() {
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click('Lend',quick)
+        await chooseHomePair(quick)
+        const fields = quick.getByPlaceholder('0.00')
+        await fields.first().fill('200')
+        await fields.nth(1).fill('5')
+        await quick.locator('.dateTrigger').click()
+        const next = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(next,dialog).count()) await click('Next month',dialog)
+        await click(next,dialog)
+        await quick.locator('.combination summary').click()
+        await quick.locator('.combination .leg button').first().click()
+        await agree('Confirm loan')
+        await dialog.getByText(/Loan transaction confirmed/).waitFor({timeout:30000})
+        await close()
+        assert.equal(await fields.first().inputValue(),'100')
+        await quick.getByText(/Remaining lending amount/).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-home')
+        await fields.first().fill('200')
+        assert.equal(await quick.getByText(/Remaining lending amount/).count(),0)
+      },
       async freshCombination() {
         const lend = captureRole === 'lender'
         const side = lend ? 'Lend' : 'Borrow'
@@ -1184,6 +1220,23 @@ export async function visit(
         await reviewCombination(card,'-home-review')
         await page.keyboard.press('Escape')
         await dialog.waitFor({state:'hidden'})
+        if (!lend) {
+          await fields.first().fill('1000')
+          await fields.nth(2).fill('0.80')
+          const post = quick.locator('details').filter({hasText:'Post your own order'})
+          await post.locator('summary').click()
+          const allow = post.getByRole('checkbox',{name:/Allow partial fills/})
+          assert.equal(await allow.isChecked(),false)
+          await allow.check()
+          await post.getByRole('checkbox',{name:/Allow smaller loans/}).check()
+          assert.match(await post.innerText(),/125 mUSDC/)
+          await post.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh('-flexible')
+          await allow.uncheck()
+          assert.equal(await post.getByRole('checkbox').count(),1)
+          assert.equal(walletWrites,0)
+        }
         await page.evaluate(()=>location.hash='/markets/mUSDC-mWETH')
         await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
         await click(side,ticket)
@@ -1198,6 +1251,16 @@ export async function visit(
         }
         await check(panel,'-market')
         await reviewCombination(panel,'-market-review')
+        if (lend) {
+          await agree('Confirm loan')
+          await dialog.getByText(/Loan transaction confirmed/).waitFor({timeout:30000})
+          await close()
+          assert.equal(await ticket.getByPlaceholder('0.00').first().inputValue(),'100')
+          const left = ticket.getByText(/Remaining lending amount/)
+          await left.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh('-remaining')
+        }
       },
       freshHomeLend:()=>quickReview(true),
       freshHomeBorrow:()=>quickReview(false),
@@ -2192,7 +2255,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['freshTerms','freshFunding','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshTerms','freshFunding','freshJoint','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )
