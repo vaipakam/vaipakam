@@ -25,7 +25,8 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const WAVES = [11, 12];
-const BRANCH = /^claude\/batch-wave(\d+)-[0-9A-Za-z-]+$/;
+// A wave branch ends in its time stamp, so a try-out branch beside it starts no night.
+const BRANCH = /^claude\/batch-wave(\d+)-\d+$/;
 const GATE = 'mainnet-gate.yml';
 // The regression last: a start that breaks off before it is tried again.
 const WORKFLOWS = ['ci.yml', 'app-e2e.yml', 'alpha05-e2e.yml', 'keeper-e2e.yml', 'protocol-e2e.yml', GATE];
@@ -182,6 +183,7 @@ async function selftest() {
   is('nothing starts beside a running one, on any branch', pick([b11], {}, [{ ...run(b12), status: 'queued', head_branch: 'release/x' }]), null);
   is('no wave branch, nothing to do', pick([]), null);
   is('another branch is not a wave', pick([{ name: 'claude/batch-wave9-1', sha: 'd' }]), null);
+  is('a try-out branch is not a wave', pick([{ name: 'claude/batch-wave11-tryout', sha: 'd' }]), null);
 
   const jobs = (over = {}) => [
     { name: 'mainnet-gate shard 1/2', conclusion: 'success' },
