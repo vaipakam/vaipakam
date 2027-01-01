@@ -926,3 +926,5 @@ For a flexible 1,000 request, enter an estimated network fee of 0.20 in mUSDC. T
 The joint fixture includes a third slot covering 200 at 7%. With a 7% cap compare it to two 6.5% fills backed by one deposit. Switching routes clears consent and updates the loan count. Keep the 6% refusal, exact total and actual joint execution at 6.5%.
 
 For native instant quotes, check that the lender split warning appears before signature. Replay receipt vectors for a 50/50 preview becoming 39/61 or one full loan, including a reported skipped source. Require a single consistent borrowing, distinct loan IDs, a valid source sequence, exact principal, rounded collateral and no rate above the common ceiling. Invalid totals or source indices must fail. Verify the confirmation uses actual receipt values.
+
+Draft LTV • In the risk preview, compare the percentage, slider announcement and cap band for pledges one base unit apart at the 70% cap. Expect 70.01% above it and 70.00% at it. Check the simulated 30% price fall at 71.43%. Open LTV help and keep both amounts unchanged.
