@@ -1,3 +1,4 @@
+import { usePendingInstant } from './usePendingInstant.ts'
 import { FillEstimate } from './FillEstimate.tsx'
 import { useLoanBudget } from './useLoanBudget.ts'
 import { ruleText, ruleReuse } from './ruleCopy.ts'
@@ -93,6 +94,7 @@ export default function SimpleOrder({
     .sort((x, y) => (lend ? y.rate - x.rate : x.rate - y.rate))
   const ready = a > 0n && rate > 0 && rate <= 10000 && days > 0 && (lend || c > 0n)
   const query = { lend, pair: pair.id, account, amount: a, collateral: lend ? 0n : c, apr: rate, days }
+  const pending = usePendingInstant(account)
   const list = quickMatches(rows, query, time / 1000)
   const deadline = lend ? undefined : dueWindow(date)
   const budget = useLoanBudget(account, pair.id, lend, a, setAmount, review)
@@ -240,7 +242,7 @@ export default function SimpleOrder({
           <HomeRoutes key={account + pair.id} pair={pair} rows={rows} query={query} now={time / 1000}
             access={access.data} ready={ready && access.ready && !!feed} review={budget.open} />
         </Suspense>}
-        {!lend && ready && <h3>{matchText(lang)('offers')}</h3>}
+        {!pending && !lend && ready && <h3>{matchText(lang)('offers')}</h3>}
         <small>
           {feed ? (
             <>
@@ -251,8 +253,8 @@ export default function SimpleOrder({
           )}
         </small>
         {!ready && <p>{lend ? ruleText(lang)('Maximum lent at once') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
-        {ready && !!feed && !list.length && <p>{w[8]}</p>}
-        {list.map((o) => (
+        {(lend || !pending) && ready && !!feed && !list.length && <p>{w[8]}</p>}
+        {(lend || !pending) && list.map((o) => (
           <div key={o.id} className="quickRow">
             <div>
               <strong>

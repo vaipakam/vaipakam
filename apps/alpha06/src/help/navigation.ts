@@ -72,7 +72,7 @@ export function article(id: Topic, language: Language) {
       const translated = guideCopy(language)?.articles[id]
       const [title, brief, detail] = translated ?? topics[id]
       const lang = translated ? language : 'en'
-      return { title, brief, detail: detail + '\n' + matchText(lang)('joint') + ' ' + matchText(lang)('routeScope'), language: lang }
+      return { title, brief, detail: detail + '\n' + matchText(lang)('joint') + ' ' + matchText(lang)('routeScope') + '\n' + matchText(lang)('receiptHold'), language: lang }
     }
     case 'markets/terms': return local(t('fills'), t('splitBrief'), t('splitDetail') + '\n' + t('smallerHelp') + ' ' + t('firstReason') + ' ' + t('limits') + '\n' + matchText(language)('smallParts') + '. ' + matchText(language)('closes') + ' ' + matchText(language)('feeRatio'))
     case 'markets/search-term': return local(t('search'), t('filter'), t('filterDetail'))

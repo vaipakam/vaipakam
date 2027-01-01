@@ -54,15 +54,30 @@ test('round lender collateral up before checking the protocol floor', () => {
   assert.equal(requiredValue(1n, 6000), 2n)
 })
 
-import { submission } from '../src/instantPending.ts'
+import { matchesInstantReceipt, observeInstant, submission } from '../src/instantPending.ts'
 test('zero-interest fills keep the zero cap at submission', () => {
   const q = fullQuote(t, [[{ ...fill, rateBps: 0n }], [], 100n, 0n, 80n])
   assert.equal(q?.rate, 0)
   assert.equal(instantArgs({ ...t, apr: q!.rate }, source, 10n)[0].maxRateBps, 0n)
 })
+test('only a settled receipt for the original wallet, deployment and hash matches', () => {
+  const hash = '0x1234'
+  const receipt = { transactionHash: hash, from: source.owner, to: assets.WETH, status: 'success' } as const
+  const matches = (r: Parameters<typeof matchesInstantReceipt>[0]) =>
+    matchesInstantReceipt(r, hash, source.owner, assets.WETH)
+  assert.ok(matches(receipt))
+  assert.ok(matches({ ...receipt, status: 'reverted' }))
+  assert.equal(matches({ ...receipt, transactionHash: '0x00' }), false)
+  assert.equal(matches({ ...receipt, from: assets.mUSDC }), false)
+  assert.equal(matches({ ...receipt, to: null }), false)
+  assert.equal(matches({ ...receipt, to: assets.mUSDC }), false)
+  assert.equal(matches({ ...receipt, status: undefined as never }), false)
+})
 test('a lost receipt blocks another instant request for this wallet until reconciled', () => {
   const record = submission(source.owner, assets.WETH)
   const hash = ('0x' + '1'.repeat(64)) as `0x${string}`
+  const seen: (string | undefined)[] = []
+  const stop = observeInstant(() => seen.push(record.read()?.hash))
   record.save({ hash, nonce: 12 })
   const reopened = submission(source.owner, assets.WETH)
   assert.throws(reopened.assertClear)
@@ -71,6 +86,8 @@ test('a lost receipt blocks another instant request for this wallet until reconc
   assert.deepEqual(record.read(), { hash, nonce: 12 })
   reopened.clear(hash)
   record.assertClear()
+  stop()
+  assert.deepEqual(seen, [hash, undefined])
 })
 
 import { instantPlan, comparePlans } from '../src/instantPlan.ts'
