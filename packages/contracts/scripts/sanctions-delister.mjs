@@ -29,7 +29,10 @@
  *      again;
  *   3. moves every pending proposal on as far as it can go:
  *        - discards one whose proposer the owner removed after it was made,
- *          reappointed since or not (anyone may);
+ *          reappointed since or not, and one that lapsed without being
+ *          applied, whoever made it (anyone may). What a discard frees is
+ *          proposed again, with a full window, by the next run that finds
+ *          OFAC's files still support it;
  *        - withdraws one of ITS OWN that can no longer execute: an address
  *          vetoed, flagged by RedStone, already delisted by other means, or
  *          no longer delisted by OFAC's newer file;
@@ -504,13 +507,19 @@ function proposalOfListPublication(snap, p) {
 
 /**
  * Where a pending proposal stands, as far as the next step goes: its
- * proposer removed, an address already delisted another way (`readiness`
+ * proposer removed, lapsed, an address already delisted another way (`readiness`
  * does not check that; the removal inside `execute` does), under an older
  * publication, in its window, ready, or the reason `readiness` gives — with
  * the relay's state when that reason is an unanswered clearance.
+ *
+ * Lapsed comes before everything a live proposal can still be: `readiness`
+ * reports it ahead of every reason that follows the window, nothing can move
+ * such a proposal on, and until it is discarded it holds its addresses and
+ * their share of the outstanding delistings.
  */
 function stage(snap, p) {
   if (!p.authorityHolds) return 'unappointed';
+  if (p.reason === 'ChangeLapsed') return 'lapsed';
   if (p.unlisted.length) return 'unlisted';
   if (!proposalOfListPublication(snap, p)) return 'stale';
   if (BigInt(snap.now) < BigInt(p.eta)) return 'window';
@@ -584,7 +593,7 @@ function neverFlaggedLine(watch, address, who) {
 
 /** This key's pending proposals left behind by a newer publication. */
 function ownStale(snap, key) {
-  return snap.proposals.filter((p) => sameAddress(p.proposer, key) && p.authorityHolds && p.unlisted.length === 0 && !proposalOfListPublication(snap, p));
+  return snap.proposals.filter((p) => sameAddress(p.proposer, key) && stage(snap, p) === 'stale');
 }
 
 /**
@@ -688,12 +697,18 @@ export function planChain(snap, key, evaluation, facts = new Map(), { factsError
       actions.push({ kind: 'discard', id: p.id, why: `its proposer ${p.proposer} was removed after making it` });
       continue;
     }
+    if (at === 'lapsed') {
+      const why = 'it lapsed: it was not applied in the time the timelock allows after its window';
+      actions.push({ kind: 'discard', id: p.id, why });
+      review.push(`${tag}${mine ? '' : " (another proposer's)"} is being discarded because ${why}. The next runs propose ${p.accounts.join(', ')} again where OFAC's files still support it and nothing holds it back, with a new window; look at what kept it from being applied.`);
+      continue;
+    }
     if (at === 'unlisted') {
       const gone = `${p.unlisted.join(', ')} ${p.unlisted.length === 1 ? 'is' : 'are'} no longer listed (delisted another way)`;
       if (mine) actions.push({ kind: 'withdraw', id: p.id, why: gone });
       else {
         notes.push(`${tag} (another proposer's) cannot execute: ${gone}`);
-        review.push(`${tag} (another proposer's) cannot execute because ${gone}; it holds back ${p.accounts.length} of the outstanding delistings until its proposer withdraws it or the owner removes that proposer.`);
+        review.push(`${tag} (another proposer's) cannot execute because ${gone}; it holds back ${p.accounts.length} of the outstanding delistings until its proposer withdraws it, the owner removes that proposer, or it lapses.`);
       }
       continue;
     }
