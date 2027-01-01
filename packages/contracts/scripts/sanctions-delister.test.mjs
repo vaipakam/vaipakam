@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ContractFunctionExecutionError, ContractFunctionRevertedError, getAddress } from 'viem';
+import { ContractFunctionExecutionError, ContractFunctionRevertedError, getAddress, toFunctionSelector } from 'viem';
 import { parseSdnAdvancedFile } from './ofac-sanctions-diff.mjs';
 import { parseSdnPlainFile } from './ofac-sdn-plain.mjs';
 import { SERVICE_CHAINS } from './sanctions-service.mjs';
@@ -19,6 +19,7 @@ import {
   createClientLookup,
   delistingControllers,
   describeAction,
+  errorNames,
   evaluatePublication,
   fingerprint,
   identifyOracle,
@@ -34,6 +35,7 @@ import {
   shouldAlert,
   standInControl,
   summarize,
+  timelockAbi,
   wantsPublication,
   watchFlagged,
 } from './sanctions-delister.mjs';
@@ -322,6 +324,37 @@ test('moves pending proposals on: discard, withdraw, reconfirm, execute, request
   assert.ok(plan.review.some((r) => r.includes(`proposal 19 (another proposer's) names ${FALSE_ONLY}`)));
   assert.equal(byId['20'].kind, 'withdraw');
   assert.match(byId['20'].why, /does not support delisting 0x1111/);
+});
+
+test('a lapsed proposal is discarded whatever else is true of it, and its addresses are proposed again', () => {
+  const lapsed = (o) => proposal({ reason: 'ChangeLapsed', ...o });
+  const proposals = [
+    lapsed({ id: 1n, accounts: [D1] }),
+    lapsed({ id: 2n, accounts: [D3], proposer: OTHER }),
+    // Under an older publication: reconfirming would keep a proposal nobody can execute.
+    lapsed({ id: 3n, accounts: [D4], sourceHash: OLD_HASH }),
+    lapsed({ id: 4n, accounts: [D5], proposer: OTHER, unlisted: [D5] }),
+  ];
+  const held = snapOf({ proposals, reservedDelistings: 5, proposalCount: 4 });
+  // A discard needs no reading of OFAC's files, so none is downloaded for it.
+  assert.equal(wantsPublication(held, KEY, undefined, 1), false);
+  const plan = planChain(held, KEY, { status: 'not-loaded', reason: 'x' }, new Map());
+  assert.deepEqual(plan.actions.map((a) => [a.kind, a.id]), [['discard', 1n], ['discard', 2n], ['discard', 3n], ['discard', 4n]]);
+  assert.ok(plan.actions.every((a) => /lapsed/.test(a.why)));
+  assert.equal(plan.review.filter((l) => /is being discarded because it lapsed/.test(l)).length, 4);
+  // Nor while the list is mid-update, or the timelock can complete nothing.
+  for (const o of [{ list: { latestVersion: 6n } }, { timelockIsRemover: false }]) {
+    assert.equal(planChain(snapOf({ proposals: [proposals[0]], reservedDelistings: 1, ...o }), KEY, { status: 'not-loaded', reason: 'x' }, new Map()).actions[0].kind, 'discard');
+  }
+  // The next run finds the addresses free and proposes them afresh.
+  const freed = snapOf({ proposals: [], reservedDelistings: 0, proposalCount: 4 });
+  assert.equal(wantsPublication(freed, KEY, undefined, 1), true);
+  const again = planChain(freed, KEY, evaluatePublication(freed, PUBLICATION), facts({ [D1]: {}, [D3]: { vetoed: true }, [D4]: {}, [D5]: { flagged: true } }));
+  assert.deepEqual(again.actions, [{ kind: 'propose', accounts: [D1, D4], sourceHash: adv.sourceHash, publicationDate: 20260307 }]);
+});
+
+test('the timelock states a lapse in a form this service reads by name', () => {
+  assert.equal(errorNames(timelockAbi()).get(toFunctionSelector('ChangeLapsed(uint256)')), 'ChangeLapsed');
 });
 
 test('nothing moves a proposal on without a conclusive reading of OFAC\'s files', () => {

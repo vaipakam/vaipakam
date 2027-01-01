@@ -6,6 +6,8 @@ import type { Quote } from '../src/model.ts'
 const base = { amount: 120n, collateral: 11n, rate: 525, lend: false } as Trade
 test('partial orders respect the token floor and round the borrower pledge up', () => {
   assert.equal(suggestedFill(121n, 1n), 31n)
+  assert.equal(suggestedFill(121n, 1n, true), 16n)
+  assert.equal(suggestedFill(500n, 100n, true), 100n)
   assert.equal(suggestedFill(120n, 50n), 50n)
   assert.deepEqual(orderBounds({ ...base, limit: true, minimum: 30n }), {
     amount: 30n,
@@ -110,4 +112,13 @@ test('the APR preview follows the posted bounds at basis point precision', () =>
       assert.equal(postedRange(trade), lend ? label + '–100%' : '0%–' + ceiling)
     }
   }
+})
+
+import { feeMinimum } from '../src/orderBook.ts'
+test('fee-based suggestions use 10 bps, honor both floors and never silently require the entire amount', () => {
+  assert.equal(feeMinimum(1000000n,100000n,200n),200000n)
+  assert.equal(feeMinimum(1000000n,250000n,200n),250000n)
+  assert.equal(feeMinimum(1000001n,1n,1n),125001n)
+  for (const fee of [-1n,0n,1000n,2000n]) assert.equal(feeMinimum(1000000n,100000n,fee),undefined)
+  assert.equal(feeMinimum(10n,10n,1n),undefined)
 })

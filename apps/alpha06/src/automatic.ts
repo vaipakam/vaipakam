@@ -4,9 +4,9 @@ import { lendingBalanceArgs, lendingBalanceCommitment, NO_RENEWAL } from '@vaipa
 import { signCommitment } from './vaultCommitment.ts'
 import { requireTokens } from './tokenChecks.ts'
 import { confirmed } from './confirmations.ts'
-import { parseAbi, isAddressEqual } from 'viem'
+import { parseAbi, isAddressEqual, type Hex } from 'viem'
 import { takeOutcome } from './receipt.ts'
-import { payoutReview } from './planning.ts'
+import { fundingApproval, payoutReview } from './planning.ts'
 import priceGuard from '@vaipakam/contracts/abis/OfferPriceGuardFacet.json'
 import oracle from '@vaipakam/contracts/abis/OracleFacet.json'
 import exposure from '@vaipakam/contracts/abis/CollateralConcentrationFacet.json'
@@ -23,9 +23,10 @@ import risk from '@vaipakam/contracts/abis/RiskAccessFacet.json'
 import { localTime } from './waitTime.ts'
 import { delivery } from './delivery.ts'
 import { nameVersion } from './vaultVersion.ts'
-import { accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
+import { pairId, accessAt, vaultVersion, clients, diamond, type Progress } from './protocol.ts'
 import { assets, symbol, type Pair, type SymbolName } from './model.ts'
-import { openingRange } from './ltv.ts'
+import { fundingAllowed, slotReady, type FundedRule } from './homeFunding.ts'
+import { openingRange, priced, type Price } from './ltv.ts'
 import { stopNotice, openSlot, ruleCapacity, priceWait } from './planning.ts'
 
 const protection = parseAbi([
@@ -38,6 +39,8 @@ const abi = [
     'function getPendingPayoutIds(address) view returns(uint256[])',
     'function getAmountForNumeraireValue(address,uint256,bool) view returns(uint256)',
     'function paused() view returns(bool)',
+    'function requireCanOpenFor(address) view',
+    'function getSlotReadyAt(address,address,address,uint8) view returns(uint256,bool)',
   ]),
   ...priceGuard,
   ...oracle,
@@ -58,6 +61,7 @@ type Summary = {
   slot: number
   maxExposure: bigint
   livePrincipal: bigint
+  couldFill: bigint
   minRateBps: bigint
   minFillAmount: bigint
   maxInitLtvBps: number
@@ -163,6 +167,14 @@ async function snapshot(key: Key) {
     asset,
   }
 }
+export async function homeBalance(key: Key) {
+  const observed = Date.now()
+  const { data, read, guard } = await snapshot(key)
+  const wait = await read<bigint>('getMinTermsAgeSec')
+  await guard()
+  return { ...data, wait, observed }
+}
+
 export async function automatic(key: Key) {
   return (await snapshot(key)).data
 }
@@ -232,7 +244,10 @@ async function check(data: Data, action: Action) {
   let functionName: string,
     args: unknown[],
     token = false,
+    existing = 0n,
+    approval: bigint | undefined,
     warning = '',
+    createdSlot: number | undefined,
     extra = '',
     debit = 0n,
     fee: bigint | undefined,
@@ -305,6 +320,7 @@ async function check(data: Data, action: Action) {
         ' for this term (' +
         band.distanceBps +
         ' basis points from the reference).'
+    createdSlot = slot
     extra = json([slot, mask, band])
     functionName = 'setLenderIntent'
     args = [
@@ -369,7 +385,8 @@ async function check(data: Data, action: Action) {
         args: [account, diamond],
       })
       debit = amount > usable ? amount - usable : 0n
-      if (allowance && allowance !== debit) throw Error('Reset the existing token approval in Portfolio first.')
+      existing = allowance
+      approval = fundingApproval(allowance, debit)
       if (
         debit > 0n &&
         (await client.readContract({
@@ -383,12 +400,12 @@ async function check(data: Data, action: Action) {
         throw Error('Insufficient wallet balance to add these funds.')
       // Wave 9 records the renewal tuple but only the rule controls reinvestment.
       extra = json([asset, amount, NO_RENEWAL, usable, allowance])
-      token = !!debit && !allowance
+      token = approval !== undefined
       functionName = token ? 'approve' : 'addLendingBalance'
-      args = token ? [diamond, debit] : []
+      args = token ? [diamond, approval] : []
     }
   }
-  const review = { queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
+  const review = { createdSlot, existing, approval, queued: false, gate, warning, tokenWarning, extra, debit, token, fee, route, vault,
     version: functionName === 'addLendingBalance' ? await vaultVersion(client, account, blockNumber) : 0n,
     minimum: undefined as bigint|undefined, payable: undefined as bigint|undefined }
   if (action.kind === 'Take back') {
@@ -410,7 +427,7 @@ async function check(data: Data, action: Action) {
     await guard()
     return { wallet, client, guard, request: undefined, review }
   }
-  const { request } = await client.simulateContract({
+  const { request, result } = await client.simulateContract({
     account,
     blockNumber,
     address: token ? asset : diamond,
@@ -418,12 +435,16 @@ async function check(data: Data, action: Action) {
     functionName,
     args,
   })
+  if (token && result !== true) throw Error('Token approval simulation failed.')
   await guard()
   return { wallet, client, guard, request, review }
 }
 export async function previewAuto(d: Data, a: Action) {
   return (await check(d, a)).review
 }
+export const resetConfirmed = 'Approval reset confirmed.'
+export const approved = 'Approval confirmed. Review Add funds to move funds. Unused approval remains until spent or reset.'
+export const autoConfirmed = 'Confirmed. Close to refresh balances and rules.'
 export async function sendAuto(
   d: Data,
   a: Action,
@@ -455,9 +476,16 @@ export async function sendAuto(
   if (receipt.status !== 'success') return 'Transaction reverted. Check the receipt.'
   if (a.kind === 'Take back' && review.vault)
     return takeOutcome(receipt.logs, diamond, d.account, review.vault, assets[d.coin], a.amount)
-  return review.token
-    ? 'Approval confirmed. Review Add funds to move funds. Unused approval remains until spent or reset.'
-    : 'Confirmed. Close to refresh balances and rules.'
+  if (review.token) {
+    await guard()
+    const remaining = await client.readContract({
+      address: assets[d.coin], abi: erc20Abi, functionName: 'allowance',
+      args: [d.account, diamond], blockNumber: receipt.blockNumber,
+    })
+    if (remaining !== review.approval) throw Error('Approval changed. Review again.')
+    return remaining === 0n ? resetConfirmed : approved
+  }
+  return autoConfirmed
 }
 
 // The index records lending capacity independently of the network switches.
@@ -473,4 +501,121 @@ export async function matchingEnabled(account: Address, provider: EIP1193Provide
   await guard()
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > 120) throw Error('Stale network read')
   return paused === false && partial === true && intent === true
+}
+
+// One bounded, read-only snapshot. No draft values go to the RPC.
+export async function homeFundingBook(pair: Pair, account: Address, provider: EIP1193Provider, signal: AbortSignal) {
+  const { client, guard, latest } = clients(provider, account)
+  await guard()
+  const { number: blockNumber, timestamp } = await latest()
+  const loan = assets[pair.coin],
+    pledge = assets[pair.pledge]
+  const read = <T>(functionName: string, ...args: unknown[]) =>
+    client.readContract({ address: diamond, abi, functionName, args, blockNumber }) as Promise<T>
+  const [paused, split, enabled, gated] = await Promise.all([
+    read<boolean>('paused'),
+    read<boolean>('getPartialFillEnabled'),
+    read<boolean>('isLenderIntentEnabled'),
+    read<boolean>('getRiskAccessGateEnabled'),
+  ])
+  if (paused || !split || !enabled) return null
+  const price = async (asset: Address) => {
+    const p = await read<Price>('getAssetPrice', asset)
+    if (
+      !priced(p) ||
+      (await client.readContract({ address: asset, abi: erc20Abi, functionName: 'decimals', blockNumber })) !== 18
+    )
+      throw Error('Unavailable price')
+    return p
+  }
+  type Balance = { owner: Address; lendingAsset: Address; balance: bigint }
+  type Slot = Omit<FundedRule, 'balance'> & { lendingAsset: Address; collateralAsset: Address }
+  const [[rows, total], debt, collateral] = await Promise.all([
+    read<[Balance[], bigint]>('getFundedBalances', 0n, 64n),
+    price(loan),
+    price(pledge),
+  ])
+  const owners = rows.filter(
+    (r) => r.balance > 0n && isAddressEqual(r.lendingAsset, loan) && !isAddressEqual(r.owner, account),
+  )
+  const rules: FundedRule[] = []
+  let limited = total > BigInt(rows.length) || owners.length > 16
+  for (let i = 0; i < Math.min(16, owners.length); i += 4) {
+    signal.throwIfAborted()
+    const group = owners.slice(i, i + 4)
+    const checks = await client.multicall({
+      blockNumber,
+      contracts: group.flatMap(({ owner }) => [
+        { address: diamond, abi, functionName: 'getOwnerAssetSlots', args: [owner, loan] },
+        { address: diamond, abi, functionName: 'isTermsCurrent', args: [owner] },
+        { address: diamond, abi, functionName: 'requireCanOpenFor', args: [owner] },
+        ...(gated ? [{ address: diamond, abi, functionName: 'requireActorMayTransact', args: [owner, pairId({ pair })] }] : []),
+      ]),
+    })
+    const candidates = group.flatMap(({ owner, balance }, j) => {
+      const base = j * (gated ? 4 : 3)
+      const slots = checks[base]
+      const terms = checks[base + 1]
+      if (slots.status !== 'success' || terms.status !== 'success') throw Error('Missing rules')
+      if (!fundingAllowed(terms.result === true, checks[base + 2].status === 'success',
+        gated, gated && checks[base + 3].status === 'success')) return []
+      return (slots.result as Slot[])
+        .filter(
+          (s) =>
+            isAddressEqual(s.owner, owner) &&
+            isAddressEqual(s.lendingAsset, loan) &&
+            isAddressEqual(s.collateralAsset, pledge) &&
+            s.couldFill > 0n &&
+            s.acceptsProRata &&
+            !s.requiresKeeperAuth,
+        )
+        .map((s) => ({ ...s, balance }))
+    })
+    if (candidates.length > 16) limited = true
+    const page = candidates.slice(0, 16)
+    if (!page.length) continue
+    const details = await client.multicall({
+      blockNumber,
+      contracts: page.flatMap((s) =>
+        ['getLenderIntent', 'intentCalmStatus', 'getSlotReadyAt'].map((functionName) => ({
+          address: diamond,
+          abi,
+          functionName,
+          args: [s.owner, loan, pledge, s.slot],
+        })),
+      ),
+    })
+    for (const [j, s] of page.entries()) {
+      const detail = details[j * 3].result as (RuleDetail & { active: boolean }) | undefined
+      const calm = details[j * 3 + 1].result
+      const timing = details[j * 3 + 2].result as [bigint, boolean] | undefined
+      if (!detail || calm === undefined || !timing) throw Error('Missing rule details')
+      if (detail.active && slotReady(timing, timestamp) && !detail.linkKind && (calm === 0 || calm === 2))
+        rules.push(s)
+    }
+  }
+  await guard()
+  return { timestamp, rules, limited, prices: { debt, pledge: collateral } }
+}
+
+// A dated rule is created with reinvestment off. Pin the optional second
+// review to the confirmed creation block and the exact slot we simulated.
+export async function createdRule(key: Data, plan: Plan, slot: number, hash: Hex) {
+  const { client, guard } = clients(key.provider, key.account)
+  await guard()
+  const receipt = await client.getTransactionReceipt({ hash })
+  if (receipt.status !== 'success' || receipt.transactionHash !== hash ||
+      !receipt.to || !isAddressEqual(receipt.to, diamond) || !isAddressEqual(receipt.from, key.account))
+    throw Error('Check the receipt before trying again.')
+  const block = await client.getBlock({ blockHash: receipt.blockHash })
+  const data = await automatic({ account: key.account, provider: key.provider, coin: key.coin })
+  const rule = data.rules.find(r => r.slot === slot && isAddressEqual(r.collateralAsset, assets[plan.pair.pledge]))
+  if (!rule || rule.again || rule.chosen || rule.detail.termsSetAt !== block.timestamp ||
+      rule.detail.linkKind || rule.requiresKeeperAuth || !rule.acceptsProRata ||
+      rule.lendUntil !== plan.until || rule.lendUntil <= data.timestamp ||
+      rule.maxDurationDays !== plan.days || rule.maxExposure !== plan.cap ||
+      rule.minFillAmount !== plan.min || rule.minRateBps !== BigInt(plan.rate) || rule.maxInitLtvBps !== plan.ltv)
+    throw Error('Rule changed.')
+  await guard()
+  return { data, rule }
 }

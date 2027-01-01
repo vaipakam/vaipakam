@@ -1,0 +1,25 @@
+{
+  "name": "@vaipakam/keeper-db",
+  "private": true,
+  "version": "0.0.0",
+  "license": "BUSL-1.1",
+  "type": "module",
+  "description": "The keeper programs' own way to their two D1 databases. Bound to the databases themselves, answers only the keeper machine's three programs, each with a token of its own, and runs only the statements packages/lib/src/keeperDbPolicy.ts allows that program. Holds no signing key and no chain access.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "node ../../packages/lib/bin/wrangler-deploy.mjs",
+    "deploy:dry": "wrangler deploy --dry-run",
+    "build": "pnpm run typecheck",
+    "typecheck": "tsc -p . --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@vaipakam/lib": "workspace:*"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.0.0",
+    "typescript": "^6.0.0",
+    "vitest": "^4.1.4",
+    "wrangler": "^4.0.0"
+  }
+}

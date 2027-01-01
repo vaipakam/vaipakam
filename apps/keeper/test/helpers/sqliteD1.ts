@@ -63,6 +63,10 @@ export interface SqliteD1 {
   db: DatabaseSync;
   /** Cast this to `D1Database` when calling the code under test. */
   d1: unknown;
+  /** The same database through the same surface, for rows that are not the
+   *  code under test's (a test's own, another program's): never
+   *  held to what the code under test may do (`./schemas.ts`). */
+  seed: D1Database;
 }
 
 /** An in-memory database built from `ddl` — what a unit test stands up. */
@@ -130,5 +134,5 @@ function adaptSqlite(db: DatabaseSync): SqliteD1 {
       }
     },
   };
-  return { db, d1 };
+  return { db, d1, seed: { ...d1 } as unknown as D1Database };
 }

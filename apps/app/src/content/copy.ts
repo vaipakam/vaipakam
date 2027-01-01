@@ -4848,6 +4848,9 @@ const copySource = {
       'The grace period has passed, so you can end this rental now. Your NFT stays where it is and the renter’s access is removed. What becomes claimable is the rent that was paid up front, less fees — you claim it from the Claims page.',
     blockedPaused:
       'The protocol is paused right now, so nothing can be closed out until governance lifts it. Your position and the collateral behind it are unaffected by the pause.',
+    // #4537 — a basket's default is its own contract entry.
+    basketElsewhere:
+      'This loan is past its grace period and is secured by a basket of assets. Closing out a basket loan is its own step on the contracts, with a sale plan for each asset, and this app does not send it yet. This does not mean the protocol refuses it.',
     // Not "the app cannot" — nobody can. Worth saying plainly, because
     // it is the one state on this card where waiting is genuinely
     // pointless and support is the only route.
@@ -5624,19 +5627,26 @@ const copySource = {
   basketSlices: {
     title: 'Basket collateral still to collect',
     body: 'Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.',
+    beforeClaim: 'When this loan was closed out, the shares below of its basket collateral were recorded for the lender’s side. Your lender claim on this page collects them together with everything else it pays, so no separate step is needed.',
+    claimUnread: 'The shares below are recorded for the lender’s side. Whether your lender claim has already run could not be read just now, so no separate step is offered; it is read again shortly.',
+    claimOutcomeTitle: 'Basket collateral from your claim',
+    arrivedShort: tmpl(
+        '{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for you.',
+        ['arrived', 'recorded', 'symbol', 'short'],
+      ),
     unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
     legsUnread: 'Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.',
     action: 'Try again to collect',
     confirmAction: 'Confirm — collect basket collateral',
     handedOverIntro: 'Moved into your vault, as measured on arrival:',
-    keptIntro: 'Refused again by its token, and still recorded for you:',
-    allCollected: 'Every share is collected. Nothing more is recorded for the lender’s side of this loan.',
+    keptIntro: 'Refused by its token, and still recorded for you:',
+    allCollected: 'Every share this transaction tried has moved. None of them is still recorded for the lender’s side.',
     keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
     receipt: {
-      youReceive: 'Each share whose token now accepts the move, into your vault as free balance. A share still refused stays recorded for a later try.',
+      youReceive: 'Each share whose token now accepts the move, into your vault as free balance, as measured on arrival. A share still refused stays recorded for a later try.',
       youLock: 'Nothing.',
       youMayOwe: 'Only network gas for this one transaction.',
-      youCanLose: 'Nothing. If every share is still refused, the transaction is refused and nothing moves.',
+      youCanLose: 'If a token charges for the move, less than the recorded share arrives, and the missing part is not recorded for a later try. If every share is still refused, the transaction is refused and nothing moves.',
       fees: 'None.',
       whenThisEnds: 'When the transaction confirms.',
     },
@@ -5804,6 +5814,11 @@ const copySource = {
         'What this loan recovered: sale proceeds in {{asset}}, or the {{collateral}} collateral itself, depending on how the default settled.',
         ['asset', 'collateral'],
       ),
+      basketBackClosed: 'What is recorded for this side of the basket collateral.',
+      basketRecovered: tmpl(
+        'What this loan recovered: sale proceeds in {{asset}}, or shares of the basket collateral itself, depending on how the default settled.',
+        ['asset'],
+      ),
       nftRentedOut: tmpl('Your {{nft}} is rented out', ['nft']),
       nftRentalBetween: tmpl('A rental of {{nft}} between two other wallets', ['nft']),
       loanBetween: tmpl('A loan of {{principal}} between two other wallets', ['principal']),
@@ -5855,6 +5870,7 @@ const copySource = {
       titleLoan: 'Loan',
       titleRental: 'Rental',
       noCollateral: 'No collateral',
+      collateralUnread: 'This loan’s collateral could not be read just now, so it is not named here.',
       // #2454 / #2461 r3 — the "Locked" row of a CLOSED loan. It names no
       // amount as held: once a loan closes, the loan record's collateral
       // figure is not custody (a claim withdraws it without clearing it).
@@ -6172,6 +6188,17 @@ const copySource = {
     // what can be claimed and when.
     graceOverLender:
       'The grace period has ended — this loan can now be closed out as a default. Automatic close-out may be switched off on this deployment, and the app can’t tell whether it is, so don’t wait for it. The overdue-loan card on this page, when it appears, says whether you can close the loan out yourself right now, and what stands in the way if not. Anyone may close it out first. After a close-out runs, this page shows what you can claim and when.',
+    // #3538 — a forced sale whose routes all failed is undone and recorded;
+    // settlement in kind opens only once an earlier failure is old enough.
+    // The time is the chain's own (`getFallbackGate`).
+    failedSaleOpensAt: tmpl(
+      'A sale of this loan’s collateral did not complete, and nothing moved. If a sale still fails at or after {{time}}, the loan can move to settlement in kind, where collateral is handed over instead of sold.',
+      ['time'],
+    ),
+    failedSaleOpenNow:
+      'A sale of this loan’s collateral did not complete, and nothing moved. If the next sale also fails, the loan can move to settlement in kind, where collateral is handed over instead of sold.',
+    failedSaleUnread:
+      'This page couldn’t check whether a sale of this loan’s collateral has failed recently.',
     // Codex #1166 r2 — fallback_pending is the post-grace failed-
     // default state: the cure (full repayment) is still accepted, but
     // only until the lender finalizes the default.
@@ -6187,8 +6214,6 @@ const copySource = {
     // #2453 — the same, when the row does not carry the initiated amount.
     owedRepaidAmountUnknown: 'Nothing — this loan was repaid in full.',
     owedDefaulted:
-      'Nothing to repay anymore — this loan ended in default and the collateral covers it.',
-    owedDefaultedNoCollateral:
       'Nothing to repay anymore — this loan ended in default and was settled.',
     owedClosed: 'Nothing — this loan is closed and settled.',
     // #2466 — an internally matched loan is closed but NOT settled until its
@@ -6569,7 +6594,7 @@ const copySource = {
     },
     claims: {
       title: 'Borrowing reserves',
-      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
+      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours.',
       rowTitle: tmpl('Borrowing #{{id}}', ['id']),
       payment: 'Payment reserve',
       collateral: 'Collateral reserve',
@@ -6637,6 +6662,7 @@ const copySource = {
       notOwner: 'This loan’s borrowing belongs to another wallet, so only that wallet can set its top-up.',
       sharedBorrowing: 'This loan shares its borrowing with other loans; a basket top-up needs a borrowing of its own.',
       reserveHeld: 'The reserve asset can be changed only while the reserve is empty. Withdraw it first.',
+      legPricesUnread: 'We couldn’t read whether this basket’s assets are priced, so this is off until we can.',
       noPricedLeg: 'None of this basket’s assets is priced, so none can take a top-up.',
       noLeg: 'Choose the reserve asset first.',
       legUnpriced: 'The reserve asset is not priced, so it cannot take a top-up.',
@@ -6647,6 +6673,7 @@ const copySource = {
       nothingReserved: 'Nothing is reserved.',
       notBasket: 'This loan has one collateral asset; its top-up is set on the reserve card.',
     },
+    retryRead: 'Check again',
     pickLeg: 'Which asset should your reserve hold?',
     pickLegHint: 'Only priced assets of this basket can take a top-up. You can change this later while the reserve is empty.',
     reviewLeg: 'Review choice',
@@ -6741,6 +6768,7 @@ const copySource = {
       // #4537 C4 (Codex #4824 r6) — a lender's basket slice an in-kind
       // close-out recorded, moved to the lender's vault by the same claim.
       basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
+      basketSliceMayArriveShort: 'If a basket token charges for the move, less than its recorded share arrives, and the missing part cannot be claimed later.',
       // #4537 C4 (Codex #4824 r7) — why a lender whose claim already ran is
       // still listed: a token refused its slice, which stays recorded.
       whyBasketSlicesKept:
@@ -6962,6 +6990,11 @@ const copySource = {
     pickTooFew: 'Choose at least two assets.',
     pickTooMany: 'Choose at most three assets.',
     pickNoAmount: 'Enter an amount for each asset you pledge.',
+    // The fee is the one before any discount, so what arrives is at least this.
+    receiveNet: tmpl(
+      'At least {{net}} now: {{principal}} less an initiation fee of at most {{fee}}.',
+      ['net', 'principal', 'fee'],
+    ),
     verdictHeading: 'If the loan opened now',
     verdictPending: 'Checking whether the loan would open…',
     verdictFailed: 'The opening check could not be read. Try again before signing.',
@@ -6987,8 +7020,6 @@ const copySource = {
     accessClear: 'The access check for each asset passed for the offer creator and for you, as the network stands now.',
     accessGateOff:
       'This network has the risk-access check switched off, so no asset was checked against the offer creator’s or your risk level.',
-    approvalsNote:
-      'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
     submit: 'Sign and accept',
     waiting: 'Checking before your wallet opens…',
     back: 'Back to the Offer Book',

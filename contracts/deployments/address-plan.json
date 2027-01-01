@@ -6,15 +6,15 @@
   "mainnetChainIds": [1, 10, 56, 137, 8453, 42161],
   "namespaces": {
     "mainnet": { "caller": "", "vaultProxyInitCodeHash": "" },
-    "testnet": { "caller": "0xA864af06dad1e411db6f32177b8F66Daa0528958", "vaultProxyInitCodeHash": "0xe1a5b4bf5c9fa550c47b7fec72e76036ccf47094a43b9b321aa5ddf652381484" }
+    "testnet": { "caller": "0xA864af06dad1e411db6f32177b8F66Daa0528958", "vaultProxyInitCodeHash": "0xd0c43c860898d32a02213bf02c65f3c4940df842fbd5240f1a3ddbd1cbe8341f" }
   },
   "contracts": [
-    { "label": "VaipakamDiamond", "artifact": "VaipakamDiamond", "key": "diamond", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 3 } },
-    { "label": "PositionNFT", "artifact": "PositionNFT", "key": "positionNFT", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 3 } },
-    { "label": "VaultBeacon", "artifact": "VaultBeacon", "key": "vaultBeacon", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 3 } },
-    { "label": "VPFIToken", "artifact": "ERC1967Proxy", "key": "vpfiMirror", "canonicalKey": "vpfiToken", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 3 } },
-    { "label": "CcipMessenger", "artifact": "ERC1967Proxy", "key": "ccipMessenger", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 3 } },
-    { "label": "VaipakamTimelock", "artifact": "VaipakamTimelock", "key": "timelock", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 3 } }
+    { "label": "VaipakamDiamond", "artifact": "VaipakamDiamond", "key": "diamond", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 4 } },
+    { "label": "PositionNFT", "artifact": "PositionNFT", "key": "positionNFT", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 4 } },
+    { "label": "VaultBeacon", "artifact": "VaultBeacon", "key": "vaultBeacon", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 4 } },
+    { "label": "VPFIToken", "artifact": "ERC1967Proxy", "key": "vpfiMirror", "canonicalKey": "vpfiToken", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 4 } },
+    { "label": "CcipMessenger", "artifact": "ERC1967Proxy", "key": "ccipMessenger", "launchRow": "platform-token-and-transport", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 4 } },
+    { "label": "VaipakamTimelock", "artifact": "VaipakamTimelock", "key": "timelock", "mustMatch": true, "versions": { "mainnet": 1, "testnet": 4 } }
   ],
   "ownerMade": [
     { "label": "GovernanceSafe", "handoverKey": "EMERGENCY_REVOKER_ADDRESS", "address": "" }

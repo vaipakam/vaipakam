@@ -1,0 +1,9 @@
+# A short path into the existing market
+
+Home starts with the active network, side and asset pair. A single order book feeds Home and Markets. Keep the pair order stable after selection. Sort by open order count because the feed contains a limited sample of loans without a complete, consistently priced TVL by pair. Never add nominal token amounts across different assets. Switch to TVL only with a coverage flag, a valuation currency, a common snapshot and an explicit missing-price state.
+
+Show the best visible counterparty APR as a posted rate, without setting a user limit. Exclude unavailable, incompatible and self-owned orders. Check eligible direct orders first. A lender can choose a smaller request due no later than their day. A borrower needs the entire amount, within the collateral and APR limits, due no earlier than their day. Rank by APR then closeness of term using the Markets matcher. Show up to ten, with the actual size, term and collateral. Choosing a row opens the normal transaction review. No order is preselected or automatically signed.
+
+A posted request has a latest due date. It does not guarantee minimum time before repayment. Explain that change before offering to post. A one-time lender order uses today's UTC funding cutoff until native lender deadlines ship. A due date is not a guarantee of payment. The user chooses a collateral risk target for posting. Partial fills require a supported market and affirmative choice. Explain the minimum per fill. Preserve the existing limit-rate ranges and transaction review.
+
+Markets retains multiple-loan routes, Auto-lend and manual collateral controls. LendingBalances.md excludes external holding at this cutoff. The current balance and flash lending interfaces do not let a user select an outside venue. Do not solicit a deposit or promise floating returns.

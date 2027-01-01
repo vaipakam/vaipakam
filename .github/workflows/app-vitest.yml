@@ -186,7 +186,7 @@ jobs:
           # matching the config filename costs nothing and cannot miss one.
           # A companion unconditional job in ci.yml runs the same invariant
           # with no filter; this one additionally brings in the richer suite.
-          DEFI_RE='^(apps/(app|indexer|keeper|agent|rpc-proxy)/|.*wrangler[^/]*\.(jsonc|json|toml)$|packages/(lib|contracts|i18n|push)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/app-vitest\.yml$)'
+          DEFI_RE='^(apps/(app|indexer|keeper|keeper-db|agent|rpc-proxy)/|.*wrangler[^/]*\.(jsonc|json|toml)$|packages/(lib|contracts|i18n|push)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|\.github/workflows/app-vitest\.yml$)'
           if echo "$CHANGED" | grep -Eq "$DEFI_RE"; then
             echo "defi=true" >> "$GITHUB_OUTPUT"
           else
@@ -285,3 +285,9 @@ jobs:
       # upstream answering for another chain is refused.
       - name: Run @vaipakam/rpc-proxy vitest
         run: pnpm --filter @vaipakam/rpc-proxy test
+
+      # apps/keeper-db answers the keeper's programs alone. Its suite pins
+      # that nobody without a token of their own is answered, that each
+      # program is held to its own list, and which failures read as an outage.
+      - name: Run @vaipakam/keeper-db vitest
+        run: pnpm --filter @vaipakam/keeper-db test

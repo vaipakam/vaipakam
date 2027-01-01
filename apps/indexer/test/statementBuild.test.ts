@@ -150,6 +150,7 @@ const COMPANIONS: Record<string, () => StatementEvent[]> = {
     },
   ],
   'FallbackCustodyMoved.toLender': () => [custodyOut(USDC, '1111')],
+  'LastResortInKind.lot': () => [custodyOut(USDC, '1111')],
   'VaultOutflow.offerEscrowSent': () => [offerEscrowReturned()],
   'VaultOutflow.offerEscrowReceived': () => [offerEscrowReturned()],
 };
@@ -878,13 +879,32 @@ describe('statement rows: the last sale (#3640)', () => {
     expect(rows(BORROWER, bought({ lots: ['7'] })).filter((r) => r[0] === 'Collateral sold')).toEqual([]);
   });
 
+  // The contract's order: the lot is stated, then moved, then the loan ends.
+  const handedOver = (move: () => StatementEvent) => [
+    ev('LastResortInKind', { silentAsset: WETH, lotAsset: WETH, lot: '7' }, { tx }),
+    move(),
+    ev('LoanDefaulted', { fallbackConsentFromBoth: true }, { tx }),
+  ];
+
   it('states what an unsold lot handed over, in place of the default’s unstated amount', () => {
-    const e = [
-      ev('LastResortInKind', { silentAsset: WETH, lotAsset: WETH, lot: '7' }, { tx }),
-      ev('LoanDefaulted', { fallbackConsentFromBoth: true }, { tx }),
-    ];
+    const e = handedOver(() => custodyOut(WETH, '7', '7', { tx }));
     expect(rows(BORROWER, e)).toEqual([['Collateral handed over', 'out', '7', WETH]]);
     expect(rows(LENDER, e)).toEqual([['Collateral received instead', 'in', '7', WETH]]);
+  });
+
+  it('states what arrived of an unsold lot, when the token keeps part of it', () => {
+    const e = handedOver(() => custodyOut(WETH, '7', '6', { tx }));
+    expect(rows(BORROWER, e)).toEqual([['Collateral handed over', 'out', '7', WETH]]);
+    expect(rows(LENDER, e)).toEqual([['Collateral received instead', 'in', '6', WETH]]);
+  });
+
+  it('states no receipt for an unsold lot still waiting in the borrower’s vault', () => {
+    const e = handedOver(() =>
+      ev('SettlementLegParked', { payer: BORROWER, asset: WETH, assetType: 0, tokenId: '0', amount: '7' }, { tx }),
+    );
+    const row = buildStatement(input(LENDER, e)).rows[0]!;
+    expect([row.kind, row.amount]).toEqual(['Collateral received instead', null]);
+    expect(row.note).toContain('waits in the borrower’s vault');
   });
 });
 
@@ -917,6 +937,52 @@ describe('statement rows: review round 5 (#4106)', () => {
     const e = [ev('OffsetCompleted', { borrower: BORROWER, newOfferId: '9', newStatus: 1 })];
     expect(buildStatement(input(BORROWER, e)).rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Principal repaid', 'out', null]]);
     expect(buildStatement(input(LENDER, e)).rows.map((r) => [r.kind, r.direction, r.amount])).toEqual([['Principal returned', 'in', null]]);
+  });
+
+  describe('an offset completion states each part of the payoff once', () => {
+    const tx = '0x' + '57'.repeat(32);
+    const breakdown = (interest = '10') =>
+      ev('LoanSettlementBreakdown', { principal: '1000', interest, lateFee: '2', treasuryShare: '1', lenderShare: '11' }, { tx });
+    const interestPaid = () => ev('LoanInterestPaid', { asset: USDC, gross: '12' }, { tx });
+    const done = () => ev('OffsetCompleted', { borrower: BORROWER, newOfferId: '9', newStatus: 1 }, { tx });
+    const figures = (w: string, e: StatementEvent[]) => buildStatement(input(w, e)).rows.map((r) => [r.kind, r.amount]);
+    const paid = [['Principal repaid', '1000'], ['Interest paid', '10'], ['Late fee paid', '2']];
+    const got = [['Principal returned', '1000'], ['Interest received', '10'], ['Late fee received', '2']];
+
+    it('when the breakdown comes before the interest event, as the offset emits them', () => {
+      const e = [breakdown(), interestPaid(), done()];
+      expect(figures(BORROWER, e)).toEqual(paid);
+      expect(figures(LENDER, e)).toEqual(got);
+    });
+
+    it('and when the interest event comes first, as every other close emits them', () => {
+      const e = [interestPaid(), breakdown(), done()];
+      expect(figures(BORROWER, e)).toEqual(paid);
+      expect(figures(LENDER, e)).toEqual(got);
+    });
+
+    it('with an earlier holder’s part taken off the lender’s interest', () => {
+      const e = [
+        breakdown(),
+        interestPaid(),
+        ev('SellerInterestPaid', { seller: BUYER, asset: USDC, gross: '4', net: '4', credited: '4' }, { tx }),
+        done(),
+      ];
+      expect(figures(LENDER, e)).toEqual([['Principal returned', '1000'], ['Interest received', '6'], ['Late fee received', '2']]);
+    });
+
+    it('and an earlier payment of the same transaction keeps its own interest row', () => {
+      const e = [
+        ev('LoanInterestPaid', { asset: USDC, gross: '12' }, { tx }),
+        ev('PartialRepaid', { amountRepaid: '100', newPrincipal: '1000', payer: BORROWER }, { tx }),
+        breakdown(),
+        interestPaid(),
+        done(),
+      ];
+      const all = figures(BORROWER, e);
+      expect(all).toHaveLength(5);
+      expect(all).toEqual(expect.arrayContaining([['Interest paid', '12'], ['Principal repaid', '100'], ...paid]));
+    });
   });
 
   it('keeps a partial repayment’s interest when a full repayment follows in the same transaction', () => {

@@ -155,6 +155,26 @@ export function BasketTopUpCard({
   return <BasketTopUpBody loanId={loanId} read={read.data} busy={busy} setBusy={setBusy} />;
 }
 
+/** Funding is closed for now: why, and always the way back to the other
+ *  steps, which a closed funding step never blocks. */
+export function BlockedFunding({ text, busy, onBack, onRetry }: { text: string; busy: boolean; onBack: () => void; onRetry?: () => void }) {
+  return (
+    <div className="stack" style={{ gap: 8, marginTop: 8 }}>
+      <p className="muted">{text}</p>
+      <div className="cluster" style={{ gap: 8 }}>
+        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onBack}>
+          {copy.common.back}
+        </button>
+        {onRetry ? (
+          <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={onRetry}>
+            {copy.basketTopUp.retryRead}
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
 function BasketTopUpBody({
   loanId,
   read,
@@ -201,7 +221,7 @@ function BasketTopUpBody({
   const pickedMeta = useTokenMeta(pickedLeg?.asset).data;
 
   function refresh() {
-    void queryClient.invalidateQueries({ queryKey: ['basketTopUp'] });
+    void queryClient.invalidateQueries({ queryKey: ['loanLive'] });
     void queryClient.invalidateQueries({ queryKey: ['extendReserve'] });
   }
 
@@ -239,6 +259,8 @@ function BasketTopUpBody({
     if (!address || !walletChain || !publicClient || !mode) return;
     const owner = address as Address;
     const diamond = walletChain.diamondAddress as Address;
+    // What each receipt below is read for: this loan's borrowing alone.
+    const step = { diamond, owner, borrowingId: facts.borrowingId, loanId: BigInt(loanId) };
     setConfirming(false);
     setBusy(true);
     setError(null);
@@ -251,7 +273,7 @@ function BasketTopUpBody({
         // (which opens one for it), and names the asset the collateral reserve will hold.
         const call = topUpCalls.setReserveLeg(facts.borrowingId, BigInt(loanId), pickedLeg.asset as Address);
         const { receipt } = await write(flow, call.functionName, call.args);
-        const set = reserveLegSet(receipt.logs as Log[], diamond, owner);
+        const set = reserveLegSet(receipt.logs as Log[], step);
         setDone(set && pickedMeta && set.asset.toLowerCase() === pickedLeg.asset.toLowerCase() ? b.legSaved(pickedMeta.symbol) : b.legSavedUnread);
       } else if (mode === 'fund') {
         if (amount === null || !facts.reserveLeg || !walletClient) return;
@@ -276,7 +298,7 @@ function BasketTopUpBody({
         const proof = await signReserveProof({ flow, walletClient, owner, chainId: walletChain.chainId, vault, deadline: validUntil }, fund);
         const call = topUpCalls.fund(fund, proof);
         const { receipt } = await write(flow, call.functionName, call.args);
-        const funded = collateralFunded(receipt.logs as Log[], diamond, owner);
+        const funded = collateralFunded(receipt.logs as Log[], step, asset);
         setAmountInput('');
         setDone(funded && meta ? b.added(exactAmountText(funded.amount, meta), exactAmountText(funded.reserved, meta)) : b.addedUnread);
       } else if (mode === 'arm') {
@@ -284,13 +306,13 @@ function BasketTopUpBody({
         await preflight(owner, diamond, true);
         const call = topUpCalls.arm(facts.borrowingId, BigInt(loanId), topUpInstructionInput(trigger, target));
         const { receipt } = await write(flow, call.functionName, call.args);
-        const levels = topUpLevelsSet(receipt.logs as Log[], diamond, owner);
+        const levels = topUpLevelsSet(receipt.logs as Log[], step);
         setDone(levels ? b.levelsSaved(formatHealthFactor(levels.trigger), formatHealthFactor(levels.target)) : b.levelsSavedUnread);
       } else {
         await preflight(owner, diamond, false);
         const call = topUpCalls.clear(facts.borrowingId);
         const { receipt } = await write(flow, call.functionName, call.args);
-        setDone(topUpCleared(receipt.logs as Log[], diamond, owner, facts.borrowingId) ? b.cleared : b.clearedUnread);
+        setDone(topUpCleared(receipt.logs as Log[], step) ? b.cleared : b.clearedUnread);
       }
       setMode(null);
     } catch (err) {
@@ -400,9 +422,14 @@ function BasketTopUpBody({
 
       {mode === 'fund' ? (
         fundingVerdict.kind === 'retired' ? (
-          <p className="muted">{copy.autoExtend.reserve.retired(shortAddress(fundingVerdict.controller))}</p>
+          <BlockedFunding text={copy.autoExtend.reserve.retired(shortAddress(fundingVerdict.controller))} busy={busy} onBack={() => setMode(null)} />
         ) : fundingVerdict.kind === 'unread' ? (
-          <p className="muted">{protection.isLoading ? b.loading : copy.autoExtend.reserve.protectionUnknown}</p>
+          <BlockedFunding
+            text={protection.isFetching ? b.loading : copy.autoExtend.reserve.protectionUnknown}
+            busy={busy}
+            onBack={() => setMode(null)}
+            onRetry={protection.isFetching ? undefined : () => void protection.refetch()}
+          />
         ) : confirming && amount !== null && meta ? (
           <ConfirmReceipt
             busy={busy}

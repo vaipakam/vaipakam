@@ -1612,6 +1612,9 @@ jobs:
       - name: Typecheck — apps/rpc-proxy
         run: pnpm --filter @vaipakam/rpc-proxy typecheck
 
+      - name: Typecheck — apps/keeper-db
+        run: pnpm --filter @vaipakam/keeper-db typecheck
+
       - name: Typecheck — apps/www
         run: pnpm --filter @vaipakam/www typecheck
 

@@ -21,6 +21,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSqliteD1, type SqliteD1 } from './sqliteD1';
 import type { Env } from '../../src/env';
+import { refusalFor, type KeeperDbCaller, type KeeperDbName } from '@vaipakam/lib/keeperDbPolicy';
 
 export const INDEXER_MIGRATIONS_DIR = new URL('../../../indexer/migrations/', import.meta.url);
 export const KEEPER_MIGRATIONS_DIR = new URL('../../migrations/', import.meta.url);
@@ -58,14 +59,37 @@ export const KEEPER_MIGRATIONS = readAll(KEEPER_MIGRATIONS_DIR);
 /** The tables the keeper's own migrations create — its private database. */
 export const KEEPER_PRIVATE_TABLES: readonly string[] = KEEPER_MIGRATIONS.flatMap(createdTables);
 
+/**
+ * `h` holding the keeper's statements to what the keeper's database service
+ * lets it do (`@vaipakam/lib/keeperDbPolicy`): a statement the service would
+ * refuse fails here, in the test of the pass that sends it, and not on a
+ * machine. A test's own rows go
+ * through `db` or `seed`, which are not held.
+ */
+function held(h: SqliteD1, db: KeeperDbName, caller: KeeperDbCaller): SqliteD1 {
+  const d1 = h.d1 as { prepare(sql: string): unknown };
+  const prepare = d1.prepare.bind(d1);
+  d1.prepare = (sql) => {
+    assertServiceAllows(caller, db, sql);
+    return prepare(sql);
+  };
+  return h;
+}
+
+/** Throws when the keeper's database service would refuse `caller` this statement. */
+export function assertServiceAllows(caller: KeeperDbCaller, db: KeeperDbName, sql: string): void {
+  const why = refusalFor(caller, db, sql);
+  if (why !== null) throw new Error(`the keeper's database service refuses ${why} (${db}): ${sql}`);
+}
+
 /** The shared database, from the indexer's migrations (see the header). */
-export function createSharedD1(): SqliteD1 {
-  return createSqliteD1(SHARED_MIGRATIONS);
+export function createSharedD1(caller: KeeperDbCaller = 'keeper'): SqliteD1 {
+  return held(createSqliteD1(SHARED_MIGRATIONS), 'shared', caller);
 }
 
 /** The keeper's private database, from its own migrations only. */
-export function createKeeperD1(): SqliteD1 {
-  return createSqliteD1(KEEPER_MIGRATIONS);
+export function createKeeperD1(caller: KeeperDbCaller = 'keeper'): SqliteD1 {
+  return held(createSqliteD1(KEEPER_MIGRATIONS), 'keeper', caller);
 }
 
 /** Both handles as the code under test reads them, by binding name. */
