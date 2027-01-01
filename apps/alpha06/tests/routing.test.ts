@@ -348,3 +348,15 @@ test('direct alternatives keep the lowest cost at each exact loan count and hono
   assert.ok(byCost.options.every(p=>p.amount===query.amount && p.cost===p.interest+p.fee))
   assert.equal(allocate(rows,query,100,settings,'fewest')?.orders[0].id,4)
 })
+
+test('repeated small offers cannot crowd a distinct exact three-loan combination out of the shortlist', () => {
+  const repeated = Array.from({ length: 600 }, (_, i) => offer(100 + i, 1, 100))
+  const book = [...repeated, offer(1, 11), offer(2, 18)]
+  const plan = allocate(book, query, 100, settings)
+  assert.ok(plan)
+  assert.deepEqual(plan.orders.map(o => o.id).sort((x, y) => x - y), [1, 2, 100])
+  assert.equal(allocate(book, { ...query, collateral: 29n }, 100, settings), undefined)
+  assert.equal(allocate(book, { ...query, apr: 499 }, 100, settings), undefined)
+  const triple = allocate(repeated, { ...query, amount: 300000n }, 100, settings)!
+  assert.equal(new Set(triple.orders.map(o => o.id)).size, 3)
+})
