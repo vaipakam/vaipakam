@@ -1,3 +1,4 @@
+import { receiptBoundary } from './receiptBoundary.ts'
 import { SIGNED_OFFER_FIELDS, signedTakerStage } from '@vaipakam/lib/signedOfferWire'
 import { zeroAddress, zeroHash } from 'viem'
 import { original as retiredDeployment } from '../src/privateDeployment.ts'
@@ -218,6 +219,7 @@ export async function direct(accounts: Address[], connect: (account: Address) =>
   )
   assert.equal(new Set(orders.map((o) => o.owner.toLowerCase())).size, 2)
   assert.equal(orders.length, 2)
+  await receiptBoundary(user, provider, pair, orders)
   await visit('atomic', borrower, { orders })
   const trade = routeStep(pair, orders, 0)
   trade.route!.atomic = true

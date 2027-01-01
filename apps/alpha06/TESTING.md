@@ -930,3 +930,5 @@ For native instant quotes, check that the lender split warning appears before si
 ### Instant borrowing recovery
 
 In the fresh route comparison, check both roles at desktop and mobile widths in light and dark themes. With direct options visible, simulate an unresolved instant hash saved by a second tab. Recheck must show the receipt link and pending notice without direct options, consent or a wallet write. Clear the fixture record and verify direct options return. Exercise the real local joint fill separately. Also verify malformed receipts, unrelated wallets and stale clear attempts in the instant unit tests.
+
+Run the direct fork journey and the fresh Anvil combination journey. At the last wallet prompt for both direct and atomic borrowing, simulate an instant submission in another tab. Assert refusal before a Diamond send, unchanged loan identities, and successful fresh review and borrowing against the original orders after clearing the fixture hash. Token approval alone can precede the refusal.
