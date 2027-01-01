@@ -440,7 +440,8 @@ export function DepositoryCard({ account }: { account?: `0x${string}` } = {}) {
         </p>
       ) : null}
       {!managed && funding.kind === 'retired' ? <p className="banner banner-warn">{d.retiredNote(shortAddress(funding.controller))}</p> : null}
-      {freeText !== null ? <p className="muted">{d.freeNow(freeText)}</p> : null}
+      {/* "Now" is said only while the withdrawal itself can go ahead. */}
+      {freeText !== null && refusal === null ? <p className="muted">{d.freeNow(freeText)}</p> : null}
       {free.isError ? <p className="muted">{d.freeUnknown}</p> : null}
       {free.data && free.data.untracked > 0n && tokenAddr ? (
         managed || retiredSelf ? (

@@ -34,6 +34,7 @@ import {
   readRepaymentDueLive,
 } from '../contracts/loanLive';
 import {
+  assertPositionManagedLive,
   assertPositionNftHeldLive,
   readLoanGraceSecondsLive,
 } from '../contracts/preflights';
@@ -232,7 +233,7 @@ export async function planRepay(
   }
   // repayLoan is permissionless — the role came from a cached ownerOf.
   const [, taken] = await Promise.all([
-    assertPositionNftHeldLive({
+    assertPositionManagedLive({
       publicClient,
       diamondAddress: diamond,
       tokenId: loan.borrowerTokenId,

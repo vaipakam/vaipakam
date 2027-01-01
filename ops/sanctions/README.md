@@ -68,7 +68,11 @@ Every hour it, for every configured chain with a timelock recorded:
    two different publications, or a run that sent anything on that chain
    (inclusion is not finality) is read again the next hour;
 3. moves every pending proposal on as far as it can go: discards one whose
-   proposer the owner removed; withdraws one of its own that can no longer
+   proposer the owner removed, or that lapsed (the timelock applies a proposal
+   only for 14 days after its window), whoever made it; what that frees is
+   proposed again, with a new window, by the next run whose reading of OFAC's
+   files supports it, and the ops chat is told, since something kept it from
+   being applied; withdraws one of its own that can no longer
    execute (an address vetoed, flagged by RedStone, already delisted another
    way, or no longer delisted by OFAC's newer file); reconfirms one of its own
    onto a newer publication (the window is kept); after the window, on the

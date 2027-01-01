@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { zeroAddress } from 'viem';
-import { probeSanctionsOracle, readDeclaredSource } from './recoverySource';
+import { probeSanctionsOracle, readDeclaredSource, readOwnListing } from './recoverySource';
 
 const DIAMOND = '0x00000000000000000000000000000000000000d1' as const;
 const LIST = '0x00000000000000000000000000000000000000c1' as const;
@@ -57,5 +57,21 @@ describe('probeSanctionsOracle', () => {
 
   it('is not ready when no list is set', async () => {
     expect(await probeSanctionsOracle(chain({ list: zeroAddress }).client, DIAMOND)).toBe(false);
+  });
+});
+
+describe('readOwnListing', () => {
+  it('asks the platform list alone, whatever a second screen says or fails to say', async () => {
+    for (const whole of [true, 'fails'] as const) {
+      const { client, asked } = chain({ whole });
+      expect(await readOwnListing(client, LIST, SOURCE, 7n)).toBe(0);
+      expect(asked).toEqual([{ fn: 'listedByOwnList', args: [SOURCE], block: 7n }]);
+    }
+  });
+
+  it('tells listed, unreadable and no list set apart', async () => {
+    expect(await readOwnListing(chain({ own: true }).client, LIST, SOURCE, 7n)).toBe(1);
+    expect(await readOwnListing(chain({ own: 'fails' }).client, LIST, SOURCE, 7n)).toBe(2);
+    expect(await readOwnListing(chain({ own: 'fails' }).client, zeroAddress, SOURCE, 7n)).toBe(0);
   });
 });

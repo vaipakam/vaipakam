@@ -173,3 +173,54 @@ test('only the missing pair checkpoint refusal explains the two-hour gate', () =
   assert.ok(missingCheckpoint([{reason:toFunctionSelector('IntentPairNoCheckpoint(address,address)')}]))
   assert.equal(missingCheckpoint([null, {reason:'0x12345678'}, {}]),false)
 })
+
+import { sourceLists, sameFills, jointRate } from '../src/instantPlan.ts'
+test('source search respects the live fill limit and only joint quotes prove coverage', () => {
+  const rows = [40n,60n,75n].map((amount,slot)=>({source:{...source,slot},fill:{...fill,amount}}))
+  assert.deepEqual(sourceLists(rows,100n,1),[])
+  assert.ok(sourceLists(rows,100n,2).every(x=>x.length===2))
+  assert.ok(sourceLists(rows,100n,3).some(x=>x.length===3))
+  const sources=rows.slice(0,2).map(x=>x.source)
+  const fills=rows.slice(0,2).map(({fill},i)=>({...fill,sourceIndex:BigInt(i),collateral:i?48n:32n}))
+  assert.equal(instantPlan(t,sources,[fills,[],99n,0n,80n],[20n,30n,0n]),undefined)
+  assert.ok(instantPlan(t,sources,[fills,[],100n,30n,50n],[20n,30n,0n]))
+  assert.equal(jointRate(fills),Number(fills[0].rateBps))
+  const mixed = [{...fills[0],rateBps:550n},{...fills[1],rateBps:650n}]
+  assert.equal(jointRate(mixed),undefined)
+  assert.deepEqual(sourceLists(mixed.map((fill,i)=>({fill,source:sources[i]})),100n,2),[])
+  assert.ok(sameFills(fills,fills))
+  for (const patch of [{amount:59n},{collateral:47n},{sourceIndex:0n},{rateBps:580n}])
+    assert.equal(sameFills([fills[0],{...fills[1],...patch}],fills),false)
+})
+
+import { verifiedChoices } from '../src/instantPlan.ts'
+test('compare the first verified route per type and size, without substituting a failed candidate', async () => {
+  const order = {...source,offerId:7n}
+  const rows = [[source],[source],[source],[order],[source,order],[source,{...source,slot:4}]]
+    .map((sources,id)=>({sources,id}))
+  const attempts: number[] = []
+  const results = await verifiedChoices(rows,async row => {
+    attempts.push(row.id)
+    if (!row.id) throw Error('stale')
+    return row.id
+  })
+  assert.deepEqual(results,[1,3,4,5])
+  assert.deepEqual(attempts,[0,1,3,4,5])
+  await assert.rejects(verifiedChoices(rows,async()=>{throw Error('unavailable')}),/unavailable/)
+})
+
+import { settledSplit } from '../src/instantPlan.ts'
+test('mined native allocations can shift only within verified sources, totals, rounding and common APR', () => {
+  const reviewed = [0n,1n].map(sourceIndex=>({...fill,sourceIndex,amount:50n,collateral:40n}))
+  const first = {...fill,loanId:10n,borrowingId:7n}
+  const summary = {borrowingId:7n,totalBorrowed:100n,collateralLocked:80n,loansOpened:1n,skipped:[]}
+  assert.ok(settledSplit(t,reviewed,[first],summary))
+  assert.ok(settledSplit(t,reviewed,[{...first,sourceIndex:1n}],{...summary,skipped:[{sourceIndex:0n}]}))
+  const legs = [{...first,amount:39n,collateral:31n},{...first,loanId:11n,sourceIndex:1n,amount:61n,collateral:49n}]
+  const two = {...summary,loansOpened:2n}
+  assert.ok(settledSplit(t,reviewed,legs,two))
+  for(const change of [{amount:62n},{rateBps:571n},{loanId:10n},{borrowingId:1n},{sourceIndex:0n},{sourceIndex:3n},{collateral:50n}])
+    assert.equal(settledSplit(t,reviewed,[legs[0],{...legs[1],...change}],two),false)
+  for (const change of [{totalBorrowed:101n},{collateralLocked:81n},{loansOpened:2n},{skipped:[{sourceIndex:0n}]}])
+    assert.equal(settledSplit(t,reviewed,[first],{...summary,...change}),false)
+})

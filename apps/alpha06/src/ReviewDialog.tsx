@@ -10,6 +10,7 @@ import { Help } from './help/Guide.tsx'
 import {network} from './chains.ts'
 import { useWalletProvider } from './walletContext.ts'
 import { marketText } from './help/marketText.ts'
+import { matchText } from './matchText.ts'
 import { DisplayLanguage } from './displayContext.ts'
 import { displayTime } from './calendar.ts'
 import { orderBounds, postedRange } from './orderBook.ts'
@@ -54,6 +55,7 @@ export function ReviewDialog({
   refresh: () => void
 }) {
   const tokenNotice = useTokenNotice()
+  const msg = matchText(useContext(DisplayLanguage))
   const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
@@ -129,7 +131,10 @@ export function ReviewDialog({
           } catch { setActual(undefined) }
         },
       )
-      if (!revoke && !data.setup && take) markOpened(true)
+      if (!revoke && !data.setup && take) {
+        markOpened(true)
+        if (lend) trade.onFunded?.(data.account)
+      }
       tx(result)
       finish(true)
       refresh()
@@ -174,6 +179,7 @@ export function ReviewDialog({
       {opened && !lend && <OpenedLoans account={account} hash={hash}/>}
       {data && !done && (
         <>
+          {take && lend && take.open > take.direct && <p className="risk">{msg('closes')}</p>}
           {take && !lend && <Lender address={take.owner}/>}
           {!data.setup && <FundFlow from="Your wallet" amount={exact(data.stake)+' '+(lend ? pair.coin : pair.pledge)}
             to={take ? lend ? 'Loan funding' : 'Pledged collateral' : 'Reserved in your vault'}

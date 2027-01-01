@@ -260,6 +260,7 @@ const CLOSED_KEY: Readonly<Record<TopUpClosed, CopyKey>> = {
   sharedBorrowing: 'basketTopUp.closedShared',
   reserveHeld: 'basketTopUp.closedReserveHeld',
   noPricedLeg: 'basketTopUp.closedNoPricedLeg',
+  legPricesUnread: 'basketTopUp.closedLegPricesUnread',
   noLeg: 'basketTopUp.closedNoLeg',
   legUnpriced: 'basketTopUp.closedLegUnpriced',
   legPriceUnread: 'basketTopUp.closedLegPriceUnread',
@@ -478,15 +479,17 @@ export function measureTopUp(r: TopUpReview, logs: readonly Log[], diamond: Hex,
   const c = r.choice;
   const label = topUpTitle(c.action, r.loanId, copy);
   const notRecorded = (): LegOutcome[] => [missing(label, text('basketTopUp.notRecorded'))];
+  const step = { diamond, owner: account, borrowingId: r.read?.facts.borrowingId ?? 0n, loanId: r.loanId };
+  const asset = stepAsset(r);
   switch (c.action) {
     case 'leg': {
-      const set = reserveLegSet(logs, diamond, account);
+      const set = reserveLegSet(logs, step);
       if (set === null) return notRecorded();
       const l = format('basketTopUp.legDone', { asset: w.symbol(set.asset), id: set.borrowingId.toString() });
       return [set.asset.toLowerCase() === c.asset.toLowerCase() ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.legOther'), proof: 'stated' }];
     }
     case 'fund': {
-      const got = collateralFunded(logs, diamond, account);
+      const got = asset === null ? null : collateralFunded(logs, step, asset);
       if (got === null) return notRecorded();
       const l = format('basketTopUp.fundDone', { amount: w.amount(got.asset, got.amount, false), reserved: w.amount(got.asset, got.reserved, false) });
       return [
@@ -496,17 +499,16 @@ export function measureTopUp(r: TopUpReview, logs: readonly Log[], diamond: Hex,
       ];
     }
     case 'arm': {
-      const set = topUpLevelsSet(logs, diamond, account);
+      const set = topUpLevelsSet(logs, step);
       if (set === null) return notRecorded();
       const l = format('basketTopUp.armDone', { trigger: formatHealthFactor(set.trigger), target: formatHealthFactor(set.target) });
       return [set.trigger === c.trigger && set.target === c.target ? { status: 'done', label: l } : { status: 'not-done', label: l, reason: text('basketTopUp.armOther'), proof: 'stated' }];
     }
     case 'clear': {
-      const b = r.read?.facts.borrowingId ?? 0n;
-      return topUpCleared(logs, diamond, account, b) ? [{ status: 'done', label: text('basketTopUp.clearDone') }] : notRecorded();
+      return topUpCleared(logs, step) ? [{ status: 'done', label: text('basketTopUp.clearDone') }] : notRecorded();
     }
     case 'withdraw': {
-      const got = collateralWithdrawn(logs, diamond, account);
+      const got = asset === null ? null : collateralWithdrawn(logs, step, asset);
       if (got === null) return notRecorded();
       const want = r.read?.facts.reserved ?? got.amount;
       const l = format('basketTopUp.withdrawDone', { amount: w.amount(got.asset, got.amount, false) });

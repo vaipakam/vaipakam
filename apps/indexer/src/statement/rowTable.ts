@@ -177,13 +177,14 @@ export interface RowLeg {
    * An incoming leg paid out of another wallet's vault, whose event states
    * what LEFT that vault: the row's figure is what ARRIVED, read from the
    * companion VaultOutflow of `outflowClass` that names the loan (`ref`),
-   * the receiver (`to`: the row's party, or the event field named) and the
-   * event's figure, on the side of the event its move is stated (before it,
+   * the receiver (`to`: the row's party, the event field named, or `class`
+   * when the event names no receiver: a loan's claim-custody outflow goes
+   * only to its stored lender's vault) and the event's figure, on the side of the event its move is stated (before it,
    * or after it with `moveAfter`). A token that charges on transfer makes the
    * two differ, and the row then says so; with no such outflow indexed, the
    * row states no figure.
    */
-  deliveredBy?: { outflowClass: number; to: 'party' | { arg: string }; moveAfter?: boolean };
+  deliveredBy?: { outflowClass: number; to: 'party' | 'class' | { arg: string }; moveAfter?: boolean };
 }
 
 /** What the builder knows about the transaction an event is in, on the same loan. */
@@ -310,13 +311,15 @@ const num = (v: unknown): bigint => {
 
 /**
  * Who paid a full close: the payer LoanRepaid names (a repayment may be made
- * by anyone) or the caller LoanPreclosedDirect names. The borrower holder
- * only when neither is in the transaction.
+ * by anyone), the caller LoanPreclosedDirect names, or the borrower
+ * OffsetCompleted names. The borrower holder only when none is in the
+ * transaction.
  */
 const CLOSE_PAYER: PartyRef = {
   namedBy: [
     { event: 'LoanRepaid', arg: 'repayer' },
     { event: 'LoanPreclosedDirect', arg: 'borrower' },
+    { event: 'OffsetCompleted', arg: 'borrower' },
   ],
   holder: 'borrower',
 };
@@ -360,7 +363,7 @@ const REFERRAL_PAID = 0;
 const OUTFLOW_OWNER = 0;
 const OUTFLOW_OWNER_ALLOWLISTED = 1;
 const OUTFLOW_LIQUIDATION_BUYER = 9;
-const OUTFLOW_CLAIM_CUSTODY = 13;
+export const OUTFLOW_CLAIM_CUSTODY = 13;
 const OUTFLOW_RECOVERY = 16;
 const OUTFLOW_OFFER_HOLDER = 20;
 
@@ -510,6 +513,19 @@ export function coveredInterest(tx: TxScope): Set<number> {
 }
 
 /**
+ * Where the payment a LoanSettlementBreakdown at `at` states ends, when an
+ * offset completes with it: the place of the OffsetCompleted that is the next
+ * payment end after it. An offset's payoff states its breakdown first and its
+ * LoanInterestPaid after, so its own interest event may sit between the two.
+ * `at` itself for every other statement, whose interest event comes before.
+ */
+function offsetEndOf(tx: TxScope, at: number): number {
+  if (tx.events[at]?.name !== 'LoanSettlementBreakdown') return at;
+  const end = paymentEndOf({ events: tx.events, self: at + 1 });
+  return end >= 0 && tx.events[end]!.name === 'OffsetCompleted' ? end : at;
+}
+
+/**
  * The pairing behind `coveredInterest`: each covered LoanInterestPaid's
  * place, mapped to the place of the richer statement that covers it.
  */
@@ -524,11 +540,14 @@ export function interestPairs(tx: TxScope): Map<number, number> {
     // an earlier payment's event in the same transaction stays its own.
     if (gross === 0n) return;
     // Only inside its own payment: after the previous payment's end and
-    // before the statement (each payment states its LoanInterestPaid first).
+    // before the statement (each payment states its LoanInterestPaid first,
+    // an offset's payoff excepted: see `offsetEndOf`).
     // Two payments in one transaction can carry the same gross, so a match
     // by amount alone could take the other payment's event.
     const from = statementPaymentStart(tx, by);
-    const i = lip.find((j) => j >= from && j < by && !covered.has(j) && num(tx.events[j]!.args.gross) === gross);
+    const own = (j: number) => !covered.has(j) && num(tx.events[j]!.args.gross) === gross;
+    const until = offsetEndOf(tx, by);
+    const i = lip.find((j) => j >= from && j < by && own(j)) ?? lip.find((j) => j > by && j < until && own(j));
     if (i !== undefined) covered.set(i, by);
     else unpaired.push({ by, from });
   };
@@ -1374,7 +1393,7 @@ export const ROW_RULES: readonly RowRule[] = [
   },
   {
     // Nobody bought: the default of the same transaction hands the whole
-    // collateral over, and this event states how much.
+    // collateral over, and this event states how much was sent.
     id: 'LastResortInKind.lot',
     event: 'LastResortInKind',
     amount: { arg: 'lot' },
@@ -1387,7 +1406,9 @@ export const ROW_RULES: readonly RowRule[] = [
         kind: 'Collateral received instead',
         side: 'lender',
         lessSellers: true,
-        note: 'The amount the default handed over; a token that charges on transfer delivers less.',
+        // The lot is recorded first, then moved into the stored lender's
+        // vault (for the holder): its arrival is the receipt.
+        deliveredBy: { outflowClass: OUTFLOW_CLAIM_CUSTODY, to: 'class', moveAfter: true },
       },
     ],
   },
@@ -2207,9 +2228,11 @@ export const ROW_RULES: readonly RowRule[] = [
   {
     id: 'OffsetCompleted.principal',
     event: 'OffsetCompleted',
-    amount: { unstated: 'An offset’s completion does not state the principal and any shortfall it paid.' },
+    amount: { unstated: 'An offset’s completion does not state the principal it paid.' },
     asset: { loan: 'principal' },
     erc20Only: true,
+    // The payoff's own breakdown states it, with the interest and late fee.
+    when: (_a, tx) => !sameTx(tx, 'LoanSettlementBreakdown'),
     legs: [
       { party: { arg: 'borrower' }, direction: 'out', kind: 'Principal repaid', side: 'borrower' },
       { party: { holder: 'lender' }, direction: 'in', kind: 'Principal returned', side: 'lender' },

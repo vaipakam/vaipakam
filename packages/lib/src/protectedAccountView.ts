@@ -3,7 +3,7 @@
  * vault and the Diamond's platform side (#3379 Stage B2).
  */
 
-import { encodeFunctionData, type Abi, type Hex } from 'viem';
+import { decodeFunctionResult, encodeFunctionData, type Abi, type Hex } from 'viem';
 import {
   VaultOwnLimitsABI,
   VaultProtectionABI,
@@ -99,7 +99,43 @@ export function replacementCall(functionName: 'completeReplacement' | 'requestPo
   return encodeFunctionData({ abi: VaultReplacementABI as Abi, functionName, args } as never);
 }
 
-/** The replacement contract's own reads, asked at the vault like the others. */
-export const VAULT_REPLACEMENT_READS_ABI: Abi = (VaultReplacementABI as Abi).filter(
-  (i) => i.type === 'function' && i.stateMutability === 'view',
-);
+/** The vault's `protect(bytes)` as a read. The vault answers the replacement
+ *  delay only through that entry: asked for it by name, its fallback hands the
+ *  call to code that does not carry it, and refuses. */
+const VAULT_PROTECT_READ_ABI: Abi = [
+  {
+    type: 'function',
+    name: 'protect',
+    stateMutability: 'view',
+    inputs: [{ name: 'data', type: 'bytes' }],
+    outputs: [{ name: '', type: 'bytes' }],
+  },
+];
+
+/** The read of the replacement delay, asked of the vault. Its answer goes to
+ *  {@link replacementDelayOf}. */
+export const REPLACEMENT_DELAY_READ = {
+  abi: VAULT_PROTECT_READ_ABI,
+  functionName: 'protect',
+  args: [encodeFunctionData({ abi: VaultReplacementABI as Abi, functionName: 'replacementDelayState' })],
+} as const;
+
+/** `VaultReplacement.replacementDelayState`. */
+export interface ReplacementDelayState {
+  /** The delay the owner set for a replacement; 0 = none of its own. */
+  inForce: number;
+  /** The wait a replacement the signers name takes now, in seconds. */
+  wait: bigint;
+  /** A lowering that waits, and when it can apply; 0 = none. */
+  pending: number;
+  pendingAt: bigint;
+}
+
+export function replacementDelayOf(answer: unknown): ReplacementDelayState {
+  const [inForce, wait, pending, pendingAt] = decodeFunctionResult({
+    abi: VaultReplacementABI as Abi,
+    functionName: 'replacementDelayState',
+    data: answer as Hex,
+  }) as readonly [number, bigint, number, bigint];
+  return { inForce, wait, pending, pendingAt };
+}

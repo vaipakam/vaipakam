@@ -87,6 +87,7 @@ import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './mo
 export const diamond = deployments[networkId].diamond as Address
 export const explorer = network.blockExplorers.default.url+''
 export type Trade = {
+  onFunded?: (owner: Address) => void
   deadline?: {dueBy:number; expiry:number}
   schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }
@@ -320,6 +321,7 @@ export async function prepare(trade: Trade, account: Address, provider: EIP1193P
       o.allowsPartialRepay !== take.partial ||
       o.useFullTermInterest === take.pro ||
       (o.expiresAt !== 0n && o.expiresAt <= block.timestamp) ||
+      (await read<bigint>('getTakeoverOfferLoan', o.id)) !== 0n ||
       (await read<bigint>('getOfferLinkedLoanId', o.id)) !== 0n
     )
       throw Error('This order changed or uses special terms. Refresh and choose another order.')

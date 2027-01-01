@@ -40,10 +40,9 @@ import { armSigningGuard, runUnderLeaseFence, SIGNING_GUARD_ALERT_INTERVAL_SEC }
 import { trackedPairAssets } from '../src/priceCheckpoint';
 import { snapshotAssets } from '../src/dailyOracleSnapshot';
 import { claimRunnerLease, createPassLeaseFence, renewHeldLease, type LeaseFence } from '../src/runnerLease';
-import { PRIVATE_DB_ID } from '../scripts/lib/keeper-databases.mjs';
 import { autoPauseChain } from './autoPauseChain';
-import { createD1HttpDatabase } from './d1Http';
-import { HOST_SETTINGS } from './hostEnv';
+import { openDatabases } from './databases';
+import { createDbRequestWatch } from './dbRequests';
 import { ChainOnlyStore } from './chainOnlyStore';
 import { createPrivateDbGate } from './privateDbGate';
 import { createProviderWatch } from './providerWatch';
@@ -108,10 +107,8 @@ async function claimLease(keeperDb: D1Database, vars: Vars, hostname?: () => str
 export function createAutoPauseLeaseRenewal(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string }) {
   return async (): Promise<void> => {
     const vars = deps.vars();
-    const accountId = vars[HOST_SETTINGS.accountId];
-    const apiToken = vars[HOST_SETTINGS.apiToken];
-    if (!accountId || !apiToken) return;
-    const keeperDb = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn: deps.fetchFn });
+    const { keeperDb } = openDatabases(vars, deps.fetchFn);
+    if (keeperDb === undefined) return;
     const lease = await claimLease(keeperDb, vars, deps.hostname);
     if (!lease.held) deps.log(`[auto-pause] lease not renewed during a long run: ${lease.reason}`);
   };
@@ -355,6 +352,7 @@ export type AutoPausePass = 'autoPause' | 'autoPauseAssets' | 'autoPauseVaults';
 export function createAutoPausePasses(deps: { vars: () => Vars; log: (line: string) => void; fetchFn?: typeof fetch; hostname?: () => string; providerWatch?: ReturnType<typeof createAutoPauseProviderWatch> }) {
   const providerWatch = deps.providerWatch ?? createAutoPauseProviderWatch({ log: deps.log, fetchFn: deps.fetchFn });
   const gate = createSchemaGate();
+  const requestWatch = createDbRequestWatch({ program: 'auto-pause', log: (l) => deps.log(`[auto-pause] ${l}`) });
   const privateGate = createPrivateDbGate();
   const run = async (pass: AutoPausePass): Promise<void> => {
     const vars = deps.vars();
@@ -365,19 +363,12 @@ export function createAutoPausePasses(deps: { vars: () => Vars; log: (line: stri
     }
     // Before any database is asked, and never waited for: it holds back no pause.
     if (pass === 'autoPause') void providerWatch(vars);
-    const accountId = vars[HOST_SETTINGS.accountId];
-    const databaseId = vars[HOST_SETTINGS.databaseId];
-    const apiToken = vars[HOST_SETTINGS.apiToken];
-    if (!accountId || !databaseId || !apiToken) {
-      deps.log('[auto-pause] run declined: the database settings are not all set');
+    const { db, keeperDb, problem } = openDatabases(vars, deps.fetchFn);
+    if (problem !== null || db === undefined || keeperDb === undefined) {
+      deps.log(`[auto-pause] run declined: ${problem}`);
       return;
     }
-    if (databaseId.toLowerCase() === PRIVATE_DB_ID.toLowerCase()) {
-      deps.log(`[auto-pause] run declined: ${HOST_SETTINGS.databaseId} names the keeper's private database`);
-      return;
-    }
-    const db = createD1HttpDatabase({ accountId, databaseId, apiToken, fetchFn: deps.fetchFn });
-    const keeperDb = createD1HttpDatabase({ accountId, databaseId: PRIVATE_DB_ID, apiToken, fetchFn: deps.fetchFn });
+    if (pass === 'autoPause') void requestWatch(vars, holder(vars, deps.hostname), keeperDb);
     const schema = await gate.check(db);
     if (schema.state !== 'current') {
       deps.log(`[auto-pause] run declined: the shared database schema is ${schema.state === 'unknown' ? 'unreadable' : `missing ${schema.missing.join(', ')}`}`);

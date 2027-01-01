@@ -1,9 +1,9 @@
 {
   "chainSlug": "base-sepolia",
   "chainId": 84532,
-  "deployedAt": "2026-12-24T14:13:32+0000",
-  "monorepoCommit": "9de1b7fb919277488da9e5d75385546f14873fbe",
-  "deployer": "0xb985F8987720C6d76f02909890AA21C11bC6EBCA",
-  "diamond": "0x01703a75B3f0d3F42d880B5333ee0dC980B617E4",
-  "rehearsalGate": {"gate":"overridden","reason":"owner decision 2026-12-24: deploy after trial 4, remaining checks after the deployment","notCovered":["the rehearsal did not pass (result fail, at readback (343 rows: 340 met or info, 0 awaiting a ruling, 3 not met or unreadable))"],"chain":"base-sepolia","network":"testnet","commit":"9de1b7fb919277488da9e5d75385546f14873fbe","treeDigest":"e1f889b4423ae934180deddbe947aa80eae0b4ceca1af822f27d42b8b697c958","inputDigest":"bfa7fe3359af4a467f8c66321e68056d111d1c2e1582319afefcac97f9a564a8","planDigest":"c062a5f3294497f7cc611a30699d989b0cfb50e76206bb9647db3c53685abbce","checkedAt":"2026-12-24T13:57:37.000Z"}
+  "deployedAt": "2026-12-31T02:39:19+0000",
+  "monorepoCommit": "b57594faaad556d0d2d74ef5b62e072c1985d7ba",
+  "deployer": "0xb59055Ab233A1Ccf149438CE44CAA97654287b51",
+  "diamond": "0x97D17D210a41A919485d055C6cBa5777E2D3Cbf1",
+  "rehearsalGate": {"gate":"passed","verdict":"contracts/deployments/.forge-test/signed/testnets-wave10-3/signed.json","verdictSha256":"bd725c8b2f10d17d9d2c146c8a4d33ce41dbeb9c56eeb83636e66142afe4230c","signedTag":"deploy/testnets-wave10-3","chain":"base-sepolia","network":"testnet","commit":"b57594faaad556d0d2d74ef5b62e072c1985d7ba","treeDigest":"54946fab27e408d2ec2581260799bfaa1edd8f70831f00b7d42267e8733419e1","buildDigest":"14f8d279a1e9bc0c6e02da2a18e41d8751bf50b32a18d421a7c8c6fa7c808fde","inputDigest":"96a2c8974bf8d9ec2595d3a66239c62b2d2a32d640a6d3394399b7b297c49242","planDigest":"99f7fb37fb35868ff7131270135390f1b15bf4e06e38f556ce8ca02eb0184ea3","chains":["base-sepolia","arb-sepolia","bnb-testnet"],"forkTakenAt":1798679830,"checkedAt":"2026-12-31T02:20:42.000Z"}
 }

@@ -44,6 +44,10 @@ describe('isExitWrite', () => {
       'collectOfferRefund',
       // #2814 — the depositor's own unused extension reserve.
       'withdrawBorrowingReserve',
+      // #5097 — a recovered account's money, on its way to the account's own
+      // vault or its recovery address.
+      'withdrawLendingBalance',
+      'sweepRecovered',
       // #3808 — stopping a queued gather of one's own loan.
       'cancelGather',
       'withdrawVPFIFromVault',
@@ -174,6 +178,8 @@ describe('isExitWrite', () => {
     ] as const) {
       expect(isExitWrite('protect', [recoveryCall(fn, args)]), fn).toBe(true);
     }
+    // #5097 — sending the account's balance to its recovery address.
+    expect(isExitWrite('protect', [protectionCall('clawback', [other, [], directAuth(me)])])).toBe(true);
   });
 
   it('permits ending a refill rule through ledger(), and nothing else that entry carries (#4534)', () => {
@@ -359,7 +365,7 @@ describe('isExitWrite', () => {
   });
 
   it('permits the PositionNFT holder-lock writes that protect or free the holder (#3205)', () => {
-    for (const fn of ['lock', 'requestUnlock', 'cancelUnlock', 'executeUnlock']) {
+    for (const fn of ['lock', 'requestUnlock', 'cancelUnlock', 'executeUnlock', 'executeLockDelay', 'recover']) {
       expect(isExitWrite(fn, []), fn).toBe(true);
     }
     // #4242 — the lock delay is a safety setting: never asked, either way.

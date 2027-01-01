@@ -27,7 +27,7 @@ import { execFileSync } from 'node:child_process';
  * Worker — the ops backup Worker reads it as `DB_ARCHIVE` — so each entry
  * is identified by binding, not by position.
  *
- * `writer` marks the three the cutover barrier is about: the Workers whose
+ * `writer` marks those the cutover barrier is about: the Workers whose
  * bindings are removed so nothing can obtain a handle while rows are
  * carried. The backup Worker is deliberately NOT one — it is hand-deployed
  * and stays on the database being left behind for the duration.
@@ -36,10 +36,12 @@ export const SHARED_CONSUMERS = [
   { file: 'apps/indexer/wrangler.jsonc', binding: 'DB', writer: true },
   { file: 'apps/keeper/wrangler.jsonc', binding: 'DB', writer: true },
   { file: 'apps/agent/wrangler.jsonc', binding: 'DB', writer: true },
+  // Writes for the keeper's programs, so it is held whenever they are.
+  { file: 'apps/keeper-db/wrangler.jsonc', binding: 'DB', writer: true },
   { file: 'ops/offchain-data-warm/wrangler.jsonc', binding: 'DB_ARCHIVE', writer: false },
 ];
 
-/** The three the barrier holds. Derived, so it cannot disagree above. */
+/** The Workers the barrier holds. Derived, so it cannot disagree above. */
 export const WRITERS = new Set(
   SHARED_CONSUMERS.filter((c) => c.writer).map((c) => c.file),
 );
@@ -57,8 +59,9 @@ export const WRITERS = new Set(
  *
  * What the entry permits and what it does not:
  *   - the owning Worker binds it under exactly `binding`, alongside its
- *     shared binding, and NOTHING else binds it — a private database another
- *     Worker can write is not private;
+ *     shared binding, and so does each Worker in `alsoBoundBy`: part of the
+ *     same owner, never another service. NOTHING else binds it — a private
+ *     database another service can write is not private;
  *   - it is never the shared database, nor either end of the #2214 cutover,
  *     by name or by id — that would be a second handle to the shared data
  *     under a name the shared-database checks do not watch;
@@ -72,6 +75,9 @@ export const PRIVATE_DATABASES = [
   {
     file: 'apps/keeper/wrangler.jsonc',
     binding: 'KEEPER_DB',
+    // The keeper programs' own way in: it answers them alone, and only what
+    // packages/lib/src/keeperDbPolicy.ts allows each of them.
+    alsoBoundBy: ['apps/keeper-db/wrangler.jsonc'],
     name: 'vaipakam-keeper-db',
     id: 'f809ca7a-bc4a-4b17-b5bd-f36c3a3e9095',
     migrationsDir: 'apps/keeper/migrations',
@@ -81,6 +87,13 @@ export const PRIVATE_DATABASES = [
       'from the shared, user-facing database by trust boundary',
   },
 ];
+
+/** The Workers that bind private database `db`: its owner, then the rest. */
+export const bindersOf = (db) => [db.file, ...(db.alsoBoundBy ?? [])];
+
+/** The registered private database `file` binds as `binding`, if it is one. */
+export const privateDatabaseOf = (file, binding) =>
+  PRIVATE_DATABASES.find((p) => p.binding === binding && bindersOf(p).includes(file));
 
 /**
  * Every table a private database's own migrations create, mapped to that

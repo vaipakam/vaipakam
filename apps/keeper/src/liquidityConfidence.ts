@@ -48,15 +48,13 @@ import {
   ConfigFacetABI,
   ConfidenceTierFacetABI,
   OracleFacetABI,
-  MetricsFacetABI,
-  LoanFacetABI,
-  BasketFacetABI,
 } from '@vaipakam/contracts/abis';
 import type { ChainConfig, Env } from './env';
 import type { PassTick } from './passSchedule';
 import { reportSendError } from './submissionQueue';
 import { readCutoffMs, runIndex, RUN_DEADLINE_MARGIN_MS } from './runWindow';
-import { pagedWalk, pickBatch, rotate } from './rotate';
+import { pickBatch, rotate } from './rotate';
+import { loanAssetsNow } from './loanAssetList';
 import { getChainConfigs } from './env';
 import { gateOf, openingHead, sendChecked, withAttempt, type Attemptable } from './attempt';
 import { buildKeeperContext, describeFlagValue, isKeeperEnabled, type KeeperContext } from './keeper';
@@ -65,7 +63,8 @@ import {
   readKeeperRouteStanding,
   type RosterStanding,
 } from './serverQuotes';
-import { batchedRead, settleBy } from './batchRead';
+import { batchedRead, settleBy, type BatchResult } from './batchRead';
+import { betterOf, NO_QUOTE, quotePools, settleStep, type DepthRoutes, type SizeAnswer } from './routeDepth';
 import { boundedCall } from './passReader';
 import { redactedError } from '@vaipakam/lib/errorDescription';
 import { describePostures, MARKET_DATA_SETTINGS, sourcePostures } from './marketDataSources';
@@ -73,7 +72,6 @@ import {
   drawReadingMinutes,
   holdDecision,
   MAX_TIER,
-  measuredStep,
   NO_READING_SENDS,
   READING_GAP_SEC,
   readingStep,
@@ -103,41 +101,16 @@ import { revertName } from './callErrors';
 
 /** ConfigFacet hosts `getDepthTierConfigBundle` / `getPaaAssets`;
  *  ConfidenceTierFacet the tier's reads and steps; OracleFacet
- *  `getAssetPrice`; MetricsFacet `getActiveLoansCount` /
- *  `getActiveLoansPaginated`; LoanFacet `getLoanDetails`. Merge so viem
- *  resolves every selector. */
+ *  `getAssetPrice`. Merge so viem resolves every selector. */
 const RELAY_ABI: Abi = [
   ...(ConfigFacetABI as Abi),
   ...(ConfidenceTierFacetABI as Abi),
   ...(OracleFacetABI as Abi),
-  ...(MetricsFacetABI as Abi),
-  ...(LoanFacetABI as Abi),
 ];
-
-/** Pagination size for `getActiveLoansPaginated`. */
-const SCAN_PAGE = 200n;
 
 /** Hard cap on distinct loan assets re-evaluated per tick — a
  *  busy book shouldn't burn the whole aggregator-quote budget. */
 const MAX_ASSETS_PER_TICK = 24;
-/**
- * Loan details per `aggregate3`.
- *
- * Sized to MAX_ASSETS_PER_TICK rather than the other passes' 100 (Codex #1993
- * r1). A loan contributes at most two distinct assets, so a chunk of N can
- * overshoot the cap by at most N-1 decoded loan structs — and decoding is the
- * CPU this issue is about, not the round-trip. At 100 a book whose first 24
- * loans all carry different collateral decoded 76 structs the old sequential
- * loop never touched, which is a CPU regression in exactly the diverse-book
- * case the cap exists for.
- *
- * Not shrunk further to the exact remaining count: that degenerates toward
- * one read per request precisely when the walk is nearly done, trading the
- * whole point of the batching for the last few assets. At this size a 50-loan
- * chain costs 3 subrequests instead of 50, and never decodes more than 23
- * structs past the cap.
- */
-const DETAIL_CHUNK = MAX_ASSETS_PER_TICK;
 /** Hard cap on submissions (readings, steps, holds) per chain per tick. */
 const MAX_SUBMITS_PER_TICK = 8;
 
@@ -147,9 +120,6 @@ const MAX_SUBMITS_PER_TICK = 8;
  *  they come after the named assets and the loans' (see {@link bookTurn}). */
 export const MAX_BOOK_ASSETS = 12;
 
-/** `LibVaipakam.AssetType.ERC20` / `LoanStatus.Active`. */
-const ASSET_TYPE_ERC20 = 0;
-const LOAN_STATUS_ACTIVE = 0;
 const BPS = 10_000n;
 
 /** A whole-number setting within [min, max]; anything else reads as the
@@ -180,19 +150,18 @@ async function loadConfig(
       /** `depthTieredLtvEnabled`: whether the opening cap reads the tier. */
       tieredTermsOn: boolean;
       sizesPad: readonly [bigint, bigint, bigint, bigint]; // floor, t1, t2, t3
+      /** The quote tokens (falls back on chain to [WETH]); null when unread. */
+      paa: readonly Address[] | null;
     }
   | null
 > {
-  let bundle: readonly unknown[];
-  try {
-    bundle = (await client.readContract({
-      address: diamond,
-      abi: RELAY_ABI,
-      functionName: 'getDepthTierConfigBundle',
-    })) as readonly unknown[];
-  } catch {
-    return null;
-  }
+  const [config, quoteTokens] = await batchedRead(
+    client,
+    ['getDepthTierConfigBundle', 'getPaaAssets'].map((functionName) => ({ address: diamond, abi: RELAY_ABI, functionName })),
+    'liq-confidence config',
+  );
+  if (config?.status !== 'success') return null;
+  const bundle = config.result as readonly unknown[];
   // (depthTieredLtvEnabled[0], liquiditySlippageBps[1], twapWindowSec[2],
   //  twapConsistencyBps[3], floorSizePad[4], tier1SizePad[5],
   //  tier2SizePad[6], tier3SizePad[7], tier1MaxInitLtvBps[8], …)
@@ -206,196 +175,30 @@ async function loadConfig(
     slippageBps,
     tieredTermsOn: Boolean(bundle[0]),
     sizesPad: [floorSizePad, tier1SizePad, tier2SizePad, tier3SizePad],
+    paa: quoteTokens?.status === 'success' ? (quoteTokens.result as readonly Address[]) : null,
   };
-}
-
-/** What the active-loan walk found. `unread` counts the loans whose details
- *  did not answer: their assets may be missing from this run. */
-export interface LoanAssets {
-  readonly assets: Address[];
-  readonly cutShort: boolean;
-  readonly unread: number;
-}
-
-/** Distinct ERC-20 assets, lent and pledged, across the Active loans on this
- *  chain (a lent asset needs its own tier: some steps, such as a lender's
- *  advance, ask for both of a loan's assets at the top tier; deduped, capped at MAX_ASSETS_PER_TICK), walked from a loan that moves
- *  each run and stopped at `stopAtMs` (#2572 r8, `runWindow.ts` rules 2 and 3).
- *
- *  Each page's loans are read for their assets before the next page, so a
- *  run the cutoff stops partway still evaluates the assets it found, and the
- *  moving start reaches the rest of the book on later runs. The same start
- *  also moves which assets the cap admits: from loan 0 every run, an asset
- *  first held only past the cap's reach was never evaluated at all. */
-export async function activeLoanAssets(
-  client: PublicClient,
-  diamond: Address,
-  run = 0,
-  stopAtMs: number = Number.POSITIVE_INFINITY,
-): Promise<LoanAssets> {
-  let total: bigint;
-  try {
-    total = (await client.readContract({
-      address: diamond,
-      abi: RELAY_ABI,
-      functionName: 'getActiveLoansCount',
-    })) as bigint;
-  } catch {
-    return { assets: [], cutShort: false, unread: 0 };
-  }
-  if (total === 0n) return { assets: [], cutShort: false, unread: 0 };
-
-  const seen = new Set<string>();
-  const out: Address[] = [];
-  let cutShort = false;
-  let unread = 0;
-  for (const { cursor, limit } of pagedWalk(total, SCAN_PAGE, run)) {
-    if (out.length >= MAX_ASSETS_PER_TICK) break;
-    if (Date.now() >= stopAtMs) {
-      cutShort = true;
-      break;
-    }
-    let ids: readonly bigint[];
-    try {
-      // eslint-disable-next-line no-await-in-loop
-      ids = (await client.readContract({
-        address: diamond,
-        abi: RELAY_ABI,
-        functionName: 'getActiveLoansPaginated',
-        args: [cursor, limit],
-      })) as readonly bigint[];
-    } catch {
-      break;
-    }
-    if (ids.length === 0) continue;
-    // eslint-disable-next-line no-await-in-loop
-    const page = await collectPageAssets(client, diamond, ids, stopAtMs, seen, out);
-    unread += page.unread;
-    if (page.cutShort) {
-      cutShort = true;
-      break;
-    }
-  }
-  return { assets: out, cutShort, unread };
-}
-
-/** Add the distinct ERC-20 assets of the loans `ids` to `out`, stopping at
- *  MAX_ASSETS_PER_TICK. Says whether `stopAtMs` cut it short, and how many
- *  loans did not answer. */
-async function collectPageAssets(
-  client: PublicClient,
-  diamond: Address,
-  ids: readonly bigint[],
-  stopAtMs: number,
-  seen: Set<string>,
-  out: Address[],
-): Promise<{ cutShort: boolean; unread: number }> {
-  let unread = 0;
-  const keep = (asset: Address, assetType: number): void => {
-    const key = asset.toLowerCase();
-    if (assetType !== ASSET_TYPE_ERC20 || key === zeroAddress) return;
-    if (out.length >= MAX_ASSETS_PER_TICK || seen.has(key)) return;
-    seen.add(key);
-    out.push(asset);
-  };
-  // BATCHED, but still chunk-by-chunk so the MAX_ASSETS_PER_TICK cap can
-  // short-circuit (#1896).
-  //
-  // This was one `getLoanDetails` per active loan, sequentially — 50 per chain
-  // against the fixture, and one subrequest each against a 50-per-invocation
-  // ceiling, all of it to answer a question about DISTINCT assets
-  // that a handful of loans usually settles. The per-selector attribution put
-  // this pass at 428 requests per tick with 1% of them on a transaction path.
-  //
-  // Reading every id in one batch would be simpler but would discard the cap:
-  // the original stopped as soon as it had MAX_ASSETS_PER_TICK distinct assets,
-  // and on a chain with thousands of active loans an unbounded batch trades one
-  // problem for another. Chunking keeps both properties — one subrequest per
-  // DETAIL_CHUNK loans, and the walk still stops at the cap.
-  for (let i = 0; i < ids.length && out.length < MAX_ASSETS_PER_TICK; i += DETAIL_CHUNK) {
-    if (Date.now() >= stopAtMs) return { cutShort: true, unread };
-    const chunk = ids.slice(i, i + DETAIL_CHUNK);
-    // eslint-disable-next-line no-await-in-loop
-    const results = await batchedRead(
-      client as never,
-      chunk.map((id) => ({
-        address: diamond,
-        abi: RELAY_ABI,
-        functionName: 'getLoanDetails' as const,
-        args: [id] as const,
-      })),
-      `liq-confidence getLoanDetails ${i}/${ids.length}`,
-    );
-    // Loans naming no single collateral: a basket's is in its legs (#4537).
-    const unnamed: bigint[] = [];
-    for (const [j, r] of results.entries()) {
-      if (out.length >= MAX_ASSETS_PER_TICK) break;
-      // Per-loan failure isolation: a loan that does not answer is counted and
-      // the rest of the page still read.
-      if (!r || r.status !== 'success') {
-        unread += 1;
-        continue;
-      }
-      const loan = r.result as {
-        assetType: number;
-        principalAsset: Address;
-        collateralAsset: Address;
-        collateralAssetType: number;
-        status: number;
-      };
-      if (loan.status !== LOAN_STATUS_ACTIVE) continue;
-      if (loan.collateralAssetType === ASSET_TYPE_ERC20 && loan.collateralAsset === zeroAddress) unnamed.push(chunk[j]);
-      else keep(loan.collateralAsset, loan.collateralAssetType);
-      keep(loan.principalAsset, loan.assetType);
-    }
-    if (unnamed.length === 0 || out.length >= MAX_ASSETS_PER_TICK) continue;
-    if (Date.now() >= stopAtMs) return { cutShort: true, unread };
-    // eslint-disable-next-line no-await-in-loop
-    const legs = await batchedRead(
-      client as never,
-      unnamed.map((id) => ({
-        address: diamond,
-        abi: BasketFacetABI as Abi,
-        functionName: 'getLoanCollateral' as const,
-        args: [id] as const,
-      })),
-      `liq-confidence getLoanCollateral ${i}/${ids.length}`,
-    );
-    for (const r of legs) {
-      if (r?.status !== 'success') {
-        unread += 1;
-        continue;
-      }
-      for (const leg of (r.result as readonly [number, readonly { asset: Address }[]])[1]) keep(leg.asset, ASSET_TYPE_ERC20);
-    }
-  }
-  return { cutShort: false, unread };
 }
 
 /**
- * What this pass remembers of tokens: `decimals()` for DECIMALS_KEPT_MS, and
- * the chain's quote-token list for one run. A token's decimals do not change,
- * and every asset under evaluation asks for its own and every quote token's.
+ * What this pass remembers of tokens: `decimals()` for DECIMALS_KEPT_MS. A
+ * token's decimals do not change, and every asset under evaluation asks for its
+ * own and every quote token's.
  *
  * PRICES ARE NOT KEPT (Codex #1993 r1). `getAssetPrice` reads a live feed and
- * a run is not atomic: evaluating up to MAX_ASSETS_PER_TICK assets means
- * dozens of aggregator round-trips, during which a feed round can advance.
- * Reusing an early asset's quote-token price against a later asset's live
- * aggregator response computes slippage across two market instants, and a hold
- * is sent at once, so one stale price can hold an asset's tier down. Each
- * asset therefore reads its own price and its quote tokens' together, in one
- * request at the start of its own turn ({@link readTokenFacts}).
+ * a run is not atomic: it asks one asset's routes after another, during which a
+ * feed round can advance, and a hold rests on the comparison. One request at
+ * the start of the run prices every token, which SIZES the sales; what a sale
+ * brings is JUDGED on prices read again in the same request as its quotes, at
+ * the same block ({@link routeTierOf}).
  *
  * SCOPED PER CHAIN: the same address is a different token on another chain.
  *
  * ONLY SUCCESSES ARE KEPT. An unread `decimals()` counts as 18 for that asset,
  * and a remembered 18 for a 6-decimal token would skew every slippage figure
- * computed from it. A failed read is asked again for the next asset.
+ * computed from it. A failed read is asked again at the next look.
  */
 interface TickCache {
   decimals: Map<string, number>;
-  /** The chain's quote tokens, once read this run. */
-  paa?: readonly Address[];
 }
 
 /** How long a token's decimals are taken as read: one hour, since they come
@@ -426,17 +229,30 @@ interface TokenFacts {
   decimals: number;
 }
 
+/** `getAssetPrice`'s answer; null when it did not answer, or answered zero. */
+function priceOf(r: BatchResult | undefined): TokenFacts['price'] {
+  const p = r?.status === 'success' ? (r.result as readonly [bigint, number]) : null;
+  return p === null || p[0] === 0n ? null : { price: BigInt(p[0]), feedDec: Number(p[1]) };
+}
+
+const priceRead = (diamond: Address, token: Address) => ({
+  address: diamond,
+  abi: RELAY_ABI,
+  functionName: 'getAssetPrice',
+  args: [token],
+});
+
 /**
- * The facts of `tokens`, in one request, so an asset and its quote tokens are
- * priced at the same moment. Never kept between assets (see {@link TickCache});
- * only decimals that answered in range are.
+ * The facts of `tokens`, in one request, so they are priced at the same
+ * moment. Never kept between runs (see {@link TickCache}); only decimals that
+ * answered in range are.
  */
 async function readTokenFacts(client: PublicClient, diamond: Address, tokens: readonly Address[], cache: TickCache): Promise<TokenFacts[]> {
   const unknown = tokens.filter((t) => !cache.decimals.has(t.toLowerCase()));
   const res = await batchedRead(
     client as never,
     [
-      ...tokens.map((t) => ({ address: diamond, abi: RELAY_ABI, functionName: 'getAssetPrice', args: [t] })),
+      ...tokens.map((t) => priceRead(diamond, t)),
       ...unknown.map((t) => ({ address: t, abi: erc20Abi, functionName: 'decimals' })),
     ],
     'liq-confidence prices',
@@ -447,13 +263,10 @@ async function readTokenFacts(client: PublicClient, diamond: Address, tokens: re
     // An answer out of range is not trusted, so it is not kept either.
     if (Number.isFinite(d) && d >= 0 && d <= 36) cache.decimals.set(t.toLowerCase(), d);
   });
-  return tokens.map((t, i) => {
-    const p = res[i]?.status === 'success' ? (res[i].result as readonly [bigint, number]) : null;
-    return {
-      price: p === null || p[0] === 0n ? null : { price: BigInt(p[0]), feedDec: Number(p[1]) },
-      decimals: cache.decimals.get(t.toLowerCase()) ?? 18,
-    };
-  });
+  return tokens.map((t, i) => ({
+    price: priceOf(res[i]),
+    decimals: cache.decimals.get(t.toLowerCase()) ?? 18,
+  }));
 }
 
 /** PAD value (× 1e6) of `amount` base units of a token priced at
@@ -484,16 +297,27 @@ function baseUnitsForSizePad(
 /** What a send is made with. */
 type SendContext = Attemptable & Pick<KeeperContext, 'notAfterMs'>;
 
+const confidenceRead = (diamond: Address, asset: Address) => ({
+  address: diamond,
+  abi: RELAY_ABI,
+  functionName: 'getConfidenceTier',
+  args: [asset],
+});
+
 /** One asset's tier record. */
 async function readConfidenceView(client: PublicClient, diamond: Address, asset: Address): Promise<ConfidenceView> {
-  return toConfidenceView(
-    (await client.readContract({
-      address: diamond,
-      abi: RELAY_ABI,
-      functionName: 'getConfidenceTier',
-      args: [asset],
-    })) as Record<string, unknown>,
-  );
+  return toConfidenceView((await client.readContract(confidenceRead(diamond, asset))) as Record<string, unknown>);
+}
+
+/** Every asset's tier record, in one request; an asset whose record did not
+ *  answer has none. */
+async function readConfidenceViews(client: PublicClient, diamond: Address, assets: readonly Address[]): Promise<Map<Address, ConfidenceView>> {
+  const res = await batchedRead(client, assets.map((a) => confidenceRead(diamond, a)), 'liq-confidence getConfidenceTier');
+  const out = new Map<Address, ConfidenceView>();
+  assets.forEach((a, i) => {
+    if (res[i]?.status === 'success') out.set(a, toConfidenceView(res[i].result as Record<string, unknown>));
+  });
+  return out;
 }
 
 /** Whether there is a hold to judge (PRC-547): the asset reads above none, or
@@ -511,121 +335,169 @@ interface HoldJudgement {
   holding: ReturnType<typeof holdingSources>;
 }
 
+/** How long the measurement takes the Diamond's list of sale contracts as read.
+ *  It only prices with them; what is sent on is measured with the list read
+ *  again (and a close-out always reads its own, `serverQuotes.ts`). */
+export const ROSTER_KEPT_MS = 15 * 60_000;
+const keptStandings = new Map<string, { at: number; standing: RosterStanding }>();
+
+/** Forget every remembered list of sale contracts (tests). */
+export function resetKeptStandings(): void {
+  keptStandings.clear();
+}
+
 /**
- * The aggregator-confirmed tier (0..3) for `asset` on `chain` — the
- * highest tier whose simulated-sell size clears `slippageBps`, best
- * route over the on-chain PAA list, minimum Tier 1 if the floor clears.
- * `0` if even the floor doesn't clear (or pricing is unavailable).
- * `null` if every aggregator quote failed (don't touch the counter).
+ * The sale contracts the measurement asks, null when the list could not be
+ * read. The testnet mock adapter is left out: it pays a fixed, prefunded
+ * amount, which is not market depth and must never decide a hold (#2480 r7).
+ * It stays on the liquidation path, which reads its own standing. Only a list
+ * read whole is remembered.
  */
-async function aggregatorConfirmedTier(
+async function measuredStanding(
   env: Env,
   client: PublicClient,
-  chain: ChainConfig,
+  chainId: number,
   diamond: Address,
-  /** The keeper EOA, when configured — 0x is asked only with an origin. */
   txOrigin: Address | undefined,
+  /** `'remembered'` accepts a list up to ROSTER_KEPT_MS old. */
+  how: 'remembered' | 'fresh',
+): Promise<RosterStanding | null> {
+  const key = `${chainId}:${diamond.toLowerCase()}`;
+  const kept = keptStandings.get(key);
+  if (how === 'remembered' && kept !== undefined && Date.now() - kept.at < ROSTER_KEPT_MS) return kept.standing;
+  const at = Date.now();
+  let read: RosterStanding;
+  try {
+    read = await readKeeperRouteStanding(env, client, chainId, diamond, txOrigin);
+  } catch {
+    return null;
+  }
+  const standing = { ...read, slots: read.slots.filter((x) => x.kind !== 'testnetMock') };
+  if (!standing.read.incomplete && standing.slots.every((x) => x.askability !== 'unread')) {
+    keptStandings.set(key, { at, standing });
+  }
+  return standing;
+}
+
+/** Whether some real sale contract is listed, or may be: an unread or unnamed
+ *  one counts (#2480 r6, r8). */
+function hasSaleRoute(standing: RosterStanding): boolean {
+  return standing.read.incomplete || standing.slots.length > 0 || standing.read.unrecognized > 0;
+}
+
+/** What every asset's measurement on one network shares. */
+interface RouteMeasure {
+  readonly env: Env;
+  readonly chainId: number;
+  readonly diamond: Address;
+  /** The keeper EOA, when configured: 0x is asked only with an origin. */
+  readonly txOrigin: Address | undefined;
+  readonly slippageBps: bigint;
+  readonly sizesPad: readonly [bigint, bigint, bigint, bigint];
+  /** The Diamond's quote tokens; null when they could not be read. */
+  readonly paa: readonly Address[] | null;
+}
+
+/**
+ * The highest tier (0..3) whose test size some sale route takes within the
+ * allowed slippage, over the Diamond's quote tokens; at least 1 if the
+ * smallest size clears, `0` if it does not or the asset has no price. `null`
+ * when there is no evidence: the list of sale contracts or of quote tokens was
+ * not read, or no route quoted at any size. The questions are asked in
+ * `routeDepth.ts`'s order, which stops at the first answer that decides.
+ */
+async function routeTierOf(
+  m: RouteMeasure,
+  client: PublicClient,
   asset: Address,
-  slippageBps: bigint,
-  sizesPad: readonly [bigint, bigint, bigint, bigint],
-  cache: TickCache,
-  /** The chain's adapter roster, read ONCE per tick by the caller (#2480
-   *  r2). This pass only MEASURES a price and discards the calldata, so a
-   *  roster from earlier in the tick is accurate enough, and re-reading it
-   *  per (asset × token × size) probe would spend the Worker's subrequest
-   *  budget on reads the measurement does not need. `null` means it could
-   *  not be read: no aggregator evidence this tick, the counter untouched. */
+  /** What is known of `tokens` this run, the asset and the quote tokens. */
+  factsOf: (token: Address) => TokenFacts | undefined,
   standing: RosterStanding | null,
 ): Promise<number | null> {
   if (standing === null) return null;
   // A fully read roster with no REAL venue enabled is not missing evidence:
   // no market a liquidation could sell into is listed, so the asset tiers at
-  // 0 — the immediate-demotion direction — rather than keeping whatever tier
+  // 0, the immediate-demotion direction, rather than keeping whatever tier
   // it had (#2480 r6, r8). "Real" is every enabled adapter except the
-  // testnet mock (already filtered out of `slots` by the caller), counting
-  // ones this keeper cannot name. A real venue that is listed but cannot be
-  // asked from here (no key, say) is an unknown, not an absence, and stays
-  // `null` with any other evidence that could not be gathered.
-  if (!standing.read.incomplete && standing.slots.length === 0 && standing.read.unrecognized === 0) {
-    return 0;
-  }
-  // PAA quote tokens (resolved on-chain — falls back to [WETH]).
-  let paa: readonly Address[] | undefined = cache.paa;
-  try {
-    paa ??= cache.paa = (await client.readContract({
-      address: diamond,
-      abi: RELAY_ABI,
-      functionName: 'getPaaAssets',
-    })) as readonly Address[];
-  } catch {
-    return null;
-  }
-  const quotes = paa.filter((q) => q.toLowerCase() !== asset.toLowerCase());
-  const [own, ...quoteFacts] = await readTokenFacts(client, diamond, [asset, ...quotes], cache);
-  const assetPrice = own.price;
-  if (!assetPrice) return 0; // not Liquid per the oracle ⇒ untierable
-  const assetDec = own.decimals;
+  // testnet mock (already filtered out of `slots`), counting ones this keeper
+  // cannot name. A real venue that is listed but cannot be asked from here
+  // (no key, say) is an unknown, not an absence, and stays `null` with any
+  // other evidence that could not be gathered.
+  if (!hasSaleRoute(standing)) return 0;
+  if (m.paa === null) return null;
+  const own = factsOf(asset);
+  if (!own?.price) return 0; // not Liquid per the oracle ⇒ untierable
+  const amounts = m.sizesPad.map((size) => (size === 0n ? 0n : baseUnitsForSizePad(size, own.price!.price, own.price!.feedDec, own.decimals)));
+  const quotes = m.paa.flatMap((token) => {
+    const f = token.toLowerCase() === asset.toLowerCase() ? undefined : factsOf(token);
+    return f?.price ? [{ token, price: f.price, decimals: f.decimals }] : [];
+  });
+  let assetPrice = own.price;
 
-  // best[i] = lowest slippage-bps seen at sizesPad[i] across PAA routes.
-  const best: bigint[] = [-1n, -1n, -1n, -1n]; // -1 = no successful quote yet
-  let anyQuoteSucceeded = false;
+  /** One quote as a size's answer: realized against oracle, both in PAD, so
+   *  the tokens' decimals cancel. */
+  const judge = (amount: bigint, out: bigint, quote: (typeof quotes)[number]): SizeAnswer => {
+    const sold = padValueScaled(amount, assetPrice.price, assetPrice.feedDec, own.decimals);
+    const bought = padValueScaled(out, quote.price.price, quote.price.feedDec, quote.decimals);
+    if (sold === 0n) return { quoted: true, best: -1n };
+    return { quoted: true, best: bought >= sold ? 0n : ((sold - bought) * BPS) / sold };
+  };
 
-  for (const [q, quote] of quotes.entries()) {
-    const { price: qPrice, decimals: qDec } = quoteFacts[q];
-    if (!qPrice) continue;
+  const askable = standing.slots.filter((x) => x.askability === 'askable');
+  const poolsListed = askable.some((x) => x.kind === 'univ3');
+  const services = askable.filter((x) => x.kind === 'zeroex' || x.kind === 'oneinch');
 
-    for (let i = 0; i < 4; i++) {
-      const sizePad = sizesPad[i];
-      if (sizePad === 0n) continue;
-      const sellAmount = baseUnitsForSizePad(
-        sizePad,
-        assetPrice.price,
-        assetPrice.feedDec,
-        assetDec,
+  const routes: DepthRoutes = {
+    async pools(sizes) {
+      const asked = sizes.flatMap((size) => (amounts[size] === 0n ? [] : quotes.map((quote) => ({ size, quote }))));
+      if (!poolsListed || asked.length === 0) return sizes.map(() => NO_QUOTE);
+      const { outputs, beside } = await quotePools(
+        client,
+        m.chainId,
+        asset,
+        asked.map(({ size, quote }) => ({ buy: quote.token, amount: amounts[size] })),
+        [asset, ...quotes.map((q) => q.token)].map((t) => priceRead(m.diamond, t)),
       );
-      if (sellAmount === 0n) continue;
-      let res;
-      try {
-        res = await orchestrateServerQuotes(env, client, {
-          chainId: chain.id,
-          sellToken: asset,
-          buyToken: quote,
-          sellAmount,
-          diamond,
-          txOrigin,
-          slippageBps: Number(slippageBps),
-        }, standing);
-      } catch {
-        continue;
+      // A price that did not answer here stays the run's own, seconds old.
+      assetPrice = priceOf(beside[0]) ?? assetPrice;
+      quotes.forEach((q, i) => (q.price = priceOf(beside[i + 1]) ?? q.price));
+      return sizes.map((size) =>
+        asked.reduce<SizeAnswer>((best, a, i) => {
+          const out = outputs[i];
+          return a.size !== size || out === null ? best : betterOf(best, judge(amounts[size], out, a.quote));
+        }, NO_QUOTE),
+      );
+    },
+    async outside(size, clears) {
+      let best = NO_QUOTE;
+      if (services.length === 0 || amounts[size] === 0n) return best;
+      for (const quote of quotes) {
+        if (clears(best)) break;
+        try {
+          // eslint-disable-next-line no-await-in-loop
+          const res = await orchestrateServerQuotes(
+            m.env,
+            client,
+            {
+              chainId: m.chainId,
+              sellToken: asset,
+              buyToken: quote.token,
+              sellAmount: amounts[size],
+              diamond: m.diamond,
+              txOrigin: m.txOrigin,
+              slippageBps: Number(m.slippageBps),
+            },
+            { ...standing, slots: services },
+          );
+          if (res.ranked.length > 0) best = betterOf(best, judge(amounts[size], res.ranked[0].expectedOutput, quote));
+        } catch {
+          // Not answered: the size stays without this quote.
+        }
       }
-      if (res.ranked.length === 0) continue;
-      anyQuoteSucceeded = true;
-      const buyAmount = res.ranked[0].expectedOutput;
-      // realized vs oracle, in PAD terms — both legs share the same
-      // PAD denomination so decimals cancel cleanly.
-      const sellValuePad = padValueScaled(
-        sellAmount,
-        assetPrice.price,
-        assetPrice.feedDec,
-        assetDec,
-      );
-      const buyValuePad = padValueScaled(
-        buyAmount,
-        qPrice.price,
-        qPrice.feedDec,
-        qDec,
-      );
-      if (sellValuePad === 0n) continue;
-      const slip =
-        buyValuePad >= sellValuePad
-          ? 0n
-          : ((sellValuePad - buyValuePad) * BPS) / sellValuePad;
-      if (best[i] === -1n || slip < best[i]) best[i] = slip;
-    }
-  }
-
-  if (!anyQuoteSucceeded) return null;
-  return measuredStep(best, slippageBps);
+      return best;
+    },
+  };
+  return settleStep(routes, m.slippageBps);
 }
 
 /** The time one asset's alert step may take: a change post and an
@@ -865,10 +737,6 @@ async function runRelayForChain(
   // signer of readings, steps and holds. Reads work without the key (0x is
   // then not asked); every send needs `isKeeperEnabled` and its own switch.
   const ctx = buildKeeperContext(env, chain, client, { notAfterMs: deadlineMs });
-  // What an asset's hold is judged with. A keeper that cannot sign still judges
-  // it, on one provider like any attempt, and `holdBlocker` stops the send.
-  const unsigned = (on: PublicClient) => ({ client: on, wallet: undefined as never, notAfterMs: deadlineMs });
-  const signer: SendContext = ctx ?? { ...unsigned(client), over: unsigned };
   const cannotSign = !isKeeperEnabled(env) || ctx === null ? 'the keeper cannot sign' : null;
   const readingBlocker =
     cannotSign ??
@@ -918,24 +786,22 @@ async function runRelayForChain(
     });
   };
   const seen0 = (v: ConfidenceView) => ({ cap: v.cap, readsAs: v.readsAs, holdInForce: v.holdInForce });
-  // Lazily, once per chain tick — see `aggregatorConfirmedTier`. The
-  // testnet mock adapter is left out of the MEASUREMENT: it pays a fixed,
-  // prefunded amount, which is not market depth and must never decide a
-  // hold (#2480 r7). It stays on the liquidation path, which reads its own
-  // standing.
-  let standing: Promise<RosterStanding | null> | undefined;
-  const standingOnce = () =>
-    (standing ??= readKeeperRouteStanding(env, client, chain.id, diamond, txOrigin).then(
-      (st) => ({ ...st, slots: st.slots.filter((x) => x.kind !== 'testnetMock') }),
-      () => null,
-    ));
+  const measure: RouteMeasure = {
+    env,
+    chainId: chain.id,
+    diamond,
+    txOrigin,
+    slippageBps: cfg.slippageBps,
+    sizesPad: cfg.sizesPad,
+    paa: cfg.paa,
+  };
 
   // Discovery reads before anything is quoted or sent, so it stops at the
   // read cutoff (#2572 r8, rule 3) and the assets it found are still evaluated.
-  const { assets: loanAssets, cutShort, unread } = await activeLoanAssets(client, diamond, run, readCutoffMs(deadlineMs));
+  const { assets: loanAssets, cutShort, unread } = await loanAssetsNow(client, chain.id, diamond, run, readCutoffMs(deadlineMs));
   if (cutShort) {
     console.log(
-      `[keeper] liq-confidence chain=${chain.name} read cutoff reached during asset discovery; evaluating ${loanAssets.length} asset(s) found, the rest of the book next run`,
+      `[keeper] liq-confidence chain=${chain.name} read cutoff reached during asset discovery; evaluating the ${loanAssets.length} asset(s) known, the rest of the book next run`,
     );
   }
   if (unread > 0) {
@@ -954,7 +820,9 @@ async function runRelayForChain(
       return true;
     });
   const named = fresh(namedAssets(env, chain.id));
-  const loans = fresh(loanAssets);
+  // The cap's own turn moves by a whole batch each run, so an asset past it is
+  // reached on one of the next runs.
+  const loans = fresh(pickBatch(loanAssets, run, MAX_ASSETS_PER_TICK).picked);
   // The chain's confidence settings, asked once a run; null when unread.
   let tierConfig: Promise<{ firstStepHours: number; lossHours: number } | null> | undefined;
   const tierConfigOnce = () =>
@@ -1064,18 +932,38 @@ async function runRelayForChain(
     });
   };
 
+  // Every asset's tier record in one request, and every price a judgement needs
+  // in another.
+  const views = await readConfidenceViews(client, diamond, assets);
+  const judgedAssets = assets.filter((a) => views.has(a) && hasHoldToJudge(views.get(a)!));
+  const factsFor = async (on: PublicClient, of: readonly Address[]): Promise<(t: Address) => TokenFacts | undefined> => {
+    const tokens = [...new Map([...of, ...(cfg.paa ?? [])].map((t) => [t.toLowerCase(), t])).entries()];
+    const facts = await readTokenFacts(on, diamond, tokens.map(([, t]) => t), cache);
+    const byKey = new Map(tokens.map(([k], i) => [k, facts[i]]));
+    return (t) => byKey.get(t.toLowerCase());
+  };
+  const standing = judgedAssets.length > 0 ? await measuredStanding(env, client, chain.id, diamond, txOrigin, 'remembered') : null;
+  const facts = standing === null || !hasSaleRoute(standing) ? () => undefined : await factsFor(client, judgedAssets);
+
+  /** The routes' step and the outside sources for one asset, over `on`. The
+   *  sources are read only when the routes reach the top tier, the one step
+   *  they can hold back. */
+  const look = async (on: PublicClient, asset: Address, of: typeof facts, with_: RosterStanding | null) => {
+    const routeTier = await routeTierOf(measure, on, asset, of, with_);
+    const readings = routeTier === MAX_TIER ? await readOutsideSources(env, chain.id, asset) : [];
+    return { routeTier, readings, holding: holdingSources(readings) };
+  };
+  const holdFor = (v: ConfidenceView, l: Pick<HoldJudgement, 'routeTier' | 'holding'>) =>
+    hasHoldToJudge(v) ? holdDecision(v, l.routeTier, l.holding.length > 0, Math.floor(Date.now() / 1000)) : null;
+
   for (const asset of assets) {
     if (Date.now() >= deadlineMs) {
       console.log(`[keeper] liq-confidence chain=${chain.name} run deadline reached; remaining assets left for the next run`);
       break;
     }
     const key = asset.toLowerCase();
-    let view: ConfidenceView;
-    try {
-      view = await readConfidenceView(client, diamond, asset);
-    } catch {
-      continue;
-    }
+    let view = views.get(asset);
+    if (view === undefined) continue;
     const nowSec = Math.floor(Date.now() / 1000);
     const head =
       `[keeper] liq-confidence chain=${chain.name} asset=${key} held=${view.held} reads=${view.readsAs} ` +
@@ -1122,44 +1010,39 @@ async function runRelayForChain(
       alert(asset, { ...seen0(view), measured: null, routeTier: null, chainTier: null }, null);
       continue;
     }
-    // One provider for the measurement, the gate and the send (#4921). The
-    // chain cannot check what the hold rests on, so it is judged on the tier
-    // record read again at one block after the last quote. The route prices
-    // are not read again: they size the quotes, and a hold can only lower the
-    // tier the asset reads.
+    // The first look decides whether a hold is due. When one is and it can be
+    // sent, all of it is asked again before anything is signed: one provider
+    // for the measurement, the gate and the send (#4921), the sale contracts
+    // and prices read anew. The chain cannot check what the hold rests on, so
+    // it is judged on the tier record read at one block after the last quote.
+    // The route prices are not read again there: they size the quotes, and a
+    // hold can only lower the tier the asset reads.
     let judged: HoldJudgement;
+    const say = (l: Pick<HoldJudgement, 'routeTier' | 'readings'>): string => {
+      const outside = l.readings.length
+        ? ' outside=' + l.readings.map((r) => `${MARKET_DATA_SETTINGS[r.source].name}:${r.asked ? r.answer : 'not asked'}`).join(',')
+        : '';
+      return `${head} routes=${l.routeTier ?? 'unanswered'}${outside}`;
+    };
     try {
-      const quotable = await standingOnce();
-      const cutoffMs = readCutoffMs(deadlineMs);
-      judged = await withAttempt(signer, { cutoffMs }, async (on): Promise<HoldJudgement> => {
-        await boundedCall(cutoffMs, 'the opening head', () => openingHead(on.client));
-        const routeTier = await aggregatorConfirmedTier(
-          env,
-          on.client,
-          chain,
-          diamond,
-          txOrigin,
-          asset,
-          cfg.slippageBps,
-          cfg.sizesPad,
-          cache,
-          quotable,
-        );
-        // Outside sources are read only when the routes reach the top tier, the
-        // one step they can hold back.
-        const readings = routeTier === MAX_TIER ? await readOutsideSources(env, chain.id, asset) : [];
-        const holding = holdingSources(readings);
-        const now = await readConfidenceView(gateOf(on.client), diamond, asset);
-        const target = hasHoldToJudge(now) ? holdDecision(now, routeTier, holding.length > 0, Math.floor(Date.now() / 1000)) : null;
-        const outside = readings.length
-          ? ' outside=' + readings.map((r) => `${MARKET_DATA_SETTINGS[r.source].name}:${r.asked ? r.answer : 'not asked'}`).join(',')
-          : '';
-        const said = `${head} routes=${routeTier ?? 'unanswered'}${outside}`;
-        if (target === null) console.log(`${said} (hold unchanged)`);
-        else if (holdBlocker !== null) console.log(`${said}; would hold at ${target.tier} (${target.why}; not sent: ${holdBlocker})`);
-        else await send('holdTier', [asset, target.tier, target.reason], `${said}; hold at ${target.tier} (${target.why})`, on);
-        return { view: now, routeTier, readings, holding };
-      });
+      const first = await look(client, asset, facts, standing);
+      judged = { view, ...first };
+      const due = holdFor(view, first);
+      if (due === null) console.log(`${say(first)} (hold unchanged)`);
+      else if (holdBlocker !== null) console.log(`${say(first)}; would hold at ${due.tier} (${due.why}; not sent: ${holdBlocker})`);
+      else {
+        const cutoffMs = readCutoffMs(deadlineMs);
+        judged = await withAttempt(ctx as SendContext, { cutoffMs }, async (on): Promise<HoldJudgement> => {
+          await boundedCall(cutoffMs, 'the opening head', () => openingHead(on.client));
+          const sale = await measuredStanding(env, on.client, chain.id, diamond, txOrigin, 'fresh');
+          const again = await look(on.client, asset, await factsFor(on.client, [asset]), sale);
+          const now = await readConfidenceView(gateOf(on.client), diamond, asset);
+          const target = holdFor(now, again);
+          if (target === null) console.log(`${say(again)} (hold unchanged)`);
+          else await send('holdTier', [asset, target.tier, target.reason], `${say(again)}; hold at ${target.tier} (${target.why})`, on);
+          return { view: now, ...again };
+        });
+      }
     } catch (err) {
       console.log(`${head} hold not judged, left as it is: ${redactedError(err, { stack: false }).slice(0, 250)}`);
       judged = { view, routeTier: null, readings: [], holding: [] };

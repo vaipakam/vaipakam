@@ -24,6 +24,7 @@ import type { PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { useActiveChain } from '../chain/useActiveChain';
 import { isFunctionDoesNotExistRevert } from '../contracts/preflights';
+import { loanLiveRead } from './loanLiveRead';
 
 /**
  * Whether the chain lets the borrower position holder run the borrower claim
@@ -106,10 +107,8 @@ export function useBasketRestHeld(loanId: number, enabled: boolean) {
   const { readChain } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   return useQuery({
-    queryKey: ['basketRestHeld', readChain.chainId, loanId],
+    ...loanLiveRead('basketRestHeld', readChain, loanId),
     enabled: enabled && Boolean(client) && loanId > 0,
     queryFn: () => readBasketRestHeld(client!, readChain.diamondAddress, loanId),
-    // A transport failure is asked again soon rather than kept.
-    refetchInterval: (q) => (q.state.data === 'unconfirmed' ? 30_000 : false),
   });
 }

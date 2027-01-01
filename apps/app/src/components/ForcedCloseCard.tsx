@@ -688,6 +688,16 @@ export function ForcedCloseCard({
       receipt: 'standard',
       saleIncentive: false,
     },
+    'basket-elsewhere': {
+      body: copy.forcedClose.basketElsewhere,
+      // Reached only after `defaultable` answered true.
+      overdue: true,
+      actionBlock: false,
+      outcomeNote: null,
+      claimNote: null,
+      receipt: 'standard',
+      saleIncentive: false,
+    },
     'blocked-no-consent': {
       body: copy.forcedClose.blockedNoConsent,
       overdue: true,

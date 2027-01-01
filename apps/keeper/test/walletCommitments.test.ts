@@ -126,7 +126,7 @@ describe('readWalletCommitments', () => {
 
 describe('d1SignedOfferSigners', () => {
   it('names the signers with an offer that can still fill, reading a long list in chunks', async () => {
-    const { d1 } = createSharedD1();
+    const { d1, seed } = createSharedD1();
     /** An order as the current route stores it, unless `over` says otherwise. */
     const put = (n: number, status: string, expiresAt: number, deadline: number, over: Record<string, unknown> = {}) => {
       const row: Record<string, unknown> = {
@@ -136,7 +136,7 @@ describe('d1SignedOfferSigners', () => {
         fill_mode: 0, expires_at: expiresAt, deadline, nonce: '0', status, created_at: 0, updated_at: 0, public_from: 0, min_term_days: 1,
         ...over,
       };
-      return d1
+      return seed
         .prepare(`INSERT INTO signed_offers (${Object.keys(row).join(', ')}) VALUES (${Object.keys(row).map(() => '?').join(', ')})`)
         .bind(...Object.values(row))
         .run();

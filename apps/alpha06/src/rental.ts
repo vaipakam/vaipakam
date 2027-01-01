@@ -56,3 +56,9 @@ export function fixedRental(o: AssetOrder) {
     o.dueBy === 0
   )
 }
+
+// A rental quotes the daily charge for all units, never the buffered prepayment.
+export function rentalMatches(preview: import('./routing.ts').Acceptance | undefined, daily: bigint) {
+  return daily > 0n && preview?.errorCode === 0 && preview.effectivePrincipal === daily &&
+    preview.interestRateBps === 0n && preview.collateralAmount === 0n
+}

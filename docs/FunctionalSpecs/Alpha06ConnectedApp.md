@@ -56,8 +56,8 @@ context and the shared domain specs for the underlying rules.
   owner's vault commitment. Borrower review shows the lowest liquidation
   threshold and highest liquidation discount being accepted. Each opened
   loan records its own source and limits. A rule's reinvest choice persists
-  when money is added. Recorded renewal fields do not establish vault
-  enforcement. Standalone or combined routes must pass their own preview.
+  when money is added. Vault renewal checks enforce the owner's signed
+  limits. Standalone or combined routes must pass their own preview.
 - Reviews show limits and estimated health at the current price, including
   the effect of changes in collateral and principal. A preview is separate
   from the final terms and result. Use protocol values where measured and

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: BUSL-1.1
 pragma solidity ^0.8.29;
 
+import {TxGas} from "./lib/TxGas.sol";
 import {VaultLimit} from "../src/vault/VaultLimit.sol";
 import {VaultOwnLimits} from "../src/vault/VaultOwnLimits.sol";
 import {Script} from "forge-std/Script.sol";
@@ -1552,7 +1553,7 @@ contract DeployDiamond is Script, ArtifactRootBase {
         // bootstrap writers refuse on any other set, so a partial refresh can
         // never switch custody onto the holder while a reward path that does
         // not know it is still routed.
-        RewardCustodyFacet(diamond).stampRewardCustodyCutover();
+        RewardCustodyFacet(diamond).stampRewardCustodyCutover{gas: TxGas.WHOLE_ROUTING}();
         console.log("Reward custody complete-cut record stamped.");
 
         // 5b. #3569 — no treasury setter: the treasury is the vault code's

@@ -17,12 +17,12 @@ const WALLET = '0x' + 'a'.repeat(40);
 const CHAIN = { id: 84532, name: 'Base Sepolia', diamond: '0x' + 'd'.repeat(40) } as unknown as ChainConfig;
 const USER = { wallet: WALLET, chain_id: CHAIN.id, warn_hf: 1.5, alert_hf: 1.3, critical_hf: 1.1, push_channel: null, locale: 'en', notify_maturity_approaching: 1 } as UserThresholds;
 /** The shared database, with the indexer settled on this Diamond. */
-function sharedDb(): D1Database {
+function sharedDb(dueDate = 1): D1Database {
   const shared = createSharedD1();
   settleIndexer(shared, CHAIN.id, CHAIN.diamond as string);
   shared.db
-    .prepare('INSERT INTO user_thresholds (wallet, chain_id, warn_hf, alert_hf, critical_hf, created_at, updated_at) VALUES (?, ?, 1.5, 1.3, 1.1, 1, 1)')
-    .run(WALLET, CHAIN.id);
+    .prepare('INSERT INTO user_thresholds (wallet, chain_id, warn_hf, alert_hf, critical_hf, notify_maturity_approaching, created_at, updated_at) VALUES (?, ?, 1.5, 1.3, 1.1, ?, 1, 1)')
+    .run(WALLET, CHAIN.id, dueDate);
   return shared.d1 as unknown as D1Database;
 }
 
@@ -83,8 +83,7 @@ describe('the pre-grace warning', () => {
 
 describe('the wallets to notify', () => {
   it('carry each wallet\'s own due-date choice', async () => {
-    const db = sharedDb();
-    await db.prepare('UPDATE user_thresholds SET notify_maturity_approaching = 0').run();
+    const db = sharedDb(0);
     expect((await listThresholdsForChain(db, CHAIN.id)).map((s) => s.notify_maturity_approaching)).toEqual([0]);
   });
 

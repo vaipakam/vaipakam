@@ -83,7 +83,7 @@ jobs:
       # Workers whose lag is a DECISION, as `worker=reason;…`. A held Worker is
       # still judged and reported in the run summary, with its reason; it only
       # stops failing the run. Add or remove one in a reviewed commit.
-      DEPLOY_LAG_HELD: ''
+      DEPLOY_LAG_HELD: 'vaipakam-keeper-db=not deployed yet, the operator makes it first (apps/keeper-db/README.md)'
     steps:
       # The whole history: a deployment is placed on main by its commit, or
       # by the last commit before its upload time.

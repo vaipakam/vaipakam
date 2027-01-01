@@ -1203,8 +1203,7 @@ protocol-operated insurance mechanism could read as the protocol offering
 insurance (a regulated activity). Any automated logic that recycles a surplus of
 that bucket (e.g. an above-`2%`-of-supply excess flowing through the
 governance-configured conversion path above) is **optional,
-disabled-by-default, and industrial-fork-gated** — the same pattern as KYC
-enforcement — and is **never active on the retail deploy**. On retail, any
+disabled by default and available only on an industrial fork**. On retail, any
 disposal of a bucket surplus is a deliberate multisig treasury action, not
 protocol behaviour.
 
@@ -2035,3 +2034,11 @@ until adoption. Keeper rewards use base fee plus a bounded priority fee
 (2 gwei by default), subject to a governed per-call quantity cap (50 VPFI
 by default). A zero network base fee leaves only the priority fee. The
 receipt discloses the sizing price and whether the cap reduced it.
+
+## Network isolation and delivery
+
+The guardian or owner may immediately close a network or message class
+independently. VPFI pool transfers have a separate lane control. Refuse
+outbound sends before taking tokens or fees. A blocked inbound delivery
+remains retryable through the bridge. The owner reopens after governance
+delay for the specified closure only. A later stop requires fresh approval.

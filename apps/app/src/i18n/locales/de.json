@@ -169,6 +169,9 @@
       },
       "basketAccept": {
         "title": "Ein Korb-Angebot annehmen — Vaipakam"
+      },
+      "recoverAccount": {
+        "title": "Konto wiederherstellen — Vaipakam"
       }
     },
     "home": {
@@ -754,7 +757,10 @@
         "nextAt": "Es konnte ab {{when}} wieder laufen.",
         "endedNoMore": "Unter dieser Regel läuft kein Auffüllen mehr.",
         "ruleNotYou": "Wenn Sie diese Regel nicht signiert haben, beenden Sie sie auf der Seite des Kredits und prüfen Sie die Einstellungen Ihres Kontos."
-      }
+      },
+      "managedAccount": "Für das Konto {{account}}, das du verwaltest",
+      "managedReward": "Belohnung Nr. {{entryId}} dieses Kontos",
+      "managedUnread": "Wir konnten die Benachrichtigungen der von dir verwalteten Konten nicht lesen, daher fehlen hier möglicherweise einige. Bitte versuche es gleich noch einmal."
     },
     "errorBoundary": {
       "detailAria": "Fehlerdetails",
@@ -2040,8 +2046,7 @@
       "title": "Für die Kreditnehmerseite gehaltene Korb-Sicherheit",
       "body": "Dieser Kredit wurde abgeschlossen, indem seine Korb-Sicherheit in Sachwerten aufgeteilt wurde. Die Beträge unten werden für die Kreditnehmerseite gehalten. Dein Kreditnehmer-Anspruch auf dieser Seite gibt sie als freies Guthaben in deinen Vault frei. Ein Anteil, dessen Token die Übertragung ablehnt, bleibt gehalten, und derselbe Anspruch kann dafür erneut ausgeführt werden.",
       "unconfirmed": "Die gehaltene Korb-Sicherheit konnte gerade nicht gelesen werden. Es wurde nichts gesendet; sie wird in Kürze erneut gelesen.",
-      "keptAtClaim": "Dein Anspruch wurde ausgeführt, aber ein Teil der Korb-Sicherheit bleibt gehalten, weil sein Token die Übertragung abgelehnt hat. Deine Kreditnehmer-Position bleibt bestehen, und du kannst den Rest später erneut beanspruchen.",
-      "unreadAfterClaim": "Dein Anspruch wurde ausgeführt. Ob noch Korb-Sicherheit für dich gehalten wird, konnte gerade nicht gelesen werden; es wird in Kürze erneut gelesen."
+      "keptAtClaim": "Dein Anspruch wurde ausgeführt, aber ein Teil der Korb-Sicherheit bleibt gehalten, weil sein Token die Übertragung abgelehnt hat. Deine Kreditnehmer-Position bleibt bestehen, und du kannst den Rest später erneut beanspruchen."
     },
     "basketSlices": {
       "title": "Korb-Sicherheit noch abzuholen",
@@ -2051,17 +2056,18 @@
       "action": "Erneut abholen",
       "confirmAction": "Bestätigen — Korb-Sicherheit abholen",
       "handedOverIntro": "In deinen Vault bewegt, wie bei Ankunft gemessen:",
-      "keptIntro": "Erneut von seinem Token abgelehnt und weiter für dich verbucht:",
-      "allCollected": "Alle Anteile sind abgeholt. Für die Kreditgeberseite dieses Kredits ist nichts mehr verbucht.",
-      "keptAtClaim": "Ein Teil der Korb-Sicherheit konnte nicht bewegt werden, weil sein Token ihn abgelehnt hat. Er bleibt für dich verbucht; hole ihn über die Karte auf dieser Seite ab.",
+      "allCollected": "Jeder Anteil, den diese Transaktion versucht hat, wurde bewegt. Keiner davon ist noch für die Kreditgeberseite verzeichnet.",
       "receipt": {
-        "youReceive": "Jeder Anteil, dessen Token die Übertragung jetzt annimmt, als freies Guthaben in deinen Vault. Ein weiter abgelehnter Anteil bleibt für einen späteren Versuch verbucht.",
+        "youReceive": "Jeder Anteil, dessen Token die Bewegung jetzt annimmt, als freies Guthaben in deinen Vault, gemessen bei der Ankunft. Ein weiterhin abgelehnter Anteil bleibt für einen späteren Versuch verzeichnet.",
         "youLock": "Nichts.",
         "youMayOwe": "Nur Netzwerk-Gas für diese eine Transaktion.",
-        "youCanLose": "Nichts. Werden alle Anteile weiter abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
+        "youCanLose": "Wenn ein Token für die Bewegung etwas abzieht, kommt weniger als der verzeichnete Anteil an, und der fehlende Teil ist nicht für einen späteren Versuch verzeichnet. Wird jeder Anteil weiterhin abgelehnt, wird die Transaktion abgelehnt und nichts bewegt sich.",
         "fees": "Keine.",
         "whenThisEnds": "Wenn die Transaktion bestätigt ist."
-      }
+      },
+      "beforeClaim": "Beim Schließen dieses Darlehens wurden die folgenden Anteile am Korb der Sicherheit für die Kreditgeberseite verzeichnet. Dein Kreditgeber-Anspruch auf dieser Seite holt sie zusammen mit allem anderen ab, was er auszahlt; ein eigener Schritt ist nicht nötig.",
+      "claimUnread": "Die folgenden Anteile sind für die Kreditgeberseite verzeichnet. Ob dein Kreditgeber-Anspruch schon gelaufen ist, konnte gerade nicht gelesen werden, daher wird kein eigener Schritt angeboten; es wird in Kürze erneut gelesen.",
+      "claimOutcomeTitle": "Korb-Sicherheit aus deinem Anspruch"
     },
     "loanSale": {
       "receiptYouMayOwe": "Nichts aus Ihrer Wallet. Nimmt ein Käufer an, wird die Abrechnung von seiner Zahlung abgezogen, bevor der Rest Sie erreicht: die Zinsdifferenz für die Restlaufzeit, wenn Ihr Zinssatz über dem eigenen Satz des Kredits liegt. Derzeit wären das ~{{amount}} {{sym}}.",
@@ -2290,6 +2296,16 @@
           "removing": "Freigabe wird entfernt…",
           "lenderUnread": "Ob Ihr Kreditgeber-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden.",
           "borrowerUnread": "Ob Ihr Kreditnehmer-Positionstoken eine Übertragungsfreigabe trägt, konnte gerade nicht gelesen werden."
+        },
+        "collateralUnread": "Die Sicherheit dieses Darlehens konnte gerade nicht gelesen werden und wird deshalb hier nicht genannt.",
+        "basketBackClosed": "Was für diese Seite vom Korb der Sicherheit verzeichnet ist.",
+        "basketRecovered": "Was dieses Darlehen eingebracht hat: Verkaufserlös in {{asset}} oder Anteile am Korb der Sicherheit selbst, je nachdem, wie der Ausfall abgewickelt wurde.",
+        "acting": {
+          "banner": "Du verwaltest das Konto {{account}}, das diese Position hält. Hier kannst du den Kredit zurückzahlen, Sicherheiten hinzufügen und abrufen, was er auszahlt. Du zahlst aus der verbundenen Wallet. Was die Position auszahlt, geht in den Vault dieses Kontos, nicht an diese Wallet. Verkaufen, Refinanzieren und vorzeitiges Schließen werden für ein Konto, das du verwaltest, nicht angeboten.",
+          "signing": "Du unterschreibst für das Konto {{account}}. Was du zahlst, verlässt die verbundene Wallet. Was diese Position auszahlt, geht in den Vault dieses Kontos, nicht an diese Wallet.",
+          "claimPays": "Ein Abruf zahlt in den Vault des Kontos {{account}}, als freies Guthaben. Du verwaltest dieses Konto und kannst es auf der Seite „Vault-Schutz“ aus seinem Vault abheben.",
+          "receives": "Das Konto erhält: {{payout}}",
+          "recorded": "Für das Konto erfasst: {{payout}}"
         }
       },
       "loading": "Ihre Positionen werden geladen…",
@@ -2338,10 +2354,12 @@
       "graceUnknownViewer": "Dieser Kredit ist überfällig. Sobald seine Nachfrist endet, kann der Kreditgeber die Sicherheiten beanspruchen.",
       "graceOverBorrower": "Die Nachfrist ist abgelaufen — das Protokoll akzeptiert keine Rückzahlung mehr, und der Kreditgeber kann die Sicherheiten jederzeit übernehmen. Sobald er sie beansprucht, wird das Ergebnis hier angezeigt.",
       "graceOverLender": "Die Nachfrist ist abgelaufen — dieser Kredit kann jetzt als Ausfall abgeschlossen werden. Der automatische Abschluss kann in dieser Bereitstellung abgeschaltet sein, und die App kann das nicht erkennen — warten Sie also nicht darauf. Die Karte für überfällige Kredite auf dieser Seite zeigt, sobald sie erscheint, ob Sie den Kredit jetzt selbst abschließen können und, falls nicht, was dem im Weg steht. Jeder andere kann ihn vorher abschließen. Sobald der Abschluss ausgeführt wurde, zeigt diese Seite, was Sie wann beanspruchen können.",
+      "failedSaleOpensAt": "Ein Verkauf der Sicherheit dieses Kredits kam nicht zustande, und nichts wurde bewegt. Schlägt ein Verkauf auch ab {{time}} noch fehl, kann der Kredit in die Abwicklung in Sachwerten übergehen, bei der die Sicherheit übergeben statt verkauft wird.",
+      "failedSaleOpenNow": "Ein Verkauf der Sicherheit dieses Kredits kam nicht zustande, und nichts wurde bewegt. Schlägt auch der nächste Verkauf fehl, kann der Kredit in die Abwicklung in Sachwerten übergehen, bei der die Sicherheit übergeben statt verkauft wird.",
+      "failedSaleUnread": "Diese Seite konnte nicht prüfen, ob ein Verkauf der Sicherheit dieses Kredits kürzlich fehlgeschlagen ist.",
       "fallbackCureBorrower": "Die Nachfrist dieses Kredits ist abgelaufen, und ein Ausfall wird gerade abgewickelt. Sie können ihn noch heilen, indem Sie vollständig zurückzahlen, und erhalten dann Ihre Sicherheiten zurück — aber nur, bis der Kreditgeber den Ausfall finalisiert, was jederzeit passieren kann.",
       "owedRepaid": "Nichts — {{principal}} plus Zinsen wurden vollständig zurückgezahlt.",
-      "owedDefaulted": "Nichts mehr zurückzuzahlen — dieser Kredit endete im Ausfall, und die Sicherheiten decken ihn.",
-      "owedDefaultedNoCollateral": "Nichts mehr zurückzuzahlen — dieser Kredit endete im Ausfall und wurde abgewickelt.",
+      "owedDefaulted": "Nichts mehr zurückzuzahlen — dieser Kredit endete im Ausfall und wurde abgewickelt.",
       "owedClosed": "Nichts — dieser Kredit ist geschlossen und abgewickelt.",
       "whatNextRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt. Mit ihm kann nichts mehr passieren — holen Sie sich unten Ihre Sicherheiten zurück, falls noch nicht geschehen.",
       "whatNextRepaidLender": "Der Kreditnehmer hat zurückgezahlt. Mit diesem Kredit kann nichts mehr passieren — holen Sie sich unten Ihre Gelder, falls noch nicht geschehen.",
@@ -2361,7 +2379,13 @@
       "rowLent": "Kreditgeberposition · {{amount}} zu Beginn verliehen",
       "rowBorrowedAmountUnknown": "Kreditnehmerposition · der zu Beginn geliehene Betrag ist nicht verfügbar",
       "rowLentAmountUnknown": "Kreditgeberposition · der zu Beginn verliehene Betrag ist nicht verfügbar",
-      "owedInternalMatched": "Nichts — das interne Matching hat diesen Kredit geschlossen. Er ist abgewickelt, sobald seine Claims eingelöst sind."
+      "owedInternalMatched": "Nichts — das interne Matching hat diesen Kredit geschlossen. Er ist abgewickelt, sobald seine Claims eingelöst sind.",
+      "managed": {
+        "title": "Konto, das du verwaltest: {{account}}",
+        "body": "Diese Kredite und Angebote gehören dem Konto {{account}}. Du kannst seine Kredite aus dieser Wallet zurückzahlen, abrufen, was sie auszahlen, und seine Angebote stornieren. Was sie auszahlen oder freigeben, bleibt im Vault dieses Kontos.",
+        "none": "Dieses Konto hat keine Kredite oder offenen Angebote.",
+        "unread": "Wir konnten die Kredite und Angebote dieses Kontos gerade nicht lesen. Ein Kredit kann trotzdem fällig werden, versuche es also gleich noch einmal."
+      }
     },
     "powerSurface": {
       "body": "Diese Seite zeigt die offenen Angebote für ein Paar nebeneinander und lässt Sie Ihren eigenen Zins festlegen. Lieber Schritt für Schritt? Die Seiten Leihen und Verleihen erledigen dasselbe mit Erklärungen.",
@@ -2432,7 +2456,8 @@
         "whyDefaultLender": "Der Kredit ist ausgefallen — holen Sie ab, was die Ausfallabwicklung für Sie zurückgewonnen hat.",
         "whyDefaultBorrower": "Dieser Kredit ist ausgefallen. Wenn die Liquidation einen Überschuss hinterlassen hat, können Sie ihn beanspruchen.",
         "whyInternalMatchBorrower": "Dieser Kredit wurde durch internes Matching geschlossen — holen Sie alles ab, was für Sie übrig ist.",
-        "whyRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt, daher ist Ihre Sicherheit freigegeben."
+        "whyRepaidBorrower": "Sie haben diesen Kredit zurückgezahlt, daher ist Ihre Sicherheit freigegeben.",
+        "basketSliceMayArriveShort": "Wenn ein Korb-Token für die Bewegung etwas abzieht, kommt weniger als sein verzeichneter Anteil an, und der fehlende Teil kann später nicht eingefordert werden."
       },
       "title": "Ansprüche",
       "lede": "Geld und Assets, die für Sie zur Abholung bereitstehen.",
@@ -2962,7 +2987,7 @@
       "deposit": "Zum Vault hinzufügen",
       "withdraw": "Auszahlen",
       "amountLabelDeposit": "VPFI, die in Ihren Vault verschoben werden",
-      "amountLabelWithdraw": "VPFI, die zurück in Ihre Wallet gehen",
+      "amountLabelWithdraw": "Abzuhebende VPFI",
       "max": "Max",
       "overMaxHint": " — das ist mehr, als Sie haben.",
       "reviewDeposit": "Betrag prüfen",
@@ -3058,7 +3083,8 @@
         "unknown": "Das Protokoll nimmt dieses Angebot derzeit nicht an. Es wurde nichts gesendet — aktualisieren und erneut versuchen oder später noch einmal vorbeischauen."
       },
       "termsNotAccepted": "Sie müssen die Bedingungen von Vaipakam annehmen, bevor Sie das tun. Öffnen Sie die Startseite und Sie werden einmalig gefragt – Rückzahlen, Beanspruchen und Abheben funktionieren in beiden Fällen weiter.",
-      "termsCheckUnavailable": "Wir konnten gerade nicht bestätigen, ob die Bedingungen von Vaipakam für Ihre Wallet gelten – warten Sie einen Moment und versuchen Sie es erneut."
+      "termsCheckUnavailable": "Wir konnten gerade nicht bestätigen, ob die Bedingungen von Vaipakam für Ihre Wallet gelten – warten Sie einen Moment und versuchen Sie es erneut.",
+      "accountManagedElsewhere": "Dieses Konto ist auf eine neue Wallet umgezogen, deshalb kann diese Wallet nicht mehr über seine Positionen verfügen. {{manager}} verwaltet das Konto jetzt und kann es."
     },
     "fees": {
       "borrowerLIF": "Vaipakam berechnet eine Kreditinitialisierungsgebühr von {{pct}} auf den geliehenen Betrag.",
@@ -4359,7 +4385,8 @@
       "routeNoQuotePartlyConfigured": "Keine der Börsen, bei denen diese App angefragt hat, hat soeben einen verwertbaren Preis für diesen Verkauf geliefert, daher wurde nichts gesendet und nichts ausgegeben. Einige der Börsen, die das Protokoll in diesem Netzwerk nutzt, wurden nicht angefragt, weil diese App sie von hier aus nicht anfragen kann. Ein späterer Versuch kann helfen; wenn es weiterhin passiert, wenden Sie sich an den Kundendienst.",
       "routeSaleSizeChanged": "Die Menge an Sicherheit, die dieser Verkauf verkaufen muss, hat sich geändert, während die Preise eingeholt wurden, daher passen sie nicht mehr dazu. Es wurde nichts gesendet und nichts ausgegeben. Bestätigen Sie erneut, um neue Preise einzuholen.",
       "routeUnverifiedPartlyConfigured": "Die App hat nicht von jeder angefragten Börse eine verlässliche Antwort erhalten oder konnte nicht prüfen, ob das Protokoll eine erhaltene Route akzeptieren würde, daher wurde nichts gesendet und nichts ausgegeben. Einige der Börsen, die das Protokoll in diesem Netzwerk nutzt, wurden außerdem nicht angefragt, weil diese App sie von hier aus nicht anfragen kann. Ein erneuter Versuch gleich kann helfen; wenn es immer wieder passiert, wenden Sie sich an den Support.",
-      "routeMissingAnswers": "Nicht jede angefragte Börse hat rechtzeitig geantwortet, daher enthält die gesendete Route weniger Ausweichmöglichkeiten, als sie haben könnte. Scheitern die enthaltenen Preise bei der Ausführung der Transaktion, geht die Schließung in das Ausweichverfahren des Protokolls statt in einen Verkauf. Sie können sie in Ihrer Wallet weiterhin ablehnen."
+      "routeMissingAnswers": "Nicht jede angefragte Börse hat rechtzeitig geantwortet, daher enthält die gesendete Route weniger Ausweichmöglichkeiten, als sie haben könnte. Scheitern die enthaltenen Preise bei der Ausführung der Transaktion, geht die Schließung in das Ausweichverfahren des Protokolls statt in einen Verkauf. Sie können sie in Ihrer Wallet weiterhin ablehnen.",
+      "basketElsewhere": "Dieses Darlehen ist über seine Nachfrist hinaus und durch einen Korb von Vermögenswerten besichert. Ein Korbdarlehen zu schließen ist ein eigener Schritt auf den Verträgen, mit einem Verkaufsplan je Vermögenswert, und diese App sendet ihn noch nicht. Das heißt nicht, dass das Protokoll ihn ablehnt."
     },
     "recycling": {
       "title": "Recyclingkonto",
@@ -4729,7 +4756,9 @@
       "done": "An deine Wallet abgehoben.",
       "doneQueued": "Abhebung eingereiht. Du findest sie unter Vault-Schutz, mit ihrem Anfragecode.",
       "doneUnread": "Die Abhebung wurde ausgeführt, aber wir konnten ihren Eintrag nicht lesen. Prüfen Sie Ihren Vault und unter Vault-Schutz, ob eine Auszahlung eingereiht ist.",
-      "doneRecovery": "An die Wiederherstellungsadresse dieses Kontos abgehoben: {{address}}."
+      "doneRecovery": "An die Wiederherstellungsadresse dieses Kontos abgehoben: {{address}}.",
+      "paused": "Die Plattform ist pausiert, daher kann derzeit nichts abgehoben werden. Abhebungen sind wieder möglich, wenn die Pause endet.",
+      "pausedExit": "Dauert die Pause bis {{when}}, öffnet dann der Notausgang. Diese Seite zeigt dann, wohin er zahlt."
     },
     "protectOffer": {
       "title": "Dieses Konto schützen?",
@@ -4862,7 +4891,6 @@
       "nftLockUnknown": "Wir konnten die Sperre deiner Positions-NFTs gerade nicht lesen. Geh nicht davon aus, dass deine NFTs entsperrt sind.",
       "recoveryTitle": "Wiederherstellungsadresse",
       "recoveryBody": "Deine Wiederherstellungsadresse ist der einzige Ort, an den dein Vault geschickt werden kann, falls dein Konto einmal gesperrt wird: Eine Rückholung überträgt das freie Guthaben des Vaults dorthin und nirgendwo sonst. Nutze eine Wallet, die du kontrollierst und getrennt von dieser hältst, etwa eine Hardware-Wallet. Der Schutz lässt sich erst einschalten, wenn eine Wiederherstellungsadresse festgelegt ist.",
-      "recoveryClawbackNotInApp": "Eine Rückholung lässt sich in der App noch nicht starten. Die Adresse, die du hier festlegst, wird so oder so in deinem Vault gespeichert.",
       "recoveryNoVault": "Eine Wiederherstellungsadresse gehört zu deinem Vault, und du hast noch keinen. Lege ihn zuerst an; danach signiert die Wiederherstellungs-Wallet für diesen Vault.",
       "recoveryCreateVault": "Meinen Vault anlegen",
       "recoveryUnread": "Wir konnten deine Wiederherstellungsadresse gerade nicht lesen, daher lässt sie sich hier nicht ändern. Versuch es gleich noch einmal.",
@@ -4908,7 +4936,9 @@
       "proofExpires": "Der Nachweis kann einmal verwendet werden, bis {{when}}.",
       "enableNeedsRecovery": "Lege zuerst eine Wiederherstellungsadresse fest (oben). Der Schutz lässt sich einschalten, sobald eine festgelegt ist oder wartet.",
       "enableRecoveryUnknown": "Wir konnten deine Wiederherstellungsadresse nicht lesen, daher lässt sich der Schutz hier gerade nicht einschalten.",
-      "positionsNote": "Die Auszahlungswartezeit gilt für Auszahlungen aus deinem Vault. Deine Positionen hält sie nicht fest: Ohne die Positions-NFT-Sperre kann jeder mit dem Schlüssel deiner Wallet, oder mit einer Freigabe, die sie signiert hat, eine Position sofort verschieben, mit den Sicherheiten oder den Rückzahlungen, die sie trägt. Wenn du den Schutz einschaltest, werden auch deine Positions-NFTs gesperrt, sofern du das Häkchen nicht entfernst; das ist eine eigene Freigabe in deiner Wallet. Das Entsperren wartet deine Verzögerung ab. Ist weder der Schutz noch die Positions-NFT-Sperre an, kann jeder mit dem Schlüssel deiner Wallet auch mit dem Geld in deinem Vault eine Position eröffnen und sie dann verschieben, sodass die Auszahlungswartezeit auch dieses Geld nicht vor ihm bewahrt."
+      "positionsNote": "Die Auszahlungswartezeit gilt für Auszahlungen aus deinem Vault. Deine Positionen hält sie nicht fest: Ohne die Positions-NFT-Sperre kann jeder mit dem Schlüssel deiner Wallet, oder mit einer Freigabe, die sie signiert hat, eine Position sofort verschieben, mit den Sicherheiten oder den Rückzahlungen, die sie trägt. Wenn du den Schutz einschaltest, werden auch deine Positions-NFTs gesperrt, sofern du das Häkchen nicht entfernst; das ist eine eigene Freigabe in deiner Wallet. Das Entsperren wartet deine Verzögerung ab. Ist weder der Schutz noch die Positions-NFT-Sperre an, kann jeder mit dem Schlüssel deiner Wallet auch mit dem Geld in deinem Vault eine Position eröffnen und sie dann verschieben, sodass die Auszahlungswartezeit auch dieses Geld nicht vor ihm bewahrt.",
+      "replacementByNominee": "Nur die neue Wallet schließt den Umzug ab, mit ihrem eigenen Schlüssel: {{address}}.",
+      "recoverLink": "Hat vielleicht jemand anderes den Schlüssel? Konto wiederherstellen"
     },
     "autoExtend": {
       "title": "Automatische Verlängerung",
@@ -5052,7 +5082,7 @@
       },
       "claims": {
         "title": "Reserven von Kreditgruppen",
-        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen, und Sie können es jederzeit abheben.",
+        "lede": "Eine Kreditgruppe sind Ihre Kredite auf einem Paar, gemeinsam verwaltet. Geld, das Sie in Ihrem Vault für die Daueraufträge und automatischen Verlängerungen einer Kreditgruppe zurückgelegt haben. Es gehört Ihnen.",
         "rowTitle": "Kreditgruppe #{{id}}",
         "payment": "Zahlungsreserve",
         "collateral": "Sicherheitenreserve",
@@ -5595,7 +5625,6 @@
       "legBlockedAccess": "Die Risikozugangsregeln sperren {{symbol}} derzeit für Ihr Konto: Es ist eine dauerhafte Bestätigung nötig, die dieser Bildschirm nicht einholen kann.",
       "accessClear": "Die Zugangsprüfung für jedes Asset war für den Angebotsersteller und für Sie erfolgreich, nach dem aktuellen Stand des Netzwerks.",
       "accessGateOff": "In diesem Netzwerk ist die Risikozugangsprüfung ausgeschaltet, daher wurde kein Asset mit der Risikostufe des Angebotserstellers oder Ihrer verglichen.",
-      "approvalsNote": "Ihre Wallet bittet Sie, die Bedingungen zu signieren, dann jeden Token freizugeben, den der Kredit aus Ihrer Wallet nimmt, und dann die Transaktion zu senden.",
       "submit": "Signieren und annehmen",
       "waiting": "Prüfung, bevor sich Ihre Wallet öffnet…",
       "back": "Zurück zum Angebotsbuch",
@@ -5607,7 +5636,8 @@
       "rateFarAbove": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit über dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarBelow": "Dieser Zinssatz, {{pct}} pro Jahr, liegt weit unter dem Durchschnitt für diese Laufzeit ({{average}}). Der Kredit wird nur eröffnet, wenn Sie das akzeptieren.",
       "rateFarAck": "Ich akzeptiere diesen Zinssatz so, wie er ist.",
-      "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut."
+      "tokenDetailsFailed": "Name oder Dezimalstellen eines Tokens konnten nicht gelesen werden, daher kann ein Betrag auf dieser Seite nicht angezeigt werden. Versuchen Sie es vor dem Unterschreiben erneut.",
+      "receiveNet": "Mindestens {{net}} jetzt: {{principal}} abzüglich einer Initialisierungsgebühr von höchstens {{fee}}."
     },
     "basketTopUp": {
       "title": "Automatisches Nachschießen für diesen Korbkredit",
@@ -5667,7 +5697,8 @@
         "principalPriceUnread": "Wir konnten nicht lesen, ob der geliehene Vermögenswert einen Preis hat, daher ist dies aus, bis wir es können.",
         "nothingSet": "Kein Nachschießen ist eingestellt.",
         "nothingReserved": "Nichts ist reserviert.",
-        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt."
+        "notBasket": "Dieser Kredit hat einen einzigen Sicherheiten-Vermögenswert; sein Nachschießen wird auf der Reserve-Karte eingestellt.",
+        "legPricesUnread": "Wir konnten nicht lesen, ob die Vermögenswerte dieses Korbs einen Preis haben; bis dahin ist dies ausgeschaltet."
       },
       "pickLeg": "Welchen Vermögenswert soll Ihre Reserve enthalten?",
       "pickLegHint": "Nur Vermögenswerte dieses Korbs mit Preis können ein Nachschießen aufnehmen. Sie können das später ändern, solange die Reserve leer ist.",
@@ -5719,7 +5750,8 @@
         "youCanLose": "Sicherheiten, die ein Nachschießen in den Korb verschiebt, sind ab dann Sicherheiten des Kredits. Ein Nachschießen reicht womöglich nicht, um eine Liquidation zu verhindern, wenn der Preis schnell fällt.",
         "fees": "Nur die Netzwerkgebühr für diese Transaktion.",
         "whenThisEnds": "Bis Sie es ausschalten, der Kredit schließt oder die Kreditnehmerposition an ein anderes Wallet geht."
-      }
+      },
+      "retryRead": "Erneut prüfen"
     },
     "chainOnlyCopy": {
       "title": "Diese Kopie der App liest nur die Chain",
@@ -5888,6 +5920,144 @@
       "doneEnded": "Fertig. Ihre Auffüllregel ist beendet.",
       "doneUnread": "Die Transaktion ging durch, aber wir konnten die Änderung daraus nicht bestätigen. Prüfen Sie die Regel oben.",
       "legWarning": "Sie haben eine Auffüllregel für den jetzt gewählten Vermögenswert. Wenn Sie einen anderen wählen, endet diese Regel."
+    },
+    "recoverAccount": {
+      "title": "Konto wiederherstellen",
+      "lede": "Für ein Konto, dessen Schlüssel verloren ist oder vielleicht auch jemand anderes hat. Hat ihn vielleicht jemand anderes, sperre das Konto zuerst: Aus einem gesperrten Konto kann nichts abfließen, und eine Sperre lässt sich aufheben. Verschiebe das Konto dann auf eine neue Wallet oder sende sein Guthaben an seine Wiederherstellungsadresse.",
+      "whichTitle": "Welches Konto?",
+      "whichBody": "Öffne dein eigenes Konto oder gib die Adresse eines Kontos ein, für das du Unterzeichner bist.",
+      "whichMine": "Mein eigenes Konto öffnen",
+      "lostKey": "Dass eine Wiederherstellungsadresse das Konto selbst anfordert, geht in der App noch nicht. Hier muss die eigene Wallet des Kontos oder einer seiner Unterzeichner handeln.",
+      "accountTitle": "Konto {{account}}",
+      "role": {
+        "owner": "Du bist mit der eigenen Wallet dieses Kontos verbunden.",
+        "newWallet": "Du bist mit der Wallet verbunden, auf die dieses Konto verschoben wurde.",
+        "formerOwner": "Dieses Konto wurde auf eine andere Wallet verschoben; deine kann nicht mehr dafür handeln.",
+        "signer": "Du bist einer der Unterzeichner dieses Kontos.",
+        "recovery": "Du bist mit der Wiederherstellungsadresse dieses Kontos verbunden. Sie erhält das Guthaben; sie kann das Konto weder sperren noch den Versand starten.",
+        "none": "Deine Wallet hat bei diesem Konto keine Rolle. Du kannst diese Seite lesen und die Schritte ausführen, die als für alle offen gekennzeichnet sind.",
+        "unknown": "Wir konnten die Unterzeichner dieses Kontos gerade nicht lesen und können daher nicht sagen, was deine Wallet darf."
+      },
+      "stateNoVault": "Dieses Konto hat in diesem Netzwerk keinen Vault; hier gibt es also nichts zu sperren oder zu senden.",
+      "stateOff": "Der Schutz ist aus.",
+      "stateOpen": "Der Schutz ist an. Das Konto ist nicht gesperrt.",
+      "stateLocked": "Gesperrt seit {{when}}.",
+      "stateRecovered": "Dieses Konto wurde an seine Wiederherstellungsadresse gesendet. Das ist endgültig: Es bleibt für immer gesperrt, und was es noch erhält, kann nur an diese Adresse gehen.",
+      "offWithdraw": "Zum Auszahlen zu deinem Vault",
+      "lockFirst": "Sperre zuerst das Konto. Das braucht eine Unterschrift und bewegt nichts. Die nächsten Schritte erscheinen, sobald es gesperrt ist.",
+      "lockEndsClaim": "Die Wiederherstellungsadresse hat dieses Konto angefordert. Eine Sperre beendet diese Anforderung.",
+      "claimUnread": "Wir konnten nicht prüfen, ob die Wiederherstellungsadresse dieses Konto angefordert hat. Eine Sperre würde eine solche Anforderung beenden.",
+      "atOnce": "Oder in einem Schritt sperren und alles hinaussenden",
+      "signsLabel": "Wer unterschreibt",
+      "moneyLabel": "Wohin das Geld geht",
+      "signsGuard": "Die eigene Wallet des Kontos oder einer seiner Unterzeichner",
+      "signsAnyone": "Jede Wallet. Sie zahlt nur die Netzwerkgebühr.",
+      "moneyNone": "Es wird kein Geld bewegt.",
+      "moneyRecovery": "Nur an die gültige Wiederherstellungsadresse {{address}}. Sie kann hier nicht geändert werden.",
+      "moneyVault": "In den eigenen Vault des Kontos. Von dort kann es nur an {{address}} gehen.",
+      "moneyVaultOnly": "In den eigenen Vault des Kontos.",
+      "lockedTitle": "Das Konto ist gesperrt",
+      "unlockEarliest": "Wer den Schlüssel des Kontos hat, könnte es frühestens am {{when}} entsperren, wenn er es jetzt beantragt.",
+      "unlockSignerCancels": "Ein Unterzeichner kann eine Entsperrung abbrechen, solange sie wartet.",
+      "unlockNoSigner": "Uns ist kein Unterzeichner bekannt, der eine wartende Entsperrung abbrechen kann; schiebe den nächsten Schritt also nicht auf.",
+      "unlockCancel": "Entsperrung abbrechen",
+      "moveTitle": "Konto behalten und auf eine neue Wallet verschieben",
+      "moveBody": "Seine Unterzeichner können eine neue Wallet benennen, die dann das Konto mit seinen Krediten und seinem Guthaben übernimmt. An der Sperre ist nichts endgültig; versuche also zuerst das, wenn die Unterzeichner erreichbar sind.",
+      "moveTooFew": "Dafür sind mindestens drei Unterzeichner nötig, und dieses Konto hat weniger.",
+      "moveUnread": "Wir konnten die Unterzeichner dieses Kontos gerade nicht lesen und können daher nicht sagen, ob sie es auf eine neue Wallet verschieben können.",
+      "lockOnlyIfShared": "Hast du den Schlüssel nur verloren, und niemand sonst kann ihn haben? Dann brauchst du die Sperre nicht: Die Unterzeichner können unten eine neue Wallet benennen. Eine Sperre kann am Ende eine weitere Wartezeit bedeuten.",
+      "moveSigns": "Eine Mehrheit von mindestens drei Unterzeichnern benennt die neue Wallet. Diese Wallet schließt den Umzug dann mit ihrem eigenen Schlüssel ab.",
+      "planIntro": "Die frühesten Termine, wenn ab jetzt jeder Schritt am ersten möglichen Tag erfolgt:",
+      "planComplete": "{{when}}: Die neue Wallet kann den Umzug abschließen.",
+      "planSettled": "{{when}}: Die erste Wartezeit der neuen Wallet endet, und sie kann die Positionen des Kontos anfordern.",
+      "planPositions": "{{when}}: Die Positionen können auf die neue Wallet übergehen.",
+      "planUnlock": "{{when}}: Dasselbe, falls das Konto dann noch gesperrt ist und zuerst entsperrt werden muss.",
+      "planLapse": "Mache jeden Schritt bald nach seinem Termin. Ein zu spät gemachter Schritt muss neu angefordert werden und wartet dann erneut.",
+      "planUnread": "Wir konnten die Wartezeiten dieses Kontos gerade nicht lesen und können die Termine daher nicht anzeigen.",
+      "moveLoansDue": "Kredite laufen in der Zwischenzeit weiter. Wird einer fällig, muss er trotzdem an seinem Termin zurückgezahlt werden.",
+      "movePaused": "Vaipakam ist pausiert; ein Umzug kann erst nach dem Ende der Pause abgeschlossen werden.",
+      "movedTitle": "Dieses Konto ist auf eine neue Wallet umgezogen",
+      "movedBody": "{{address}} verwaltet es jetzt.",
+      "movedFree": "Abheben, was in seinem Vault frei ist",
+      "movedLoans": "Seine Kredite zurückzahlen, abrufen, was sie auszahlen, und seine Angebote stornieren",
+      "posTitle": "Seine Kredite und Angebote",
+      "posStay": "Dieses Konto wurde an seine Wiederherstellungsadresse gesendet; seine Positionen bleiben deshalb für immer darin.",
+      "posSettling": "Sie sind noch im Konto. Die neue Wallet kann den nächsten Schritt ab {{when}} anfordern. Bis dahin ist nichts zu tun.",
+      "posLocked": "Sie sind noch im Konto, und das Konto ist gesperrt. Die neue Wallet beantragt zuerst das Entsperren. Das wartet {{delay}}.",
+      "posUnlocking": "Das Entsperren wurde beantragt. Es kann ab {{when}} angewendet werden. Bis dahin ist nichts zu tun.",
+      "posAsk": "Sie sind noch im Konto. Die neue Wallet kann anfordern, sie zu verschieben. Das wartet {{delay}}.",
+      "posLapsed": "Die letzte Anforderung wurde nicht rechtzeitig ausgeführt. Die neue Wallet kann sie neu stellen. Das wartet {{delay}}.",
+      "posWaiting": "Das Verschieben wurde angefordert. Es kann ab {{when}} ausgeführt werden. Bis dahin ist nichts zu tun.",
+      "posOpen": "Sie können jetzt verschoben werden, bis {{until}}. Jede Wallet kann das senden. Sie gehen nur an {{address}}.",
+      "posUnread": "Wir konnten gerade nicht lesen, wo seine Positionen stehen. Versuche es gleich noch einmal.",
+      "posLeave": "Nach dem Verschieben gehören die Positionen der neuen Wallet selbst. Der Schutz dieses Kontos gilt für sie dann nicht mehr.",
+      "posNewWalletOnly": "Das kann nur die neue Wallet: {{address}}.",
+      "posAskButton": "Verschieben der Positionen anfordern",
+      "posCancel": "Anforderung zum Verschieben der Positionen abbrechen",
+      "posListLoading": "Die Positionen des Kontos werden gelesen…",
+      "posListUnread": "Wir konnten die Positionen des Kontos gerade nicht lesen. Versuche es gleich noch einmal.",
+      "posListPart": "Einige Positionen konnten gerade nicht gelesen werden und fehlen hier vielleicht.",
+      "posListNone": "Wir haben in diesem Konto keine Positionen mehr gefunden.",
+      "posRefused": "Kann gerade nicht verschoben werden: {{reason}}",
+      "posMove": "Positionen ({{n}}) an {{address}} verschieben",
+      "positionLent": "Kredit {{id}}, Seite des Kreditgebers",
+      "positionBorrowed": "Kredit {{id}}, Seite des Kreditnehmers",
+      "positionOffer": "Angebot {{id}}",
+      "positionToken": "Position Nr. {{id}}",
+      "sendTitle": "Alles an die Wiederherstellungsadresse senden",
+      "sendNone": "Dieses Konto hat keine Wiederherstellungsadresse; sein Guthaben kann also nicht auf diesem Weg gesendet werden.",
+      "sendNoneYet": "Die erste Wiederherstellungsadresse des Kontos tritt am {{when}} in Kraft. Ab dann kann sein Guthaben dorthin gesendet werden.",
+      "sendBody": "Sendet, was im Vault frei ist. Noch wartende Auszahlungen werden abgebrochen, und ihre Beträge werden mitgesendet.",
+      "sendNothingFree": "Gerade ist nichts frei zum Senden. Du kannst trotzdem senden: Das bricht wartende Auszahlungen ab und legt fest, dass spätere Eingänge nur an die Wiederherstellungsadresse gehen.",
+      "sendMore": "Diese Unterschrift sendet die ersten {{n}} Vermögenswerte. {{left}} weitere brauchen danach noch eine.",
+      "sendFinal": "Das lässt sich nicht rückgängig machen. Das Konto bleibt für immer gesperrt und kann nichts Neues eröffnen.",
+      "sendLoans": "Seine offenen Kredite laufen weiter. Was sie zahlen, erreicht die Wiederherstellungsadresse, sobald es in den Vault des Kontos eingezogen und weitergesendet wurde.",
+      "guardOnly": "Das kann nur die eigene Wallet des Kontos oder einer seiner Unterzeichner.",
+      "tickHolds": "Ich habe geprüft, dass der Schlüssel von {{address}} noch in den richtigen Händen ist.",
+      "tickReplaced": "Ich weiß, dass das Geld an {{address}} geht und nicht an {{pending}}, die noch darauf wartet, sie zu ersetzen.",
+      "tickFinal": "Mir ist klar, dass das endgültig ist.",
+      "sendButton": "Alles an {{address}} senden",
+      "blockPaused": "Vaipakam ist pausiert; bis zum Ende der Pause kann nichts gesendet werden.",
+      "blockPausedUntil": "Vaipakam ist pausiert. Senden geht wieder, wenn die Pause endet, spätestens ab {{when}}.",
+      "blockRecoveryFlagged": "Die Wiederherstellungsadresse steht auf einer Sanktionsliste, die dieses Netzwerk prüft; an sie kann also nichts gesendet werden.",
+      "blockOwnerFlagged": "Die eigene Wallet des Kontos steht auf einer Sanktionsliste, die dieses Netzwerk prüft; aus diesem Konto kann also nichts gesendet werden.",
+      "blockCallerFlagged": "Deine Wallet steht auf einer Sanktionsliste, die dieses Netzwerk prüft; sie kann das also nicht senden. Eine andere Wallet des Kontos kann es.",
+      "blockScreenUnread": "Die Sanktionsliste lässt sich gerade nicht lesen; dieser Schritt muss also warten. Die eigene Wallet des Kontos oder ein Unterzeichner kann trotzdem senden.",
+      "blockUnread": "Wir konnten auf der Chain nicht prüfen, ob das jetzt gesendet werden kann. Versuche es gleich noch einmal.",
+      "assetsNone": "Wir haben in diesem Vault keine Vermögenswerte gefunden.",
+      "assetsLoading": "Es wird gelesen, was das Konto hält…",
+      "assetsUnread": "Wir konnten gerade nicht lesen, was das Konto hält; von hier kann also noch nichts gesendet werden. Versuche es gleich noch einmal.",
+      "assetGoes": "Wird gesendet: {{amount}}",
+      "assetNothing": "{{amount}}: davon ist gerade nichts frei zum Senden",
+      "assetQueued": "Enthält {{amount}} aus abgebrochenen Auszahlungen.",
+      "assetStays": "{{amount}} bleibt: Es sichert Kredite oder Angebote oder ist zurückgelegt.",
+      "assetsMore": "{{n}} weitere gelistete Vermögenswerte werden hier nicht angezeigt. Nenne unten einen, um ihn einzubeziehen.",
+      "assetsCollections": "Dieser Vault hielt NFTs von {{list}}. Die Chain listet ihre Nummern nicht; nenne unten jedes einzeln, um es einzubeziehen.",
+      "assetsNote": "Beträge können sich bis zu deiner Unterschrift ändern. Der Beleg nennt, was gesendet wurde.",
+      "nameAsset": "Token- oder NFT-Adresse",
+      "nameNumber": "NFT-Nummer",
+      "nameAdd": "Zur Liste hinzufügen",
+      "nameNeedsNumber": "Das ist eine NFT-Sammlung. Gib auch die Nummer des NFT ein.",
+      "movedTo": "Gesendet an {{address}}:",
+      "movedNothing": "Fertig. Nichts war frei zum Senden; es wurde also kein Geld bewegt.",
+      "movedUnknown": "Die Transaktion ging durch, aber ihr Beleg sagt uns nicht, was bewegt wurde. Prüfe die Wiederherstellungsadresse und die Liste unten.",
+      "laterTitle": "Spätere Eingänge weitersenden",
+      "laterBody": "Was das Konto ab jetzt erhält, etwa eine in seinen Vault eingezogene Rückzahlung, kann jederzeit an die Wiederherstellungsadresse gesendet werden.",
+      "laterButton": "An die Wiederherstellungsadresse senden",
+      "asideTitle": "Zurückgelegtes zurückholen",
+      "asidePaused": "Vaipakam ist pausiert; einige dieser Schritte müssen bis zum Ende der Pause warten.",
+      "asideNone": "Es ist nichts zurückgelegt.",
+      "asideUnread": "Wir konnten gerade nicht lesen, was zurückgelegt ist. Versuche es gleich noch einmal.",
+      "asideLending": "Zum Verleihen zurückgelegt",
+      "asidePayment": "Zahlungsreserve der Kreditaufnahme {{id}}.",
+      "asideCollateral": "Sicherheitenreserve der Kreditaufnahme {{id}}.",
+      "asideReserveKept": "Ihre Kredite sind noch offen; diese Reserve zahlt also weiter für sie.",
+      "asideReturn": "In den Vault zurückholen",
+      "asideReservesUnread": "Wir konnten die Kreditreserven gerade nicht auflisten; hier können also einige fehlen.",
+      "asideReservesPart": "Einige Kreditreserven konnten gerade nicht gelesen werden; sie fehlen also hier.",
+      "asideOffer": "Offenes Angebot {{id}}",
+      "asideOfferNote": "Beim Abbrechen kommt zurück, was es deckt.",
+      "asideCancelOffer": "Angebot abbrechen"
     }
   },
   "contractError": {
@@ -6421,6 +6591,7 @@
     "NotReadable": "Der Test-Feed ist auf nicht lesbar gestellt. Jede Abfrage wird abgelehnt, bis sein Eigentümer ihn wieder lesbar macht.",
     "NoDataPresent": "Der Test-Feed hat keine Runde mit dieser Nummer. Fragen Sie eine Runde zwischen seiner ersten und seiner letzten ab.",
     "StatusUnchanged": "Der Test-Feed zeigt diesen Zustand bereits an, daher wurde nichts geändert. Eine neue Runde wird nur erfasst, wenn sich der Zustand ändert.",
-    "NotATestnet": "Dieser Test-Feed kann nur in einem Testnetz erstellt werden, und dieses Netz steht nicht auf der Liste. Ein Hauptnetz verwendet seinen veröffentlichten Sequencer-Feed."
+    "NotATestnet": "Dieser Test-Feed kann nur in einem Testnetz erstellt werden, und dieses Netz steht nicht auf der Liste. Ein Hauptnetz verwendet seinen veröffentlichten Sequencer-Feed.",
+    "NothingToSweep": "In diesem Konto ist gerade nichts frei, um es an die Wiederherstellungsadresse zu senden; es wurde also nichts bewegt. Vielleicht hat eine andere Wallet es schon gesendet."
   }
 }
