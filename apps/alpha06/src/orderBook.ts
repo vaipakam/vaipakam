@@ -85,3 +85,13 @@ export function directGap(offers: Quote[], requests: Quote[]) {
   const bid = requests.reduce((rate, o) => Math.max(rate, o.rate), -Infinity)
   return { ask, bid, difference: ask - bid }
 }
+
+// Fee and principal use the same loan-token units. Limit the estimated
+// network cost to 10 bps per fill while preserving the eight-part floor.
+export function feeMinimum(amount: bigint, floor: bigint, fee: bigint) {
+  if (fee <= 0n || amount <= 0n) return
+  const minimum = suggestedFill(amount, floor, true)
+  const needed = fee * 1000n
+  const proposed = needed > minimum ? needed : minimum
+  return proposed < amount ? proposed : undefined
+}

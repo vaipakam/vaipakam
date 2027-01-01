@@ -65,3 +65,11 @@ Native fills must share one reviewed APR. The contract accepts one ceiling, so u
 ### Alternatives considered and recommendation
 
 Keep keeper execution outside the frontend. Improve candidate allocation in the app by considering exact cover and bounded combinations before splitting across more sources. A separate keeper change would need replay and operator checks in its own repository scope. Never send automatically, silently relax limits or sum independent previews. Prefer the cheapest qualifying route including fees, with the existing preference for fewer loans available in Markets.
+
+### Root check for route comparison
+
+HomeRoutes and Trade previously kept a single winner from allocate and another from quoteInstant. Preserve the best direct plan per count and the first fully checked instant plan per source class and count from one snapshot. Rank the resulting full-amount choices by interest at maturity plus opening fees with the existing loan-count preference. Show execution gas separately. A posted request still awaits matching and cannot compete as a confirmed quote. For lenders compare weighted APR at equal principal, without promising duration, reinvestment or a return. No automatic switching during review. Recheck only the selected instant route before execution.
+
+The app has no reliable conversion of future network fees into every loan asset. A user can enter an estimated per-loan cost in the loan token. Ten basis points is a visible calculation assumption. The proposed minimum is the maximum of the protocol floor, one eighth rounded up and one thousand times that estimate. Only explicit application changes the draft. Auto-lend rules, keeper priorities and contract behavior stay unchanged.
+
+The protocol team confirmed that the signed native call does not bind per-source amounts. Keep the exact simulation before signature. For a mined native receipt validate the ordered sources and reported skips, distinct loans, one borrowing, exact principal and collateral, wallet ceiling and the common APR. Reproduce InstantFillFacet rounding with the remainder on the last fill. Display the actual lender, amount, APR and collateral. Retain exact individual checks for separate calls.

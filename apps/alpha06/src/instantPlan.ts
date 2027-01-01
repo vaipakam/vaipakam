@@ -228,3 +228,54 @@ export function sameFills(actual: Fill[], expected: Fill[]) {
     f.sourceIndex === BigInt(i) && f.amount === expected[i].amount &&
     f.collateral === expected[i].collateral && f.rateBps === expected[i].rateBps)
 }
+
+export function sourceClass(sources: Source[]) {
+  const orders = sources.filter(s => s.offerId).length
+  return orders === 0 ? 'rules' : orders === sources.length ? 'orders' : 'both'
+}
+
+export async function verifiedChoices<T extends { sources: Source[] }, R>(
+  ranked: T[], verify: (item:T) => Promise<R>,
+) {
+  const selected = new Set<string>()
+  const results: R[] = []
+  let first: unknown
+  for (const item of ranked) {
+    const key = sourceClass(item.sources) + item.sources.length
+    if (selected.has(key)) continue
+    try {
+      results.push(await verify(item))
+      selected.add(key)
+    } catch (error) {
+      first ??= error
+    }
+  }
+  if (!results.length) throw first ?? Error('No available route.')
+  return results
+}
+
+// The call binds the whole request. A source may be skipped, or an earlier
+// one may cover the rest. Reproduce the contract's collateral rounding.
+export function settledSplit(terms: Pick<Terms, 'amount' | 'collateral'>, reviewed: Fill[],
+  loans: (Fill & {borrowingId: bigint})[],
+  summary: {borrowingId: bigint; loansOpened: bigint; totalBorrowed: bigint; collateralLocked: bigint;
+    skipped: readonly {sourceIndex: bigint}[]}) {
+  const ceiling = jointRate(reviewed)
+  if (ceiling === undefined || !summary.borrowingId || !loans.length ||
+      summary.loansOpened !== BigInt(loans.length) || summary.totalBorrowed !== terms.amount ||
+      summary.collateralLocked !== terms.collateral || new Set(loans.map(l=>l.loanId)).size !== loans.length) return false
+  let remaining = terms.amount, pledge = terms.collateral, next = 0n, skipped = 0
+  for (const loan of loans) {
+    if (loan.sourceIndex >= BigInt(reviewed.length) || loan.sourceIndex < next) return false
+    while (next < loan.sourceIndex) {
+      if (summary.skipped[skipped++]?.sourceIndex !== next++) return false
+    }
+    next++
+    if (!loan.loanId || loan.borrowingId !== summary.borrowingId || loan.amount <= 0n || loan.amount > remaining ||
+        loan.rateBps > BigInt(ceiling) || loan.collateral <= 0n ||
+        loan.collateral !== (loan.amount === remaining ? pledge : loan.amount * terms.collateral / terms.amount)) return false
+    remaining -= loan.amount
+    pledge -= loan.collateral
+  }
+  return !remaining && !pledge && skipped === summary.skipped.length
+}

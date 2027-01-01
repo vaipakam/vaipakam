@@ -1,3 +1,4 @@
+import { FillEstimate } from './FillEstimate.tsx'
 import { useLoanBudget } from './useLoanBudget.ts'
 import { Requests } from './Combination.tsx'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
@@ -15,7 +16,7 @@ import type { Renewal } from './planning.ts'
 import { ruleText } from './ruleCopy.ts'
 import { durationLabel, localCutoff, schedule, usable } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
-import { Allocation } from './Allocation.tsx'
+import { DirectOptions } from './Allocation.tsx'
 import { allocate, type Preference } from './routing.ts'
 import { postedRange, suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
@@ -432,7 +433,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   a > 0n &&
                   account &&
                   hasSnapshot && (canEstimate ? (
-                    <Allocation pair={pair} plan={directPlan} review={review} />
+                    <DirectOptions pair={pair} plan={directPlan} review={review} />
                   ) : (
                     <small>
                       {msg(access.data || access.failed ? 'noFees' : 'checking')}
@@ -546,6 +547,8 @@ export function Ticket({initialPost, compareTerm, snapshot,
                         <button className="smallerFill" type="button" onClick={() => minimize(exact(suggestedFill(a, floor, true)))}>
                           {msg('smallParts')} · {exact(suggestedFill(a, floor, true))} {pair.coin}
                         </button>}
+                      <FillEstimate key={account + ':' + pair.id + ':' + lend + a} amount={a} floor={floor}
+                        current={minimum} coin={pair.coin} apply={value => minimize(exact(value))}/>
                       {!lend && partial && <small>{msg('closes')}</small>}
                       <Slider
                         label={txText('Minimum per fill')}

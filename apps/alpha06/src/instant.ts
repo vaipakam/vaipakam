@@ -47,7 +47,7 @@ import {
   postedReady,
   comparePlans,
   missingCheckpoint,
-  firstVerified,
+  firstVerified, verifiedChoices, settledSplit,
   requiredValue,
   fullQuote,
   instantArgs,
@@ -445,11 +445,17 @@ async function previewPlan(
   return instantPlan(t, sources, [fills, [], t.amount, vault, wallet], fee)
 }
 
-export async function quoteInstant(
-  k: Key,
-  terms: Terms,
-  prior?: { native: boolean; sources: Source[]; fills: Fill[]; until: bigint; limited: boolean },
-) {
+type Prior = { native: boolean; sources: Source[]; fills: Fill[]; until: bigint; limited: boolean }
+
+export async function quoteInstant(k: Key, terms: Terms, prior?: Prior) {
+  return (await loadQuotes(k, terms, prior, false))[0]
+}
+
+export async function compareInstant(k: Key, terms: Terms) {
+  return loadQuotes(k, terms, undefined, true)
+}
+
+async function loadQuotes(k: Key, terms: Terms, prior: Prior | undefined, compare: boolean) {
   const tokenWarning = await requireTokens(legs(k.pair), k.provider)
   const s = await snapshot(k)
   if (s.stop) throw Error(s.stop)
@@ -481,7 +487,7 @@ export async function quoteInstant(
   const routes = prior ? [prior] : await ranked(s, k, t, until, access.fee!, capacity)
   if (!routes.length)
     throw Error('No full instant quote found within the search limits. Try direct offers or Set rate.')
-  const checked = await firstVerified(routes, async ({ sources, fills, limited, native }) => {
+  const verify = async ({ sources, fills, limited, native }: (typeof routes)[number]) => {
     if (native && sources.length > capacity) throw Error('The full amount is unavailable. Check again.')
     const q = native ? await jointPreview(s,k,t,sources,until,access.fee!) : await previewPlan(
       s,
@@ -528,46 +534,50 @@ export async function quoteInstant(
         throw Error('Direct order changed. Check again.')
       direct = { review, offer, index }
     }
-    return { sources, limited, q, warnings, direct, native }
-  })
-  const { sources, limited, q, warnings, direct, native } = checked
-  const health = await Promise.all(q.fills.map(f => openingHealth(s.read, s.loan, f.amount, s.pledge, f.collateral, stamp.line)))
-  const version = await vaultVersion(s.client, k.account, s.block.number)
-  const digest = json([
-    native, capacity, version,
-    tokenWarning,
-    stamp,
-    q,
-    ltv,
-    warnings,
-    access.gate,
-    gasLimit,
-    direct?.review.digest,
-    direct?.review.gate,
-    direct?.review.cap,
-    direct?.review.warning,
-  ])
-  await s.guard()
-  return {
-    k,
-    t,
-    stamp,
-    direct,
-    native,
-    source: sources[0],
-    health,
-    limited,
-    until,
-    allowance,
-    ltv,
-    digest,
-    version,
-    gasLimit,
-    tokenWarning,
-    unusual: warnings.some(([mask]) => !!mask),
-    gate: access.gate,
-    ...q,
+    const health = await Promise.all(q.fills.map(f => openingHealth(s.read, s.loan, f.amount, s.pledge, f.collateral, stamp.line)))
+    const version = await vaultVersion(s.client, k.account, s.block.number)
+    const digest = json([
+      native, capacity, version,
+      tokenWarning,
+      stamp,
+      q,
+      ltv,
+      warnings,
+      access.gate,
+      gasLimit,
+      direct?.review.digest,
+      direct?.review.gate,
+      direct?.review.cap,
+      direct?.review.warning,
+    ])
+    await s.guard()
+    return {
+      k,
+      t,
+      stamp,
+      direct,
+      native,
+      source: sources[0],
+      health,
+      limited,
+      until,
+      allowance,
+      ltv,
+      digest,
+      version,
+      gasLimit,
+      tokenWarning,
+      unusual: warnings.some(([mask]) => !!mask),
+      gate: access.gate,
+      ...q,
+    }
   }
+  // Keep one fully checked quote per source class and loan count. All
+  // candidates share the same block, validity deadline and wallet checks.
+  if (!compare) return [await firstVerified(routes, verify)]
+  const quotes = await verifiedChoices(routes, verify)
+  await s.guard()
+  return quotes
 }
 export type InstantQuote = Awaited<ReturnType<typeof quoteInstant>>
 
@@ -733,31 +743,25 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     loans.splice(index, 0, { ...f, loanId: accepted[0].args.loanId, borrowingId: 0n })
     fromWallet += f.collateral
   }
+  const summary = summaries[0]
   if (
-    loans.length !== q.fills.length ||
-    summaries.length !== 1 ||
-    new Set(loans.map((l) => l.loanId)).size !== q.fills.length ||
-    fromWallet > q.wallet ||
-    loans.some((l, i) => {
-      if (i === q.direct?.index) return !l.loanId
-      const r = summaries[0],
-        f = q.fills[i]
-      return (
-        !l.loanId ||
-        !isAddressEqual(r.borrower, account) ||
-        !isAddressEqual(r.lendingAsset, assets[t.pair.coin]) ||
-        !isAddressEqual(r.collateralAsset, assets[t.pair.pledge]) ||
-        l.borrowingId !== r.borrowingId ||
-        r.skipped.length !== 0 ||
-        l.sourceIndex !== (q.native ? BigInt(i) : 0n) ||
-        r.loansOpened !== (q.native ? BigInt(q.fills.length) : 1n) ||
-        r.totalBorrowed !== (q.native ? t.amount : f.amount) ||
-        l.amount !== f.amount ||
-        l.rateBps > f.rateBps ||
-        l.collateral !== f.collateral ||
-        r.collateralLocked !== (q.native ? t.collateral : f.collateral)
-      )
-    })
+    summaries.length !== 1 || fromWallet > q.wallet ||
+    !isAddressEqual(summary.borrower, account) ||
+    !isAddressEqual(summary.lendingAsset, assets[t.pair.coin]) ||
+    !isAddressEqual(summary.collateralAsset, assets[t.pair.pledge]) ||
+    (q.native
+      ? !settledSplit(t, q.fills, loans, summary)
+      : loans.length !== q.fills.length ||
+        new Set(loans.map(l => l.loanId)).size !== q.fills.length ||
+        loans.some((l, i) => {
+          if (i === q.direct?.index) return !l.loanId
+          const f = q.fills[i]
+          return !l.loanId || l.borrowingId !== summary.borrowingId ||
+            summary.skipped.length !== 0 || l.sourceIndex !== 0n ||
+            summary.loansOpened !== 1n || summary.totalBorrowed !== f.amount ||
+            l.amount !== f.amount || l.rateBps > f.rateBps ||
+            l.collateral !== f.collateral || summary.collateralLocked !== f.collateral
+        }))
   )
     throw Error('Transaction mined. Verify the loans in Portfolio before retrying.')
   record.clear(hash)
@@ -768,7 +772,7 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
     r,
     'borrowInstant',
     loans.map((l) => l.loanId),
-    q.sources.flatMap((x) => (x.offerId ? [x.offerId] : [])),
+    (q.native ? loans.map(l => q.sources[Number(l.sourceIndex)]) : q.sources).flatMap(x => x.offerId ? [x.offerId] : []),
   )
   return { ...loans[0], openingHash: hash, loans, fromWallet, collateral: t.collateral }
 }

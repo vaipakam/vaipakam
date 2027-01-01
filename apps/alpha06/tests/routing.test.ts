@@ -332,9 +332,19 @@ test('compare whole requests by weighted rate then count within lender limits', 
   for (const days of [0,366,Infinity,NaN])
     assert.equal(requestBundle([x,{...y,days}],any,100),undefined)
   assert.deepEqual(requestBundle([x,y,z,w],q,100)?.orders,[x,w,z])
+  assert.deepEqual(requestBundle([x,y,z,w,request(9,30,590)],q,100)?.options.map(p=>p.orders.length),[1,3,2])
   assert.equal(requestBundle([x,{...y,rate:560},z,w],q,100)?.orders.length,2)
   for (const change of [{id:1},{rate:499},{days:31},{expiry:100},{owner:'Alice'},{collateral:4n},{filled:true},{pair:'other'}])
     assert.equal(requestBundle([x,{...y,...change}],q,100),undefined)
   assert.equal(requestBundle([x,y],{...q,account:undefined},100),undefined)
   assert.equal(requestBundle([x,y],{...q,amount:q.amount-1n},100),undefined)
+})
+
+test('direct alternatives keep the lowest cost at each exact loan count and honor preferences', () => {
+  const rows = [a,b,offer(3,30,590),offer(4,30,580),offer(5,10,400),offer(6,10,400),offer(7,10,400)]
+  const byCost = allocate(rows,query,100,settings,'cost')!
+  assert.deepEqual(byCost.options.map(p=>p.orders.length),[3,2,1])
+  assert.equal(byCost.options[2].orders[0].id,4)
+  assert.ok(byCost.options.every(p=>p.amount===query.amount && p.cost===p.interest+p.fee))
+  assert.equal(allocate(rows,query,100,settings,'fewest')?.orders[0].id,4)
 })
