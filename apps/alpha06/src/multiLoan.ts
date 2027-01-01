@@ -13,20 +13,18 @@ export function requestBundle(rows: Quote[], q: Search, now: number) {
   if (!q.lend || !q.account || q.amount <= 0n || (q.days !== Infinity && !validTerm(q.days)) ||
       !Number.isInteger(q.apr) || q.apr < 0 || q.apr > 10000) return
   const seen = new Set<number>()
-  const book = matches(rows, q, now).filter(o => {
-    if ((o.network ?? networkId) !== networkId || seen.has(o.id) || o.direct >= q.amount || !Number.isInteger(o.rate) ||
+  const eligible = matches(rows, q, now).filter(o => {
+    if ((o.network ?? networkId) !== networkId || seen.has(o.id) || !Number.isInteger(o.rate) ||
         o.rate < 0 || o.rate > 10000 || !validTerm(o.days)) return false
     seen.add(o.id)
     return true
-  }).slice(0, requestLimit)
-  let best: Quote[] = []
-  let score = 0n
+  })
+  const book = eligible.filter(o=>o.direct < q.amount).slice(0,requestLimit)
+  const candidates = new Map<number,{orders:Quote[]; weighted:bigint}>()
   function consider(orders: Quote[]) {
     const weighted = orders.reduce((n,o) => n + o.direct * BigInt(o.rate), 0n)
-    if (!best.length || weighted > score || (weighted === score && orders.length < best.length)) {
-      best = orders
-      score = weighted
-    }
+    const prior = candidates.get(orders.length)
+    if (!prior || weighted > prior.weighted) candidates.set(orders.length,{orders,weighted})
   }
   // Earlier entries have the highest APR. Keep one per principal for the missing leg.
   const earlier = new Map<bigint, Quote>()
@@ -40,5 +38,11 @@ export function requestBundle(rows: Quote[], q: Search, now: number) {
     }
     if (!earlier.has(o.direct)) earlier.set(o.direct,o)
   }
-  if (best.length) return { orders: best, ...summarize(best.map(o => ({...o, principal:o.direct}))) }
+  if (!candidates.size) return
+  const single = eligible.find(o=>o.direct === q.amount)
+  if (single) consider([single])
+  const options = [...candidates.values()]
+    .sort((a,b)=>Number(b.weighted-a.weighted) || a.orders.length-b.orders.length)
+    .map(({orders})=>({orders,...summarize(orders.map(o=>({...o,principal:o.direct})))}))
+  return {...options[0], options}
 }

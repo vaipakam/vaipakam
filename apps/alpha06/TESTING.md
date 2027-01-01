@@ -899,7 +899,7 @@ Pair access is mandatory only when the gate is on.
 Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
 
 ### Home Auto-lend limits and one-time offers
-In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 120 cases.
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 128 cases.
 
 ### Fully vault-funded Auto-lend additions
 On both Anvil wallets, at 390 and 1366 px in light and dark, add 500 mUSDC from spendable vault funds with a 250 or 750 mUSDC allowance. Check that the review warns about the existing permission and possible wallet shortfall if funds change before execution. Require consent. Verify one protocol transaction, no token approval or reset, unchanged wallet balance and allowance, and a 500 mUSDC lending balance. Keep the positive shortfall reset scenarios and fresh allowance checks.
@@ -935,3 +935,13 @@ Run pnpm test, pnpm build, pnpm test:fresh and pnpm test:joint from apps/alpha06
 * For 1,000 mUSDC, start with one exact request. Opt into matching and then smaller loans. Verify a minimum of 125 when the network floor is 100. Disable partial fills and verify the smaller choice disappears. In Markets the minimum stays editable. A direct acceptance can close a request at the minimum. The projection is indicative, counts a shared balance once and may use another eligible slot to cover more principal.
 * The Node journey alone enables a strict lender batch. A deliberately repeated second acceptance must revert the whole transaction, preserve the exact aggregate allowance and emit no logs. Submit the original signed pair, verify the same first signature still works, both IDs differ and allowance is consumed. No browser build enables this feature.
 * The separate joint test uses a local node on port 8551 presenting chain ID 421614. Give one lender two eligible slots of 100 both at 6.5%. One shared deposit of 100 must fail a request for 200. Add another 100 and reject a 6% ceiling. With a 6.5% ceiling verify 6.5% weighted APR, two loans and a single borrowing. Confirm the deposit was spent once. The ordinary fresh run uses port 8548 presenting 84532 to retain the one-fill checks.
+
+### Funding comparisons and fee-based minimums
+
+Run pnpm test, pnpm build, pnpm test:fresh and pnpm test:joint. On Home and Markets, compare one 200 mUSDC order against two 100 orders. Switching choices must update the reviewed legs without wallet writes. Lenders compare weighted APRs and still confirm each loan separately. Borrowers compare estimated interest plus opening fees, excluding gas. Verify both wallets at 390 and 1366 in both themes.
+
+For a flexible 1,000 request, enter an estimated network fee of 0.20 in mUSDC. The 125 preset remains until applying the 200 suggestion. A fee of 1, invalid input or a binding full-amount floor must not produce a partial suggestion. No fee conversion, gas prediction or permission is implied.
+
+The joint fixture includes a third slot covering 200 at 7%. With a 7% cap compare it to two 6.5% fills backed by one deposit. Switching routes clears consent and updates the loan count. Keep the 6% refusal, exact total and actual joint execution at 6.5%.
+
+For native instant quotes, check that the lender split warning appears before signature. Replay receipt vectors for a 50/50 preview becoming 39/61 or one full loan, including a reported skipped source. Require a single consistent borrowing, distinct loan IDs, a valid source sequence, exact principal, rounded collateral and no rate above the common ceiling. Invalid totals or source indices must fail. Verify the confirmation uses actual receipt values.

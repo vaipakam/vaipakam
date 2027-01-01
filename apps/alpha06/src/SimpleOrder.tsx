@@ -1,3 +1,4 @@
+import { FillEstimate } from './FillEstimate.tsx'
 import { useLoanBudget } from './useLoanBudget.ts'
 import { ruleText, ruleReuse } from './ruleCopy.ts'
 import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
@@ -48,6 +49,7 @@ export default function SimpleOrder({
   const [apr, setApr] = useState(restore?.apr ?? ''),
     [target, setTarget] = useState<number>()
   const [smaller, chooseSmaller] = useState(false)
+  const [chosen, setChosen] = useState<bigint>()
   const [allow, split] = useState(false)
   // Keep the draft on first connection, reset wallet choices on disconnect or switch.
   const previousAccount = useRef(account)
@@ -95,7 +97,10 @@ export default function SimpleOrder({
   const deadline = lend ? undefined : dueWindow(date)
   const budget = useLoanBudget(account, pair.id, lend, a, setAmount, review)
   const floor = access.data?.minimum
-  const minimum = allow && access.data?.split && floor !== undefined ? suggestedFill(a, floor, smaller) : a
+  useEffect(() => setChosen(undefined), [account, pair.id, a, floor, lend, allow, access.data?.split])
+  const minimum = allow && access.data?.split && floor !== undefined
+    ? chosen && chosen >= floor && chosen < a ? chosen : suggestedFill(a, floor, smaller)
+    : a
   const posting =
     ready &&
     c > 0n &&
@@ -315,8 +320,10 @@ export default function SimpleOrder({
             )}
             {allow && access.data?.split && floor !== undefined && <>
               {suggestedFill(a, floor, true) < suggestedFill(a, floor) &&
-                <label className="check"><input type="checkbox" checked={smaller}
-                  onChange={e => chooseSmaller(e.target.checked)} />{matchText(lang)('smallParts')}</label>}
+                <label className="check"><input type="checkbox" checked={smaller && !chosen}
+                  onChange={e => { setChosen(undefined); chooseSmaller(e.target.checked) }} />{matchText(lang)('smallParts')}</label>}
+              <FillEstimate key={account + ':' + pair.id + a} amount={a} floor={floor} current={minimum} coin={pair.coin}
+                apply={value => { chooseSmaller(false); setChosen(value) }}/>
               {minimum < a && <small>{matchText(lang)('closes')}</small>}
             </>}
             {deadline && (

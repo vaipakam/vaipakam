@@ -1,0 +1,27 @@
+.routeList, .fillEstimate[open] { display: grid; gap: .6rem; margin-block: 1rem; min-width: 0; }
+.routeList > button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  text-align: start;
+  gap: .35rem .6rem;
+  width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  height: auto;
+  padding: .8rem;
+  align-items: baseline;
+}
+.routeList > button small:last-child { grid-column: 1 / -1; }
+.routeList > button > bdi, .routeList > button small:nth-child(4) { text-align: end; }
+.routeList > button > bdi { font-weight: 700; max-width: 10em; }
+.routeList > button[aria-pressed=true] { color: var(--green); border-color: currentColor; background: color-mix(in srgb, currentColor 7%, transparent); }
+.fillEstimate summary { cursor: pointer; line-height: 1.5; }
+.fillEstimate input, .fillEstimate button { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+.fillEstimate .input { margin: 0; }
+@media (max-width: 480px) {
+  .routeList > button small,
+  .routeList > button small:nth-child(4) {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+}
