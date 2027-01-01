@@ -30,6 +30,7 @@
  * Diamond cannot answer a LOCK made under the new one, or alert an owner
  * about a loan id that now belongs to someone else.
  */
+import { bearerMatches } from '@vaipakam/lib/bearerAuth';
 import {
   parseAddressedAlert,
   renderTelegramAlert,
@@ -378,23 +379,6 @@ async function readBody(req: Request): Promise<Record<string, unknown> | Respons
   if (!read.ok) return reply({ error: read.error }, read.status);
   const v = read.value;
   return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : reply({ error: 'bad-body' }, 400);
-}
-
-/** Compare the presented bearer token with the configured one in constant
- *  time: both are hashed first, so neither the length nor a matching prefix
- *  of the secret shows in the time taken. */
-export async function bearerMatches(header: string | null, token: string): Promise<boolean> {
-  const presented = header?.startsWith('Bearer ') ? header.slice('Bearer '.length) : '';
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([
-    crypto.subtle.digest('SHA-256', enc.encode(presented)),
-    crypto.subtle.digest('SHA-256', enc.encode(token)),
-  ]);
-  const x = new Uint8Array(a);
-  const y = new Uint8Array(b);
-  let diff = presented.length === 0 ? 1 : 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
-  return diff === 0;
 }
 
 function reply(data: unknown, status: number): Response {

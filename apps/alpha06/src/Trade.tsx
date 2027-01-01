@@ -1,3 +1,6 @@
+import { FillEstimate } from './FillEstimate.tsx'
+import { useLoanBudget } from './useLoanBudget.ts'
+import { Requests } from './Combination.tsx'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import type { MarketIntent, TermSnapshot } from './termComparison.ts'
 import { matchText, differenceLabels, preferenceNotes } from './matchText.ts'
@@ -13,7 +16,7 @@ import type { Renewal } from './planning.ts'
 import { ruleText } from './ruleCopy.ts'
 import { durationLabel, localCutoff, schedule, usable } from './calendar.ts'
 import { InstantBorrow } from './Instant.tsx'
-import { Allocation } from './Allocation.tsx'
+import { DirectOptions } from './Allocation.tsx'
 import { allocate, type Preference } from './routing.ts'
 import { postedRange, suggestedFill, type PickRate } from './orderBook.ts'
 import { Slider } from './Slider.tsx'
@@ -81,6 +84,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
   const a = parse(principal),
     c = parse(security),
     r = Number(parse(apr, 2))
+  const budget = useLoanBudget(account, pair.id, lend && find && !auto, a, amount, review)
   const floor = access.data?.minimum ?? 0n
   const [allow, toggle] = useState(true)
   const [custom, minimize] = useState('')
@@ -348,12 +352,13 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   inputMode="decimal"
                   placeholder="0.00"
                   value={principal}
-                  onChange={(e) => amount(e.target.value)}
+                  onChange={(e) => { budget.clear(); amount(e.target.value) }}
                 />
                 <Token coin={pair.coin} />
                 {pair.coin}
               </span>
             </label>
+            {budget.updated && <small role="status">{msg('remaining')} · {exact(a)} {pair.coin}</small>}
             {!find && !!floor && (
               <small>
                 {m('minOrder')} · <bdi dir="ltr">{exact(floor)} {pair.coin}</bdi>
@@ -407,6 +412,9 @@ export function Ticket({initialPost, compareTerm, snapshot,
             <Slider label={m('rate')} value={apr} set={rate} max={10000n} unit="%" />
             {find ? (
               <>
+                {lend && valid && account && access.ready && hasSnapshot && (
+                  <Requests pair={pair} rows={orders} query={query} now={now} review={budget.open} />
+                )}
                 {!lend && (
                   <details className="routingOptions">
                     <summary>{msg('routing')} · {msg(preference)}</summary>
@@ -425,7 +433,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   a > 0n &&
                   account &&
                   hasSnapshot && (canEstimate ? (
-                    <Allocation pair={pair} plan={directPlan} review={review} />
+                    <DirectOptions pair={pair} plan={directPlan} review={review} />
                   ) : (
                     <small>
                       {msg(access.data || access.failed ? 'noFees' : 'checking')}
@@ -475,7 +483,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                           <div><dt>{msg('shortfall')}</dt><dd><bdi dir="ltr">{exact(a - smaller.direct)} {pair.coin}</bdi></dd></div>
                           <div><dt>{txText('Collateral')}</dt><dd><bdi dir="ltr">{exact(smaller.collateral)} {pair.pledge}</bdi></dd></div>
                         </dl>
-                        <button type="button" onClick={() => review(direct(pair, smaller))}>{msg('smaller')}</button>
+                        <button type="button" onClick={() => budget.open(direct(pair, smaller))}>{msg('smaller')}</button>
                       </div>
                     )}
                     {!list.length && <button type="button" onClick={() => mode(false)}>{msg(smaller ? 'original' : 'post')}</button>}
@@ -492,7 +500,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                                 <bdi dir="ltr">{q.rate / 100}% APR</bdi> · {durationLabel(language, q.days)}
                                 {q.dueBy && <small>{txText('Due by')} <bdi dir="ltr">{utcStamp(q.dueBy)}</bdi></small>}
                               </b>
-                              <button type="button" onClick={() => review(direct(pair, q))}>
+                              <button type="button" onClick={() => budget.open(direct(pair, q))}>
                                 {msg('review')} <bdi dir="ltr">#{q.id}</bdi>
                               </button>
                             </div>
@@ -535,6 +543,13 @@ export function Ticket({initialPost, compareTerm, snapshot,
                           {pair.coin}
                         </span>
                       </label>
+                      {suggestedFill(a, floor, true) < minimum &&
+                        <button className="smallerFill" type="button" onClick={() => minimize(exact(suggestedFill(a, floor, true)))}>
+                          {msg('smallParts')} · {exact(suggestedFill(a, floor, true))} {pair.coin}
+                        </button>}
+                      <FillEstimate key={account + ':' + pair.id + ':' + lend + a} amount={a} floor={floor}
+                        current={minimum} coin={pair.coin} apply={value => minimize(exact(value))}/>
+                      {!lend && partial && <small>{msg('closes')}</small>}
                       <Slider
                         label={txText('Minimum per fill')}
                         min={floor || 1n}

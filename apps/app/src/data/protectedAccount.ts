@@ -19,7 +19,8 @@
 import {
   protectedAccountFromVault,
   VAULT_PROTECTION_VIEWS_ABI,
-  VAULT_REPLACEMENT_READS_ABI,
+  REPLACEMENT_DELAY_READ,
+  replacementDelayOf,
   type DiamondProtection,
   type VaultChangeDates,
   type VaultProtectionPending,
@@ -194,6 +195,11 @@ export interface ProtectedAccountSnapshot {
    *  there until `applyProtection` runs. False when nothing waits; null when
    *  unread. */
   platformWaits: boolean | null;
+  /** Whether the protocol is paused; null when unread. */
+  paused: boolean | null;
+  /** When the emergency exit opens under this pause: 0 when none is coming (no
+   *  manual pause), null when unread. */
+  escapeOpensAt: bigint | null;
   delayBounds: { min: number; max: number } | null;
   /** #3246 part 2 — the recovery address (where a clawback pays): the one in
    *  force (null = none), a pending one and when it comes into force (0 =
@@ -299,6 +305,30 @@ export function isManager(account: string, record: ProtectedAccountRecord, who: 
   const w = who.toLowerCase();
   if (record.retired) return record.controller.toLowerCase() === w;
   return account.toLowerCase() === w;
+}
+
+/** Whether `who` is one of the account's secondary signers, as read. */
+export function isSignerOf(snap: Pick<ProtectedAccountSnapshot, 'signers'>, who: string | undefined): boolean {
+  return Boolean(who && snap.signers?.some((s) => s.signer.toLowerCase() === who.toLowerCase()));
+}
+
+/**
+ * Whether `who` may lock `account` now, by the vault's rule, which asks nothing
+ * of protection being on: its owner or a signer while it is unlocked, and a
+ * signer again (`over`) while the lock is the owner's own, since only a
+ * signer's lock stops the owner's wallet from cancelling or redirecting a
+ * replacement.
+ */
+export function lockOffer(
+  account: string,
+  snap: Pick<ProtectedAccountSnapshot, 'record' | 'signers'>,
+  who: string | undefined,
+): 'lock' | 'over' | null {
+  const record = snap.record;
+  if (!record) return null;
+  const signer = isSignerOf(snap, who);
+  if (!record.locked) return signer || isManager(account, record, who) ? 'lock' : null;
+  return signer && !isSignerOf(snap, record.lockedBy) ? 'over' : null;
 }
 
 /**
@@ -468,6 +498,8 @@ function useProtectedAccountQueryOptions() {
         replacement: null,
         escapeOpen: null,
         platformWaits: null,
+        paused: null,
+        escapeOpensAt: null,
         delayBounds: null,
         recovery: null,
         chainNowSec: block.timestamp,
@@ -504,7 +536,7 @@ function useProtectedAccountQueryOptions() {
       try {
         protection = await read<DiamondProtection>('getProtection', [target]);
       } catch (e) {
-        if (isMissingSelectorError(e)) return { ...base, supported: false };
+        if (isMissingSelectorError(e)) return { ...base, supported: false, paused: await soft(read<boolean>('paused')) };
         return { ...base, recordFailed: true };
       }
       const vault = protection[0].toLowerCase() === ZERO ? null : protection[0];
@@ -544,6 +576,8 @@ function useProtectedAccountQueryOptions() {
         vaultDecides,
         repl,
         escapeOpen,
+        paused,
+        opensAt,
         bounds,
         pending,
         tally,
@@ -561,6 +595,8 @@ function useProtectedAccountQueryOptions() {
           ? none([ZERO, ZERO, 0n, 0, 0n] as ReplacementProposal)
           : soft(readVaultViews<ReplacementProposal>(vault, 'replacementProposal')),
         soft(read<boolean>('isEscapeOpen')),
+        soft(read<boolean>('paused')),
+        soft(read<bigint>('escapeOpensAt')),
         soft(read<readonly [bigint, bigint]>('getProtectedDelayBounds')),
         vault === null
           ? none([[], []] as unknown as readonly [readonly `0x${string}`[], readonly `0x${string}`[]])
@@ -573,12 +609,9 @@ function useProtectedAccountQueryOptions() {
         vault === null
           ? none(null)
           : soft(
-              publicClient!.readContract({
-                address: vault,
-                abi: VAULT_REPLACEMENT_READS_ABI,
-                functionName: 'replacementDelayState',
-                blockNumber: block.number,
-              }) as Promise<readonly [inForce: number, wait: bigint, pending: number, pendingAt: bigint]>,
+              publicClient!
+                .readContract({ address: vault, ...REPLACEMENT_DELAY_READ, blockNumber: block.number })
+                .then(replacementDelayOf),
             ),
         vault === null
           ? none(null)
@@ -696,7 +729,7 @@ function useProtectedAccountQueryOptions() {
                 const change = settingsRaw[i];
                 if (!change) return [];
                 const seconds =
-                  k === 'delay' ? record.pendingDelay : k === 'replaceDelay' ? replaceDelay?.[2] : k === 'claim' ? claim?.[2] : undefined;
+                  k === 'delay' ? record.pendingDelay : k === 'replaceDelay' ? replaceDelay?.pending : k === 'claim' ? claim?.[2] : undefined;
                 return [[k, seconds === undefined ? change : { ...change, seconds: Number(seconds) }] as const];
               }),
             ),
@@ -725,6 +758,8 @@ function useProtectedAccountQueryOptions() {
           : null,
         escapeOpen,
         platformWaits,
+        paused,
+        escapeOpensAt: opensAt === null ? null : BigInt(opensAt),
         delayBounds: bounds ? { min: Number(bounds[0]), max: Number(bounds[1]) } : null,
         recovery: recoveryRaw
           ? {

@@ -15,6 +15,11 @@
 #   bash script/run-wave-suites.sh <base>          # select, then run
 #   bash script/run-wave-suites.sh <base> --list   # the selection and why, no forge
 #   CHUNK_SIZE=15 bash script/run-wave-suites.sh <base>
+#   WAVE_SUITES_MAX=50 bash script/run-wave-suites.sh <base>   # a cap
+#
+# With WAVE_SUITES_MAX, at most that many suites run: the ones the change
+# edits first, then the rest by name. What is left out is printed; the
+# nightly full regression of the wave branch runs it.
 #
 # Runs every chunk even after a red one, then exits 1 naming the red chunks.
 # A chunk whose compile stops on solc's internal "Tag too large for reserved
@@ -65,6 +70,28 @@ if ! [[ "$CHUNK_SIZE" =~ ^[1-9][0-9]*$ ]]; then
   echo "wave-suites: CHUNK_SIZE must be a positive integer, got '$CHUNK_SIZE'; nothing was run" >&2
   exit 2
 fi
+
+MAX="${WAVE_SUITES_MAX:-0}"
+if ! [[ "$MAX" =~ ^[0-9]+$ ]]; then
+  echo "wave-suites: WAVE_SUITES_MAX must be a whole number, got '$MAX'; nothing was run" >&2
+  exit 2
+fi
+if (( MAX > 0 && ${#STEMS[@]} > MAX )); then
+  if ! EDITED="$(${WAVE_SUITES_EDITED:-git diff --name-only --no-renames --relative "$BASE...HEAD" -- test})"; then
+    echo "wave-suites: could not read which suites the change edits; nothing was run" >&2
+    exit 2
+  fi
+  first=()
+  rest=()
+  for stem in "${STEMS[@]}"; do
+    if grep -qxF "test/$stem.t.sol" <<<"$EDITED"; then first+=("$stem"); else rest+=("$stem"); fi
+  done
+  STEMS=("${first[@]}" "${rest[@]}")
+  echo "wave-suites: ${#STEMS[@]} suites selected, the cap is $MAX; left to the nightly run:"
+  printf '  %s\n' "${STEMS[@]:MAX}"
+  STEMS=("${STEMS[@]:0:MAX}")
+fi
+
 export FOUNDRY_PROFILE=default
 
 # solc's internal error for a unit too large to lay out; the one compile

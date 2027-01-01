@@ -43,6 +43,7 @@ export const CLOSE_OUT_BODIES = [
   { key: 'blockedPriceMissing', state: 'blocked-price-missing', offers: NO_CONTROL, refusal: true },
   { key: 'blockedLastSale', state: 'blocked-last-sale', offers: NO_CONTROL, refusal: true },
   { key: 'valueUnread', state: 'value-unread', offers: NO_CONTROL },
+  { key: 'basketElsewhere', state: 'basket-elsewhere', offers: NO_CONTROL },
   { key: 'readyInKind', state: 'ready-in-kind', offers: SENDS_EMPTY_LIST, receipt: 'standard' },
   { key: 'readyNothingLeft', state: 'ready-nothing-left', offers: SENDS_EMPTY_LIST, receipt: 'nothingLeft' },
   { key: 'readyRental', state: 'ready-rental', offers: SENDS_EMPTY_LIST, receipt: 'rental' },

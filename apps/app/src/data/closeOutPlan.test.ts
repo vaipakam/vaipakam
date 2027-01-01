@@ -47,6 +47,10 @@ vi.mock('../contracts/preflights', () => ({
   assertPositionNftHeldLive: vi.fn(async () => {
     if (!reads.nftHeld) throw new Error('position NFT moved');
   }),
+  // #5123 — a repayment is the holder's manager's to make.
+  assertPositionManagedLive: vi.fn(async () => {
+    if (!reads.nftHeld) throw new Error('position NFT moved');
+  }),
   readLoanGraceSecondsLive: vi.fn(async () => reads.grace),
   isFunctionDoesNotExistRevert: (e: unknown) => e instanceof Error && e.message === 'no route',
 }));

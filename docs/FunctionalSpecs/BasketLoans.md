@@ -52,17 +52,15 @@ Canonical price and vault rules govern supported operations.
   swap-to-repay closes the loan, and a partial swap applies the ordinary
   partial-payment rules. Exit instructions may close or reduce within the
   reviewed limits and use the protocol's sale plan.
-- The liquidation route chooses reduction or close under protocol health
-  and grace rules. Between the closing line and 1, a lower configured
-  close factor may reduce the debt before grace ends. The default 100%
-  close factor closes the whole debt. The caller supplies neither the
-  fraction nor the order of legs. Default follows the effective grace end.
-- A failed route does not immediately split a priced basket in kind. Until
-  the shared failed-sale wait passes, the sale rolls back and the loan stays
-  open. A retry after at least ten minutes may settle in kind. An unpriced
-  asset can take the in-kind branch without waiting for a sale. A distrusted
-  price refuses. A final split accounts for any measured prior sale in that
-  step and for the part of each asset owed to the lender, treasury or borrower.
+- A borrower can repay from wallet or vault, use the due payment reserve,
+  or close early. The holder can add to a named existing leg or release
+  part of it within whole-loan limits. A lender may sell to a standing
+  basket offer or list the position. Show each leg and available valuation.
+- Apply [shared settlement rules](LoanSettlement.md) for restoration,
+  default, price waits and failed sales. Size each leg against the remaining
+  need and enforce the maximum over the whole sale. A single-asset keeper
+  pass skips baskets. Dedicated passes cover liquidation, default, periodic
+  interest and instructed exits.
 - The lender collects reserved in-kind slices. The borrower sees any
   held remainder by asset and uses the ordinary borrower claim. Refused
   deliveries remain reserved with their entitlement intact and the side's
@@ -78,5 +76,5 @@ this release window keep baskets off. A mainnet launch requires complete
 basket coverage and an affirmative launch check. The switch and minimum
 tier gate new exposure. They do not close or reprioritize an existing
 loan. Partial coverage in a preview, worker, or app does not establish
-usable network support. The release notes list remaining servicing and
-read coverage separately from the paths already built.
+usable network support. Confirm the switch and read coverage on the
+selected deployment before offering any action.

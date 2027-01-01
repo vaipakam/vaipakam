@@ -354,7 +354,14 @@ Fill in `/etc/vaipakam/keeper.env` on the machine (`sudo -e
 /etc/vaipakam/keeper.env`). Never paste a value from it into chat, a ticket or
 a commit. The template documents each line. In short:
 
-- **Database:** `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_API_TOKEN`, a token
+- **Database, one of two ways.** Either the keeper's own database service:
+  `KEEPER_DB_SERVICE_URL` and `KEEPER_DB_SERVICE_TOKEN`, this program's own
+  token ([`apps/keeper-db/README.md`](../../apps/keeper-db/README.md) says how
+  the service is made). This program then needs no Cloudflare token, so leave
+  its `CLOUDFLARE_D1_API_TOKEN` empty. Don't revoke the old token yet: the
+  other programs may still use it, and that README's step 4 says when it goes.
+  With only one of the two set, no database is opened.
+  Or Cloudflare's own interface: `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_D1_API_TOKEN`, a token
   with the account's D1 Edit permission only. Cloudflare cannot limit a token
   to one database, so it can reach every D1 database on the account. Make one
   for this machine; never reuse a deploy token. `D1_DATABASE_ID` is prefilled.
@@ -892,7 +899,10 @@ else from the time before the outage.
 auth failure, a statement error) from either one always holds the keeper, even
 when the refusal's body is then lost: only a transport fault counts as an
 outage. A transport fault is no answer, a 5xx, or a body that never arrived
-after 2xx or 5xx headers. The probe waits at most 5 seconds, so a database that
+after 2xx or 5xx headers. One 4xx counts as an outage too: "too many requests"
+(a 429) from the SHARED database, which then has no answer to give. The same
+answer from the keeper's own database holds the keeper, because the lease and
+the nonce records live there. The probe waits at most 5 seconds, so a database that
 times out still leaves the minute's passes their time.
 
 - **Case A, shared database down, keeper database answering.** Entered on the
@@ -960,8 +970,10 @@ only the unit). The standby has no record, so it never enters the mode itself,
 but a second runner with the same key would send beside the primary.
 
 **A refusal means stop.** A 4xx or auth refusal from a database holds the
-keeper; it is never an outage to ride out. Revoking the database token is the
-owner's way to stop a stay from outside the machine, but only while a
+keeper; it is never an outage to ride out (the one exception is the shared
+database's "too many requests", above). Revoking the database token is the
+owner's way to stop a stay from outside the machine: Cloudflare's token, or on
+the keeper's own database service that program's token there. It works, but only while a
 database still answers: with both unreachable the refusal is never seen, so
 stop the unit on the machine instead.
 

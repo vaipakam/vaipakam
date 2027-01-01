@@ -57,6 +57,10 @@ export const PLATFORM_CONTRACT_KEYS: ReadonlySet<string> = new Set([
   'sequencerOutageRecord',
   'serviceCapacityEscrow',
   'vaultRecovery',
+  'vaultReplacement',
+  'vaultLimit',
+  'vaultOwnLimits',
+  'pauseRecord',
 ]);
 
 /** Address keys that are deliberately not watched, with the reason in each group. */

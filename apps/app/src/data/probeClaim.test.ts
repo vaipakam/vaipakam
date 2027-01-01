@@ -37,7 +37,9 @@ type Reads = Record<string, unknown | (() => unknown)>;
 function client(reads: Reads): PublicClient {
   return {
     getBlockNumber: async () => 50n,
-    readContract: async ({ functionName }: { functionName: string }) => {
+    readContract: async ({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+      // #5123 — an account manages itself unless a case says it was moved.
+      if (functionName === 'protectionManagerOf' && !('protectionManagerOf' in reads)) return args?.[0];
       // The holder read pairs `holderOf` with the Diamond's retirement flag.
       if (functionName === 'isPositionRetired' && !('isPositionRetired' in reads)) return false;
       // #4537 part B — a loan is single-collateral unless a case says otherwise.

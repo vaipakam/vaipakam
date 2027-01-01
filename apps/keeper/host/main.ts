@@ -45,6 +45,7 @@ import { discountPathPosture } from '../src/discountPath';
 import { describePostures, sourcePostures, type MarketDataSettings } from '../src/marketDataSources';
 import { keeperBuild, setKeeperBuild } from '../src/decisionRecord';
 import { reportRequestCounts, underJob } from '../src/requestCounts';
+import { databaseStartLine } from './databases';
 import { buildHostEnv } from './hostEnv';
 import { createHostLeaseRenewal, createHostTick } from './hostTick';
 import { createTickRunner, minuteFloor, msUntilNextMinute } from './scheduler';
@@ -120,8 +121,7 @@ function main(): void {
     return;
   }
   log(`[keeper-host] build: ${keeperBuild()}`);
-  const { env, missingD1, refusedD1 } = buildHostEnv(process.env);
-  if (refusedD1 !== null) log(`[keeper-host] ${refusedD1}; every tick will decline`);
+  const { env, databaseProblem } = buildHostEnv(process.env);
   // #2633 — the discount path's arming, stated once from the parser the
   // passes use, so it is readable without waiting for a loan to reach it.
   log(`[keeper-host] discount path: ${discountPathPosture(env.DISCOUNT_PATH_CHAIN_IDS)}`);
@@ -129,17 +129,12 @@ function main(): void {
   // pass runs. On a mainnet keeper a source switched on without its plan's
   // key is refused here by name, and again on every run; no pass reads it.
   log(`[keeper-host] market-data sources: ${describePostures(sourcePostures(process.env as MarketDataSettings))}`);
+  log(`[keeper-host] ${databaseStartLine(process.env)}`);
   if (process.argv.includes('--check')) {
     log(
-      `[keeper-host] check: build loads; database ${missingD1.length > 0 ? `not configured (${missingD1.join(', ')} unset)` : 'configured'}`,
+      `[keeper-host] check: build loads; database ${databaseProblem === null ? 'configured' : `not configured (${databaseProblem})`}`,
     );
     return;
-  }
-  if (missingD1.length > 0) {
-    // Not fatal, and the tick says so too: with no database every tick
-    // declines as a maintenance build. Said here once, at start-up, naming
-    // the settings, so the cause is not left to be inferred from the tick.
-    log(`[keeper-host] no D1 database: ${missingD1.join(', ')} unset; every tick will decline`);
   }
 
   const runner = createTickRunner({
@@ -181,6 +176,7 @@ function main(): void {
 /** The fee relayer's clock: its passes each minute, the same stop handling. */
 function relayerMain(): void {
   log(`[safety-relayer] build: ${readBuild()}`);
+  log(`[safety-relayer] ${databaseStartLine(process.env)}`);
   const refused = relayerEnvRefusal(process.env);
   if (process.argv.includes('--check')) {
     log(`[safety-relayer] check: build loads; ${refused ?? 'key set'}; ${relayerArmed(process.env) ? 'armed' : 'not armed'}`);
@@ -199,6 +195,7 @@ function relayerMain(): void {
 /** The auto-pause watcher's clock (#4190): one run per minute, the same stop handling. */
 function autoPauseMain(): void {
   log(`[auto-pause] build: ${readBuild()}`);
+  log(`[auto-pause] ${databaseStartLine(process.env)}`);
   const refused = autoPauseEnvRefusal(process.env);
   if (process.argv.includes('--check')) {
     log(`[auto-pause] check: build loads; ${refused ?? 'key and settings accepted'}`);

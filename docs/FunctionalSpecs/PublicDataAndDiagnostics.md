@@ -474,3 +474,21 @@ wave reported all 343 intended setting checks on the three testnets.
 The December 28 signed rehearsal ran against copies of the testnets. The
 restored live address plan is for checks and refuses a new rehearsal or
 deploy until fresh addresses are planned.
+
+## Open positions and loan history
+
+Publish outstanding debt, collateral, rate and dates with their observation
+block. Older evidence cannot replace a newer observation. Refresh both
+loans in a shared top-up and all affected basket legs after a change.
+Separate accrued unpaid interest, amounts paid and waiting, earlier
+seller entitlements and money still held for each side. Partial collection
+keeps the claim open for the remaining assets. Report a closed position
+as a receipt with its history.
+
+Rate references annualize growth of each market's borrowing index between
+observations, with independent confirmation from that market. Require
+agreement from more than half the configured sources. Count each market
+once. A missed observation requires a new baseline before contributing.
+Daily price history records UTC highs and lows and retains 90 days of
+completed swings. Newly supported assets need 30 days of evidence before
+qualifying above the lowest tier.

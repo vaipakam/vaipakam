@@ -207,6 +207,7 @@ const copySource = {
     settings: { title: 'Settings — Vaipakam' },
     riskAccess: { title: 'Risk access — Vaipakam' },
     protection: { title: 'Vault protection — Vaipakam' },
+    recoverAccount: { title: 'Recover an account — Vaipakam' },
     recover: { title: 'Claim stuck tokens — Vaipakam' },
     faucet: { title: 'Test assets — Vaipakam' },
     notFound: { title: 'Page not found — Vaipakam' },
@@ -1199,6 +1200,12 @@ const copySource = {
     // already carries the tap affordance, so this says only the two
     // things the reference cannot.
     correctionNote: 'We found this by checking — we can’t tell when it happened.',
+    // #5123 — a row of an account the connected wallet manages. The headline
+    // says "your loan"; this names whose it is.
+    managedAccount: tmpl('For account {{account}}, which you manage', ['account']),
+    managedReward: tmpl('Reward #{{entryId}} of that account', ['entryId']),
+    managedUnread:
+      'We couldn’t read the notifications of the accounts you manage, so some may be missing here. Please try again in a moment.',
     // #3744 — a loan's opening told to the loan record's party when another
     // wallet holds the side (an offer token that changed hands before the
     // fill): what that wallet's vault did, and that it does not hold the side.
@@ -4175,12 +4182,15 @@ const copySource = {
     ),
     locked: 'This account is locked, so nothing can be withdrawn until it is unlocked.',
     queueFull: 'This account has 16 payouts and transfers waiting, the most it can hold, so no new withdrawal can be queued until one is paid or cancelled.',
+    paused: 'The platform is paused, so nothing can be withdrawn now. Withdrawing works again when the pause ends.',
+    pausedExit: tmpl('If the pause goes on until {{when}}, the emergency exit opens then. This page will say where it pays.', ['when']),
     escape: 'The protocol has been paused for longer than its emergency-exit period, so the emergency exit is open: your withdrawal goes straight to your own wallet.',
     recovery: tmpl(
       'The platform is paused and its emergency exit is open. Until the pause ends, a withdrawal pays this account’s recovery address, {{address}}, at once, and not your wallet.',
       ['address'],
     ),
     queued: tmpl('Protection is on, so a withdrawal waits {{delay}} before it is paid to your wallet. You or your recovery signers can cancel it meanwhile.', ['delay']),
+    queuedPaused: 'The platform is paused. You can ask for this withdrawal now, but nothing leaves your vault until the pause ends or the emergency exit opens, even if the wait is over before then.',
     limitLonger: 'The platform’s withdrawal limit applies too. Its wait is longer than your own delay, so that is how long this waits.',
     cosign: 'This account also needs a recovery signer to co-sign each payout: after the delay, it is paid only once a signer has co-signed it.',
     limited: tmpl(
@@ -4339,6 +4349,7 @@ const copySource = {
     nftUnlockRetired: 'This account was moved to a new wallet, so its position NFTs can’t be unlocked from this one.',
     nftUnlockUnknown: 'We couldn’t read where this lock is ended just now, so no unlock is offered. Try again in a moment.',
     nftLowerPending: tmpl('A shorter unlock wait of {{delay}} was asked for. It can be applied from {{when}} until {{until}}.', ['delay', 'when', 'until']),
+    nftApplyLower: 'Apply the shorter wait',
     nftLockNow: 'Lock my position NFTs now',
     nftCancelUnlock: 'Cancel the unlock',
     nftExecuteUnlock: 'Apply the unlock',
@@ -4367,7 +4378,7 @@ const copySource = {
     replacementNone: 'No move is proposed.',
     replacementUnknown: 'We couldn’t read whether a move to a new wallet is proposed, so its controls are hidden. Try again in a moment.',
     replacementLine: tmpl('Proposed: move to {{nominee}}, {{approvals}} of {{threshold}} approvals.', ['nominee', 'approvals', 'threshold']),
-    replacementReady: tmpl('The new wallet can complete it from {{from}} until {{until}}, on this page, under “Act for another account”.', ['from', 'until']),
+    replacementReady: tmpl('The new wallet can complete it from {{from}} until {{until}}, on the vault protection page, under “Act for another account”.', ['from', 'until']),
     replacementLapsed: 'This move was not completed in time, so it can no longer complete. Propose it again if it is still wanted.',
     replacementAfterNote: tmpl('Completing makes this wallet the one that manages the account. If the account is locked it stays locked: you can ask to unlock it {{delay}} after completing, and the unlock then waits the delay too.', ['delay']),
     moveNomineeBody: 'This account is proposed to move to your wallet. Only your wallet can complete the move.',
@@ -4388,6 +4399,7 @@ const copySource = {
     nomineePlaceholder: 'New wallet address',
     proposeReplacement: 'Propose a move',
     approveReplacement: 'Approve the move',
+    replacementByNominee: tmpl('Only the new wallet completes the move, with its own key: {{address}}.', ['address']),
     notSigner: 'Your wallet has no part in this account: it is not a recovery signer, not invited to be one, and no move to it is proposed.',
     nomineeBody: 'This account has invited your wallet to be one of its recovery signers. Accept from this wallet to take the role, or withdraw from the invitation. It becomes active once you have accepted, the delay has passed and the account’s owner has applied it.',
     signerRoleUnknown: 'We couldn’t read this account’s signers just now, so we can’t yet tell whether your wallet is one of them.',
@@ -4400,8 +4412,7 @@ const copySource = {
     recoveryTitle: 'Recovery address',
     recoveryBody:
       'Your recovery address is the one place your vault can be sent if your account is ever locked: a clawback moves the vault’s free balance there and nowhere else. Use a wallet you control and keep apart from this one, such as a hardware wallet. Protection can be turned on only once a recovery address is set.',
-    recoveryClawbackNotInApp:
-      'Starting a clawback is not in the app yet. The address you set here is recorded in your vault either way.',
+    recoverLink: 'Someone else may have the key? Recover the account',
     recoveryNoVault: 'A recovery address belongs to your vault, and you don’t have one yet. Create it first; the recovery wallet then signs for that vault.',
     recoveryCreateVault: 'Create my vault',
     recoveryUnread: 'We couldn’t read your recovery address just now, so it can’t be changed here. Try again in a moment.',
@@ -4450,6 +4461,160 @@ const copySource = {
     proofExpires: tmpl('The proof can be used once, until {{when}}.', ['when']),
     enableNeedsRecovery: 'Set a recovery address first (above). Protection can be turned on once one is set or waiting.',
     enableRecoveryUnknown: 'We couldn’t read your recovery address, so protection can’t be turned on from here just now.',
+  },
+
+  /** /vault/recover-account: an account whose key someone else may have. */
+  recoverAccount: {
+    title: 'Recover an account',
+    lede: 'For an account whose key is lost, or that someone else may have the key to. If someone else may have it, lock the account first: nothing can leave a locked account, and a lock can be undone. Then move the account to a new wallet, or send its balance to its recovery address.',
+    whichTitle: 'Which account?',
+    whichBody: 'Open your own account, or enter the address of an account you are a signer for.',
+    whichMine: 'Open my own account',
+    lostKey: 'A recovery address asking for the account by itself is not in the app yet. The account’s own wallet or one of its signers has to act here.',
+    accountTitle: tmpl('Account {{account}}', ['account']),
+    role: {
+      owner: 'You are connected with this account’s own wallet.',
+      newWallet: 'You are connected with the wallet this account was moved to.',
+      formerOwner: 'This account was moved to another wallet, so yours can no longer act for it.',
+      signer: 'You are one of this account’s signers.',
+      recovery: 'You are connected with this account’s recovery address. It receives the balance; it can’t lock the account or start the send.',
+      none: 'Your wallet has no role on this account. You can read this page, and take the steps marked as open to anyone.',
+      unknown: 'We couldn’t read this account’s signers just now, so we can’t tell what your wallet may do.',
+    },
+    stateNoVault: 'This account has no vault on this network, so there is nothing to lock or send here.',
+    stateOff: 'Protection is off.',
+    stateOpen: 'Protection is on. The account is not locked.',
+    stateLocked: tmpl('Locked since {{when}}.', ['when']),
+    stateRecovered: 'This account was sent to its recovery address. That is final: it stays locked for good, and whatever it still receives can only go to that address.',
+    offTitle: 'No recovery address can receive this balance',
+    offBody: 'The balance can be sent to a recovery address only while protection is on. Turning it on now would not help in time, because it needs a recovery address that comes into force only after a wait.',
+    offLock: 'If you still have the key, withdraw what is free to a wallet nobody else has the key to. If that would take too long, lock the account. A lock stops every withdrawal at once, yours too. It is not final: whoever has the key can ask to unlock, and can apply the unlock after a wait.',
+    offLocked: 'While the account is locked nobody can withdraw, you included. Whoever has the key can ask to unlock it, and has to apply the unlock after a wait.',
+    offUnlock: 'Go to vault protection to unlock',
+    offWithdraw: 'Go to your vault to withdraw',
+    lockFirst: 'Lock the account first. It takes one signature and moves nothing. The next steps show once it is locked.',
+    lockEndsClaim: 'The recovery address has asked for this account. A lock ends that request.',
+    claimUnread: 'We couldn’t check whether the recovery address has asked for this account. A lock would end such a request.',
+    atOnce: 'Or lock and send everything out in one step',
+    signsLabel: 'Who signs',
+    moneyLabel: 'Where the money goes',
+    signsGuard: 'The account’s own wallet, or one of its signers',
+    signsAnyone: 'Any wallet. It pays only the network fee.',
+    moneyNone: 'No money moves.',
+    moneyRecovery: tmpl('Only to the recovery address in force, {{address}}. It can’t be changed here.', ['address']),
+    moneyVault: tmpl('Into the account’s own vault. From there it can go only to {{address}}.', ['address']),
+    moneyVaultOnly: 'Into the account’s own vault.',
+    lockedTitle: 'The account is locked',
+    unlockEarliest: tmpl('Whoever has the account’s key could unlock it on {{when}} at the earliest, by asking now.', ['when']),
+    unlockAsked: tmpl('An unlock was asked for. The account’s manager can apply it from {{when}}.', ['when']),
+    unlockSignerCancels: 'A signer can cancel an unlock while it waits.',
+    unlockNoSigner: 'No signer is known to be able to cancel an unlock while it waits, so don’t leave the next step until later.',
+    unlockCancel: 'Cancel the unlock',
+    moveTitle: 'Keep the account and move it to a new wallet',
+    moveBody: 'Its signers can name a new wallet, which then takes over the account with its loans and its balance. Nothing is final about the lock, so this is worth trying first if the signers can be reached.',
+    moveTooFew: 'This needs at least three signers, and this account has fewer.',
+    moveUnread: 'We couldn’t read this account’s signers just now, so we can’t say whether they can move it to a new wallet.',
+    lockOnlyIfShared:
+      'Have you only lost the key, and can nobody else have it? Then you don’t need the lock: the signers can name a new wallet below. A lock can add one more wait at the end.',
+    moveSigns: 'A majority of at least three signers names the new wallet. That wallet then completes the move with its own key.',
+    planIntro: 'The earliest dates, if every step is taken on its first possible day from now:',
+    planComplete: tmpl('{{when}}: the new wallet can complete the move.', ['when']),
+    planSettled: tmpl('{{when}}: the new wallet’s first wait ends, and it can ask for the account’s positions.', ['when']),
+    planPositions: tmpl('{{when}}: the positions can move to the new wallet.', ['when']),
+    planUnlock: tmpl('{{when}}: the same, if the account is still locked by then and has to be unlocked first.', ['when']),
+    planLapse: 'Take each step soon after its date. A step left too long has to be asked for again, and waits again.',
+    planUnread: 'We couldn’t read this account’s waits just now, so we can’t show the dates.',
+    moveLoansDue: 'Loans go on in the meantime. One that falls due still has to be repaid on its date.',
+    movePaused: 'Vaipakam is paused, so a move can’t be completed until the pause ends.',
+    movedTitle: 'This account was moved to a new wallet',
+    movedBody: tmpl('{{address}} now manages it.', ['address']),
+    movedFree: 'Withdraw what is free in its vault',
+    movedLoans: 'Repay its loans, collect what they pay and cancel its offers',
+    posTitle: 'Its loans and offers',
+    posStay: 'This account was sent to its recovery address, so its positions stay in it for good.',
+    posSettling: tmpl('They are still in the account. The new wallet can ask for the next step from {{when}}. Until then there is nothing to do.', ['when']),
+    posLocked: tmpl('They are still in the account, which is locked. The new wallet asks for the unlock first. That waits {{delay}}.', ['delay']),
+    posUnlocking: tmpl('An unlock was asked for. It can be applied from {{when}}. Until then there is nothing to do.', ['when']),
+    posUnlockDue: tmpl('The unlock can be applied now, until {{until}}.', ['until']),
+    posAsk: tmpl('They are still in the account. The new wallet can ask to move them. That waits {{delay}}.', ['delay']),
+    posLapsed: tmpl('The last request was not carried out in time. The new wallet can ask again. That waits {{delay}}.', ['delay']),
+    posWaiting: tmpl('The move was asked for. It can be carried out from {{when}}. Until then there is nothing to do.', ['when']),
+    posOpen: tmpl('They can be moved now, until {{until}}. Any wallet can send this. They go only to {{address}}.', ['address', 'until']),
+    posUnread: 'We couldn’t read where its positions stand just now. Try again in a moment.',
+    posLeave: 'Once moved, the positions are the new wallet’s own. The protection of this account no longer covers them.',
+    posNewWalletOnly: tmpl('Only the new wallet can do this: {{address}}.', ['address']),
+    posAskButton: 'Ask to move the positions',
+    posCancel: 'Cancel the request to move the positions',
+    posListLoading: 'Reading the account’s positions…',
+    posListUnread: 'We couldn’t read the account’s positions just now. Try again in a moment.',
+    posListPart: 'Some positions couldn’t be read just now, so they may be missing here.',
+    posListNone: 'We found no positions left in this account.',
+    posRefused: tmpl('Can’t move just now: {{reason}}', ['reason']),
+    posMove: tmpl('Move positions ({{n}}) to {{address}}', ['n', 'address']),
+    positionLent: tmpl('Loan {{id}}, lender side', ['id']),
+    positionBorrowed: tmpl('Loan {{id}}, borrower side', ['id']),
+    positionOffer: tmpl('Offer {{id}}', ['id']),
+    positionToken: tmpl('Position {{id}}', ['id']),
+    sendTitle: 'Send everything to the recovery address',
+    sendNone: 'This account has no recovery address, so its balance can’t be sent out this way.',
+    sendNoneYet: tmpl('The account’s first recovery address comes into force on {{when}}. Its balance can be sent there from then on.', ['when']),
+    sendBody: 'Sends what is free in the vault. Payouts still waiting are cancelled, and their amounts are sent too.',
+    sendNothingFree: 'Nothing is free to send right now. You can still send: it cancels waiting payouts and settles that later arrivals go only to the recovery address.',
+    sendMore: tmpl('This signature sends the first {{n}} assets. {{left}} more need another one after it.', ['n', 'left']),
+    sendFinal: 'This can’t be undone. The account stays locked for good and can’t open anything new.',
+    sendLoans: 'Its open loans go on. What they pay reaches the recovery address once it has been collected into the account’s vault and sent on.',
+    guardOnly: 'Only the account’s own wallet or one of its signers can do this.',
+    tickHolds: tmpl('I have checked that the key of {{address}} is still in the right hands.', ['address']),
+    tickReplaced: tmpl('I know the money goes to {{address}}, not to {{pending}}, which is still waiting to replace it.', ['address', 'pending']),
+    tickFinal: 'I understand that this is final.',
+    sendButton: tmpl('Send everything to {{address}}', ['address']),
+    blockPaused: 'Vaipakam is paused, so nothing can be sent until the pause ends.',
+    blockPausedUntil: tmpl('Vaipakam is paused. Sending works again when the pause ends, or from {{when}} at the latest.', ['when']),
+    blockRecoveryFlagged: 'The recovery address is on a sanctions list this network checks, so nothing can be sent to it.',
+    blockOwnerFlagged: 'The account’s own wallet is on a sanctions list this network checks, so nothing can be sent from this account.',
+    blockCallerFlagged: 'Your wallet is on a sanctions list this network checks, so it can’t send this. Another of the account’s wallets can.',
+    blockScreenUnread: 'The sanctions list can’t be read just now, so this step has to wait. The account’s own wallet or a signer can still send.',
+    blockUnread: 'We couldn’t check on chain whether this can be sent now. Try again in a moment.',
+    assetsNone: 'We found no assets in this vault.',
+    assetsLoading: 'Reading what the account holds…',
+    assetsUnread: 'We couldn’t read what the account holds just now, so nothing can be sent from here yet. Try again in a moment.',
+    assetGoes: tmpl('Will be sent: {{amount}}', ['amount']),
+    assetNothing: tmpl('{{amount}}: nothing of it is free to send now', ['amount']),
+    assetUnread: tmpl('{{amount}}: we couldn’t read how much of it is free just now, so it is left out of this send', ['amount']),
+    assetQueued: tmpl('Includes {{amount}} from payouts that are cancelled.', ['amount']),
+    assetReady: tmpl('Includes {{amount}} from the Ready balance, which ends with the lock.', ['amount']),
+    assetStays: tmpl('{{amount}} stays: it backs loans or offers, or is set aside.', ['amount']),
+    assetsMore: tmpl('{{n}} more listed assets are not shown here. Name one below to include it.', ['n']),
+    assetsCollections: tmpl('This vault has held NFTs of {{list}}. The chain doesn’t list their numbers, so name each one below to include it.', ['list']),
+    assetsNote: 'Amounts can change until you sign. The receipt states what was sent.',
+    nameAsset: 'Token or NFT address',
+    nameNumber: 'NFT number',
+    nameAdd: 'Add to the list',
+    nameNeedsNumber: 'This is an NFT collection. Enter the NFT’s number too.',
+    movedTo: tmpl('Sent to {{address}}:', ['address']),
+    movedNothing: 'Done. Nothing was free to send, so no money moved.',
+    movedUnknown: 'The transaction went through, but its receipt doesn’t tell us what moved. Check the recovery address and the list below.',
+    laterTitle: 'Send on what arrives later',
+    laterBody: 'What the account receives from now on, such as a repayment collected into its vault, can be sent to the recovery address at any time.',
+    laterButton: 'Send it to the recovery address',
+    asideTitle: 'Bring back what was set aside',
+    asideBody: 'Money set aside for lending or for a loan, and what backs an offer until it is cancelled, is not part of the free balance. Bring it back into the vault first, then send it on above.',
+    asidePaused: 'Vaipakam is paused, so some of these steps have to wait until the pause ends.',
+    asideNone: 'Nothing is set aside.',
+    asideUnread: 'We couldn’t read what is set aside just now. Try again in a moment.',
+    asideLending: 'Set aside to lend',
+    asidePayment: tmpl('Payment reserve of borrowing {{id}}.', ['id']),
+    asideCollateral: tmpl('Collateral reserve of borrowing {{id}}.', ['id']),
+    asideReserveKept: 'Its loans are still open, so this reserve keeps paying them.',
+    asideReturn: 'Return to the vault',
+    asideReservesUnread: 'We couldn’t list the loan reserves just now, so some may be missing here.',
+    asideReservesPart: 'Some loan reserves couldn’t be read just now, so they are missing here.',
+    asideOffer: tmpl('Open offer {{id}}', ['id']),
+    asideOfferNote: 'Cancelling returns what backs it.',
+    asideOfferExpired: tmpl('Expired offer {{id}}', ['id']),
+    asideOfferExpiredNote: 'It can’t be taken any more. Cancelling returns what backs it.',
+    asideCancelOffer: 'Cancel the offer',
+    asideOffersUnread: 'We couldn’t read the account’s offers just now, so some may be missing here.',
   },
 
   riskAccess: {
@@ -4848,6 +5013,9 @@ const copySource = {
       'The grace period has passed, so you can end this rental now. Your NFT stays where it is and the renter’s access is removed. What becomes claimable is the rent that was paid up front, less fees — you claim it from the Claims page.',
     blockedPaused:
       'The protocol is paused right now, so nothing can be closed out until governance lifts it. Your position and the collateral behind it are unaffected by the pause.',
+    // #4537 — a basket's default is its own contract entry.
+    basketElsewhere:
+      'This loan is past its grace period and is secured by a basket of assets. Closing out a basket loan is its own step on the contracts, with a sale plan for each asset, and this app does not send it yet. This does not mean the protocol refuses it.',
     // Not "the app cannot" — nobody can. Worth saying plainly, because
     // it is the one state on this card where waiting is genuinely
     // pointless and support is the only route.
@@ -5583,8 +5751,9 @@ const copySource = {
   basketRest: {
     title: 'Basket collateral held for the borrower’s side',
     body: 'This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. Your borrower claim on this page releases them into your vault as free balance. A share whose token refuses the move stays held, and the same claim can be run again for it.',
+    bodyAccount: tmpl('This loan was closed out with its basket collateral split in kind. The amounts below are held for the borrower’s side. The borrower claim on this page releases them into the vault of account {{account}} as free balance. A share whose token refuses the move stays held, and the same claim can be run again for it.', ['account']),
     keptAtClaim: 'Your claim ran, but some basket collateral stays held because its token refused the move. Your borrower position is kept, and you can claim again later for the rest.',
-    unreadAfterClaim: 'Your claim ran. Whether any basket collateral is still held for you could not be read just now; it is read again shortly.',
+    unreadAfterClaim: 'Your claim ran. Whether any basket collateral is still held for the borrower’s side could not be read just now; it is read again shortly.',
     unconfirmed: 'The held basket collateral could not be read just now. Nothing was sent; it is read again shortly.',
   },
 
@@ -5618,25 +5787,34 @@ const copySource = {
 
   // Said after a claim whose receipt names a part a token refused.
   claimParts: {
-    keptAtClaim: 'Your claim ran, but a token refused part of it. That part stays recorded for you and your position is kept: claim again later for the rest.',
+    keptAtClaim: 'Your claim ran, but a token refused part of it. That part stays recorded for this position, which is kept: claim again later for the rest.',
   },
 
   basketSlices: {
     title: 'Basket collateral still to collect',
     body: 'Your lender claim on this loan could not move every share of its basket collateral: the token of each share below refused the move. Each share stays recorded for the lender’s side, and your lender position token is kept until it is collected. Try again to move what the tokens now accept.',
+    beforeClaim: 'When this loan was closed out, the shares below of its basket collateral were recorded for the lender’s side. Your lender claim on this page collects them together with everything else it pays, so no separate step is needed.',
+    claimUnread: 'The shares below are recorded for the lender’s side. Whether your lender claim has already run could not be read just now, so no separate step is offered; it is read again shortly.',
+    claimOutcomeTitle: 'Basket collateral from your claim',
+    arrivedShort: tmpl(
+        '{{arrived}} of {{recorded}} {{symbol}} arrived. The token kept back {{short}} {{symbol}} on the move, and that part is no longer recorded for the lender’s side.',
+        ['arrived', 'recorded', 'symbol', 'short'],
+      ),
     unconfirmed: 'Whether any basket collateral is still recorded for the lender’s side could not be read just now. Nothing was sent; it is read again shortly.',
     legsUnread: 'Basket collateral is still recorded for the lender’s side, but the amount of each share could not be read just now.',
     action: 'Try again to collect',
     confirmAction: 'Confirm — collect basket collateral',
     handedOverIntro: 'Moved into your vault, as measured on arrival:',
-    keptIntro: 'Refused again by its token, and still recorded for you:',
-    allCollected: 'Every share is collected. Nothing more is recorded for the lender’s side of this loan.',
-    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for you; collect it from the card on this page.',
+    handedOverIntroAccount: tmpl('Moved into the vault of account {{account}}, as measured on arrival:', ['account']),
+    keptIntro: 'Refused by its token, and still recorded for the lender’s side:',
+    allCollected: 'Every share this transaction tried has moved. None of them is still recorded for the lender’s side.',
+    keptAtClaim: 'Some basket collateral could not be moved because its token refused it. It stays recorded for the lender’s side; collect it from the card on this page.',
     receipt: {
-      youReceive: 'Each share whose token now accepts the move, into your vault as free balance. A share still refused stays recorded for a later try.',
+      youReceive: 'Each share whose token now accepts the move, into your vault as free balance, as measured on arrival. A share still refused stays recorded for a later try.',
+      accountReceives: tmpl('Each share whose token now accepts the move, into the vault of account {{account}} as free balance, as measured on arrival. A share still refused stays recorded for a later try.', ['account']),
       youLock: 'Nothing.',
       youMayOwe: 'Only network gas for this one transaction.',
-      youCanLose: 'Nothing. If every share is still refused, the transaction is refused and nothing moves.',
+      youCanLose: 'If a token charges for the move, less than the recorded share arrives, and the missing part is not recorded for a later try. If every share is still refused, the transaction is refused and nothing moves.',
       fees: 'None.',
       whenThisEnds: 'When the transaction confirms.',
     },
@@ -5804,6 +5982,11 @@ const copySource = {
         'What this loan recovered: sale proceeds in {{asset}}, or the {{collateral}} collateral itself, depending on how the default settled.',
         ['asset', 'collateral'],
       ),
+      basketBackClosed: 'What is recorded for this side of the basket collateral.',
+      basketRecovered: tmpl(
+        'What this loan recovered: sale proceeds in {{asset}}, or shares of the basket collateral itself, depending on how the default settled.',
+        ['asset'],
+      ),
       nftRentedOut: tmpl('Your {{nft}} is rented out', ['nft']),
       nftRentalBetween: tmpl('A rental of {{nft}} between two other wallets', ['nft']),
       loanBetween: tmpl('A loan of {{principal}} between two other wallets', ['principal']),
@@ -5855,6 +6038,7 @@ const copySource = {
       titleLoan: 'Loan',
       titleRental: 'Rental',
       noCollateral: 'No collateral',
+      collateralUnread: 'This loan’s collateral could not be read just now, so it is not named here.',
       // #2454 / #2461 r3 — the "Locked" row of a CLOSED loan. It names no
       // amount as held: once a loan closes, the loan record's collateral
       // figure is not custody (a claim withdraws it without clearing it).
@@ -5868,6 +6052,23 @@ const copySource = {
       whatIfNothingRentalOwner: 'The renter’s rights reset after the due date and grace period; your fees stay claimable here.',
       whatIfNothingRentalViewer: 'The renter’s use rights end at the due date; the owner’s fees and buffer settle per the rental terms.',
       roleUnverified: 'We couldn’t verify who currently holds this position, so actions are hidden for now. Please try again in a moment.',
+      // #5123 — the wallet acts for an account it manages.
+      acting: {
+        banner: tmpl(
+          'You manage account {{account}}, which holds this position. Here you can repay the loan, add collateral and collect what it pays. You pay from the wallet you are connected with. What the position pays goes to that account’s vault, not to this wallet. Selling, refinancing and closing early are not offered for an account you manage.',
+          ['account'],
+        ),
+        signing: tmpl(
+          'You are signing for account {{account}}. Anything you pay leaves the wallet you are connected with. What this position pays goes to that account’s vault, not to this wallet.',
+          ['account'],
+        ),
+        claimPays: tmpl(
+          'A claim pays the vault of account {{account}}, as free balance. You manage that account, so you can withdraw it from its vault on the vault protection page.',
+          ['account'],
+        ),
+        receives: tmpl('The account will receive: {{payout}}', ['payout']),
+        recorded: tmpl('Recorded for the account: {{payout}}', ['payout']),
+      },
       connectToAct: 'Connect the wallet that holds this loan’s position to act on it.',
       confirmingRole: 'Confirming your role…',
       backToPositions: '← Back to my positions',
@@ -6075,6 +6276,16 @@ const copySource = {
       receiptFees: 'None (network gas only).',
       receiptEnds: 'Immediately — the offer leaves the book and can’t be accepted anymore. Post a new offer any time.',
     },
+    // #5123 — accounts this wallet manages.
+    managed: {
+      title: tmpl('Account you manage: {{account}}', ['account']),
+      body: tmpl(
+        'These loans and offers belong to account {{account}}. You can repay its loans from this wallet, collect what they pay and cancel its offers. What they pay or unlock stays in that account’s vault.',
+        ['account'],
+      ),
+      none: 'This account has no loans or open offers.',
+      unread: 'We couldn’t read this account’s loans and offers right now. A loan may still fall due, so please try again in a moment.',
+    },
     title: 'My positions',
     lede: 'Your loans and rentals, with the one action each needs right now.',
     emptyTitle: 'No active positions yet',
@@ -6172,6 +6383,17 @@ const copySource = {
     // what can be claimed and when.
     graceOverLender:
       'The grace period has ended — this loan can now be closed out as a default. Automatic close-out may be switched off on this deployment, and the app can’t tell whether it is, so don’t wait for it. The overdue-loan card on this page, when it appears, says whether you can close the loan out yourself right now, and what stands in the way if not. Anyone may close it out first. After a close-out runs, this page shows what you can claim and when.',
+    // #3538 — a forced sale whose routes all failed is undone and recorded;
+    // settlement in kind opens only once an earlier failure is old enough.
+    // The time is the chain's own (`getFallbackGate`).
+    failedSaleOpensAt: tmpl(
+      'A sale of this loan’s collateral did not complete, and nothing moved. If a sale still fails at or after {{time}}, the loan can move to settlement in kind, where collateral is handed over instead of sold.',
+      ['time'],
+    ),
+    failedSaleOpenNow:
+      'A sale of this loan’s collateral did not complete, and nothing moved. If the next sale also fails, the loan can move to settlement in kind, where collateral is handed over instead of sold.',
+    failedSaleUnread:
+      'This page couldn’t check whether a sale of this loan’s collateral has failed recently.',
     // Codex #1166 r2 — fallback_pending is the post-grace failed-
     // default state: the cure (full repayment) is still accepted, but
     // only until the lender finalizes the default.
@@ -6187,8 +6409,6 @@ const copySource = {
     // #2453 — the same, when the row does not carry the initiated amount.
     owedRepaidAmountUnknown: 'Nothing — this loan was repaid in full.',
     owedDefaulted:
-      'Nothing to repay anymore — this loan ended in default and the collateral covers it.',
-    owedDefaultedNoCollateral:
       'Nothing to repay anymore — this loan ended in default and was settled.',
     owedClosed: 'Nothing — this loan is closed and settled.',
     // #2466 — an internally matched loan is closed but NOT settled until its
@@ -6569,7 +6789,7 @@ const copySource = {
     },
     claims: {
       title: 'Borrowing reserves',
-      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours and you can withdraw it at any time.',
+      lede: 'A borrowing is your loans on one pair, managed as one. This is money you set aside in your vault for a borrowing’s standing instructions and automatic extensions. It is yours.',
       rowTitle: tmpl('Borrowing #{{id}}', ['id']),
       payment: 'Payment reserve',
       collateral: 'Collateral reserve',
@@ -6637,6 +6857,7 @@ const copySource = {
       notOwner: 'This loan’s borrowing belongs to another wallet, so only that wallet can set its top-up.',
       sharedBorrowing: 'This loan shares its borrowing with other loans; a basket top-up needs a borrowing of its own.',
       reserveHeld: 'The reserve asset can be changed only while the reserve is empty. Withdraw it first.',
+      legPricesUnread: 'We couldn’t read whether this basket’s assets are priced, so this is off until we can.',
       noPricedLeg: 'None of this basket’s assets is priced, so none can take a top-up.',
       noLeg: 'Choose the reserve asset first.',
       legUnpriced: 'The reserve asset is not priced, so it cannot take a top-up.',
@@ -6647,6 +6868,7 @@ const copySource = {
       nothingReserved: 'Nothing is reserved.',
       notBasket: 'This loan has one collateral asset; its top-up is set on the reserve card.',
     },
+    retryRead: 'Check again',
     pickLeg: 'Which asset should your reserve hold?',
     pickLegHint: 'Only priced assets of this basket can take a top-up. You can change this later while the reserve is empty.',
     reviewLeg: 'Review choice',
@@ -6741,6 +6963,7 @@ const copySource = {
       // #4537 C4 (Codex #4824 r6) — a lender's basket slice an in-kind
       // close-out recorded, moved to the lender's vault by the same claim.
       basketSlice: tmpl('{{amount}} of basket collateral', ['amount']),
+      basketSliceMayArriveShort: 'If a basket token charges for the move, less than its recorded share arrives, and the missing part cannot be claimed later.',
       // #4537 C4 (Codex #4824 r7) — why a lender whose claim already ran is
       // still listed: a token refused its slice, which stays recorded.
       whyBasketSlicesKept:
@@ -6962,6 +7185,11 @@ const copySource = {
     pickTooFew: 'Choose at least two assets.',
     pickTooMany: 'Choose at most three assets.',
     pickNoAmount: 'Enter an amount for each asset you pledge.',
+    // The fee is the one before any discount, so what arrives is at least this.
+    receiveNet: tmpl(
+      'At least {{net}} now: {{principal}} less an initiation fee of at most {{fee}}.',
+      ['net', 'principal', 'fee'],
+    ),
     verdictHeading: 'If the loan opened now',
     verdictPending: 'Checking whether the loan would open…',
     verdictFailed: 'The opening check could not be read. Try again before signing.',
@@ -6987,8 +7215,6 @@ const copySource = {
     accessClear: 'The access check for each asset passed for the offer creator and for you, as the network stands now.',
     accessGateOff:
       'This network has the risk-access check switched off, so no asset was checked against the offer creator’s or your risk level.',
-    approvalsNote:
-      'Your wallet asks you to sign the terms, then to approve each token the loan takes from your wallet, then to send the transaction.',
     submit: 'Sign and accept',
     waiting: 'Checking before your wallet opens…',
     back: 'Back to the Offer Book',
@@ -7932,7 +8158,7 @@ const copySource = {
     deposit: 'Add to vault',
     withdraw: 'Withdraw',
     amountLabelDeposit: 'VPFI to move into your vault',
-    amountLabelWithdraw: 'VPFI to take back to your wallet',
+    amountLabelWithdraw: 'VPFI to withdraw',
     max: 'Max',
     overMaxHint: ' — that’s more than you have.',
     reviewDeposit: 'Review amount to add',
@@ -8202,6 +8428,10 @@ const copySource = {
       'One of this deal’s assets is temporarily paused by the protocol, so this action can’t go through right now. Nothing was sent — please try again later.',
     positionMoved:
       'This position is no longer held by the connected wallet (it may have been transferred or already claimed). Nothing was sent — refresh to see the current state.',
+    accountManagedElsewhere: tmpl(
+      'This account was moved to a new wallet, so this wallet can no longer act on its positions. {{manager}} manages the account now and can.',
+      ['manager'],
+    ),
     collateralTokenChanged:
       'This loan’s collateral token changed while the page was open. Nothing was sent. Check the figures and enter the amount again.',
     pastGrace:

@@ -1,0 +1,261 @@
+.quick {
+  display: grid;
+  gap: 1.15rem;
+  padding: clamp(1rem, 3vw, 1.8rem);
+  grid-template-columns: minmax(0, 1fr);
+}
+.quickHead,
+.quickFoot,
+.quickRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.quick .switch {
+  width: min(100%, 22rem);
+}
+.quick label:not(.check),
+.quickFields {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.quickFields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+}
+.quickFoot,
+.quickRow,
+.quickResults {
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+}
+.quickFoot,
+.quick small {
+  font-size: 0.88rem;
+}
+.quick small {
+  color: var(--muted);
+  display: block;
+}
+.quick b {
+  color: var(--green);
+}
+.quickResults,
+.quickResults details[open] {
+  display: grid;
+  gap: 0.85rem;
+}
+.quickResults summary {
+  cursor: pointer;
+  color: var(--green);
+  padding-block: 0.75rem;
+}
+.quick select,
+.quick input,
+.quick .input {
+  width: 100%;
+  min-width: 0;
+}
+.quick input[type='checkbox'] {
+  width: 1.2rem;
+}
+.quickRow {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) {
+  .quick .switch,
+  .quickRow button {
+    width: 100%;
+  }
+  .quick > .quickHead {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}
+.quick .endDate,
+.quick .input {
+  margin: 0;
+}
+.quick .dateTrigger {
+  margin-block-start: 0.45rem;
+}
+.quick .quickRow small {
+  margin-top: 0.3rem;
+}
+.quickLayout,
+.quickForm {
+  display: grid;
+  gap: 1rem;
+  min-inline-size: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.quickLayout {
+  align-items: start;
+}
+.quickResults h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0;
+}
+.quickResults details[open] > * + * {
+  margin-block-start: 0.7rem;
+}
+.quickResults details p {
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+.quickResults details button.primary {
+  width: 100%;
+}
+.quickResults .check {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  align-items: flex-start;
+}
+.quickResults .check input {
+  flex-shrink: 0;
+}
+.quickResults button {
+  min-height: 44px;
+}
+@media (min-width: 880px) {
+  .quickLayout {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 2rem;
+  }
+  .quickResults {
+    border: 1px solid var(--line);
+    padding: 1.2rem;
+    background: var(--input);
+    border-radius: 1rem;
+  }
+  .quickFields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.quickFilterHead {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:.5rem;
+}
+.quickFilterHead .moreOrders { display:inline-flex; gap:.45rem; align-items:center; color:var(--green); font-size:.9rem; padding:.6rem .8rem; white-space:normal }
+.homeRule {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .8rem;
+  border-block-start: 1px solid var(--line);
+  padding-block-start: 1rem;
+  overflow-wrap: anywhere;
+}
+.homeRule h3 { display:flex; align-items:center; gap:.4rem; margin:0; }
+.homeRule small { line-height:1.5; }
+.homeRule .quickHead button { font-size:.88rem; color:var(--green); }
+.ruleManagement {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 44px;
+  margin-block: .5rem 1rem;
+  padding: .6rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: .75rem;
+  background: var(--input);
+  font-weight: 600;
+}
+
+.homeFunding {
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: .9rem;
+  display: grid;
+  gap: .65rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.homeFunding ul { padding: 0; margin: 0; list-style: none; }
+.homeFunding li { display: flex; flex-wrap: wrap; gap: .6rem; justify-content: space-between; border-top: 1px solid var(--line); padding: .75rem 0; }
+.homeFunding li > div:last-child { text-align: end; }
+.homeFunding small { line-height: 1.45; }
+.homeFunding .quickHead > button { font-size: .875rem; padding: .45rem .75rem; }
+.homeReturns, .fundingTotal {
+  display: grid;
+  gap: .4rem;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--green) 7%, transparent);
+  padding: .85rem;
+  overflow-wrap: anywhere;
+}
+.homeReturns label { flex-wrap: wrap; cursor: pointer; }
+.homeReturns input { flex-shrink: 0; }
+.fundingTotal strong { color: var(--green); }
+
+.homeRule .homeMinimum bdi { font-weight: 600; white-space: normal }
+.homeRule .oneTimeOffer { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; white-space: normal }
+
+.quick .pairTrigger, .pairOptions button, .pairSearch, .quickRate > span {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+}
+.quick .pairTrigger {
+  width: 100%;
+  justify-content: space-between;
+  text-align: start;
+  padding: .75rem 1rem;
+  background: var(--input);
+  border-radius: 14px;
+}
+.pairTrigger > span { display: grid; gap: .25rem }
+.pairTrigger strong { font-size: 1.06rem }
+.quick .pairTrigger:hover, .pairSearch:focus-within { border-color: var(--green) }
+.quick .identity b { color: var(--ink) }
+.pairPicker dialog { padding: clamp(.85rem, 4vw, 1.4rem); width: min(28rem, 96vw) }
+.pairSearch { margin-block: 1rem; background: var(--input); padding-inline: .8rem; border: 1px solid var(--line); border-radius: 12px; color: var(--muted) }
+.quick .pairSearch input { border: none; padding-inline: 0; background: transparent }
+.pairLegend { margin-block-end: .5rem }
+.pairOptions { overflow-y: auto; max-height: min(47dvh, 22rem); overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--muted) transparent; padding: 4px }
+.pairOptions button { width: 100%; min-height: 54px; border: 1px solid transparent; background: transparent; padding: .55rem; border-radius: 12px; flex-wrap: wrap }
+.pairOptions button:hover { background: var(--wash) }
+.pairOptions button[aria-pressed=true] { background: var(--tint); color: var(--green) }
+.pairOptions .identity, .pairTrigger .identity { display: flex; align-items: center; gap: .65rem }
+.pairOptions .token, .pairTrigger .token { width: 26px; height: 26px }
+.pairCount { margin-inline-start: auto; background: var(--tint); color: var(--green); border-radius: 1rem; min-width: 2.2rem; padding: .2rem .55rem; font-size: .85rem; font-weight: 600 }
+.pairCount[data-empty=true] { color: var(--muted); background: var(--input); font-weight: 400 }
+.quickRate > span { flex-wrap: wrap; color: var(--muted) }
+.quickRate b { font-size: 1.12rem }
+.quickResults { align-content: start }
+.quickRow { padding-block: .8rem; gap: .6rem }
+.quick .quickRow small { margin-top: .15rem }
+@media (min-width: 880px) {
+  .quick { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); column-gap: 2rem; align-items: center }
+  .quick > .quickHead { flex-wrap: nowrap }
+  .quick .switch { flex: 1 }
+  .quickLayout, .quickFoot { grid-column: 1/-1 }
+}
+@media (max-width: 520px) {
+  .quick { gap: .85rem }
+  .quick .pairTrigger { padding: .65rem .75rem }
+  .pairOptions button { gap: .4rem; padding-inline: .35rem }
+  .quickResults { background: var(--input); padding: .85rem; border: 1px solid var(--line); border-radius: 14px }
+}
+.quick .pairSearch input { min-height: 46px; font-size: 16px; border-radius: 0 }
+.quick .pairSearch:focus-within { outline: 2px solid var(--green); outline-offset: 2px }
+.quick .pairSearch input:focus-visible { outline: none }
+.quick .pairOptions button { justify-content: flex-start; font-size: .98rem }
+.pairOptions + small { margin-top: .65rem }
+.quick .pairOptions button + button { margin-top: .15rem }
+.quick .pairOptions button:focus-visible { outline-offset: -2px }
+.quickResults .fillPermission {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}

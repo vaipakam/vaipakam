@@ -38,6 +38,7 @@ import { formatRemaining, useGraceSeconds } from '../data/grace';
 import { assertRecipientNotBarredLive, readRecipientBarred, useRecipientBarCheck } from '../data/sanctions';
 import {
   assertErc20BalanceLive,
+  assertPositionManagedLive,
   assertPositionNftHeldLive,
 } from '../contracts/preflights';
 import {
@@ -91,9 +92,8 @@ import {
 } from '../data/forcedClose';
 import { useForcedCloseReads } from '../data/useForcedClose';
 import { probeClaim, useLoanClaim } from '../data/claimables';
-import { receiptPayout, useClaimPayoutText } from '../data/useClaimPayout';
-import { useProtectedAccount, vaultManagerLookup } from '../data/protectedAccount';
-import { positionPayoutText } from '../lib/payoutRouteText';
+import { payoutNotes, receiptPayout, useClaimPayoutText } from '../data/useClaimPayout';
+import { positionRight, positionRole, readAccountManager, VIEWER, type PositionRole } from '../data/positionManager';
 import { initiatedPrincipal, lockedCollateralLine } from '../lib/positionAmounts';
 import {
   classifyMaxWithdrawable,
@@ -114,7 +114,9 @@ import { borrowerClaimableStatus, readRestAfterClaim } from '../data/basketRestH
 import { claimLeftParts } from '../data/claimParts';
 import { WaitingPaymentsCard } from '../components/WaitingPaymentsCard';
 import { BasketSlicesCard } from '../components/BasketSlicesCard';
-import { sliceOutcome } from '../data/basketSlices';
+import { loanPageKey } from '../lib/loanPageKey';
+import { addSliceOutcome, sliceOutcome, type SlicesDone } from '../data/basketSlices';
+import { collateralLine, loanCollateralShape, singleColumnsEmpty, useBasketLegsText, useChainCollateral } from '../data/loanCollateral';
 import { healthKnownAfterTopUp } from '../data/collateralAdded';
 import {
   probeSaleHoldLive,
@@ -162,7 +164,6 @@ import {
   type RefinanceCheck,
   type RepayNotice,
 } from '../data/refinanceInterlock';
-import { ZERO_ADDRESS } from '../lib/offerSchema';
 import {
   AssetType,
   reconcileIndexedStatus,
@@ -170,6 +171,8 @@ import {
   usableLiveData,
 } from '../lib/types';
 import { tipAware } from '../chain/railHealth';
+import { FailedSaleBanner } from '../components/FailedSaleBanner';
+import { readFailedSaleNotice } from '../data/failedSale';
 import { PositionApprovalNotice } from '../components/PositionApprovalNotice';
 import { beginFlow } from '../chainOnly/walletReads';
 
@@ -221,11 +224,15 @@ function RefinanceCheckNotice({
 
 export function PositionDetails() {
   const { loanId: loanIdParam } = useParams();
-  // Remount the page per loan: React Router reuses the same element
-  // when only the :loanId param changes, and this page's latches
-  // (claimed, closedThisSession, doneMessage, typed inputs) describe
-  // ONE loan — leaking them onto the next would hide the repay button
-  // on a different, still-open loan.
+  const { readChain, address } = useActiveChain();
+  // Remount the page per loan, network and wallet (`loanPageKey`): React
+  // Router reuses the same element when only the :loanId param changes, and
+  // nothing remounts it on a network or account change. This page's latches
+  // (claimed, closedThisSession, doneMessage, what a claim moved, typed
+  // inputs) describe ONE wallet's session on ONE loan — leaking them onto the
+  // next would hide the repay button on a different, still-open loan. A
+  // transaction still in flight then reports to the page it left, not to the
+  // new one.
   //
   // #2076 — the retired loan sub-pages land here at a chooser's anchor
   // (`#lender-exit-options`, `#early-repay-options`; refinance lands on
@@ -233,7 +240,7 @@ export function PositionDetails() {
   // mount only after the loan's reads settle, so the browser's own
   // fragment scroll has nothing to find; this waits for the card.
   useScrollToFragment();
-  return <PositionDetailsInner key={loanIdParam ?? 'none'} loanIdParam={loanIdParam} />;
+  return <PositionDetailsInner key={loanPageKey(readChain.chainId, address, loanIdParam)} loanIdParam={loanIdParam} />;
 }
 
 /** #1355 — user-facing word for a stamped `FeeEntitlementMode`. */
@@ -263,19 +270,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
   const { write } = useDiamondWrite();
-  // Protected account mode: where a payment to this wallet lands (a claim,
-  // a collateral release). The confirmation states it instead of promising
-  // the wallet, and the result reads it from the receipt.
-  const { address: payeeAddress } = useActiveChain();
-  const ownProtection = useProtectedAccount(payeeAddress ?? undefined);
-  // A claim and a collateral release both pay the vault of the position's
-  // holder, the wallet acting here; an account moved to a new wallet has
-  // another manager, who alone can withdraw from it.
-  const holderVaultManager = payeeAddress
-    ? vaultManagerLookup([{ address: payeeAddress, snap: ownProtection.data, readFailed: ownProtection.isError }], payeeAddress)(payeeAddress)
-    : null;
-  const claimPaysText = positionPayoutText(holderVaultManager);
-  const releaseManagedText = holderVaultManager ? ` ${claimPaysText}` : '';
   const queryClient = useQueryClient();
 
   const { isAdvanced, setMode } = useMode();
@@ -393,7 +387,17 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         ownerOf(row.lenderTokenId),
         ownerOf(row.borrowerTokenId),
       ]);
-      return { lenderOwner, borrowerOwner };
+      // Who may act is who MANAGES the holder, the question the contracts
+      // ask. A failed read leaves the role unverified, like a failed owner.
+      const managerOf = (owner: string) =>
+        owner === 'burned'
+          ? Promise.resolve(undefined)
+          : readAccountManager(readClient!, readChain.diamondAddress, owner);
+      const [lenderManager, borrowerManager] = await Promise.all([
+        managerOf(lenderOwner),
+        managerOf(borrowerOwner),
+      ]);
+      return { lenderOwner, borrowerOwner, lenderManager, borrowerManager };
     },
   });
 
@@ -404,7 +408,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // fallback (full repay is permissionless — a stale "borrower" could
   // spend real tokens closing a position that now belongs to someone
   // else), so a failed read stays non-actionable instead.
-  /** Whether this wallet currently holds the LENDER position NFT.
+  const freshOwners = freshData(nftOwners);
+  const lenderRight = positionRight(freshOwners?.lenderOwner, freshOwners?.lenderManager, address);
+  const borrowerRight = positionRight(freshOwners?.borrowerOwner, freshOwners?.borrowerManager, address);
+  /** Whether this wallet currently holds the LENDER position NFT, and still
+   *  manages itself (a wallet whose account was moved is refused on it).
    *
    *  NOT `role === 'lender'` (Codex r13 P2). The resolver below tests
    *  the borrower side first and returns immediately, so a wallet
@@ -440,11 +448,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // it decides whether a whole surface exists rather than what one
     // row says. Fail-closed is cheap here: the surfaces reappear on the
     // next successful poll.
-    !nftOwners.isError &&
-    nftOwners.data?.lenderOwner !== undefined &&
-    nftOwners.data.lenderOwner !== 'burned' &&
-    address !== undefined &&
-    nftOwners.data.lenderOwner.toLowerCase() === address.toLowerCase();
+    lenderRight === 'own';
 
   /** #2389 r8 — the borrower-side twin of `isLenderHolder`, for the
    *  take-back-collateral surface: a failed refetch DISQUALIFIES the
@@ -452,33 +456,30 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
    *  that just transferred the borrower position is not shown a
    *  withdrawal it can no longer make. Scoped to that surface for the
    *  same reason `isLenderHolder` is scoped to the sale path. */
-  const freshBorrowerOwner = freshData(nftOwners)?.borrowerOwner;
-  const isBorrowerHolder =
-    freshBorrowerOwner !== undefined &&
-    freshBorrowerOwner !== 'burned' &&
-    address !== undefined &&
-    freshBorrowerOwner.toLowerCase() === address.toLowerCase();
+  const freshBorrowerOwner = freshOwners?.borrowerOwner;
+  const isBorrowerHolder = borrowerRight === 'own';
 
-  const role: 'lender' | 'borrower' | 'viewer' | 'checking' | 'unverified' =
-    useMemo(() => {
-      const row = loan.data;
-      if (!row || !address) return 'viewer';
-      const me = address.toLowerCase();
-      const owners = nftOwners.data;
-      if (owners) {
-        if (owners.borrowerOwner !== 'burned' && owners.borrowerOwner.toLowerCase() === me) {
-          return 'borrower';
-        }
-        if (owners.lenderOwner !== 'burned' && owners.lenderOwner.toLowerCase() === me) {
-          return 'lender';
-        }
-        // Burned side = that claim was already made; the historical
-        // address gets NO actionable role from it.
-        return 'viewer';
-      }
-      if (nftOwners.isError) return 'unverified';
-      return 'checking';
-    }, [loan.data, address, nftOwners.data, nftOwners.isError]);
+  /** The side this wallet may act on, its own or that of an account it
+   *  manages (`positionRole`); nothing until the reads have answered. */
+  const { role, actingFor, replacedBy } = useMemo((): Omit<PositionRole, 'role'> & {
+    role: PositionRole['role'] | 'checking' | 'unverified';
+  } => {
+    if (!loan.data || !address) return VIEWER;
+    if (!nftOwners.data) return { ...VIEWER, role: nftOwners.isError ? 'unverified' : 'checking' };
+    return positionRole(nftOwners.data, address);
+  }, [loan.data, address, nftOwners.data, nftOwners.isError]);
+  /** A claim pays the vault of the position's holder. */
+  const claimPaysText = actingFor
+    ? copy.positions.details.acting.claimPays(actingFor)
+    : copy.protection.claimPaysVault;
+  /** Said again where the wallet signs for another account. */
+  const actingNote = actingFor ? (
+    <div className="banner banner-info" role="note" style={{ marginBottom: 12 }}>
+      <span className="banner-body" style={{ overflowWrap: 'anywhere' }}>
+        {copy.positions.details.acting.signing(actingFor)}
+      </span>
+    </div>
+  ) : null;
 
   // OBS-2 (#988) — the action gate must not trust a stale indexer row.
   // One cheap live status read reconciles a row that still says
@@ -622,7 +623,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       effectivelyActive &&
       !liveSaysNotActive &&
       !loanIsRental &&
-      !collateralIsNft,
+      !collateralIsNft &&
+      // A basket has no single collateral amount to take back.
+      loan.data !== null &&
+      loan.data !== undefined &&
+      !singleColumnsEmpty(loan.data),
   });
   const maxWithdrawState = classifyMaxWithdrawable({
     data: maxWithdrawable.data,
@@ -1311,6 +1316,13 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   const lenderClaimText = useClaimPayoutText(lenderClaim.data ?? undefined);
   const borrowerClaimText = useClaimPayoutText(borrowerClaim.data ?? undefined);
 
+  const chainCollateral = useChainCollateral(loan.data);
+  const basketLegsText = useBasketLegsText(
+    loan.data ? loanCollateralShape(loan.data, chainCollateral) : { kind: 'unread' },
+  );
+  /** What this session's lender claim did with a basket's shares. */
+  const [slicesDone, setSlicesDone] = useState<SlicesDone | null>(null);
+
   const forcedCloseReads = useForcedCloseReads({
     loanId: Number.isFinite(loanId) ? loanId : undefined,
     // The pair's price reads are ERC-20 questions on both legs (#4474).
@@ -1840,6 +1852,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     // issued for it, so without this the decision waited on an answer
     // that could not arrive.
     collateralIsNft: forcedCloseReads.collateralIsNft,
+    collateralIsBasket: forcedCloseReads.collateralIsBasket,
     liquidAtOpening: forcedCloseReads.liquidAtOpening,
     collateralLeft: forcedCloseReads.collateralLeft,
     pairPrice: forcedCloseReads.pairPrice,
@@ -2373,6 +2386,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         // one remains, so the receipt's own record says so.
         const slices = sliceOutcome(claimReceipt.logs, walletChain.diamondAddress, BigInt(row.loanId));
         const lenderDone = partKept ? copy.claimParts.keptAtClaim : `${copy.claims.claimed} ${claimPaysText}`;
+        // What arrived, what fell short and what stays, per leg; the claim may
+        // retire the position token, so the page keeps it for the shares card.
+        if (slices.handedOver.length > 0 || slices.kept.length > 0) setSlicesDone((d) => addSliceOutcome(d, slices));
         setDoneMessage(
           slices.kept.length > 0 ? `${lenderDone} ${copy.basketSlices.keptAtClaim}` : lenderDone,
         );
@@ -2385,10 +2401,6 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       void queryClient.invalidateQueries({ queryKey: ['loanLiveStatus'] });
       void queryClient.invalidateQueries({ queryKey: ['myLoans'] });
       void queryClient.invalidateQueries({ queryKey: ['claimables'] });
-      // #4537 C4 — the borrower's claim on a basket loan also releases any
-      // rest held for the borrower's side, so the held-rest card re-reads.
-      void queryClient.invalidateQueries({ queryKey: ['basketRestHeld'] });
-      void queryClient.invalidateQueries({ queryKey: ['basketSlices'] });
       void queryClient.invalidateQueries({ queryKey: ['waitingPayments'] });
     } catch (err) {
       setError(captureTxError(err));
@@ -2445,7 +2457,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         onChanged: () => void queryClient.invalidateQueries({ queryKey: ['loan'] }),
       });
       await Promise.all([
-        assertPositionNftHeldLive({
+        assertPositionManagedLive({
           publicClient,
           diamondAddress: walletChain.diamondAddress,
           tokenId: row.borrowerTokenId,
@@ -2649,7 +2661,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       await write(flow, 'partialWithdrawCollateral', [BigInt(row.loanId), wei], {
         loanStep: feeLoanStep,
       });
-      setDoneMessage(`${copy.positions.details.done.collateralWithdrawn}${releaseManagedText}`);
+      setDoneMessage(copy.positions.details.done.collateralWithdrawn);
       setWithdrawInput('');
       setConfirmingSurface(null);
       void queryClient.invalidateQueries({ queryKey: ['loan'] });
@@ -2755,7 +2767,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // repayPartial authorizes the CURRENT borrower-position holder
       // (stored-anchor auth after consolidation) — re-check live so a
       // stale role fails before the approval.
-      await assertPositionNftHeldLive({
+      await assertPositionManagedLive({
         publicClient,
         diamondAddress: walletChain.diamondAddress,
         tokenId: row.borrowerTokenId,
@@ -2944,12 +2956,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // NFT collateral is identified by collateralTokenId/quantity — its
   // fungible `collateralAmount` is normally ZERO, so amount alone must
   // not decide "no collateral" (that would hide a real NFT pledge).
-  const hasCollateral =
-    row.collateralAsset.toLowerCase() !== ZERO_ADDRESS &&
-    (BigInt(row.collateralAmount) > 0n ||
-      row.collateralAssetType !== AssetType.ERC20);
-  const collateralStr = !hasCollateral
-    ? copy.positions.details.noCollateral
+  // `loanCollateralShape` holds that rule and the basket one: a basket's
+  // single columns are empty by design, so they never decide it either.
+  const collateralShape = loanCollateralShape(row, chainCollateral);
+  // What needs ONE collateral asset: the add and take-back cards, the
+  // grace-period sale, the refinance carry.
+  const singleCollateral = collateralShape.kind === 'single';
+  const collateralStr = basketLegsText !== null
+    ? basketLegsText
     : row.collateralAssetType !== AssetType.ERC20
       ? `NFT ${shortAddress(row.collateralAsset)} #${row.collateralTokenId}`
       : collateral
@@ -3087,9 +3101,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       ? {
           youReceive: isRental
             ? copy.positions.details.receipt.bufferBack
-            : hasCollateral
-              ? copy.positions.details.collateralBackAfterRepay(collateralStr)
-              : copy.positions.details.receipt.noCollateralBack,
+            : collateralLine(collateralShape, {
+                known: () => copy.positions.details.collateralBackAfterRepay(collateralStr),
+                none: copy.positions.details.receipt.noCollateralBack,
+                unread: copy.positions.details.collateralUnread,
+              }),
           youLock: copy.positions.details.receipt.nothingNew,
           youMayOwe: isRental
             ? copy.positions.details.receipt.oweRentalPrepaid
@@ -3107,15 +3123,22 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
               (isRental
               ? copy.positions.details.receipt.bufferBackShort
               : row.status === 'repaid'
-                ? hasCollateral
-                  ? copy.positions.details.collateralBackPlain(collateralStr)
-                  : copy.positions.details.receipt.owedNoCollateral
+                ? collateralLine(collateralShape, {
+                    // A closed basket's legs are what is still recorded, not
+                    // this side's share of them.
+                    known: () =>
+                      collateralShape.kind === 'basket'
+                        ? copy.positions.details.basketBackClosed
+                        : copy.positions.details.collateralBackPlain(collateralStr),
+                    none: copy.positions.details.receipt.owedNoCollateral,
+                    unread: copy.positions.details.collateralUnread,
+                  })
                 : row.status === 'internal_matched'
                   ? copy.positions.details.receipt.internalResidual
                   : copy.positions.details.receipt.liquidationResidual),
             youLock: copy.positions.details.receipt.nothing,
             youMayOwe: copy.positions.details.receipt.nothing,
-            youCanLose: copy.positions.details.receipt.nothing,
+            youCanLose: claimPayoutText?.canLose ?? copy.positions.details.receipt.nothing,
             fees: copy.positions.details.receipt.feesNone,
             whenThisEnds: `${copy.positions.details.receipt.endsClaim} ${claimPaysText}`,
           }
@@ -3136,12 +3159,17 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                     // not the collateral itself. Only in-kind (illiquid)
                     // paths hand over the raw collateral, so promise
                     // neither specifically.
-                    hasCollateral
-                    ? copy.positions.details.recoveredSummary(principal?.symbol ?? copy.positions.details.loanAssetFallback, collateralStr)
-                    : copy.positions.details.receipt.recoveredNoCollateral),
+                    collateralLine(collateralShape, {
+                      known: () =>
+                        collateralShape.kind === 'basket'
+                          ? copy.positions.details.basketRecovered(principal?.symbol ?? copy.positions.details.loanAssetFallback)
+                          : copy.positions.details.recoveredSummary(principal?.symbol ?? copy.positions.details.loanAssetFallback, collateralStr),
+                      none: copy.positions.details.receipt.recoveredNoCollateral,
+                      unread: copy.positions.details.collateralUnread,
+                    })),
               youLock: copy.positions.details.receipt.nothing,
               youMayOwe: copy.positions.details.receipt.nothing,
-              youCanLose: copy.positions.details.receipt.nothing,
+              youCanLose: claimPayoutText?.canLose ?? copy.positions.details.receipt.nothing,
               fees: properClose && !isRental
                 ? copy.positions.details.receipt.feesYield
                 : isRental
@@ -3178,6 +3206,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
     address !== undefined &&
     owner.toLowerCase() === address.toLowerCase();
 
+  // The headline says "you" only for the wallet's own position.
+  const titleRole = actingFor ? 'viewer' : role;
+
   return (
     <div className="stack">
       <div className="spread">
@@ -3187,16 +3218,16 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           </h1>
           <p className="muted" style={{ margin: 0 }}>
             {isRental
-              ? role === 'borrower'
+              ? titleRole === 'borrower'
                 ? copy.positions.details.youRent(nftStr)
-                : role === 'lender'
+                : titleRole === 'lender'
                   ? copy.positions.details.nftRentedOut(nftStr)
                   : copy.positions.details.nftRentalBetween(nftStr)
-              : role === 'borrower'
+              : titleRole === 'borrower'
                 ? lentStr === null
                   ? copy.positions.details.positionBorrowedAmountUnknown
                   : copy.positions.details.positionBorrowed(lentStr)
-                : role === 'lender'
+                : titleRole === 'lender'
                   ? lentStr === null
                     ? copy.positions.details.positionLentAmountUnknown
                     : copy.positions.details.positionLent(lentStr)
@@ -3207,6 +3238,21 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         </div>
         <span className={`badge badge-${view.badge}`}>{loanStateLabel(view, copy.loanState)}</span>
       </div>
+
+      {actingFor ? (
+        <div className="banner banner-info" role="note" data-testid="acting-for">
+          <span className="banner-body" style={{ overflowWrap: 'anywhere' }}>
+            {copy.positions.details.acting.banner(actingFor)}
+          </span>
+        </div>
+      ) : null}
+      {replacedBy ? (
+        <div className="banner banner-warn" role="note" data-testid="replaced-by">
+          <span className="banner-body" style={{ overflowWrap: 'anywhere' }}>
+            {copy.errors.accountManagedElsewhere(replacedBy)}
+          </span>
+        </div>
+      ) : null}
 
       {/* #3721 — a position token this wallet holds that carries a
           transfer approval: who, what it can do, and its removal. */}
@@ -3274,15 +3320,25 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         </div>
       ) : null}
 
+      {/* #3538 — any viewer: a failed sale changes nothing on the loan, so
+          nothing else on the page shows it. A rental has no such sale. */}
+      {effectivelyActive && !loanIsRental && readClient && loan.data ? (
+        <FailedSaleBanner
+          queryKey={['failedSaleNotice', readChain.chainId, loan.data.loanId]}
+          read={() => readFailedSaleNotice(readClient, readChain.diamondAddress, BigInt(loan.data!.loanId))}
+          refetchInterval={tipAware('failedSaleNotice', 60_000, Boolean(readChain.wsUrl))}
+        />
+      ) : null}
+
       <section className="card">
         <dl className="receipt" style={{ margin: 0 }}>
           <div className="receipt-row">
             <dt>{copy.positions.details.labels.locked}</dt>
             <dd>
               {isRental
-                ? copy.positions.details.nftStaysVault(nftStr, hasCollateral ? copy.positions.details.vaultCollateralSuffix(collateralStr) : '')
+                ? copy.positions.details.nftStaysVault(nftStr, singleCollateral ? copy.positions.details.vaultCollateralSuffix(collateralStr) : '')
                 : lockedCollateralLine({
-                    hasCollateral,
+                    held: collateralShape.kind,
                     status: row.status,
                     collateral: collateralStr,
                     labels: copy.positions.details,
@@ -3303,9 +3359,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                       ? copy.positions.owedRepaidAmountUnknown
                       : copy.positions.owedRepaid(lentStr)
                     : row.status === 'defaulted' || row.status === 'liquidated'
-                      ? hasCollateral
-                        ? copy.positions.owedDefaulted
-                        : copy.positions.owedDefaultedNoCollateral
+                      ? // What the lender side recovered is not known here, so
+                        // the line says only that the loan was settled.
+                        copy.positions.owedDefaulted
                       : row.status === 'internal_matched'
                         ? // #2466 — closed by the match, but not settled:
                           // it settles only once its claims are collected.
@@ -3531,6 +3587,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           site is closed, and the borrower on an active loan is the
           person who most needs to hear about them. */}
       {role === 'borrower' &&
+      !actingFor &&
       row.status === 'active' &&
       !closedThisSession &&
       !isRental ? (
@@ -3628,8 +3685,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       <BasketRestHeldCard
         loanId={loanId}
         enabled={
-          isBorrowerHolder && !claimed.borrower && borrowerClaimableStatus(row.status)
+          (isBorrowerHolder || borrowerRight === 'managed') &&
+          !claimed.borrower &&
+          borrowerClaimableStatus(row.status)
         }
+        actingFor={borrowerRight === 'managed' ? (freshOwners?.borrowerOwner ?? null) : null}
       />
 
       {/* #4537 C4 (Codex #4824 r5) — basket collateral still recorded for
@@ -3639,7 +3699,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           no slice is recorded. The retry is `claimBasketSlices`. */}
       <BasketSlicesCard
         loanId={loanId}
-        enabled={isLenderHolder && row.status !== 'active'}
+        enabled={(isLenderHolder || lenderRight === 'managed') && row.status !== 'active'}
+        actingFor={lenderRight === 'managed' ? (freshOwners?.lenderOwner ?? null) : null}
+        done={slicesDone}
+        onCollected={(outcome) => {
+          setSlicesDone((d) => addSliceOutcome(d, outcome));
+          // The claim's own line may point at shares this one collected.
+          setDoneMessage(null);
+        }}
         confirmOpen={confirmingSurface === 'basket-slices'}
         onOpenConfirm={() => setConfirmingSurface('basket-slices')}
         onCloseConfirm={() => setConfirmingSurface((s) => (s === 'basket-slices' ? null : s))}
@@ -3663,7 +3730,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
 
       {/* #1557 — ONE rule, shared with the live review drive's mirror. */}
       {earlyRepayChooserRenders({
-        viewerIsBorrower: role === 'borrower',
+        viewerIsBorrower: role === 'borrower' && !actingFor,
         active: row.status === 'active',
         closedThisSession,
         rental: isRental,
@@ -3710,7 +3777,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       (row.status === 'active' || row.status === 'fallback_pending') &&
       !closedThisSession &&
       !isRental &&
-      hasCollateral &&
+      singleCollateral &&
       collateral ? (
         <section className="card">
           <div className="card-title">
@@ -3793,6 +3860,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   whenThisEnds: copy.positions.details.addCollateral.endsImmediately,
                 }}
               >
+                {actingNote}
                 {row.status === 'active' && risk.data && !risk.data.priced ? (
                   <p className="muted" style={{ margin: '0 0 12px' }}>
                     {copy.positions.details.addCollateral.healthUnknown}
@@ -3844,7 +3912,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       !closedThisSession &&
       !isRental &&
       !collateralIsNft &&
-      hasCollateral &&
+      singleCollateral &&
       // #2389 r8 — a token-details failure keeps the card, with that
       // said, rather than making the borrower's action vanish.
       (collateral || collateralMeta.isError) ? (
@@ -4030,7 +4098,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                       youMayOwe: copy.positions.details.withdrawCollateral.oweNothingMore,
                       youCanLose: copy.positions.details.withdrawCollateral.lose,
                       fees: copy.positions.details.receipt.feesNone,
-                      whenThisEnds: `${copy.positions.details.withdrawCollateral.ends}${releaseManagedText}`,
+                      whenThisEnds: copy.positions.details.withdrawCollateral.ends,
                     }}
                   />
                 </div>
@@ -4166,7 +4234,9 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   fees: copy.positions.details.partial.feesAccrued,
                   whenThisEnds: copy.positions.details.partial.endsPrincipalDrops,
                 }}
-              />
+              >
+                {actingNote}
+              </ConfirmReceipt>
             </div>
           ) : null}
           </>
@@ -4185,6 +4255,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           row must not decide it). */}
       {isAdvanced &&
       role === 'borrower' &&
+      !actingFor &&
       row.status === 'active' &&
       !closedThisSession &&
       !isRental &&
@@ -4299,9 +4370,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                 // button, not on runPreclose's silent early return.
                 disabled={!onSupportedChain || !walletClient || !publicClient}
                 data={{
-                  youReceive: hasCollateral
-                    ? copy.positions.details.collateralBackAfterClose(collateralStr)
-                    : copy.positions.details.receipt.noCollateralBack,
+                  youReceive: collateralLine(collateralShape, {
+                    known: () => copy.positions.details.collateralBackAfterClose(collateralStr),
+                    none: copy.positions.details.receipt.noCollateralBack,
+                    unread: copy.positions.details.collateralUnread,
+                  }),
                   youLock: copy.positions.details.receipt.nothingNew,
                   youMayOwe: `${copy.positions.details.paidNow(
                     formatTokenAmountExact(loanLive.data.calcDue, principal.decimals),
@@ -4946,7 +5019,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       // `borrower`, and the hook's independent `ownerOf` can fail on
       // its own, so both existing halves could be false while the
       // page's own owner read had already confirmed lender ownership.
-      (isLenderHolder || role === 'lender' || sale.state.isHolder) ? (
+      (isLenderHolder || (role === 'lender' && !actingFor) || sale.state.isHolder) ? (
         <LoanSalePendingCard
           state={sale.state}
           stale={sale.isError}
@@ -4965,7 +5038,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       {/* The live offset's standing surface — rendered on the CHAIN's
           say-so (PrecloseOffset lock), outside every strategy gate,
           same rationale as the refinance pending card below. */}
-      {offsetPend.pending && !isRental && role === 'borrower' ? (
+      {offsetPend.pending && !isRental && role === 'borrower' && !actingFor ? (
         <OffsetPendingCard
           loanId={row.loanId}
           borrowerTokenId={row.borrowerTokenId}
@@ -5084,7 +5157,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
         key={typedFor ?? 'unread'}
         loanId={row.loanId}
         active={row.status === 'active' && !closedThisSession}
-        erc20Pair={!isRental && !collateralIsNft}
+        erc20Pair={!isRental && !collateralIsNft && singleCollateral}
         holdsBorrower={isBorrowerHolder}
         ownershipKnown={freshData(nftOwners) !== undefined}
         collateralAmount={BigInt(row.collateralAmount ?? '0')}
@@ -5152,7 +5225,8 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
       isBorrowerHolder &&
       row.status === 'active' &&
       !closedThisSession &&
-      !isRental ? (
+      !isRental &&
+      singleCollateral ? (
         <RefinanceCarryCard
           loanId={row.loanId}
           lendingAsset={row.lendingAsset as `0x${string}`}
@@ -5225,6 +5299,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
               }
               data={actionReceipt}
             >
+              {actingNote}
               {action !== 'repay' && claimPayoutState === 'none' ? (
                 <div className="banner banner-warn" role="status" style={{ marginBottom: 12 }}>
                   <span className="banner-body">{copy.positions.details.nothingWaiting}</span>
@@ -5283,10 +5358,14 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           {claimPayoutState === 'ready' && claimPayoutText ? (
             <p className="claim-payout" id="claim-payout">
               {claimPayoutText.provisional
-                ? copy.positions.details.recordedForYou(claimPayoutText.what)
-                : copy.positions.details.youWillReceive(claimPayoutText.what)}
-              {claimPayoutText.note ? (
-                <span className="claim-payout-note">{claimPayoutText.note}</span>
+                ? actingFor
+                  ? copy.positions.details.acting.recorded(claimPayoutText.what)
+                  : copy.positions.details.recordedForYou(claimPayoutText.what)
+                : actingFor
+                  ? copy.positions.details.acting.receives(claimPayoutText.what)
+                  : copy.positions.details.youWillReceive(claimPayoutText.what)}
+              {payoutNotes(claimPayoutText, 'context') ? (
+                <span className="claim-payout-note">{payoutNotes(claimPayoutText, 'context')}</span>
               ) : null}
             </p>
           ) : claimPayoutState === 'checking' ? (
@@ -5325,7 +5404,7 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
             {copy.positions.details.roleUnverified}
           </span>
         </div>
-      ) : role === 'viewer' ? (
+      ) : role === 'viewer' && !replacedBy ? (
         <div className="banner banner-info">
           <ShieldQuestion aria-hidden />
           <span className="banner-body">

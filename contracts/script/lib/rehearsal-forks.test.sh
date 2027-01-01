@@ -92,6 +92,12 @@ RH_CLOCK_URLS="$URL $URL2" bash "$HERE/rehearsal-clock.sh" $((t1 - 10)) >/dev/nu
 [ "$(cast block latest --field timestamp --rpc-url "$URL")" -gt "$t1" ] && [ "$(cast block latest --field timestamp --rpc-url "$URL")" = "$(cast block latest --field timestamp --rpc-url "$URL2")" ] \
   && ok "a flow's wait for a time gone by moves every fork just past the latest" || bad "a flow's wait"
 
+# ── the network's own limit on one transaction (EIP-7825) ──
+to_beef() { cast send --unlocked --from "$ROLE" 0x000000000000000000000000000000000000BEEF --value 1 --gas-limit "$1" --rpc-url "$URL" 2>&1; }
+to_beef 16777216 >/dev/null && ok "a transaction may ask for 2^24 gas" || bad "2^24 gas refused"
+over=$(to_beef 16777217) && bad "a transaction asking for more than 2^24 gas was accepted"
+grep -qi "gas limit\|gas.*too high\|cap" <<<"$over" && ok "one asking for more is refused, as on the network" || bad "the refusal over 2^24 gas reads: $over"
+
 # ── a fork saved, stopped and carried on (#5225, part 3) ──
 rh_clock_set $((t1 + 86400)) "$URL" "$URL2" || bad "clock step before the save"
 cast send --unlocked --from "$ROLE" 0x000000000000000000000000000000000000BEEF --value 7 --rpc-url "$URL" >/dev/null || bad "send before the save"

@@ -1,3 +1,4 @@
+import { Handover } from './Handover.tsx'
 import {holderWait, secondsLeft} from './positionFeedback.ts'
 import { useAdvancedText, useTransactionText } from './transactionContext.ts'
 import { useNftLoanText } from './nftLoanCopy.ts'
@@ -322,6 +323,7 @@ export function Portfolio({
                                 : l.status === 2 ? 'Defaulted' : l.status === 5 ? 'Closed by matching' : 'Settled')}</strong>
                           {l.borrower ? <PartTerms loan={l}/> : <span>{exact(l.principal)} {l.pair.coin} {locale === 'en' ? 'principal' : t('Loan principal')} · {pct(l.rate)} APR · {l.days ? l.days+' '+t(l.days === 1 ? 'day' : 'days') : t('Loan term unavailable')}</span>}
                           <Health l={l} />
+                          {l.borrower && l.status === 0 && <Handover key={account + l.id} account={account} id={l.id}/>}
                           {l.estimate && (
                             <small>
                               Borrowing #{String(l.reserveGroup)} · Shared collateral target ≈ {exact(l.estimate.target)}{' '}

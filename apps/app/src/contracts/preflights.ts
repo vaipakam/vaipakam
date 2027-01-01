@@ -25,12 +25,15 @@ import { copy } from '../content/copy';
 import { acceptBlockReason } from './acceptErrors';
 import { loanGraceSeconds, type GraceBucket } from '@vaipakam/lib/loanClock';
 import { defaultGraceSeconds } from '../lib/grace';
+import { isFunctionDoesNotExistRevert, isMissingSelectorError } from './missingSelector';
+import { positionRight, readAccountManager, type PositionRight } from '../data/positionManager';
 import { formatTokenAmount } from '../lib/format';
 import { PositionGoneError, readPositionOwnerOn } from './positionNft';
 import { LIQUIDITY_ANSWER, liquidNow } from '@vaipakam/lib/liquidityAnswer';
 import { simulateNamedStep } from './settingsVersion';
 
 export { defaultGraceSeconds };
+export { isFunctionDoesNotExistRevert, isMissingSelectorError };
 
 /** Live ERC-20 balance gate. Throws `needMore` when short; throws the
  *  transport error when the read fails (fail closed). */
@@ -99,18 +102,21 @@ export async function assertAssetNotPausedLive(opts: {
   }
 }
 
-/** Live position-NFT ownership gate. Throws when the
- *  connected wallet no longer holds the position (transferred or closed)
- *  or the read fails — fail closed either way, nothing was sent. */
-export async function assertPositionNftHeldLive(opts: {
+interface PositionGate {
   publicClient: PublicClient;
   diamondAddress: `0x${string}`;
   tokenId: string;
   expectedOwner: `0x${string}`;
-}): Promise<void> {
-  let owner: string;
+}
+
+/** The one live read behind both position gates: who holds the token, who
+ *  manages that holder, and what this wallet may do. Throws a plain sentence
+ *  when it is not one of `allowed`, or when a read fails: fail closed either
+ *  way, nothing was sent. */
+async function assertPositionRightLive(opts: PositionGate, allowed: readonly PositionRight[]): Promise<void> {
+  let holder: string;
   try {
-    owner = (await readPositionOwnerOn(opts.publicClient, opts.diamondAddress, BigInt(opts.tokenId))) as string;
+    holder = (await readPositionOwnerOn(opts.publicClient, opts.diamondAddress, BigInt(opts.tokenId))) as string;
   } catch (err) {
     // Fail closed either way, but say the TRUE thing: only the chain's own
     // answer means the token is gone (closed or claimed → the position
@@ -118,9 +124,28 @@ export async function assertPositionNftHeldLive(opts: {
     // "transferred" would be a false claim and "refresh" wouldn't help.
     throw new Error(err instanceof PositionGoneError ? copy.errors.positionMoved : copy.errors.checkRetry);
   }
-  if (owner.toLowerCase() !== opts.expectedOwner.toLowerCase()) {
-    throw new Error(copy.errors.positionMoved);
+  let manager: string;
+  try {
+    manager = await readAccountManager(opts.publicClient, opts.diamondAddress, holder);
+  } catch {
+    throw new Error(copy.errors.checkRetry);
   }
+  const right = positionRight(holder, manager, opts.expectedOwner);
+  if (allowed.includes(right)) return;
+  throw new Error(right === 'replaced' ? copy.errors.accountManagedElsewhere(manager) : copy.errors.positionMoved);
+}
+
+/** For a step an account takes for itself: the connected wallet still holds
+ *  the position and still manages itself. */
+export function assertPositionNftHeldLive(opts: PositionGate): Promise<void> {
+  return assertPositionRightLive(opts, ['own']);
+}
+
+/** For a step the contracts let the holder's manager take (repay, add
+ *  collateral): the connected wallet manages the account that holds the
+ *  position, its own or another. */
+export function assertPositionManagedLive(opts: PositionGate): Promise<void> {
+  return assertPositionRightLive(opts, ['own', 'managed']);
 }
 
 /** The grace a loan of this term opened NOW would record, as the contract
@@ -168,55 +193,6 @@ export async function readLoanGraceSecondsLive(opts: {
   const seconds = loanGraceSeconds(new Map([[graceSchedule, rows]]), graceSchedule, durationDays);
   if (seconds === null) throw new Error(copy.errors.checkRetry);
   return seconds;
-}
-
-/** `VaipakamDiamond.FunctionDoesNotExist()` — the Diamond fallback's
- *  revert for a selector no facet hosts. No arguments, so the revert data
- *  is exactly these four bytes. */
-const FUNCTION_DOES_NOT_EXIST_SELECTOR = '0xa9ad62f8';
-
-/** True when a viem contract call reverted with the Diamond's own
- *  `FunctionDoesNotExist()`. Read from the error's STRUCTURE, never its
- *  message: viem keeps the revert data on `raw` whether or not it could
- *  decode it — decoded is the normal case now that the combined Diamond
- *  ABI carries the proxy's errors (#2399), undecoded what an ABI without
- *  that declaration leaves (and then `signature` carries it too). */
-export function isFunctionDoesNotExistRevert(e: unknown): boolean {
-  const reverted =
-    e instanceof BaseError
-      ? (e.walk((x) => x instanceof ContractFunctionRevertedError) as
-          | ContractFunctionRevertedError
-          | null)
-      : null;
-  if (!reverted) return false;
-  const raw = reverted.signature ?? reverted.raw ?? '';
-  return raw.toLowerCase().startsWith(FUNCTION_DOES_NOT_EXIST_SELECTOR);
-}
-
-/** True when a contract read failed because the Diamond doesn't cut the
- *  selector — as opposed to a transient RPC/ABI error. Shared by the
- *  accept signers' gate previews and the signed-fill preflights so
- *  every "older deploy without the view" branch classifies identically.
- *
- *  Structural first (#2399): once the combined ABI declared the proxy's
- *  error, viem began DECODING it, and the decoded message reads
- *  `FunctionDoesNotExist()` with no selector in it — a text match on the
- *  selector alone stopped recognising the very revert it exists for. The
- *  text match stays as the fallback for errors that are not viem's.
- *
- *  #4645: for a viem error the structural check IS the answer. Its message
- *  text can carry what an RPC wrote, and a phrase there must not make a
- *  feature read as absent (an absent feature is hidden, #4642), so the text
- *  fallback runs only for an error viem did not produce. */
-export function isMissingSelectorError(e: unknown): boolean {
-  if (isFunctionDoesNotExistRevert(e)) return true;
-  if (e instanceof BaseError) return false;
-  const msg = String(
-    (e as { data?: string; message?: string })?.data ??
-      (e as Error)?.message ??
-      '',
-  );
-  return /function does not exist|functiondoesnotexist|functionnotfound|0xa9ad62f8/i.test(msg);
 }
 
 /** LiquidityStatus enum values (LibVaipakam): 0 = Liquid, 1 = Illiquid. */

@@ -66,6 +66,7 @@ export interface ForcedCloseReads {
   assetType: 'erc20' | 'rental' | undefined;
   /** The collateral leg is an NFT, from the aggregate. */
   collateralIsNft: boolean | undefined;
+  collateralIsBasket: boolean | undefined;
   defaultable: boolean | undefined;
   sequencerHealthy: boolean | undefined;
   paused: boolean | undefined;
@@ -184,6 +185,7 @@ export function useForcedCloseReads(opts: {
     active: facts?.active,
     assetType: facts?.assetType,
     collateralIsNft: facts?.collateralIsNft,
+    collateralIsBasket: facts?.collateralIsBasket,
     defaultable: facts?.defaultable,
     sequencerHealthy: facts?.sequencerHealthy,
     paused: facts?.paused,

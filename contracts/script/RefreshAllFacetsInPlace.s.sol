@@ -4,6 +4,7 @@ pragma solidity ^0.8.29;
 // Inheriting DeployDiamond gives us its canonical `_get<Facet>Selectors()`
 // methods (CI-guarded by SelectorCoverageTest), so the routing here cannot
 // drift. Facet types are imported explicitly (paths mirror DeployDiamond).
+import {TxGas} from "./lib/TxGas.sol";
 import {console} from "forge-std/console.sol";
 import {IDiamondCut} from "@diamond-3/interfaces/IDiamondCut.sol";
 import {IDiamondLoupe} from "@diamond-3/interfaces/IDiamondLoupe.sol";
@@ -1523,7 +1524,7 @@ contract RefreshAllFacetsInPlace is DeployDiamond {
         // The record is this run's completion attestation bound to the set
         // it installed; `RefreshScriptFacetParityTest` is what pins that set
         // to the deploy's.
-        RewardCustodyFacet(diamond).stampRewardCustodyCutover();
+        RewardCustodyFacet(diamond).stampRewardCustodyCutover{gas: TxGas.WHOLE_ROUTING}();
         console.log("slice-4: complete-cut record stamped (custody protocol version + routed facet set)");
 
         if (!wasPaused) {

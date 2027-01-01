@@ -4,21 +4,21 @@ import { assets, type Pair, type SymbolName } from './model.ts'
 
 // Observations of the deployed test contracts, not a contract audit. Key by address so
 // a fresh deployment can never inherit a previous contract's identity.
-const mock = '0xbd38dd626035511e0c73901cb48ca54db6e2b2dbcc8307375c8f8e93a3b27551'
+const mock = '0x03558c9ffc502a430b9314eaf2c516da15180ffb1b25df46db19c30e9b217bbb'
 const pins: Record<string, string> = {
-  '421614:0x86194f77d55b5a4942d55aea88c10a3c3ffd92b7': mock,
-  '421614:0x1818d96d411ca5a5ea67bc1c77832340e607dc22': mock,
-  '421614:0x8e3e9c9bcee369da756aee47533eabdac6567e06': mock,
+  '421614:0x24db141b9aa52657ab5d8ee60d8c70bfcf606d3a': mock,
+  '421614:0x0c8c0a1e3ab55413fe08d262c8ed5e0d82a20ce7': mock,
+  '421614:0xe5531bdeaff96f3d4964b871f98b8e3a6cc2e0c6': mock,
   '421614:0x980b62da83eff3d4576c647993b0c1d7faf17c73':
     '0x8a1593d032307ff2286c334c968d0828ef480e1aac8457db3aa1b56d571e4336',
-  '97:0x534dc2e9f5a71c5796d1a7e3ad81042836a452da': mock,
-  '97:0xe6c50189162b529395eb7e6c71109d7ca7105a3e': mock,
-  '97:0x54ae3f3557af9f727a146af58d2620295ea572c1': mock,
+  '97:0x24db141b9aa52657ab5d8ee60d8c70bfcf606d3a': mock,
+  '97:0x0c8c0a1e3ab55413fe08d262c8ed5e0d82a20ce7': mock,
+  '97:0xe5531bdeaff96f3d4964b871f98b8e3a6cc2e0c6': mock,
   '97:0x6d874ff9a55517c61cece2936b8f457a3ad9102d':
     '0xc5e0077b9401b1ee8e54c108c34798fa20d58bc9a951225a7d35376becf2a3d3',
-  '84532:0xa96e043c6a9ec71a5ca1e478fbc17107b57c6a93': mock,
-  '84532:0x2faa896b2a5bc2bce04080207159c07431cc727e': mock,
-  '84532:0xd3a9a21ea0a7e53e5462426ca7ca2ae2b20113fb': mock,
+  '84532:0xe504e976fe974567c47c8d796b14d56cc9fdf16f': mock,
+  '84532:0x4d2d8c42d50f9f0217a7f736ba789c8357b8075f': mock,
+  '84532:0x44c344f07644dd87f36f6be035452351b89e620d': mock,
   '84532:0x4200000000000000000000000000000000000006':
     '0x83f731a17e6c0cdd04bc6f60b15d3e789e215b71403087b84b48650a1e5cbb21',
 }

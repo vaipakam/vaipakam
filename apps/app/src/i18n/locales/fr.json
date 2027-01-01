@@ -169,6 +169,9 @@
       },
       "basketAccept": {
         "title": "Accepter une offre panier — Vaipakam"
+      },
+      "recoverAccount": {
+        "title": "Récupérer un compte — Vaipakam"
       }
     },
     "home": {
@@ -754,7 +757,10 @@
         "nextAt": "Il pouvait de nouveau s’exécuter à partir du {{when}}.",
         "endedNoMore": "Plus aucun réapprovisionnement n’aura lieu avec cette règle.",
         "ruleNotYou": "Si vous n’avez pas signé cette règle, mettez-y fin sur la page du prêt et vérifiez les paramètres de votre compte."
-      }
+      },
+      "managedAccount": "Pour le compte {{account}}, que vous gérez",
+      "managedReward": "Récompense n° {{entryId}} de ce compte",
+      "managedUnread": "Nous n’avons pas pu lire les notifications des comptes que vous gérez ; il peut donc en manquer ici. Veuillez réessayer dans un instant."
     },
     "errorBoundary": {
       "detailAria": "Détail de l’erreur",
@@ -2040,8 +2046,7 @@
       "title": "Garantie panier retenue pour le côté emprunteur",
       "body": "Ce prêt a été clôturé en partageant sa garantie de panier en nature. Les montants ci-dessous sont conservés pour le côté emprunteur. Votre réclamation d’emprunteur sur cette page les libère dans votre Vault comme solde libre. Une part dont le token refuse le transfert reste retenue, et la même réclamation peut être relancée pour elle.",
       "unconfirmed": "La garantie panier retenue n’a pas pu être lue pour le moment. Rien n’a été envoyé ; elle est relue sous peu.",
-      "keptAtClaim": "Votre réclamation a été exécutée, mais une partie de la garantie de panier reste retenue car son token a refusé le transfert. Votre position d’emprunteur est conservée et vous pourrez réclamer le reste plus tard.",
-      "unreadAfterClaim": "Votre réclamation a été exécutée. Impossible de lire pour le moment s’il reste une garantie de panier retenue pour vous ; elle est relue sous peu."
+      "keptAtClaim": "Votre réclamation a été exécutée, mais une partie de la garantie de panier reste retenue car son token a refusé le transfert. Votre position d’emprunteur est conservée et vous pourrez réclamer le reste plus tard."
     },
     "basketSlices": {
       "title": "Garantie de panier encore à récupérer",
@@ -2051,17 +2056,18 @@
       "action": "Réessayer la récupération",
       "confirmAction": "Confirmer — récupérer la garantie de panier",
       "handedOverIntro": "Déplacé dans votre Vault, tel que mesuré à l’arrivée :",
-      "keptIntro": "Refusé à nouveau par son token, et toujours enregistré pour vous :",
-      "allCollected": "Toutes les parts sont récupérées. Plus rien n’est enregistré pour le côté prêteur de ce prêt.",
-      "keptAtClaim": "Une partie de la garantie de panier n’a pas pu être déplacée car son token l’a refusée. Elle reste enregistrée pour vous ; récupérez-la depuis la carte de cette page.",
+      "allCollected": "Chaque part tentée par cette transaction a été déplacée. Aucune n’est encore enregistrée pour le côté prêteur.",
       "receipt": {
-        "youReceive": "Chaque part dont le token accepte désormais le transfert, dans votre Vault comme solde libre. Une part encore refusée reste enregistrée pour un nouvel essai.",
+        "youReceive": "Chaque part dont le token accepte maintenant le mouvement, dans votre Vault en solde libre, mesurée à l’arrivée. Une part encore refusée reste enregistrée pour un essai ultérieur.",
         "youLock": "Rien.",
         "youMayOwe": "Seulement le gas réseau de cette transaction.",
-        "youCanLose": "Rien. Si toutes les parts sont encore refusées, la transaction est refusée et rien ne bouge.",
+        "youCanLose": "Si un token prélève des frais sur le mouvement, il arrive moins que la part enregistrée, et la partie manquante n’est pas enregistrée pour un essai ultérieur. Si toutes les parts sont encore refusées, la transaction est refusée et rien ne bouge.",
         "fees": "Aucuns.",
         "whenThisEnds": "Quand la transaction est confirmée."
-      }
+      },
+      "beforeClaim": "À la clôture de ce prêt, les parts ci-dessous de sa garantie de panier ont été enregistrées pour le côté prêteur. Votre réclamation de prêteur sur cette page les récupère avec tout ce qu’elle verse ; aucune étape séparée n’est nécessaire.",
+      "claimUnread": "Les parts ci-dessous sont enregistrées pour le côté prêteur. Nous n’avons pas pu lire si votre réclamation de prêteur a déjà eu lieu ; aucune étape séparée n’est donc proposée. La lecture reprend sous peu.",
+      "claimOutcomeTitle": "Garantie de panier issue de votre réclamation"
     },
     "loanSale": {
       "receiptYouMayOwe": "Rien depuis votre portefeuille. Quand un acheteur accepte, le règlement est déduit de son paiement avant que le reste ne vous parvienne : l’écart de taux pour la durée restante, lorsque votre taux dépasse celui du prêt. Actuellement, ce serait ~{{amount}} {{sym}}.",
@@ -2290,6 +2296,16 @@
           "removing": "Retrait de l’approbation…",
           "lenderUnread": "Impossible de lire pour le moment si votre jeton de position de prêteur porte une approbation de transfert.",
           "borrowerUnread": "Impossible de lire pour le moment si votre jeton de position d’emprunteur porte une approbation de transfert."
+        },
+        "collateralUnread": "La garantie de ce prêt n’a pas pu être lue pour le moment ; elle n’est donc pas nommée ici.",
+        "basketBackClosed": "Ce qui est enregistré pour ce côté de la garantie de panier.",
+        "basketRecovered": "Ce que ce prêt a récupéré : le produit de la vente en {{asset}}, ou des parts de la garantie de panier elle-même, selon le règlement du défaut.",
+        "acting": {
+          "banner": "Vous gérez le compte {{account}}, qui détient cette position. Ici, vous pouvez rembourser le prêt, ajouter de la garantie et récupérer ce qu’il verse. Vous payez depuis le portefeuille connecté. Ce que la position verse va dans le coffre de ce compte, pas sur ce portefeuille. Vendre, refinancer et clôturer par anticipation ne sont pas proposés pour un compte que vous gérez.",
+          "signing": "Vous signez pour le compte {{account}}. Ce que vous payez quitte le portefeuille connecté. Ce que cette position verse va dans le coffre de ce compte, pas sur ce portefeuille.",
+          "claimPays": "Une réclamation est versée dans le coffre du compte {{account}}, en solde libre. Vous gérez ce compte : vous pouvez donc la retirer de son coffre sur la page de protection du coffre.",
+          "receives": "Le compte recevra : {{payout}}",
+          "recorded": "Enregistré pour le compte : {{payout}}"
         }
       },
       "loading": "Chargement de vos positions…",
@@ -2338,10 +2354,12 @@
       "graceUnknownViewer": "Ce prêt est en retard. Une fois sa fenêtre de grâce terminée, le prêteur pourra réclamer la garantie.",
       "graceOverBorrower": "La période de grâce est terminée — le protocole n'accepte plus le remboursement, et le prêteur peut prendre la garantie à tout moment. Une fois réclamée, le résultat apparaîtra ici.",
       "graceOverLender": "La période de grâce est terminée — ce prêt peut maintenant être clôturé en défaut. La clôture automatique peut être désactivée sur ce déploiement, et l’application ne peut pas savoir si elle l’est : ne l’attendez donc pas. La carte du prêt en retard sur cette page, lorsqu’elle apparaît, indique si vous pouvez clôturer le prêt vous-même dès maintenant et, sinon, ce qui l’empêche. N’importe qui peut le clôturer avant vous. Une fois la clôture exécutée, cette page indique ce que vous pouvez réclamer et quand.",
+      "failedSaleOpensAt": "Une vente de la garantie de ce prêt n'a pas abouti et rien n'a été déplacé. Si une vente échoue encore à partir du {{time}}, le prêt peut passer au règlement en nature, où la garantie est remise au lieu d'être vendue.",
+      "failedSaleOpenNow": "Une vente de la garantie de ce prêt n'a pas abouti et rien n'a été déplacé. Si la prochaine vente échoue aussi, le prêt peut passer au règlement en nature, où la garantie est remise au lieu d'être vendue.",
+      "failedSaleUnread": "Cette page n'a pas pu vérifier si une vente de la garantie de ce prêt a échoué récemment.",
       "fallbackCureBorrower": "Ce prêt a dépassé sa période de grâce et un défaut est en cours de règlement. Vous pouvez encore rembourser intégralement pour le régulariser et récupérer votre garantie — mais seulement jusqu'à ce que le prêteur finalise le défaut, ce qui peut arriver à tout moment.",
       "owedRepaid": "Rien — {{principal}} plus les intérêts ont été remboursés en totalité.",
-      "owedDefaulted": "Plus rien à rembourser — ce prêt s'est terminé en défaut et la garantie le couvre.",
-      "owedDefaultedNoCollateral": "Plus rien à rembourser — ce prêt s'est terminé en défaut et a été réglé.",
+      "owedDefaulted": "Plus rien à rembourser — ce prêt s'est terminé en défaut et a été réglé.",
       "owedClosed": "Rien — ce prêt est clôturé et réglé.",
       "whatNextRepaidBorrower": "Vous avez remboursé ce prêt. Plus rien ne peut lui arriver — retirez votre garantie ci-dessous si ce n'est pas déjà fait.",
       "whatNextRepaidLender": "L'emprunteur a remboursé. Plus rien ne peut arriver à ce prêt — retirez vos fonds ci-dessous si ce n'est pas déjà fait.",
@@ -2361,7 +2379,13 @@
       "rowLent": "Position de prêteur · {{amount}} prêtés au départ",
       "rowBorrowedAmountUnknown": "Position d’emprunteur · le montant emprunté au départ est indisponible",
       "rowLentAmountUnknown": "Position de prêteur · le montant prêté au départ est indisponible",
-      "owedInternalMatched": "Rien — l’appariement interne a clôturé ce prêt. Il est réglé une fois ses réclamations encaissées."
+      "owedInternalMatched": "Rien — l’appariement interne a clôturé ce prêt. Il est réglé une fois ses réclamations encaissées.",
+      "managed": {
+        "title": "Compte que vous gérez : {{account}}",
+        "body": "Ces prêts et ces offres appartiennent au compte {{account}}. Vous pouvez rembourser ses prêts depuis ce portefeuille, récupérer ce qu’ils versent et annuler ses offres. Ce qu’ils versent ou libèrent reste dans le coffre de ce compte.",
+        "none": "Ce compte n’a ni prêt ni offre ouverte.",
+        "unread": "Nous n’avons pas pu lire les prêts et les offres de ce compte pour le moment. Un prêt peut malgré tout arriver à échéance, réessayez donc dans un instant."
+      }
     },
     "powerSurface": {
       "body": "Cette page affiche côte à côte les offres ouvertes d’une paire et vous laisse fixer votre propre taux. Vous préférez être guidé ? Les pages Emprunter et Prêter font la même chose étape par étape.",
@@ -2432,7 +2456,8 @@
         "whyDefaultLender": "Le prêt est en défaut — récupérez ce que le règlement du défaut a recouvré pour vous.",
         "whyDefaultBorrower": "Ce prêt est en défaut. Si la liquidation a laissé un surplus, vous pouvez le réclamer.",
         "whyInternalMatchBorrower": "Ce prêt s’est clôturé par matching interne — récupérez tout résiduel qui vous revient.",
-        "whyRepaidBorrower": "Vous avez remboursé ce prêt, votre garantie est donc libérée."
+        "whyRepaidBorrower": "Vous avez remboursé ce prêt, votre garantie est donc libérée.",
+        "basketSliceMayArriveShort": "Si un token du panier prélève des frais sur le mouvement, il arrive moins que sa part enregistrée, et la partie manquante ne pourra pas être réclamée plus tard."
       },
       "title": "Retraits",
       "lede": "Argent et actifs prêts à être récupérés.",
@@ -2962,7 +2987,7 @@
       "deposit": "Ajouter au coffre",
       "withdraw": "Retirer",
       "amountLabelDeposit": "VPFI à déplacer dans votre vault",
-      "amountLabelWithdraw": "VPFI à reprendre dans votre wallet",
+      "amountLabelWithdraw": "VPFI à retirer",
       "max": "Max",
       "overMaxHint": " — c’est plus que ce que vous avez.",
       "reviewDeposit": "Vérifier le montant",
@@ -3058,7 +3083,8 @@
         "unknown": "Le protocole n’accepte pas cette offre pour le moment. Rien n’a été envoyé — actualisez et réessayez, ou revenez un peu plus tard."
       },
       "termsNotAccepted": "Vous devez accepter les conditions de Vaipakam avant de faire cela. Ouvrez la page Accueil et la demande vous sera faite une seule fois ; rembourser, réclamer et retirer continuent de fonctionner dans tous les cas.",
-      "termsCheckUnavailable": "Nous n’avons pas pu confirmer à l’instant si les conditions de Vaipakam s’appliquent à votre portefeuille — patientez un instant et réessayez."
+      "termsCheckUnavailable": "Nous n’avons pas pu confirmer à l’instant si les conditions de Vaipakam s’appliquent à votre portefeuille — patientez un instant et réessayez.",
+      "accountManagedElsewhere": "Ce compte a été transféré vers un nouveau portefeuille : ce portefeuille ne peut donc plus agir sur ses positions. {{manager}} gère désormais le compte et le peut."
     },
     "fees": {
       "borrowerLIF": "Vaipakam facture des frais d’initialisation de prêt de {{pct}} sur le montant emprunté.",
@@ -4359,7 +4385,8 @@
       "routeNoQuotePartlyConfigured": "Aucune des plateformes d’échange interrogées par cette application n’a donné de prix utilisable pour cette vente à l’instant, donc rien n’a été envoyé et rien n’a été dépensé. Certaines des plateformes que le protocole utilise sur ce réseau n’ont pas été interrogées, car cette application ne peut pas les interroger d’ici. Réessayer plus tard peut aider ; si cela se reproduit, contactez le support.",
       "routeSaleSizeChanged": "La quantité de garantie que cette vente doit vendre a changé pendant la collecte des prix, qui ne lui correspondent donc plus. Rien n’a été envoyé et rien n’a été dépensé. Confirmez à nouveau pour obtenir de nouveaux prix.",
       "routeUnverifiedPartlyConfigured": "L’application n’a pas obtenu de réponse fiable de chaque plateforme d’échange interrogée, ou n’a pas pu vérifier que le protocole accepterait une route reçue, donc rien n’a été envoyé et rien n’a été dépensé. Certaines des plateformes d’échange que le protocole utilise sur ce réseau n’ont pas non plus été interrogées, car cette application ne peut pas les interroger d’ici. Réessayer dans un instant peut aider ; si cela se reproduit, contactez le support.",
-      "routeMissingAnswers": "Toutes les plateformes d’échange interrogées par l’application n’ont pas répondu à temps, la route envoyée comporte donc moins de solutions de repli qu’elle pourrait. Si les prix qu’elle contient échouent à l’exécution de la transaction, la clôture passe par le mécanisme de repli du protocole au lieu d’une vente. Vous pouvez encore la refuser dans votre portefeuille."
+      "routeMissingAnswers": "Toutes les plateformes d’échange interrogées par l’application n’ont pas répondu à temps, la route envoyée comporte donc moins de solutions de repli qu’elle pourrait. Si les prix qu’elle contient échouent à l’exécution de la transaction, la clôture passe par le mécanisme de repli du protocole au lieu d’une vente. Vous pouvez encore la refuser dans votre portefeuille.",
+      "basketElsewhere": "Ce prêt a dépassé son délai de grâce et il est garanti par un panier d’actifs. Clôturer un prêt à panier est une étape à part sur les contrats, avec un plan de vente pour chaque actif, et cette application ne l’envoie pas encore. Cela ne veut pas dire que le protocole la refuse."
     },
     "recycling": {
       "title": "Compte de recyclage",
@@ -4729,7 +4756,9 @@
       "done": "Retiré vers votre portefeuille.",
       "doneQueued": "Retrait mis en file. Vous le trouverez sous Protection du coffre, avec son code de demande.",
       "doneUnread": "Le retrait a été exécuté, mais nous n’avons pas pu lire son enregistrement. Vérifiez votre coffre et, sous Protection du coffre, si un paiement est en file.",
-      "doneRecovery": "Retiré vers l’adresse de récupération de ce compte, {{address}}."
+      "doneRecovery": "Retiré vers l’adresse de récupération de ce compte, {{address}}.",
+      "paused": "La plateforme est en pause, donc rien ne peut être retiré pour le moment. Les retraits reprendront à la fin de la pause.",
+      "pausedExit": "Si la pause dure jusqu’au {{when}}, la sortie d’urgence s’ouvrira alors. Cette page indiquera où elle paie."
     },
     "protectOffer": {
       "title": "Protéger ce compte ?",
@@ -4862,7 +4891,6 @@
       "nftLockUnknown": "Nous n’avons pas pu lire le verrou de vos NFT de position pour l’instant. Ne supposez pas que vos NFT sont déverrouillés.",
       "recoveryTitle": "Adresse de récupération",
       "recoveryBody": "Votre adresse de récupération est le seul endroit où votre coffre peut être envoyé si votre compte est un jour verrouillé : une reprise forcée y transfère le solde libre du coffre, et nulle part ailleurs. Utilisez un portefeuille que vous contrôlez et que vous gardez séparé de celui-ci, par exemple un portefeuille matériel. La protection ne peut être activée qu’une fois une adresse de récupération définie.",
-      "recoveryClawbackNotInApp": "Lancer une reprise forcée n’est pas encore possible dans l’application. L’adresse que vous définissez ici est de toute façon enregistrée dans votre Vault.",
       "recoveryNoVault": "Une adresse de récupération appartient à votre coffre, et vous n’en avez pas encore. Créez-le d’abord ; le portefeuille de récupération signe ensuite pour ce coffre.",
       "recoveryCreateVault": "Créer mon coffre",
       "recoveryUnread": "Nous n’avons pas pu lire votre adresse de récupération pour le moment ; elle ne peut donc pas être modifiée ici. Réessayez dans un instant.",
@@ -4908,7 +4936,9 @@
       "proofExpires": "La preuve ne peut être utilisée qu’une fois, jusqu’au {{when}}.",
       "enableNeedsRecovery": "Définissez d’abord une adresse de récupération (ci-dessus). La protection peut être activée dès qu’une adresse est définie ou en attente.",
       "enableRecoveryUnknown": "Nous n’avons pas pu lire votre adresse de récupération ; la protection ne peut donc pas être activée d’ici pour le moment.",
-      "positionsNote": "L’attente de retrait couvre les retraits de ton vault. Elle ne retient pas tes positions : sans le verrou des NFT de position, quiconque a la clé de ton wallet, ou une approbation qu’il a signée, peut déplacer une position aussitôt, avec la garantie ou les remboursements qu’elle porte. Activer la protection verrouille aussi tes NFT de position, sauf si tu décoches la case ; c’est une approbation distincte dans ton wallet. Le déverrouillage attend ton délai. Si ni la protection ni le verrou des NFT de position ne sont actifs, quiconque a la clé de ton wallet peut aussi ouvrir une position avec l’argent de ton vault puis la déplacer, si bien que l’attente de retrait ne lui retient pas non plus cet argent."
+      "positionsNote": "L’attente de retrait couvre les retraits de ton vault. Elle ne retient pas tes positions : sans le verrou des NFT de position, quiconque a la clé de ton wallet, ou une approbation qu’il a signée, peut déplacer une position aussitôt, avec la garantie ou les remboursements qu’elle porte. Activer la protection verrouille aussi tes NFT de position, sauf si tu décoches la case ; c’est une approbation distincte dans ton wallet. Le déverrouillage attend ton délai. Si ni la protection ni le verrou des NFT de position ne sont actifs, quiconque a la clé de ton wallet peut aussi ouvrir une position avec l’argent de ton vault puis la déplacer, si bien que l’attente de retrait ne lui retient pas non plus cet argent.",
+      "replacementByNominee": "Seul le nouveau portefeuille finalise le déplacement, avec sa propre clé : {{address}}.",
+      "recoverLink": "Quelqu’un d’autre a peut-être la clé ? Récupérer le compte"
     },
     "autoExtend": {
       "title": "Prolongation automatique",
@@ -5052,7 +5082,7 @@
       },
       "claims": {
         "title": "Réserves de groupes d’emprunts",
-        "lede": "Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul. L’argent que vous avez mis de côté dans votre vault pour les instructions permanentes et les prolongations automatiques d’un groupe d’emprunts. Il vous appartient et vous pouvez le retirer à tout moment.",
+        "lede": "Un groupe d’emprunts, ce sont vos prêts sur une même paire, gérés comme un seul. L’argent que vous avez mis de côté dans votre vault pour les instructions permanentes et les prolongations automatiques d’un groupe d’emprunts. Il vous appartient.",
         "rowTitle": "Groupe d’emprunts #{{id}}",
         "payment": "Réserve de paiement",
         "collateral": "Réserve de garantie",
@@ -5595,7 +5625,6 @@
       "legBlockedAccess": "Les règles d’accès au risque bloquent {{symbol}} pour votre compte pour le moment : il faut une confirmation permanente que cet écran ne peut pas recueillir.",
       "accessClear": "La vérification d’accès de chaque actif a réussi pour le créateur de l’offre et pour vous, en l’état actuel du réseau.",
       "accessGateOff": "Ce réseau a désactivé la vérification d’accès par risque : aucun actif n’a donc été vérifié par rapport au niveau de risque du créateur de l’offre ni au vôtre.",
-      "approvalsNote": "Votre portefeuille vous demande de signer les conditions, puis d’approuver chaque jeton que le prêt prend dans votre portefeuille, puis d’envoyer la transaction.",
       "submit": "Signer et accepter",
       "waiting": "Vérification avant l’ouverture de votre portefeuille…",
       "back": "Retour au Carnet d'offres",
@@ -5607,7 +5636,8 @@
       "rateFarAbove": "Ce taux, {{pct}} par an, est très au-dessus de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
       "rateFarBelow": "Ce taux, {{pct}} par an, est très en dessous de la moyenne pour cette durée ({{average}}). Le prêt ne s’ouvre que si vous l’acceptez.",
       "rateFarAck": "J’accepte ce taux tel quel.",
-      "tokenDetailsFailed": "Le nom ou les décimales d’un jeton n’ont pas pu être lus, donc un montant de cet écran ne peut pas être affiché. Réessayez avant de signer."
+      "tokenDetailsFailed": "Le nom ou les décimales d’un jeton n’ont pas pu être lus, donc un montant de cet écran ne peut pas être affiché. Réessayez avant de signer.",
+      "receiveNet": "Au moins {{net}} maintenant : {{principal}} moins des frais d’initialisation de {{fee}} au maximum."
     },
     "basketTopUp": {
       "title": "Recharge automatique pour ce prêt à panier",
@@ -5667,7 +5697,8 @@
         "principalPriceUnread": "Nous n’avons pas pu lire si l’actif emprunté a un prix, c’est donc désactivé jusqu’à ce que nous le puissions.",
         "nothingSet": "Aucune recharge n’est réglée.",
         "nothingReserved": "Rien n’est réservé.",
-        "notBasket": "Ce prêt a un seul actif de garantie ; sa recharge se règle sur la carte de la réserve."
+        "notBasket": "Ce prêt a un seul actif de garantie ; sa recharge se règle sur la carte de la réserve.",
+        "legPricesUnread": "Nous n’avons pas pu lire si les actifs de ce panier ont un prix ; cette étape reste désactivée d’ici là."
       },
       "pickLeg": "Quel actif votre réserve doit-elle contenir ?",
       "pickLegHint": "Seuls les actifs du panier qui ont un prix peuvent recevoir une recharge. Vous pourrez changer plus tard tant que la réserve est vide.",
@@ -5719,7 +5750,8 @@
         "youCanLose": "La garantie qu’une recharge déplace vers le panier devient la garantie du prêt. Une recharge peut ne pas suffire à empêcher une liquidation si le prix chute vite.",
         "fees": "Seulement les frais de réseau de cette transaction.",
         "whenThisEnds": "Jusqu’à ce que vous la désactiviez, que le prêt se clôture ou que la position emprunteur passe à un autre portefeuille."
-      }
+      },
+      "retryRead": "Vérifier à nouveau"
     },
     "chainOnlyCopy": {
       "title": "Cette copie de l’application ne lit que la chaîne",
@@ -5888,6 +5920,144 @@
       "doneEnded": "Terminé. Votre règle de réapprovisionnement a pris fin.",
       "doneUnread": "La transaction est passée, mais nous n’avons pas pu confirmer le changement à partir d’elle. Vérifiez la règle ci-dessus.",
       "legWarning": "Vous avez une règle de réapprovisionnement pour l’actif choisi maintenant. Choisir un autre actif met fin à cette règle."
+    },
+    "recoverAccount": {
+      "title": "Récupérer un compte",
+      "lede": "Pour un compte dont la clé est perdue, ou que quelqu’un d’autre a peut-être aussi. Si quelqu’un d’autre l’a peut-être, verrouillez d’abord le compte : rien ne peut quitter un compte verrouillé, et un verrouillage peut être levé. Déplacez ensuite le compte vers un nouveau portefeuille, ou envoyez son solde à son adresse de récupération.",
+      "whichTitle": "Quel compte ?",
+      "whichBody": "Ouvrez votre propre compte, ou saisissez l’adresse d’un compte dont vous êtes signataire.",
+      "whichMine": "Ouvrir mon propre compte",
+      "lostKey": "Une adresse de récupération ne peut pas encore demander le compte elle-même dans l’application. Le portefeuille du compte ou l’un de ses signataires doit agir ici.",
+      "accountTitle": "Compte {{account}}",
+      "role": {
+        "owner": "Vous êtes connecté avec le portefeuille de ce compte.",
+        "newWallet": "Vous êtes connecté avec le portefeuille vers lequel ce compte a été déplacé.",
+        "formerOwner": "Ce compte a été déplacé vers un autre portefeuille ; le vôtre ne peut plus agir pour lui.",
+        "signer": "Vous êtes l’un des signataires de ce compte.",
+        "recovery": "Vous êtes connecté avec l’adresse de récupération de ce compte. Elle reçoit le solde ; elle ne peut ni verrouiller le compte ni lancer l’envoi.",
+        "none": "Votre portefeuille n’a aucun rôle sur ce compte. Vous pouvez lire cette page et effectuer les étapes indiquées comme ouvertes à tous.",
+        "unknown": "Nous n’avons pas pu lire les signataires de ce compte pour le moment ; nous ne pouvons donc pas dire ce que votre portefeuille peut faire."
+      },
+      "stateNoVault": "Ce compte n’a pas de coffre sur ce réseau ; il n’y a donc rien à verrouiller ni à envoyer ici.",
+      "stateOff": "La protection est désactivée.",
+      "stateOpen": "La protection est activée. Le compte n’est pas verrouillé.",
+      "stateLocked": "Verrouillé depuis le {{when}}.",
+      "stateRecovered": "Ce compte a été envoyé à son adresse de récupération. C’est définitif : il reste verrouillé pour toujours, et tout ce qu’il reçoit encore ne peut aller qu’à cette adresse.",
+      "offWithdraw": "Aller à votre coffre pour retirer",
+      "lockFirst": "Verrouillez d’abord le compte. Cela demande une signature et ne déplace rien. Les étapes suivantes s’affichent une fois le compte verrouillé.",
+      "lockEndsClaim": "L’adresse de récupération a demandé ce compte. Un verrouillage met fin à cette demande.",
+      "claimUnread": "Nous n’avons pas pu vérifier si l’adresse de récupération a demandé ce compte. Un verrouillage mettrait fin à une telle demande.",
+      "atOnce": "Ou verrouiller et tout envoyer en une seule étape",
+      "signsLabel": "Qui signe",
+      "moneyLabel": "Où va l’argent",
+      "signsGuard": "Le portefeuille du compte, ou l’un de ses signataires",
+      "signsAnyone": "N’importe quel portefeuille. Il ne paie que les frais de réseau.",
+      "moneyNone": "Aucun argent n’est déplacé.",
+      "moneyRecovery": "Uniquement à l’adresse de récupération en vigueur, {{address}}. Elle ne peut pas être modifiée ici.",
+      "moneyVault": "Dans le coffre du compte. De là, il ne peut aller qu’à {{address}}.",
+      "moneyVaultOnly": "Dans le coffre du compte.",
+      "lockedTitle": "Le compte est verrouillé",
+      "unlockEarliest": "Quiconque a la clé du compte pourrait le déverrouiller au plus tôt le {{when}}, en le demandant maintenant.",
+      "unlockSignerCancels": "Un signataire peut annuler un déverrouillage tant qu’il est en attente.",
+      "unlockNoSigner": "À notre connaissance, aucun signataire ne peut annuler un déverrouillage en attente ; ne remettez donc pas l’étape suivante à plus tard.",
+      "unlockCancel": "Annuler le déverrouillage",
+      "moveTitle": "Garder le compte et le déplacer vers un nouveau portefeuille",
+      "moveBody": "Ses signataires peuvent désigner un nouveau portefeuille, qui reprend alors le compte avec ses prêts et son solde. Le verrouillage n’a rien de définitif : essayez donc ceci d’abord si les signataires sont joignables.",
+      "moveTooFew": "Il faut au moins trois signataires, et ce compte en a moins.",
+      "moveUnread": "Nous n’avons pas pu lire les signataires de ce compte pour le moment ; nous ne pouvons donc pas dire s’ils peuvent le déplacer vers un nouveau portefeuille.",
+      "lockOnlyIfShared": "Avez-vous seulement perdu la clé, sans que personne d’autre puisse l’avoir ? Alors le verrouillage est inutile : les signataires peuvent désigner un nouveau portefeuille ci-dessous. Un verrouillage peut ajouter une attente de plus à la fin.",
+      "moveSigns": "Une majorité d’au moins trois signataires désigne le nouveau portefeuille. Celui-ci finalise ensuite le déplacement avec sa propre clé.",
+      "planIntro": "Les dates les plus proches, si chaque étape est faite dès le premier jour possible à partir de maintenant :",
+      "planComplete": "{{when}} : le nouveau portefeuille peut finaliser le déplacement.",
+      "planSettled": "{{when}} : la première attente du nouveau portefeuille se termine et il peut demander les positions du compte.",
+      "planPositions": "{{when}} : les positions peuvent passer au nouveau portefeuille.",
+      "planUnlock": "{{when}} : la même chose, si le compte est encore verrouillé à ce moment-là et doit d’abord être déverrouillé.",
+      "planLapse": "Faites chaque étape peu après sa date. Une étape laissée trop longtemps doit être redemandée, et attend de nouveau.",
+      "planUnread": "Nous n’avons pas pu lire les attentes de ce compte à l’instant ; nous ne pouvons donc pas afficher les dates.",
+      "moveLoansDue": "Les prêts continuent entre-temps. Un prêt qui arrive à échéance doit tout de même être remboursé à sa date.",
+      "movePaused": "Vaipakam est en pause ; un déplacement ne peut pas être finalisé avant la fin de la pause.",
+      "movedTitle": "Ce compte a été déplacé vers un nouveau portefeuille",
+      "movedBody": "{{address}} le gère désormais.",
+      "movedFree": "Retirer ce qui est libre dans son coffre",
+      "movedLoans": "Rembourser ses prêts, récupérer ce qu’ils versent et annuler ses offres",
+      "posTitle": "Ses prêts et ses offres",
+      "posStay": "Ce compte a été envoyé à son adresse de récupération ; ses positions y restent donc définitivement.",
+      "posSettling": "Elles sont encore dans le compte. Le nouveau portefeuille peut demander l’étape suivante à partir du {{when}}. D’ici là, il n’y a rien à faire.",
+      "posLocked": "Elles sont encore dans le compte, qui est verrouillé. Le nouveau portefeuille demande d’abord le déverrouillage. L’attente est de {{delay}}.",
+      "posUnlocking": "Le déverrouillage a été demandé. Il peut être appliqué à partir du {{when}}. D’ici là, il n’y a rien à faire.",
+      "posAsk": "Elles sont encore dans le compte. Le nouveau portefeuille peut demander à les déplacer. L’attente est de {{delay}}.",
+      "posLapsed": "La dernière demande n’a pas été exécutée à temps. Le nouveau portefeuille peut la refaire. L’attente est de {{delay}}.",
+      "posWaiting": "Le déplacement a été demandé. Il peut être exécuté à partir du {{when}}. D’ici là, il n’y a rien à faire.",
+      "posOpen": "Elles peuvent être déplacées maintenant, jusqu’au {{until}}. N’importe quel portefeuille peut l’envoyer. Elles vont uniquement à {{address}}.",
+      "posUnread": "Nous n’avons pas pu lire à l’instant où en sont ses positions. Réessayez dans un moment.",
+      "posLeave": "Une fois déplacées, les positions appartiennent au nouveau portefeuille lui-même. La protection de ce compte ne les couvre plus.",
+      "posNewWalletOnly": "Seul le nouveau portefeuille peut le faire : {{address}}.",
+      "posAskButton": "Demander le déplacement des positions",
+      "posCancel": "Annuler la demande de déplacement des positions",
+      "posListLoading": "Lecture des positions du compte…",
+      "posListUnread": "Nous n’avons pas pu lire les positions du compte à l’instant. Réessayez dans un moment.",
+      "posListPart": "Certaines positions n’ont pas pu être lues à l’instant ; elles manquent peut-être ici.",
+      "posListNone": "Nous n’avons plus trouvé de positions dans ce compte.",
+      "posRefused": "Ne peut pas être déplacée pour l’instant : {{reason}}",
+      "posMove": "Déplacer les positions ({{n}}) vers {{address}}",
+      "positionLent": "Prêt {{id}}, côté prêteur",
+      "positionBorrowed": "Prêt {{id}}, côté emprunteur",
+      "positionOffer": "Offre {{id}}",
+      "positionToken": "Position n° {{id}}",
+      "sendTitle": "Tout envoyer à l’adresse de récupération",
+      "sendNone": "Ce compte n’a pas d’adresse de récupération ; son solde ne peut donc pas être envoyé de cette façon.",
+      "sendNoneYet": "La première adresse de récupération du compte entre en vigueur le {{when}}. Son solde pourra y être envoyé à partir de ce moment.",
+      "sendBody": "Envoie ce qui est libre dans le coffre. Les paiements encore en attente sont annulés, et leurs montants sont envoyés aussi.",
+      "sendNothingFree": "Rien n’est libre à envoyer pour le moment. Vous pouvez quand même envoyer : cela annule les paiements en attente et fixe que ce qui arrivera plus tard n’ira qu’à l’adresse de récupération.",
+      "sendMore": "Cette signature envoie les {{n}} premiers actifs. {{left}} autres en demandent une nouvelle ensuite.",
+      "sendFinal": "C’est irréversible. Le compte reste verrouillé pour toujours et ne peut plus rien ouvrir.",
+      "sendLoans": "Ses prêts ouverts continuent. Ce qu’ils paient parvient à l’adresse de récupération après avoir été encaissé dans le coffre du compte puis envoyé.",
+      "guardOnly": "Seul le portefeuille du compte ou l’un de ses signataires peut le faire.",
+      "tickHolds": "J’ai vérifié que la clé de {{address}} est toujours entre de bonnes mains.",
+      "tickReplaced": "Je sais que l’argent va à {{address}}, et non à {{pending}}, qui attend encore de la remplacer.",
+      "tickFinal": "Je comprends que c’est définitif.",
+      "sendButton": "Tout envoyer à {{address}}",
+      "blockPaused": "Vaipakam est en pause ; rien ne peut être envoyé avant la fin de la pause.",
+      "blockPausedUntil": "Vaipakam est en pause. L’envoi fonctionnera de nouveau à la fin de la pause, ou au plus tard à partir du {{when}}.",
+      "blockRecoveryFlagged": "L’adresse de récupération figure sur une liste de sanctions que ce réseau vérifie ; rien ne peut donc lui être envoyé.",
+      "blockOwnerFlagged": "Le portefeuille du compte figure sur une liste de sanctions que ce réseau vérifie ; rien ne peut donc être envoyé depuis ce compte.",
+      "blockCallerFlagged": "Votre portefeuille figure sur une liste de sanctions que ce réseau vérifie ; il ne peut donc pas faire cet envoi. Un autre portefeuille du compte le peut.",
+      "blockScreenUnread": "La liste de sanctions ne peut pas être lue pour le moment ; cette étape doit donc attendre. Le portefeuille du compte ou un signataire peut quand même envoyer.",
+      "blockUnread": "Nous n’avons pas pu vérifier sur la chaîne si l’envoi est possible maintenant. Réessayez dans un instant.",
+      "assetsNone": "Nous n’avons trouvé aucun actif dans ce coffre.",
+      "assetsLoading": "Lecture de ce que le compte détient…",
+      "assetsUnread": "Nous n’avons pas pu lire ce que le compte détient ; rien ne peut donc être envoyé d’ici pour le moment. Réessayez dans un instant.",
+      "assetGoes": "Sera envoyé : {{amount}}",
+      "assetNothing": "{{amount}} : rien n’en est libre à envoyer maintenant",
+      "assetQueued": "Comprend {{amount}} provenant de paiements annulés.",
+      "assetStays": "{{amount}} reste : ce montant garantit des prêts ou des offres, ou est mis de côté.",
+      "assetsMore": "{{n}} autres actifs listés ne sont pas affichés ici. Indiquez-en un ci-dessous pour l’inclure.",
+      "assetsCollections": "Ce coffre a détenu des NFT de {{list}}. La chaîne ne liste pas leurs numéros ; indiquez donc chacun ci-dessous pour l’inclure.",
+      "assetsNote": "Les montants peuvent changer jusqu’à votre signature. Le reçu indique ce qui a été envoyé.",
+      "nameAsset": "Adresse du jeton ou du NFT",
+      "nameNumber": "Numéro du NFT",
+      "nameAdd": "Ajouter à la liste",
+      "nameNeedsNumber": "C’est une collection de NFT. Saisissez aussi le numéro du NFT.",
+      "movedTo": "Envoyé à {{address}} :",
+      "movedNothing": "Terminé. Rien n’était libre à envoyer ; aucun argent n’a donc été déplacé.",
+      "movedUnknown": "La transaction a abouti, mais son reçu ne nous dit pas ce qui a été déplacé. Vérifiez l’adresse de récupération et la liste ci-dessous.",
+      "laterTitle": "Envoyer ce qui arrive plus tard",
+      "laterBody": "Ce que le compte reçoit désormais, par exemple un remboursement encaissé dans son coffre, peut être envoyé à l’adresse de récupération à tout moment.",
+      "laterButton": "L’envoyer à l’adresse de récupération",
+      "asideTitle": "Ramener ce qui a été mis de côté",
+      "asidePaused": "Vaipakam est en pause ; certaines de ces étapes doivent attendre la fin de la pause.",
+      "asideNone": "Rien n’est mis de côté.",
+      "asideUnread": "Nous n’avons pas pu lire ce qui est mis de côté pour le moment. Réessayez dans un instant.",
+      "asideLending": "Mis de côté pour prêter",
+      "asidePayment": "Réserve de paiement de l’emprunt {{id}}.",
+      "asideCollateral": "Réserve de garantie de l’emprunt {{id}}.",
+      "asideReserveKept": "Ses prêts sont encore ouverts ; cette réserve continue donc à les payer.",
+      "asideReturn": "Ramener dans le coffre",
+      "asideReservesUnread": "Nous n’avons pas pu lister les réserves de prêt pour le moment ; il peut en manquer ici.",
+      "asideReservesPart": "Certaines réserves de prêt n’ont pas pu être lues pour le moment ; elles manquent donc ici.",
+      "asideOffer": "Offre ouverte {{id}}",
+      "asideOfferNote": "L’annuler rend ce qui la garantit.",
+      "asideCancelOffer": "Annuler l’offre"
     }
   },
   "contractError": {
@@ -6421,6 +6591,7 @@
     "NotReadable": "Le flux de test est réglé sur illisible : toute lecture est refusée jusqu’à ce que son propriétaire le rende de nouveau lisible.",
     "NoDataPresent": "Le flux de test n’a pas de tour portant ce numéro. Demandez un tour compris entre le premier et le dernier.",
     "StatusUnchanged": "Le flux de test indique déjà cet état, donc rien n’a changé. Un nouveau tour n’est enregistré que lorsque l’état change.",
-    "NotATestnet": "Ce flux de test ne peut être créé que sur un réseau de test, et ce réseau ne figure pas dans la liste. Un réseau principal utilise son flux de séquenceur publié."
+    "NotATestnet": "Ce flux de test ne peut être créé que sur un réseau de test, et ce réseau ne figure pas dans la liste. Un réseau principal utilise son flux de séquenceur publié.",
+    "NothingToSweep": "Rien dans ce compte n’est libre à envoyer à son adresse de récupération pour le moment ; rien n’a donc été déplacé. Un autre portefeuille l’a peut-être déjà envoyé."
   }
 }

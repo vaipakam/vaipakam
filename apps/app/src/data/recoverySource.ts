@@ -46,6 +46,30 @@ export async function probeSanctionsOracle(
   return true;
 }
 
+/** The platform's own listing of a wallet, as every step but an opening asks
+ *  it (PLT-067): a second screen, its flag or its outage, never counts.
+ *  0 clear, 1 listed, 2 can't be read. */
+export async function readOwnListing(
+  publicClient: Pick<PublicClient, 'readContract'>,
+  list: `0x${string}`,
+  who: `0x${string}`,
+  blockNumber: bigint,
+): Promise<0 | 1 | 2> {
+  if (list.toLowerCase() === zeroAddress) return 0;
+  try {
+    const listed = await publicClient.readContract({
+      address: list,
+      abi: SCREEN_ABI,
+      functionName: 'listedByOwnList',
+      args: [who],
+      blockNumber,
+    });
+    return listed ? 1 : 0;
+  } catch {
+    return 2;
+  }
+}
+
 /** What declaring this sender would do:
  *  - `clear`: the recovery is not refused for its sender;
  *  - `bars-vault`: the platform's own list flags it, so the recovery would
