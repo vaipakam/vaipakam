@@ -30,6 +30,7 @@ export const WATCHED_JOBS: readonly WatchedJob[] = [
   { file: 'backup-ledger.yml', everyHours: 24, lateAfterHours: 30 },
   { file: 'cert-watch.yml', everyHours: 24 },
   { file: 'launch-check.yml', everyHours: 24 },
+  { file: 'wave-nightly.yml', everyHours: 8 },
   { file: 'served-build.yml', everyHours: 6 },
   { file: 'deploy-lag.yml', everyHours: 1 },
   { file: 'ingest-health.yml', everyHours: 0.25 },

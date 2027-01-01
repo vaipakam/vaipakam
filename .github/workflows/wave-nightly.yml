@@ -16,9 +16,7 @@ name: Wave branches, nightly
 
 on:
   schedule:
-    - cron: '30 20 * * *'
-    - cron: '30 0 * * *'
-    - cron: '30 4 * * *'
+    - cron: '30 0,4,20 * * *'
   workflow_dispatch:
 
 permissions:
