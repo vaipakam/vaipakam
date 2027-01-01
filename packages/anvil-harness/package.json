@@ -88,9 +88,9 @@
   },
   "devDependencies": {
     "@types/node": "^22",
-    "tsx": "^4.19.2",
+    "tsx": "^4.23.18",
     "typescript": "~6.0.2",
-    "viem": "^2.48.4",
+    "viem": "^2.58.16",
     "vitest": "^4.1.4"
   }
 }
