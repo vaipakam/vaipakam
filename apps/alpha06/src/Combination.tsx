@@ -1,5 +1,6 @@
+import "./routes.css"
 import { Help } from './help/Guide.tsx'
-import { useContext, type ReactNode } from 'react'
+import { useContext, useState, type ReactNode } from 'react'
 import { DisplayLanguage } from './displayContext.ts'
 import { matchText } from './matchText.ts'
 import { useTransactionText } from './transactionContext.ts'
@@ -48,11 +49,22 @@ export function Requests({pair, rows, query, now, review}: Lookup) {
   const lang = useContext(DisplayLanguage)
   const msg = matchText(lang)
   const tx = useTransactionText()
-  const plan = requestBundle(rows, query, now)
-  if (!plan) return null
+  const bundle = requestBundle(rows, query, now)
+  const [choice, choose] = useState('')
+  if (!bundle) return null
+  const id = (orders:Quote[]) => orders.map(o=>o.id).join('-')
+  const plan = bundle.options.find(o=>id(o.orders) === choice) ?? bundle
   return (
     <Combination pair={pair} plan={plan}>
       <section className="allocation">
+        {bundle.options.length > 1 && <div className="routeList">
+          <strong>{tx('Weighted APR')}</strong>
+          {bundle.options.map(option => <button key={id(option.orders)} type="button"
+            aria-pressed={option === plan} onClick={()=>choose(id(option.orders))}>
+            <span>{msg('loanCount')} · {option.orders.length}</span>
+            <bdi dir="ltr">{pct(option.apr)}</bdi>
+          </button>)}
+        </div>}
         <small>{msg('requestHint')} · {requestLimit} <Help topic="lending/offers"/></small>
         {plan.orders.map(o => (
           <div className="leg" key={o.id}>

@@ -143,10 +143,11 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       }
     }
     await deposit()
-    for (const days of [5,6]) {
+    for (const days of [5,6,7]) {
       const state = await automatic(key)
       const now = Number(state.timestamp)*1000
-      const plan = homeRule(pair,utcDate(now,days),now,amount,amount,650,4500,
+      const cap = days === 7 ? 2n*amount : amount
+      const plan = homeRule(pair,utcDate(now,days),now,cap,cap,days === 7 ? 700 : 650,4500,
         state.limits[assets[pair.pledge].toLowerCase()],state.minimum,0n)!
       const action = {kind:'Create rule' as const,plan}
       await sendAuto(state,action,await previewAuto(state,action),console.log)
@@ -228,6 +229,14 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
           history.splice(0,history.length,...saved)
         }
       }
+      const whole = await prepare({...t,lend,amount:2n*amount,collateral:2n*t.collateral,rate:lend?600:500},maker,provider)
+      await execute(whole.review,console.log,false,whole.review.band.outside)
+      await call('anvil_mine',['0x3','0xa'])
+      await refresh()
+      const live = (await recentOffers(viewer,wallet,pair,[])).snapshot.orders
+      const choices = [...live.values()].filter(o=>o !== undefined).filter(o=>o.owner.toLowerCase()===maker.toLowerCase())
+      assert.equal(choices.length,3)
+      await visit('freshCompare',{account:viewer,provider:wallet,pair},{orders:choices})
     } finally {
       assert.ok(await call('evm_revert',[point]))
       const history = confirmations(maker)!
