@@ -8,6 +8,7 @@ import instant from '@vaipakam/contracts/abis/InstantMarketFacet.json'
 import views from '@vaipakam/contracts/abis/LenderIntentViewFacet.json'
 import intents from '@vaipakam/contracts/abis/LenderIntentFacet.json'
 import {
+  TransactionReceiptNotFoundError,
   encodeFunctionData,
   decodeFunctionResult,
   type Hex,
@@ -21,7 +22,7 @@ import {
   type EIP1193Provider,
 } from 'viem'
 import { assets, type Pair } from './model.ts'
-import { submission } from './instantPending.ts'
+import { matchesInstantReceipt, submission } from './instantPending.ts'
 import { batchAbi } from './claimPlan.ts'
 import {
   clients,
@@ -589,14 +590,12 @@ export async function reconcile(k: Key, progress: Progress) {
   progress('Checking the previous instant transaction…', hash)
   const { client, guard, latest } = clients(k.provider, k.account)
   await guard()
-  const receipt = await client.getTransactionReceipt({ hash }).catch(() => undefined)
-  if (
-    receipt &&
-    receipt.transactionHash === hash &&
-    isAddressEqual(receipt.from, k.account) &&
-    receipt.to &&
-    isAddressEqual(receipt.to, diamond)
-  ) {
+  const unavailable = 'Your previous loan is still pending or its receipt is unavailable. Check again later.'
+  const receipt = await client.getTransactionReceipt({ hash }).catch(error => {
+    if (!(error instanceof TransactionReceiptNotFoundError)) throw Error(unavailable)
+    return undefined
+  })
+  if (receipt && matchesInstantReceipt(receipt, hash, k.account, diamond)) {
     if (receipt.status === 'success') confirmed(k.account, diamond, hash, receipt, 'borrowInstant')
     progress(
       receipt.status === 'success'
@@ -605,9 +604,10 @@ export async function reconcile(k: Key, progress: Progress) {
       hash,
     )
   } else {
+    if (receipt) throw Error(unavailable)
     const block = await latest()
     if ((await client.getTransactionCount({ address: k.account, blockNumber: block.number })) <= nonce)
-      throw Error('Your previous loan is still pending or its receipt is unavailable. Check again later.')
+      throw Error(unavailable)
     progress(
       'The transaction nonce was used. Inspect your wallet and Portfolio before opening another loan.',
       hash,
@@ -702,17 +702,11 @@ export async function executeInstant(q: InstantQuote, ack: boolean, progress: Pr
   record.assertClear()
   progress('Confirm instant borrowing in your wallet. ' + executionFee(estimate, price))
   const hash = await wallet.writeContract({ ...request, nonce })
-  submitted(submissionNetwork, diamond, account, diamond, hash)
   record.save({ hash, nonce })
+  submitted(submissionNetwork, diamond, account, diamond, hash)
   progress('Waiting for confirmation', hash)
   const r = await client.waitForTransactionReceipt({ hash, timeout: 120000 })
-  if (
-    r.transactionHash !== hash ||
-    r.status !== 'success' ||
-    !r.to ||
-    !isAddressEqual(r.to, diamond) ||
-    !isAddressEqual(r.from, account)
-  )
+  if (!matchesInstantReceipt(r, hash, account, diamond) || r.status !== 'success')
     throw Error('Transaction replaced or reverted. Check the receipt.')
   const events = parseEventLogs({
     abi: parseAbi([

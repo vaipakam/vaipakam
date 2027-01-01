@@ -73,3 +73,9 @@ HomeRoutes and Trade previously kept a single winner from allocate and another f
 The app has no reliable conversion of future network fees into every loan asset. A user can enter an estimated per-loan cost in the loan token. Ten basis points is a visible calculation assumption. The proposed minimum is the maximum of the protocol floor, one eighth rounded up and one thousand times that estimate. Only explicit application changes the draft. Auto-lend rules, keeper priorities and contract behavior stay unchanged.
 
 The protocol team confirmed that the signed native call does not bind per-source amounts. Keep the exact simulation before signature. For a mined native receipt validate the ordered sources and reported skips, distinct loans, one borrowing, exact principal and collateral, wallet ceiling and the common APR. Reproduce InstantFillFacet rounding with the remainder on the last fill. Display the actual lender, amount, APR and collateral. Retain exact individual checks for separate calls.
+
+## Recovering an instant submission
+
+Home and Markets use the same pending hash per network, deployment and wallet across pairs. Hide direct alternatives as soon as the wallet returns a hash. Check the record again during direct review and immediately before sending a direct or combined borrow. Recheck reads the previous receipt without submitting a new order. A mismatched receipt or transport error keeps the hold. If the network explicitly returns no receipt and the mined transaction count has advanced past the recorded nonce, show the existing wallet and Portfolio warning without claiming success. The browser record cannot protect a different device or survive cleared storage.
+
+For posted orders the fee estimate covers later actions such as repayment or claiming. The sender pays for submitting the match. This guidance changes neither the minimum calculation nor transaction parameters.

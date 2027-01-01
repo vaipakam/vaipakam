@@ -1,3 +1,4 @@
+import { usePendingInstant } from './usePendingInstant.ts'
 import { FillEstimate } from './FillEstimate.tsx'
 import { useLoanBudget } from './useLoanBudget.ts'
 import { Requests } from './Combination.tsx'
@@ -74,6 +75,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
   const rule = ruleText(language)
   const t = useDisplayText()
   const aprId = useId()
+  const pending = usePendingInstant(account)
   const access = useAccess(pair, account)
   const [preference, prefer] = useState<Preference>('balanced')
   const [find, mode] = useState(!draft&&!initialPost)
@@ -432,7 +434,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   valid &&
                   a > 0n &&
                   account &&
-                  hasSnapshot && (canEstimate ? (
+                  !pending && hasSnapshot && (canEstimate ? (
                     <DirectOptions pair={pair} plan={directPlan} review={review} />
                   ) : (
                     <small>
@@ -450,7 +452,7 @@ export function Ticket({initialPost, compareTerm, snapshot,
                   />
                 )}
                 {!valid ? <p role="alert">{msg('invalid')}</p> :
-                  !hasSnapshot ? <p role="status">{msg('missing')}</p> : (
+                  !hasSnapshot ? <p role="status">{msg('missing')}</p> : !lend && pending ? null : (
                   <section className="directResults">
                     <div className="between" role="status">
                       <strong>{msg(lend ? 'requests' : 'offers')}</strong>

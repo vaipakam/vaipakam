@@ -39,6 +39,15 @@ export async function visit(
     const see = async (text, scope = page) => scope.getByText(text).first().waitFor({ timeout: 600000 })
     const dialog = page.locator('dialog[open]')
     const close = () => btn('Close', dialog).first().click()
+    async function pendingInstant(active) {
+      const chain = stage === 'freshJoint' ? 421614 : 84532
+      const key = ('instant:' + chain + ':' + fixtureDiamond + ':' + account).toLowerCase()
+      await page.evaluate(({key, active}) => {
+        if (active) localStorage.setItem(key, JSON.stringify({hash:'0x'+'1'.repeat(64), nonce:99999}))
+        else localStorage.removeItem(key)
+        window.dispatchEvent(new StorageEvent('storage', {key}))
+      }, {key, active})
+    }
     const link = async (route) =>
       page
         .locator('a[href="#/' + route + '"]')
@@ -1160,6 +1169,14 @@ export async function visit(
         await options.first().evaluate(el=>el.scrollIntoView({block:'center'}))
         await width()
         await captureFresh('-review')
+        await dialog.getByRole('checkbox').last().check()
+        await pendingInstant(true)
+        await btn('Recheck',dialog).waitFor({timeout:5000})
+        assert.equal(await options.count(),0)
+        assert.equal(await dialog.getByRole('checkbox').count(),0)
+        await pendingInstant(false)
+        await options.first().waitFor({timeout:5000})
+        assert.equal(await dialog.getByRole('checkbox').last().isChecked(),false)
         assert.equal(walletWrites,0)
       },
       async freshBudget() {
@@ -1219,6 +1236,13 @@ export async function visit(
           assert.equal(walletWrites,0)
         }
         await verify(quick,'-home')
+        if (!lend) {
+          await pendingInstant(true)
+          await btn('Recheck',quick).waitFor({timeout:5000})
+          assert.equal(await quick.locator('.routeList,.quickRow').count(),0)
+          await pendingInstant(false)
+          await quick.locator('.routeList > button').first().waitFor({timeout:5000})
+        }
         await page.evaluate(()=>location.hash='/markets/mUSDC-mWETH')
         await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
         await click(side,ticket)
@@ -1226,6 +1250,21 @@ export async function visit(
         await fill('200',lend?'0.08':'0.16',rate)
         if (lend) await ticket.getByPlaceholder('0.00').nth(2).fill('')
         await verify(ticket,'-markets')
+        if (!lend) {
+          await pendingInstant(true)
+          await btn('Recheck',ticket).waitFor({timeout:5000})
+          assert.equal(await ticket.locator('.routeList,.directResults').count(),0)
+          await click('Recheck',ticket)
+          await dialog.getByText(/Your previous loan is still pending/).waitFor({timeout:12000})
+          assert.equal(await dialog.locator('.routeList,.allocation,input[type=checkbox]').count(),0)
+          assert.equal(await dialog.locator('a[href$="/tx/0x'+'1'.repeat(64)+'"]').count(),1)
+          await width()
+          await captureFresh('-pending')
+          await close()
+          await pendingInstant(false)
+          await ticket.locator('.routeList > button').first().waitFor({timeout:5000})
+          assert.equal(walletWrites,0)
+        }
       },
       async freshCombination() {
         const lend = captureRole === 'lender'

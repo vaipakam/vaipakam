@@ -1,3 +1,4 @@
+import { submission } from './instantPending.ts'
 import { networkCounts, queueState, type Counts } from './termsQueue.ts'
 import { cancelWait } from './positionFeedback.ts'
 import type { NftHolding } from './nftUnits.ts'
@@ -232,6 +233,7 @@ export type Offer = {
   dueBy: bigint
 }
 export async function prepare(trade: Trade, account: Address, provider: EIP1193Provider, fromVault = false) {
+  if (!trade.lend && trade.take) submission(account, diamond).assertClear()
   const tokenWarning = await requireTokens(legs(trade.pair), provider)
   const { client, guard } = clients(provider, account)
   await guard()
@@ -627,7 +629,7 @@ export async function execute(
     return postOffer(account, provider, progress, post(trade, r.time, acknowledge, r.stamp), deadline, {}, check)
   const args = await signAcceptance(r, offer, deadline, progress)
   await check()
-  return sender(account,provider,progress,false,onOpening)('acceptOffer', args)
+  return sender(account,provider,progress,false,onOpening,abi,!trade.lend)('acceptOffer', args)
 }
 
 export async function vaultVersion(client: ReturnType<typeof clients>['client'], account: Address, blockNumber?: bigint, step?: string) {
@@ -703,6 +705,7 @@ export function sender(
   setup: boolean | { walletQueue: Counts } = false,
   onReceipt?: (logs: TransactionReceipt['logs']) => void,
   contractAbi: Abi = abi,
+  borrowing = false,
 ) {
   const { client, wallet, guard } = clients(provider, account)
   async function send(functionName: string, args: unknown[], address: Address = diamond, targetAbi?: Abi) {
@@ -747,6 +750,7 @@ export function sender(
         )[functionName] ?? 'the transaction') +
         ' in your wallet',
     )
+    if (borrowing) submission(account, diamond).assertClear()
     const hash = await wallet.writeContract(nonce === undefined ? request : { ...request, nonce })
     if (setup) {
       const terms = functionName === 'acceptTerms' && address === diamond && !targetAbi &&
