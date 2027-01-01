@@ -1,6 +1,6 @@
 {
   "purpose": "Committed inventory of every ARCHIVED Diamond (a --fresh redeploy archives the off-chain artifact but cannot wipe on-chain custody). The local .archive/ directories are gitignored; this file is what a clean checkout censuses. Regenerate with --write-archive-manifest.",
-  "generatedAt": "2026-12-24T14:27:39.119Z",
+  "generatedAt": "2026-12-31T02:54:47.510Z",
   "entries": [
     {
       "slug": "arb-sepolia",
@@ -81,6 +81,14 @@
       "diamond": "0x8dfc4E2cb6e68A7427a165E16496cd9e7E4cD66B",
       "deployBlock": 337917297,
       "vpfiToken": "0xef665C75A4f9769e52869258dF6Dd8dbD90Ba15c"
+    },
+    {
+      "slug": "arb-sepolia",
+      "stamp": "2026-12-31T02-39-24Z",
+      "chainId": 421614,
+      "diamond": "0x01703a75B3f0d3F42d880B5333ee0dC980B617E4",
+      "deployBlock": 340591354,
+      "vpfiToken": "0xBEea6922ac603d0e0710C4dAC8f9e83dae106464"
     },
     {
       "slug": "base-sepolia",
@@ -195,6 +203,14 @@
       "vpfiToken": "0xef665C75A4f9769e52869258dF6Dd8dbD90Ba15c"
     },
     {
+      "slug": "base-sepolia",
+      "stamp": "2026-12-31T02-21-22Z",
+      "chainId": 84532,
+      "diamond": "0x01703a75B3f0d3F42d880B5333ee0dC980B617E4",
+      "deployBlock": 75994053,
+      "vpfiToken": "0xBEea6922ac603d0e0710C4dAC8f9e83dae106464"
+    },
+    {
       "slug": "bnb-testnet",
       "stamp": "2026-07-01T01-54-09Z",
       "chainId": 97,
@@ -259,6 +275,14 @@
       "vpfiToken": "0xef665C75A4f9769e52869258dF6Dd8dbD90Ba15c"
     },
     {
+      "slug": "bnb-testnet",
+      "stamp": "2026-12-31T02-54-47Z",
+      "chainId": 97,
+      "diamond": "0x01703a75B3f0d3F42d880B5333ee0dC980B617E4",
+      "deployBlock": 150359374,
+      "vpfiToken": "0xBEea6922ac603d0e0710C4dAC8f9e83dae106464"
+    },
+    {
       "slug": "op-sepolia",
       "stamp": "prior-rehearsal-1778076638",
       "chainId": 11155420,
@@ -284,10 +308,10 @@
     }
   ],
   "livePublicationsInProgress": {},
-  "liveGeneration": 22,
+  "liveGeneration": 25,
   "lastLivePublished": {
     "slug": "bnb-testnet",
-    "diamond": "0x01703a75B3f0d3F42d880B5333ee0dC980B617E4",
-    "at": "2026-12-24T14:41:36.851Z"
+    "diamond": "0x97D17D210a41A919485d055C6cBa5777E2D3Cbf1",
+    "at": "2026-12-31T03:08:45.066Z"
   }
 }
