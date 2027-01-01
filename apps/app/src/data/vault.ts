@@ -14,6 +14,7 @@
 import { useQuery } from '@tanstack/react-query';
 import {
   erc20Abi,
+  type PublicClient,
 } from 'viem';
 import { isMissingSelectorError } from '../contracts/preflights';
 import { usePublicClient } from 'wagmi';
@@ -166,7 +167,7 @@ export function useVaultAssets(scanWindow: number) {
         })) as readonly [readonly `0x${string}`[], bigint];
         depositoryMore = Math.max(0, Number(listedTotal) - listed.length);
         const fresh = listed.map((a) => a.toLowerCase()).filter((a) => !scanTokens.includes(a));
-        const nftFlags = await Promise.all(fresh.map((a) => saysItIsAnNft(publicClient!, a as `0x${string}`)));
+        const nftFlags = await Promise.all(fresh.map((a) => nftKindOf(publicClient!, a as `0x${string}`)));
         fresh.forEach((a, i) => {
           if (nftFlags[i]) nftCollections.push(a as `0x${string}`);
           else scanTokens.push(a);
@@ -253,16 +254,17 @@ const ERC165_ABI = [
   },
 ] as const;
 
-/** True only when `token` answers ERC-165 for ERC-721 or ERC-1155. A
- *  revert or failed read is "not known to be an NFT". */
-async function saysItIsAnNft(
-  client: NonNullable<ReturnType<typeof usePublicClient>>,
+/** The NFT standard `token` says it is by ERC-165, as the vault numbers asset
+ *  kinds; null when it says neither. A revert or failed read is "not known to
+ *  be an NFT". */
+export async function nftKindOf(
+  client: Pick<PublicClient, 'readContract'>,
   token: `0x${string}`,
-): Promise<boolean> {
+): Promise<typeof AssetType.ERC721 | typeof AssetType.ERC1155 | null> {
   const ask = (id: `0x${string}`) =>
     client
       .readContract({ address: token, abi: ERC165_ABI, functionName: 'supportsInterface', args: [id] })
       .catch(() => false);
   const [is721, is1155] = await Promise.all([ask(ERC721_INTERFACE_ID), ask(ERC1155_INTERFACE_ID)]);
-  return is721 === true || is1155 === true;
+  return is721 === true ? AssetType.ERC721 : is1155 === true ? AssetType.ERC1155 : null;
 }

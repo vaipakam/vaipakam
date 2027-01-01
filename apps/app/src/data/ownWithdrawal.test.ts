@@ -9,8 +9,10 @@ import {
 } from 'viem';
 import { DIAMOND_ABI_VIEM } from '../contracts/diamond';
 import { copy } from '../content/copy';
+import { formatDateTime } from '../lib/format';
 import { withdrawalDoneText, withdrawalNotes, withdrawalReceives, withdrawalRefusalText } from '../lib/withdrawalText';
 import {
+  limitApplies,
   ownWithdrawalPlan,
   readWithdrawLimit,
   sameWithdrawalPlan,
@@ -37,6 +39,8 @@ const snap = ({ record, rows = 0, ...over }: Over = {}) =>
     record: { enabled: false, locked: false, retired: false, requireCosign: false, delaySeconds: 2 * DAY, controller: CTL, ...record },
     payouts: Array.from({ length: rows }),
     escapeOpen: false,
+    paused: false,
+    escapeOpensAt: 0n,
     recovery: { inForce: null, pending: null, pendingAt: 0n, recovered: false },
     vault: SAFE,
     ...over,
@@ -54,12 +58,12 @@ describe('where the account\'s own withdrawal goes', () => {
   });
   it('queues the whole amount for the limit\'s wait with protection off', () => {
     const plan = ownWithdrawalPlan(snap(), false, waits(DAY));
-    expect(plan).toEqual({ kind: 'queued', delaySeconds: DAY, by: 'limit', limit: 'none', cosign: false });
+    expect(plan).toEqual({ kind: 'queued', delaySeconds: DAY, by: 'limit', limit: 'none', cosign: false, paused: false });
     expect(withdrawalNotes(plan)).toEqual([copy.withdrawal.limited('1 day')]);
     expect(withdrawalReceives(plan, '5 VPFI')).toContain(copy.withdrawal.toQueue('5 VPFI'));
   });
   it('waits the later of the account\'s own delay and the limit\'s with protection on', () => {
-    expect(ownWithdrawalPlan(on(), false, CLEAR)).toEqual({ kind: 'queued', delaySeconds: 2 * DAY, by: 'protection', limit: 'none', cosign: false });
+    expect(ownWithdrawalPlan(on(), false, CLEAR)).toEqual({ kind: 'queued', delaySeconds: 2 * DAY, by: 'protection', limit: 'none', cosign: false, paused: false });
     expect(ownWithdrawalPlan(on(), false, waits(DAY))).toMatchObject({ delaySeconds: 2 * DAY, limit: 'none' });
     const longer = ownWithdrawalPlan(on({ requireCosign: true }), false, waits(3 * DAY));
     expect(longer).toMatchObject({ delaySeconds: 3 * DAY, limit: 'longer', cosign: true });
@@ -88,11 +92,44 @@ describe('where the account\'s own withdrawal goes', () => {
   });
   it('without one, pays an unprotected wallet through the exit and queues for a protected account\'s own delay', () => {
     expect(ownWithdrawalPlan(snap({ escapeOpen: true }), false, { kind: 'notAsked' })).toEqual({ kind: 'wallet', viaEscape: true });
-    const queued = { kind: 'queued', delaySeconds: 2 * DAY, by: 'protection', limit: 'none', cosign: false };
+    const queued = { kind: 'queued', delaySeconds: 2 * DAY, by: 'protection', limit: 'none', cosign: false, paused: false };
     // Whatever an earlier limit answer said: the exit does not wait for it.
     for (const l of [{ kind: 'notAsked' }, { kind: 'failed' }, waits(3 * DAY)] as const)
       expect(ownWithdrawalPlan(on({}, { escapeOpen: true }), false, l)).toEqual(queued);
     expect(ownWithdrawalPlan(on({}, { escapeOpen: true, rows: MAX_OPEN_ROWS }), false, { kind: 'notAsked' }).kind).toBe('queueFull');
+  });
+  it('refuses what would pay now in a pause whose emergency exit is not open, and dates the exit where one will open', () => {
+    const at = 1_800_000_000n;
+    const paused = { paused: true, escapeOpensAt: at };
+    const plan = ownWithdrawalPlan(snap(paused), false, { kind: 'notAsked' });
+    expect(plan).toEqual({ kind: 'paused', exitOpensAt: Number(at) });
+    expect(withdrawalSendable(plan)).toBe(false);
+    expect(withdrawalRefusalText(plan)).toBe(`${copy.withdrawal.paused} ${copy.withdrawal.pausedExit(formatDateTime(Number(at)))}`);
+    // The pause comes before the account's own limit and queue; a lock comes
+    // first, since it holds with or without a pause.
+    expect(ownWithdrawalPlan(on({ locked: true }, paused), false, CLEAR)).toEqual({ kind: 'locked' });
+    expect(ownWithdrawalPlan(snap({ ...paused, recovery: inForce, rows: MAX_OPEN_ROWS }), false, waits(DAY))).toEqual(plan);
+    expect(limitApplies(snap(paused))).toBe(false);
+    // An automatic pause opens no exit, and an unread date is not made up.
+    for (const escapeOpensAt of [0n, null]) {
+      const undated = ownWithdrawalPlan(snap({ paused: true, escapeOpensAt }), false, CLEAR);
+      expect(withdrawalRefusalText(undated)).toBe(copy.withdrawal.paused);
+    }
+    // A Diamond without protected account mode can still be paused.
+    expect(ownWithdrawalPlan(snap({ supported: false, record: null as never, escapeOpen: null, paused: true }), false, CLEAR).kind).toBe('paused');
+  });
+  it('lets a protected account ask in a pause, and says that nothing is paid until it is over', () => {
+    const paused = { paused: true, escapeOpensAt: 1_800_000_000n };
+    expect(limitApplies(on({}, paused))).toBe(true);
+    expect(ownWithdrawalPlan(on({}, paused), false, { kind: 'checking' }).kind).toBe('checking');
+    const plan = ownWithdrawalPlan(on({}, { ...paused, recovery: inForce }), false, waits(3 * DAY));
+    expect(plan).toEqual({ kind: 'queued', delaySeconds: 3 * DAY, by: 'protection', limit: 'longer', cosign: false, paused: true });
+    expect(withdrawalSendable(plan)).toBe(true);
+    expect(withdrawalPayee(plan, ME)).toBe(ME);
+    expect(withdrawalReceives(plan, '5 VPFI')).toContain(copy.withdrawal.queuedPaused);
+    expect(ownWithdrawalPlan(on({}, { ...paused, rows: MAX_OPEN_ROWS }), false, CLEAR).kind).toBe('queueFull');
+    // The pause ending changes what was confirmed, so it is asked again.
+    expect(sameWithdrawalPlan(plan, ownWithdrawalPlan(on(), false, waits(3 * DAY)))).toBe(false);
   });
   it('does not name a recovery address outside an emergency exit', () => {
     expect(ownWithdrawalPlan(snap({ recovery: inForce }), false, CLEAR).kind).toBe('wallet');
@@ -116,6 +153,7 @@ describe('where the account\'s own withdrawal goes', () => {
     expect(what(snap({ recordFailed: true }), false, CLEAR)).toBe('protection');
     expect(what(on({}, { payouts: null }), false, CLEAR)).toBe('protection');
     expect(what(on({}, { escapeOpen: null }), false, CLEAR)).toBe('escape');
+    expect(what(snap({ paused: null }), false, CLEAR)).toBe('escape');
     expect(what(snap({ escapeOpen: true, recovery: null }), false, { kind: 'notAsked' })).toBe('recovery');
     // With protection on too: its own delay is only the shortest wait.
     for (const s of [snap(), on()]) expect(what(s, false, { kind: 'failed' })).toBe('limit');

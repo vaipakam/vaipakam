@@ -13,7 +13,9 @@ const revert = (functionName: string) =>
 const check = (answers: Record<string, unknown>) =>
   assertPositionNftHeldLive({
     publicClient: {
-      readContract: async ({ functionName }: { functionName: string }) => {
+      readContract: async ({ functionName, args }: { functionName: string; args?: readonly unknown[] }) => {
+        // An account that was never moved manages itself.
+        if (functionName === 'protectionManagerOf' && !(functionName in answers)) return args?.[0];
         const a = answers[functionName];
         if (a instanceof Error) throw a;
         return a;
@@ -40,6 +42,7 @@ describe('assertPositionNftHeldLive', () => {
   it.each([
     ['the holder read', { holderOf: revert('holderOf'), isPositionRetired: false }],
     ['the retired read', { holderOf: ME, isPositionRetired: revert('isPositionRetired') }],
+    ['the manager read', { holderOf: ME, isPositionRetired: false, protectionManagerOf: revert('protectionManagerOf') }],
   ])('says it could not check when %s fails, and still stops', async (_which, answers) => {
     await expect(check(answers)).rejects.toThrow(copy.errors.checkRetry);
   });

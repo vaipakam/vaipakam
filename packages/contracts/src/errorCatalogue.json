@@ -9,7 +9,7 @@
     "0x00f5666a": {"signature":"BuybackUnauthorizedCaller(address)","name":"BuybackUnauthorizedCaller","inputs":[{"name":"caller","type":"address"}],"source":"platform"},
     "0x011dc05c": {"signature":"ConfidenceAtTop(address)","name":"ConfidenceAtTop","inputs":[{"name":"asset","type":"address"}],"source":"platform","actor":"user","message":"This token already holds the top confidence tier and has proven it, so there is no further step to take."},
     "0x017a015d": {"signature":"RewardCustodyBootstrapRowNotAllowed(uint8)","name":"RewardCustodyBootstrapRowNotAllowed","inputs":[{"name":"row","type":"uint8"}],"source":"platform"},
-    "0x0180603d": {"signature":"NothingToSweep(address)","name":"NothingToSweep","inputs":[{"name":"account","type":"address"}],"source":"platform"},
+    "0x0180603d": {"signature":"NothingToSweep(address)","name":"NothingToSweep","inputs":[{"name":"account","type":"address"}],"source":"platform","actor":"user","message":"Nothing in this account is free to send to its recovery address right now, so nothing moved. Another wallet may have sent it on already."},
     "0x01944fa0": {"signature":"PerkModeLocked(uint256)","name":"PerkModeLocked","inputs":[{"name":"perkId","type":"uint256"}],"source":"platform"},
     "0x01bfadd2": {"signature":"CollateralExclusionsMismatch()","name":"CollateralExclusionsMismatch","inputs":[],"source":"platform"},
     "0x01ef7ad9": {"signature":"BasketLoanRequired(uint256)","name":"BasketLoanRequired","inputs":[{"name":"loanId","type":"uint256"}],"source":"platform","actor":"user","message":"This read is for basket loans, and the loan named holds a single collateral asset. Ask the single-asset read for it instead."},

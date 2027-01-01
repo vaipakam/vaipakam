@@ -72,18 +72,24 @@ function HandedSliceLine({ slice }: { slice: HandedSlice }) {
  *  is then not the receipt's to say. */
 export function SliceOutcomeLines({ outcome, keptCurrent }: { outcome: SliceOutcome; keptCurrent: boolean }) {
   const t = copy.basketSlices;
+  const { address } = useActiveChain();
+  // The receipt names whose vault each share reached; the position token may
+  // be gone by now, so the page's own reads can't say it any more.
+  const holders = [...new Set(outcome.handedOver.map((s) => s.to.toLowerCase()))];
   return (
     <div data-testid="basket-slices-outcome">
-      {outcome.handedOver.length > 0 ? (
-        <>
-          <p className="muted">{t.handedOverIntro}</p>
+      {holders.map((holder) => (
+        <div key={holder}>
+          <p className="muted">
+            {holder === address?.toLowerCase() ? t.handedOverIntro : t.handedOverIntroAccount(holder)}
+          </p>
           <ul>
-            {outcome.handedOver.map((s, i) => (
-              <HandedSliceLine key={`h-${i}`} slice={s} />
-            ))}
+            {outcome.handedOver.map((s, i) =>
+              s.to.toLowerCase() === holder ? <HandedSliceLine key={`h-${i}`} slice={s} /> : null,
+            )}
           </ul>
-        </>
-      ) : null}
+        </div>
+      ))}
       {outcome.kept.length === 0 ? (
         <p className="muted">{t.allCollected}</p>
       ) : keptCurrent ? (
@@ -103,6 +109,7 @@ export function SliceOutcomeLines({ outcome, keptCurrent }: { outcome: SliceOutc
 export function BasketSlicesCard({
   loanId,
   enabled,
+  actingFor,
   done,
   onCollected,
   confirmOpen,
@@ -112,8 +119,11 @@ export function BasketSlicesCard({
   setBusy,
 }: {
   loanId: number;
-  /** The viewer holds the lender position of a loan that is no longer open. */
+  /** The viewer holds, or manages the account that holds, the lender position
+   *  of a loan that is no longer open. */
   enabled: boolean;
+  /** That account, when the viewer manages it; null for its own position. */
+  actingFor: string | null;
   /** What this page's transactions did with the slices so far. */
   done: SlicesDone | null;
   /** A collection confirmed: what its receipt reports. */
@@ -220,7 +230,7 @@ export function BasketSlicesCard({
                 onConfirm={() => void retry()}
                 disabled={!ready}
                 data={{
-                  youReceive: t.receipt.youReceive,
+                  youReceive: actingFor ? t.receipt.accountReceives(actingFor) : t.receipt.youReceive,
                   youLock: t.receipt.youLock,
                   youMayOwe: t.receipt.youMayOwe,
                   youCanLose: t.receipt.youCanLose,

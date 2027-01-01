@@ -4,7 +4,7 @@
  */
 import { copy } from '../content/copy';
 import type { OwnWithdrawalPlan, WithdrawalOutcome } from '../data/ownWithdrawal';
-import { formatExactSpan, shortAddress } from './format';
+import { formatDateTime, formatExactSpan, shortAddress } from './format';
 
 /** Why this withdrawal can't be sent now; null while it can, or while the
  *  answer is still being read. */
@@ -19,6 +19,8 @@ export function withdrawalRefusalText(plan: OwnWithdrawalPlan): string | null {
       return w.locked;
     case 'queueFull':
       return w.queueFull;
+    case 'paused':
+      return plan.exitOpensAt === null ? w.paused : `${w.paused} ${w.pausedExit(formatDateTime(plan.exitOpensAt))}`;
     default:
       return null;
   }
@@ -39,6 +41,7 @@ export function withdrawalNotes(plan: OwnWithdrawalPlan): string[] {
         w.queued(formatExactSpan(plan.delaySeconds)),
         ...(plan.limit === 'longer' ? [w.limitLonger] : []),
         ...(plan.cosign ? [w.cosign] : []),
+        ...(plan.paused ? [w.queuedPaused] : []),
       ];
     default:
       return [];
