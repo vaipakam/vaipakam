@@ -18,3 +18,10 @@
 .fillEstimate summary { cursor: pointer; line-height: 1.5; }
 .fillEstimate input, .fillEstimate button { width: 100%; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
 .fillEstimate .input { margin: 0; }
+@media (max-width: 480px) {
+  .routeList > button small,
+  .routeList > button small:nth-child(4) {
+    grid-column: 1 / -1;
+    text-align: start;
+  }
+}
