@@ -206,7 +206,7 @@ export default {
     "lending/offers": [
       "Einmalige Angebote",
       "Kreditgeber können Gesuche annehmen oder Bedingungen veröffentlichen.",
-      "Verleihen zeigt Markt, Kapital, Sicherheit, Zins und Laufzeit. Ein Auftrag kann offen bleiben. Stornierung des Rests lässt Kredite und Freigaben bestehen.",
+      "Verleihen zeigt Markt, Kapital, Sicherheit, Zins und Laufzeit. Ein Auftrag kann offen bleiben. Stornierung des Rests lässt Kredite und Freigaben bestehen. Startseite und Märkte vergleichen bis zu drei Anfragen für den Gesamtbetrag. Jede muss den Mindestzins erfüllen. Einzeln prüfen. Es wird nichts reserviert.",
     ],
     "lending/auto-lend": [
       "Automatische Kreditvergabe",

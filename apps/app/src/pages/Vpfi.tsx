@@ -777,10 +777,13 @@ export function Vpfi() {
                   ? copy.vpfi.walletBalanceHint(
                       formatTokenAmount(snapshot.walletBalance, VPFI_DECIMALS),
                     )
-                  : copy.vpfi.withdrawableHint(
-                      formatTokenAmount(snapshot.freeBalance, VPFI_DECIMALS),
-                      formatTokenAmount(snapshot.vaultBalance, VPFI_DECIMALS),
-                    )}
+                  : withdrawRefusal
+                    ? // "Now" is said only while the withdrawal itself can go ahead.
+                      ''
+                    : copy.vpfi.withdrawableHint(
+                        formatTokenAmount(snapshot.freeBalance, VPFI_DECIMALS),
+                        formatTokenAmount(snapshot.vaultBalance, VPFI_DECIMALS),
+                      )}
                 {overMax ? copy.vpfi.overMaxHint : ''}
               </span>
               <AmountPrecisionHint

@@ -1,0 +1,135 @@
+{
+  "VaultProtection": {
+    "applyChange": "src/pages/Protection.tsx",
+    "burnNonce": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "cancelSetting": "src/pages/Protection.tsx",
+    "enable": "src/pages/Protection.tsx",
+    "lock": "src/pages/RecoverAccount.tsx",
+    "lockByPlatform": {
+      "not": "Only the platform contract may call it"
+    },
+    "requestDisable": "src/pages/Protection.tsx",
+    "requestUnlock": "src/pages/Protection.tsx",
+    "setDelay": "src/pages/Protection.tsx",
+    "signerChange": "src/pages/Protection.tsx"
+  },
+  "VaultOwnLimits": {
+    "addAllowlisted": "src/pages/Protection.tsx",
+    "cancelAllowlisted": "src/pages/Protection.tsx",
+    "cancelOwnLimit": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "removeAllowlisted": "src/pages/Protection.tsx",
+    "removeTrusted": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "setOwnLimit": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "trustAddress": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "verifyDestination": {
+      "not": "A setting this app does not offer yet (#5111)"
+    }
+  },
+  "VaultReplacement": {
+    "cancelPositionMove": "src/components/MoveAccount.tsx",
+    "completeReplacement": "src/components/AccountSteps.tsx",
+    "endLapsedChanges": {
+      "not": "Only the vault's own steps run it"
+    },
+    "replacement": "src/components/AccountSteps.tsx",
+    "requestPositionMove": "src/components/MoveAccount.tsx",
+    "requestPositionUnlock": "src/pages/Protection.tsx",
+    "setReplacementDelay": {
+      "not": "A setting this app does not offer yet (#5111)"
+    }
+  },
+  "VaultRecovery": {
+    "cancelRecoveryAddress": "src/pages/Protection.tsx",
+    "cancelRecoveryClaim": {
+      "not": "The recovery page (#5097), a later part"
+    },
+    "cancelRecoveryClaimSetting": "src/pages/Protection.tsx",
+    "clawback": "src/pages/RecoverAccount.tsx",
+    "clearRecoveryAddress": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "requestRecoveryAddress": "src/pages/Protection.tsx",
+    "requestRecoveryClaim": {
+      "not": "The recovery page (#5097), a later part"
+    },
+    "runRecoveryClaim": {
+      "not": "The recovery page (#5097), a later part"
+    },
+    "setRecoveryClaim": {
+      "not": "The recovery page (#5097), a later part"
+    },
+    "settleRecoveryAddress": {
+      "not": "Tidies the record only; the address in force is the same with or without it"
+    }
+  },
+  "PositionNFT": {
+    "acceptOwnership": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "adoptVaultBeacon": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "approve": "src/components/PositionApprovalNotice.tsx",
+    "cancelComponent": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "cancelUnlock": "src/pages/Protection.tsx",
+    "executeComponent": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "executeLockDelay": "src/pages/Protection.tsx",
+    "executeUnlock": "src/pages/Protection.tsx",
+    "lock": "src/pages/Protection.tsx",
+    "lockFor": {
+      "not": "Only the platform contract may call it"
+    },
+    "mint": {
+      "not": "Only the platform contract may call it"
+    },
+    "proposeComponent": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "raiseLockDelay": {
+      "not": "Only the platform contract may call it"
+    },
+    "recover": "src/components/MoveAccount.tsx",
+    "refreshMetadata": {
+      "not": "Only the platform contract may call it"
+    },
+    "requestUnlock": "src/pages/Protection.tsx",
+    "safeTransferFrom": {
+      "not": "The app moves a position through the platform's own steps, never by a bare token call"
+    },
+    "setApprovalForAll": {
+      "not": "The app moves a position through the platform's own steps, never by a bare token call"
+    },
+    "setGuardian": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "setLockDelay": {
+      "not": "A setting this app does not offer yet (#5111)"
+    },
+    "transferFrom": {
+      "not": "The app moves a position through the platform's own steps, never by a bare token call"
+    },
+    "transferOwnership": {
+      "not": "The token contract's own administration, not a vault owner's step"
+    },
+    "unlockByVault": {
+      "not": "Only the account's own vault may call it"
+    },
+    "voidPending": {
+      "not": "Only the platform contract may call it"
+    }
+  }
+}

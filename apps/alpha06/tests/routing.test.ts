@@ -283,7 +283,8 @@ test('Home projects one funded slot per lender and filters live Due By boundarie
   assert.equal(fundingOptions(book,{...q,dueBy:86400}).length,0)
   const shared = {...book,rules:[rule,{...rule,slot:1,minRateBps:400n,couldFill:60n}]}
   assert.deepEqual(fundingOptions(shared,q).map(x=>x.size),[100n])
-  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[60n])
+  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n}).map(x=>x.size),[100n])
+  assert.deepEqual(fundingOptions(shared,{...q,minimum:50n,apr:400}).map(x=>x.size),[60n])
   assert.deepEqual(fundingOptions(shared,{...q,collateral:199n}),[])
 })
 
@@ -313,4 +314,39 @@ test('even aged rules wait for the on-chain post-pause deadline', () => {
   assert.equal(slotReady([5000n, true], 6000n), false)
   assert.equal(slotReady([5000n, false], 4999n), false)
   assert.equal(slotReady([5000n, false], 5000n), true)
+})
+
+import { requestBundle } from '../src/multiLoan.ts'
+test('direct combinations enforce the ceiling on each part before averaging', () => {
+  const rows = [offer(1,15,500),offer(2,15,600)]
+  assert.equal(allocate(rows,{...query,apr:550},100,settings),undefined)
+  assert.equal(allocate(rows,query,100,settings)?.apr,550)
+  assert.equal(allocate(rows,{...query,collateral:29n},100,settings),undefined)
+})
+test('compare whole requests by weighted rate then count within lender limits', () => {
+  const q = {...query,lend:true,apr:500,collateral:5n}
+  const request = (id:number,size:number,rate:number) => ({...offer(id,size,rate),lender:false})
+  const x = request(1,10,600), y = request(2,20,510), z = request(3,10,550), w = request(4,10,570)
+  assert.equal(requestBundle([x,y],q,100)?.apr,540)
+  const any = {...q,days:Infinity}
+  assert.equal(requestBundle([x,y],any,100)?.apr,540)
+  assert.equal(requestBundle([x,{...y,days:365}],{...any,apr:0},100)?.apr,540)
+  for (const days of [0,366,Infinity,NaN])
+    assert.equal(requestBundle([x,{...y,days}],any,100),undefined)
+  assert.deepEqual(requestBundle([x,y,z,w],q,100)?.orders,[x,w,z])
+  assert.deepEqual(requestBundle([x,y,z,w,request(9,30,590)],q,100)?.options.map(p=>p.orders.length),[1,3,2])
+  assert.equal(requestBundle([x,{...y,rate:560},z,w],q,100)?.orders.length,2)
+  for (const change of [{id:1},{rate:499},{days:31},{expiry:100},{owner:'Alice'},{collateral:4n},{filled:true},{pair:'other'}])
+    assert.equal(requestBundle([x,{...y,...change}],q,100),undefined)
+  assert.equal(requestBundle([x,y],{...q,account:undefined},100),undefined)
+  assert.equal(requestBundle([x,y],{...q,amount:q.amount-1n},100),undefined)
+})
+
+test('direct alternatives keep the lowest cost at each exact loan count and honor preferences', () => {
+  const rows = [a,b,offer(3,30,590),offer(4,30,580),offer(5,10,400),offer(6,10,400),offer(7,10,400)]
+  const byCost = allocate(rows,query,100,settings,'cost')!
+  assert.deepEqual(byCost.options.map(p=>p.orders.length),[3,2,1])
+  assert.equal(byCost.options[2].orders[0].id,4)
+  assert.ok(byCost.options.every(p=>p.amount===query.amount && p.cost===p.interest+p.fee))
+  assert.equal(allocate(rows,query,100,settings,'fewest')?.orders[0].id,4)
 })

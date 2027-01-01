@@ -60,5 +60,18 @@ echo "Case 5: a bad chunk size runs nothing"
 printf '%s\n' A > "$T/stems"; : > "$T/calls"
 if STUB_MAX=5 CHUNK_SIZE=x run; then bad "accepted"; else [ -s "$T/calls" ] && bad "ran forge" || ok "refused"; fi
 
+echo "Case 6: a cap runs the edited suites first and names what it left out"
+printf '%s\n' A B C D > "$T/stems"; : > "$T/calls"
+printf '#!/usr/bin/env bash\necho test/D.t.sol\necho test/mocks/B.sol\n' > "$T/edited"; chmod +x "$T/edited"
+if STUB_MAX=5 CHUNK_SIZE=5 WAVE_SUITES_MAX=2 WAVE_SUITES_EDITED="$T/edited" run; then
+  [ "$(cat "$T/calls")" = 'test/{D,A}.t.sol' ] && ok "the edited suite and one more ran" || bad "calls: $(cat "$T/calls")"
+  grep -qx '  B' "$T/out" && grep -qx '  C' "$T/out" && ok "the rest is named" || bad "$(cat "$T/out")"
+else bad "red: $(tail -3 "$T/out")"; fi
+
+echo "Case 7: a bad cap, or an unreadable change, runs nothing"
+: > "$T/calls"
+if STUB_MAX=5 WAVE_SUITES_MAX=x run; then bad "accepted"; else [ -s "$T/calls" ] && bad "ran forge" || ok "bad cap refused"; fi
+if STUB_MAX=5 WAVE_SUITES_MAX=2 WAVE_SUITES_EDITED=false run; then bad "accepted"; else [ -s "$T/calls" ] && bad "ran forge" || ok "unreadable change refused"; fi
+
 if (( fails > 0 )); then echo "$fails failure(s)"; exit 1; fi
 echo "All wave-suite runner cases pass"

@@ -127,7 +127,7 @@ export async function visit(
       }
       if(u.href==='https://indexer.vaipakam.com/health/ingest') return route.fulfill({
         headers:{'Access-Control-Allow-Origin':origin},
-        json:{chains:[{chainId:84532,replay: {replaying: false}, deployment:{diamond:fixtureDiamond,resetPending:false}}]},
+        json:{chains:[{chainId:stage==='freshJoint'?421614:84532,replay: {replaying: false}, deployment:{diamond:fixtureDiamond,resetPending:false}}]},
       })
       // Serve a controlled three-day estimate even on the two-day query.
       // The UI must reject the wrong term and never add it to the posted offer.
@@ -1175,6 +1175,190 @@ export async function visit(
         assert.equal(await setting(),(1n<<256n)+1n)
         await captureFresh('-reinvested')
       },
+      async freshJoint() {
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click('Borrow',ticket)
+        await click('Find matches',ticket)
+        await fill('200','0.16','7')
+        await click('Check instant rate')
+        const options = dialog.locator('.routeList > button[aria-pressed]')
+        await options.nth(1).waitFor({timeout:25000})
+        assert.equal(await options.count(),2)
+        // Balanced prefers one loan when the extra cost is under one basis point.
+        assert.match(await options.first().innerText(),/7[.]00%/)
+        assert.equal(await dialog.getByText(/Auto-lend · Rule/).count(),1)
+        await dialog.getByRole('checkbox').last().check()
+        await options.last().click()
+        assert.equal(await dialog.getByRole('checkbox').last().isChecked(),false)
+        assert.equal(await dialog.getByText(/Auto-lend · Rule/).count(),2)
+        await dialog.getByText(/Weighted APR 6[.]50%/).waitFor({timeout:3000})
+        await dialog.getByText(/split between lenders/).waitFor({timeout:3000})
+        await options.first().evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-review')
+        assert.equal(walletWrites,0)
+      },
+      async freshBudget() {
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click('Lend',quick)
+        await chooseHomePair(quick)
+        const fields = quick.getByPlaceholder('0.00')
+        await fields.first().fill('200')
+        await fields.nth(1).fill('5')
+        await quick.locator('.dateTrigger').click()
+        const next = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(next,dialog).count()) await click('Next month',dialog)
+        await click(next,dialog)
+        await quick.locator('.combination summary').click()
+        await quick.locator('.combination .leg button').first().click()
+        await agree('Confirm loan')
+        await dialog.getByText(/Loan transaction confirmed/).waitFor({timeout:30000})
+        await close()
+        assert.equal(await fields.first().inputValue(),'100')
+        await quick.getByText(/Remaining lending amount/).evaluate(el=>el.scrollIntoView({block:'center'}))
+        await width()
+        await captureFresh('-home')
+        await fields.first().fill('200')
+        assert.equal(await quick.getByText(/Remaining lending amount/).count(),0)
+      },
+      async freshCompare() {
+        const lend = captureRole === 'lender'
+        const side = lend ? 'Lend' : 'Borrow'
+        const rate = lend ? '5' : '6'
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click(side,quick)
+        await chooseHomePair(quick)
+        const fields = quick.getByPlaceholder('0.00')
+        await fields.first().fill('200')
+        await fields.nth(1).fill(rate)
+        if (!lend) await fields.nth(2).fill('0.16')
+        await quick.locator('.dateTrigger').click()
+        const next = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(next,dialog).count()) await click('Next month',dialog)
+        await click(next,dialog)
+        async function verify(root,name) {
+          if (lend) await root.locator('.combination summary').click()
+          const options = root.locator('.routeList > button[aria-pressed]')
+          await options.nth(1).waitFor({timeout:15000})
+          assert.equal(await options.count(),2)
+          const initial = !lend && name === '-markets' ? 1 : 2
+          assert.equal(await root.locator('.allocation .leg').count(),initial)
+          await options.last().click()
+          assert.equal(await root.locator('.allocation .leg').count(),3-initial)
+          await options.first().click()
+          assert.equal(await root.locator('.allocation .leg').count(),initial)
+          await options.first().evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh(name)
+          assert.equal(walletWrites,0)
+        }
+        await verify(quick,'-home')
+        await page.evaluate(()=>location.hash='/markets/mUSDC-mWETH')
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click(side,ticket)
+        await click('Find matches',ticket)
+        await fill('200',lend?'0.08':'0.16',rate)
+        if (lend) await ticket.getByPlaceholder('0.00').nth(2).fill('')
+        await verify(ticket,'-markets')
+      },
+      async freshCombination() {
+        const lend = captureRole === 'lender'
+        const side = lend ? 'Lend' : 'Borrow'
+        const rate = lend ? '5' : '6'
+        await page.evaluate(()=>location.hash='/home')
+        const quick = page.locator('.quick')
+        await click(side,quick)
+        await chooseHomePair(quick)
+        const fields = quick.getByPlaceholder('0.00')
+        await fields.nth(0).fill('200')
+        await fields.nth(1).fill(rate)
+        if (!lend) await fields.nth(2).fill('0.16')
+        await quick.locator('.dateTrigger').click()
+        const next = new Date(now+3*86400000).toISOString().slice(0,10)
+        if (!await btn(next,dialog).count()) await click('Next month',dialog)
+        await click(next,dialog)
+        const card = quick.locator('.combination')
+        await card.waitFor({timeout:20000})
+        await fields.nth(1).fill('5.5')
+        await card.waitFor({state:'detached'})
+        await fields.nth(1).fill(rate)
+        await card.locator('summary').click()
+        const check = async (root,suffix) => {
+          await root.locator('.leg').nth(1).waitFor()
+          assert.match(await root.innerText(),/5[.]50%/)
+          await root.evaluate(el=>el.scrollIntoView({block:'start'}))
+          await width()
+          await captureFresh(suffix)
+          assert.equal(walletWrites,0)
+        }
+        const reviewCombination = async (root,suffix) => {
+          if (lend) await root.locator('.leg button').first().click()
+          else await click('Review all or nothing',root)
+          const figures = dialog.locator('.reviewFigures')
+          await figures.waitFor({timeout:25000})
+          assert.match(await figures.innerText(),lend ? /100 mUSDC/ : /200 mUSDC/)
+          assert.match(await figures.innerText(),lend ? /6[.]00%/ : /5[.]50%/)
+          await width()
+          await captureFresh(suffix)
+          assert.equal(walletWrites,0)
+        }
+        await check(card,'-home')
+        await reviewCombination(card,'-home-review')
+        await page.keyboard.press('Escape')
+        await dialog.waitFor({state:'hidden'})
+        if (!lend) {
+          await fields.first().fill('1000')
+          await fields.nth(2).fill('0.80')
+          const post = quick.locator('details').filter({hasText:'Post your own order'})
+          await post.locator('summary').click()
+          const allow = post.getByRole('checkbox',{name:/Allow partial fills/})
+          assert.equal(await allow.isChecked(),false)
+          await allow.check()
+          await post.getByRole('checkbox',{name:/Allow smaller loans/}).check()
+          assert.match(await post.innerText(),/125 mUSDC/)
+          const calculator = post.locator('.fillEstimate')
+          await calculator.locator('summary').click()
+          await calculator.locator('input').fill('1')
+          await calculator.getByRole('alert').waitFor({timeout:3000})
+          assert.equal(await calculator.getByRole('button').count(),0)
+          await calculator.locator('input').fill('0.20')
+          assert.match(await allow.locator('..').innerText(),/125 mUSDC/)
+          await calculator.getByRole('button').click()
+          assert.match(await allow.locator('..').innerText(),/200 mUSDC/)
+          await post.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh('-flexible')
+          await allow.uncheck()
+          assert.equal(await post.getByRole('checkbox').count(),1)
+          assert.equal(walletWrites,0)
+        }
+        await page.evaluate(()=>location.hash='/markets/mUSDC-mWETH')
+        await ticket.getByText(/Market access ready|Protocol tier checks off/).first().waitFor()
+        await click(side,ticket)
+        await click('Find matches',ticket)
+        await fill('200',lend?'0.08':'0.16',rate)
+        const panel = ticket.locator(lend?'.combination':'.allocation')
+        if (lend) await panel.locator('summary').click()
+        if (lend) {
+          await click('Any term',ticket)
+          await ticket.getByPlaceholder('0.00').nth(2).fill('')
+          await panel.locator('.leg').nth(1).waitFor({timeout:10000})
+        }
+        await check(panel,'-market')
+        await reviewCombination(panel,'-market-review')
+        if (lend) {
+          await agree('Confirm loan')
+          await dialog.getByText(/Loan transaction confirmed/).waitFor({timeout:30000})
+          await close()
+          assert.equal(await ticket.getByPlaceholder('0.00').first().inputValue(),'100')
+          const left = ticket.getByText(/Remaining lending amount/)
+          await left.evaluate(el=>el.scrollIntoView({block:'center'}))
+          await width()
+          await captureFresh('-remaining')
+        }
+      },
       freshHomeLend:()=>quickReview(true),
       freshHomeBorrow:()=>quickReview(false),
       async freshDated(){
@@ -2168,7 +2352,7 @@ export async function visit(
           '/#/' +
           (stage === 'welcome'
             ? 'markets'
-            : ['freshTerms','freshFunding','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
+            : ['freshTerms','freshFunding','freshJoint','freshInstant','freshBorrow','freshLend','post', 'request', 'createRule', 'datedRule', 'atomic', 'rules', 'instant', 'mixed', 'returns'].includes(stage)
               ? market
               : 'portfolio'),
       )

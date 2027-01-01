@@ -1,0 +1,83 @@
+# The long tests of the wave branches, at night (owner decision 2026-12-28).
+#
+# A small pull request into a wave branch runs the short checks only
+# (wave-checks.yml). On nights when the branch moved, this starts the full
+# contract regression, the normal checks and the browser and keeper scenarios
+# on its tip, by starting the existing workflows there. What starts, and how
+# a night is judged, is in .github/scripts/wave-nightly.mjs.
+#
+# Several times a night, because GitHub runs timed jobs from main only and a
+# job that waited for the result would hold a machine for hours: each time it
+# judges what has ended and starts the next branch when the last is through.
+#
+# HOW ONE HEARS OF A RED NIGHT: the shared alert path (alert-issue.yml), one
+# issue titled "Wave branch: red night", closed on the first green night.
+name: Wave branches, nightly
+
+on:
+  schedule:
+    - cron: '30 0,4,20 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wave-nightly
+  cancel-in-progress: false
+
+jobs:
+  night:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write # start the workflows on the wave branch, read their runs
+    outputs:
+      verdict: ${{ steps.judge.outcome }}
+      judged: ${{ steps.judge.outputs.judged }}
+      problems: ${{ steps.judge.outputs.problems }}
+      keys: ${{ steps.judge.outputs.keys }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - name: Start what is due
+        run: node .github/scripts/wave-nightly.mjs --start
+      # Also when the start failed: a red night is still told.
+      - name: Judge the last night
+        id: judge
+        if: ${{ !cancelled() }}
+        run: node .github/scripts/wave-nightly.mjs --judge
+
+  alert:
+    needs: night
+    if: always() && github.ref == 'refs/heads/main'
+    permissions:
+      issues: write
+    uses: ./.github/workflows/alert-issue.yml
+    with:
+      probe-result: ${{ needs.night.result }}
+      verdict: ${{ needs.night.outputs.verdict }}
+      judged: ${{ needs.night.outputs.judged }}
+      problems: ${{ needs.night.outputs.problems }}
+      keys: ${{ needs.night.outputs.keys }}
+      assignee: vaipakam
+      unhealthy-title: 'Wave branch: red night'
+      unhealthy-intro: 'The nightly tests of a wave branch are red. No other contract task merges into that branch until this is repaired or taken out:'
+      unhealthy-headline: The nightly tests of a wave branch are red
+      healthy-comment: The last night of every wave branch is green
+      broken-title: Wave nightly run not working
+      broken-body: The nightly job failed before it could start or judge the tests, so the state of the wave branches is UNKNOWN. The run log says what broke.
+      broken-headline: The wave nightly job failed before it could judge (state unknown)
+      footer: This issue closes itself after a green night. See .github/workflows/wave-nightly.yml.
+      marker: wave-nightly-keys
+    secrets:
+      TG_OPS_BOT_TOKEN: ${{ secrets.TG_OPS_BOT_TOKEN }}
+      TG_OPS_CHAT_ID: ${{ secrets.TG_OPS_CHAT_ID }}

@@ -286,7 +286,7 @@ Filter both assets, search by network and symbol, then star a pair. Verify netwo
 
 Run npm run test:access for fee and impersonation flags, wrong network, wallet read failure, changed bytecode, provider outage, cached refusals and exact contract listing matches. The browser rehearsal injects a selling restriction during market discovery. The remaining fork journeys exercise configured tokens without external coverage. In both themes on phone and desktop, expand Token risks, verify both contract links, status and fallback, then check the access tier remains separate. A simulated report tests the UI and does not establish live provider coverage.
 
-After a fresh testnet deployment, read the code and decimals of the three test tokens and the wrapped asset on each network and replace the recorded fingerprints in src/tokenChecks.ts. `npm test` fails while a current token has no fingerprint or a retired one still has one. A matching fingerprint identifies the test token. It is no contract audit and does not show that the services follow the new deployment.
+After a fresh testnet deployment, read the code and decimals of the three test tokens and the wrapped asset on each network and replace the recorded fingerprints in src/tokenChecks.ts. `npm test` fails while a current token has no fingerprint or a retired one still has one. A matching fingerprint identifies the test token. It is no contract audit and does not show that the services follow the new deployment. Two networks can have their test tokens at the same addresses, as Arbitrum Sepolia and BNB testnet do since wave 10: compare a pair across networks only between two whose tokens differ, and always read the network's number with the address.
 
 A null counterfeit match must allow a completed report to clear a previous refusal. Missing critical sell checks remain unknown. During Auto-lend review, change an advisory inside the browsing cache window. Assert no transaction is sent and require a new review with the updated warning before proceeding.
 
@@ -899,10 +899,33 @@ Pair access is mandatory only when the gate is on.
 Check that a pause blocks even old rules until the first block at or after getSlotReadyAt.
 
 ### Home Auto-lend limits and one-time offers
-In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 108 cases.
+In test:fresh, use both wallets at 390 and 1366 px in light and dark. A 500 mUSDC cap shows a 125 mUSDC minimum before funding and in rule review. Check the maximum lent at once and the notice about lending other funds after repayment. Reinvestment must start unchecked and require separate confirmation. Check that the keyboard link opens the same pair on Lend with One-time selected without submitting, and is absent on Borrow. Keep the separate shared funding and borrower estimate tests. The full matrix covers 120 cases.
 
 ### Fully vault-funded Auto-lend additions
 On both Anvil wallets, at 390 and 1366 px in light and dark, add 500 mUSDC from spendable vault funds with a 250 or 750 mUSDC allowance. Check that the review warns about the existing permission and possible wallet shortfall if funds change before execution. Require consent. Verify one protocol transaction, no token approval or reset, unchanged wallet balance and allowance, and a 500 mUSDC lending balance. Keep the positive shortfall reset scenarios and fresh allowance checks.
 
 ### Home pair selection
 Run test:keyboard after building. At 390 and 1366 px in each theme, open the picker, try an unknown token, search a directional pair with mixed case, use Down and Enter, then reopen and dismiss with Escape. Check focus returns and the order of the two assets is preserved. Without market data, show no numeric counts. In test:fresh both wallet roles search by symbol, select a pair, dismiss a reopened picker with an amount entered, then verify matches, advanced filters and transaction review. The picker itself never signs.
+
+### Combined direct loans
+
+Run the routing tests and test:fresh. The freshCombination cases create two confirmed offers or requests in an isolated snapshot. Use 200 mUSDC, three days and two parts of 100 at 5% and 6%. On Home a 5.5% limit must remove the combination for either side. Restore the matching limit, clear the lender term and APR in Markets, then compare the 5.50% weighted APR and both principals on Home and Markets. Check separate request review for lenders and all-or-nothing review for borrowers without sending. Capture both themes at 390 and 1366 px. The index responses use local on-chain orders. The fixture does not establish keeper execution order.
+
+### Lending budgets, smaller fills and multiple rules
+
+Run pnpm test, pnpm build, pnpm test:fresh and pnpm test:joint from apps/alpha06. The latter two require the isolated Foundry setup and Chromium. Use 390 and 1366 px with light and dark themes. No public accounts or RPCs are needed.
+
+* With two 100 mUSDC requests, enter a 200 limit on Home and Markets. Opening or dismissing review must leave 200. Confirm the 100 loan, verify 100 remains and make sure the user can edit that amount. Only a successful direct loan uses the draft. Approval and access changes leave it intact.
+* For 1,000 mUSDC, start with one exact request. Opt into matching and then smaller loans. Verify a minimum of 125 when the network floor is 100. Disable partial fills and verify the smaller choice disappears. In Markets the minimum stays editable. A direct acceptance can close a request at the minimum. The projection is indicative, counts a shared balance once and may use another eligible slot to cover more principal.
+* The Node journey alone enables a strict lender batch. A deliberately repeated second acceptance must revert the whole transaction, preserve the exact aggregate allowance and emit no logs. Submit the original signed pair, verify the same first signature still works, both IDs differ and allowance is consumed. No browser build enables this feature.
+* The separate joint test uses a local node on port 8551 presenting chain ID 421614. Give one lender two eligible slots of 100 both at 6.5%. One shared deposit of 100 must fail a request for 200. Add another 100 and reject a 6% ceiling. With a 6.5% ceiling verify 6.5% weighted APR, two loans and a single borrowing. Confirm the deposit was spent once. The ordinary fresh run uses port 8548 presenting 84532 to retain the one-fill checks.
+
+### Funding comparisons and fee-based minimums
+
+Run pnpm test, pnpm build, pnpm test:fresh and pnpm test:joint. On Home and Markets, compare one 200 mUSDC order against two 100 orders. Switching choices must update the reviewed legs without wallet writes. Lenders compare weighted APRs and still confirm each loan separately. Borrowers compare estimated interest plus opening fees, excluding gas. Verify both wallets at 390 and 1366 in both themes.
+
+For a flexible 1,000 request, enter an estimated network fee of 0.20 in mUSDC. The 125 preset remains until applying the 200 suggestion. A fee of 1, invalid input or a binding full-amount floor must not produce a partial suggestion. No fee conversion, gas prediction or permission is implied.
+
+The joint fixture includes a third slot covering 200 at 7%. With a 7% cap compare it to two 6.5% fills backed by one deposit. Switching routes clears consent and updates the loan count. Keep the 6% refusal, exact total and actual joint execution at 6.5%.
+
+For native instant quotes, check that the lender split warning appears before signature. Replay receipt vectors for a 50/50 preview becoming 39/61 or one full loan, including a reported skipped source. Require a single consistent borrowing, distinct loan IDs, a valid source sequence, exact principal, rounded collateral and no rate above the common ceiling. Invalid totals or source indices must fail. Verify the confirmation uses actual receipt values.

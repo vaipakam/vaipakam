@@ -87,6 +87,7 @@ import { assets, exact, names, pairs, symbol, type Pair, type Quote } from './mo
 export const diamond = deployments[networkId].diamond as Address
 export const explorer = network.blockExplorers.default.url+''
 export type Trade = {
+  onFunded?: (owner: Address) => void
   deadline?: {dueBy:number; expiry:number}
   schedule?: Schedule
   route?: { orders: Quote[]; index: number; atomic?: boolean }

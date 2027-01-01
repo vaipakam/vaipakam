@@ -3,11 +3,12 @@
 # Non-blocking backstop for two per-PR documentation conventions:
 #   - the release-note fragment  (docs/ReleaseNotes/unreleased/)
 #   - the statements a behaviour change implements (CanonicalSpecDesign
-#     section 15): the merged pull request's description names canonical
+#     section 15): the pull request's description names canonical
 #     statement ids (docs/CanonicalSpec/), or says "no behaviour change",
 #     or says no canonical section covers what it changes yet
 #
-# On every push to main, if the merge changed contracts or app code but
+# On every pull request into main or into a wave branch, and again on every
+# push to main, if the change touched contracts or app code but
 # carried no release-note fragment, or its description names no
 # statements, emit a warning + job-summary note so the gap is visible in
 # the Actions tab. It never fails the run — these are
@@ -47,8 +48,14 @@ on:
   # untouched. The check takes seconds; running it always is cheaper than a
   # filter that is wrong in the direction of silence.
   pull_request:
-    # Into main only: wave and basket part-PRs run no CI (owner decision 2026-12-15).
-    branches: [main]
+    # Into main and the wave branches: a wave goes into main only when each
+    # change of behaviour has its statement, so a gap shows on the small pull
+    # request. `edited`: the description is part of what is checked.
+    types: [opened, synchronize, reopened, edited]
+    branches:
+      - main
+      - 'claude/batch-wave11-*'
+      - 'claude/batch-wave12-*'
 
 # A newer push to the same PR replaces the run of the older one. A push to main
 # keeps its own run: each one checks its own merge.
@@ -71,14 +78,25 @@ jobs:
           fetch-depth: 0
 
       - name: Check for release-note + statement updates
-        if: github.event_name == 'push'
         env:
+          EVENT: ${{ github.event_name }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
           BEFORE: ${{ github.event.before }}
-          AFTER: ${{ github.sha }}
+          AFTER: ${{ github.event.pull_request.head.sha || github.sha }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
+
+          if [ "$EVENT" = pull_request ]; then
+            BEFORE="$(git merge-base "$PR_BASE" "$AFTER")"
+            description="repos/$REPO/pulls/$PR_NUMBER"
+            query='.body // ""'
+          else
+            description="repos/$REPO/commits/$AFTER/pulls"
+            query='.[0].body // ""'
+          fi
 
           # Resolve the diff base. `github.event.before` is all-zeros on a
           # branch's first push / unrelated history — fall back to HEAD^.
@@ -100,25 +118,25 @@ jobs:
 
           if [ -n "$work" ] && [ -z "$notes" ]; then
             ok=0
-            echo "::warning title=Release-notes drift::This merge changed contracts/ or apps/ but added no docs/ReleaseNotes/ fragment. Add one under docs/ReleaseNotes/unreleased/ per the fragment convention."
+            echo "::warning title=Release-notes drift::This change touched contracts/ or apps/ but added no docs/ReleaseNotes/ fragment. Add one under docs/ReleaseNotes/unreleased/ per the fragment convention."
             {
               echo "### ⚠️ Release-notes drift"
               echo ""
-              echo "This merge touched \`contracts/src/\` or \`apps/\` but added no"
+              echo "This change touched \`contracts/src/\` or \`apps/\` but added no"
               echo "\`docs/ReleaseNotes/\` change. Add a release-note fragment under"
               echo "\`docs/ReleaseNotes/unreleased/\` — see that directory's README."
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-          # The statements the merge implements (CanonicalSpecDesign section
-          # 15). The description is the merged pull request's, read through
+          # The statements the change implements (CanonicalSpecDesign section
+          # 15). The description is the pull request's, read through
           # the API and handled only as data: written to a file, never
           # interpolated into a command.
           if [ -n "$work" ]; then
             body_file="$RUNNER_TEMP/pr-body.md"
             : > "$body_file"
-            if ! gh api "repos/$REPO/commits/$AFTER/pulls" --jq '.[0].body // ""' > "$body_file" 2>/dev/null; then
-              echo "Could not read the merged pull request's description; the statement check reads it as empty."
+            if ! gh api "$description" --jq "$query" > "$body_file" 2>/dev/null; then
+              echo "Could not read the pull request's description; the statement check reads it as empty."
             fi
             verdict="$(node .github/scripts/statement-ids.mjs --body "$body_file" --folder docs/CanonicalSpec)"
             kind="$(printf '%s' "$verdict" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).verdict))')"
@@ -138,11 +156,11 @@ jobs:
             fi
             if [ "$kind" = "missing" ]; then
               ok=0
-              echo "::warning title=Statements drift::This merge changed contracts/ or apps/ but the Statements section of its description names no canonical statement ids, does not say \"no behaviour change\", and does not say no canonical section covers it. See docs/CanonicalSpec/README.md."
+              echo "::warning title=Statements drift::This change touched contracts/ or apps/ but the Statements section of its description names no canonical statement ids, does not say \"no behaviour change\", and does not say no canonical section covers it. See docs/CanonicalSpec/README.md."
               {
                 echo "### ⚠️ Statements drift"
                 echo ""
-                echo "This merge touched \`contracts/src/\` or \`apps/\`, and its pull request"
+                echo "This change touched \`contracts/src/\` or \`apps/\`, and its pull request"
                 echo "description's Statements section names no statement it implements. A behaviour change names"
                 echo "its statement ids (e.g. a vault statement), or says \"no behaviour change\","
                 echo "or says \"no canonical section covers\" what it changes and names the domain looked in — see"

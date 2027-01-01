@@ -241,6 +241,9 @@ export function Vault() {
               </Link>{' '}
               <span className="muted">{copy.protection.vaultCardBody}</span>
             </p>
+            <p style={{ marginBottom: 0 }}>
+              <Link to="/vault/recover-account">{copy.protection.recoverLink}</Link>
+            </p>
           </section>
           <DepositoryCard />
         </div>

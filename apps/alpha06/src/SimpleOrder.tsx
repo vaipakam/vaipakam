@@ -1,3 +1,5 @@
+import { FillEstimate } from './FillEstimate.tsx'
+import { useLoanBudget } from './useLoanBudget.ts'
 import { ruleText, ruleReuse } from './ruleCopy.ts'
 import { lazy, Suspense, useContext, useState, useEffect, useRef } from 'react'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
@@ -21,6 +23,7 @@ import { SlidersHorizontal } from 'lucide-react'
 import { limitText } from './limitText.ts'
 import type { Props } from './QuickStart.tsx'
 
+const HomeRoutes = lazy(() => import('./HomeRoutes.tsx'))
 const HomeFunding = lazy(() => import('./HomeFunding.tsx'))
 const HomeAuto = lazy(() => import('./HomeAuto.tsx'))
 export default function SimpleOrder({
@@ -45,12 +48,15 @@ export default function SimpleOrder({
     [date, setDate] = useState(restore?.date ?? '')
   const [apr, setApr] = useState(restore?.apr ?? ''),
     [target, setTarget] = useState<number>()
+  const [smaller, chooseSmaller] = useState(false)
+  const [chosen, setChosen] = useState<bigint>()
   const [allow, split] = useState(false)
   // Keep the draft on first connection, reset wallet choices on disconnect or switch.
   const previousAccount = useRef(account)
   useEffect(() => {
     if (previousAccount.current) {
       split(false)
+      chooseSmaller(false)
       setTarget(undefined)
     }
     previousAccount.current = account
@@ -86,14 +92,15 @@ export default function SimpleOrder({
     )
     .sort((x, y) => (lend ? y.rate - x.rate : x.rate - y.rate))
   const ready = a > 0n && rate > 0 && rate <= 10000 && days > 0 && (lend || c > 0n)
-  const list = quickMatches(
-    rows,
-    { lend, pair: pair.id, account, amount: a, collateral: lend ? 0n : c, apr: rate, days },
-    time / 1000,
-  )
+  const query = { lend, pair: pair.id, account, amount: a, collateral: lend ? 0n : c, apr: rate, days }
+  const list = quickMatches(rows, query, time / 1000)
   const deadline = lend ? undefined : dueWindow(date)
+  const budget = useLoanBudget(account, pair.id, lend, a, setAmount, review)
   const floor = access.data?.minimum
-  const minimum = allow && access.data?.split && floor !== undefined ? suggestedFill(a, floor) : a
+  useEffect(() => setChosen(undefined), [account, pair.id, a, floor, lend, allow, access.data?.split])
+  const minimum = allow && access.data?.split && floor !== undefined
+    ? chosen && chosen >= floor && chosen < a ? chosen : suggestedFill(a, floor, smaller)
+    : a
   const posting =
     ready &&
     c > 0n &&
@@ -121,7 +128,7 @@ export default function SimpleOrder({
                 inputMode="decimal"
                 placeholder="0.00"
                 value={amount}
-                onChange={(e) => setAmount(e.target.value)}
+                onChange={(e) => { budget.clear(); setAmount(e.target.value) }}
               />
               <Token coin={pair.coin} />
               {pair.coin}
@@ -134,6 +141,7 @@ export default function SimpleOrder({
             </span>
           </label>
         </div>
+        {budget.updated && <small role="status">{matchText(lang)('remaining')} · {exact(a)} {pair.coin}</small>}
         <EndDate
           compact
           date={date}
@@ -227,6 +235,11 @@ export default function SimpleOrder({
             {limitText[lang][0]}
           </button>
         </div>
+        {lend && <small>{w[10]}</small>}
+        {account && <Suspense fallback={null}>
+          <HomeRoutes key={account + pair.id} pair={pair} rows={rows} query={query} now={time / 1000}
+            access={access.data} ready={ready && access.ready && !!feed} review={budget.open} />
+        </Suspense>}
         {!lend && ready && <h3>{matchText(lang)('offers')}</h3>}
         <small>
           {feed ? (
@@ -237,7 +250,6 @@ export default function SimpleOrder({
             t('Waiting for market data')
           )}
         </small>
-        {lend && <small>{w[10]}</small>}
         {!ready && <p>{lend ? ruleText(lang)('Maximum lent at once') + ' · ' + m('minRate') + ' · ' + w[4] : w[12]}</p>}
         {ready && !!feed && !list.length && <p>{w[8]}</p>}
         {list.map((o) => (
@@ -257,7 +269,7 @@ export default function SimpleOrder({
             </div>
             <button
               onClick={() =>
-                review({ pair, lend, amount: o.direct, collateral: o.collateral, days: o.days, rate: o.rate, take: o })
+                budget.open({ pair, lend, amount: o.direct, collateral: o.collateral, days: o.days, rate: o.rate, take: o })
               }
             >
               {matchText(lang)('review')} #{o.id}
@@ -298,11 +310,22 @@ export default function SimpleOrder({
             <p>{w[11]}</p>
             {account && !access.ready && <PairAccess state={access} account={account} connect={connect} />}
             {access.data?.split && (
-              <label className="check">
-                <input type="checkbox" checked={allow} onChange={(e) => split(e.target.checked)} />
-                {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
-              </label>
+              <div className="fillPermission">
+                <label className="check">
+                  <input type="checkbox" checked={allow} onChange={(e) => { split(e.target.checked); chooseSmaller(false) }} />
+                  {m('allowPart')} · {tx('Minimum per fill')} {exact(minimum)} {pair.coin}
+                </label>
+                <Help topic="markets/terms"/>
+              </div>
             )}
+            {allow && access.data?.split && floor !== undefined && <>
+              {suggestedFill(a, floor, true) < suggestedFill(a, floor) &&
+                <label className="check"><input type="checkbox" checked={smaller && !chosen}
+                  onChange={e => { setChosen(undefined); chooseSmaller(e.target.checked) }} />{matchText(lang)('smallParts')}</label>}
+              <FillEstimate key={account + ':' + pair.id + a} amount={a} floor={floor} current={minimum} coin={pair.coin}
+                apply={value => { chooseSmaller(false); setChosen(value) }}/>
+              {minimum < a && <small>{matchText(lang)('closes')}</small>}
+            </>}
             {deadline && (
               <small>
                 {tx('Funding closes')} · {utcStamp(deadline.expiry)}

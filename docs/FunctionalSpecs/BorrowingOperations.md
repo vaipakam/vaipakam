@@ -88,7 +88,7 @@ Approved [canonical sections](../CanonicalSpec/README.md) govern covered rules.
   into a failure. The plan and execution use the same ordering and amounts.
 - Exit before liquidation is a fourth instruction: close by selling the least
   collateral that repays the debt, or reduce where partial repayment is allowed
-  to restore the owner's target and the loan's opening risk bound. It needs
+  to restore the owner's target. It needs
   no payment reserve; it uses that loan's collateral and ordinary swap-repayment
   settlement. Surplus remains the borrower position's claim.
 - An exit names a health trigger and maximum price tolerance. It normally
@@ -102,9 +102,10 @@ Approved [canonical sections](../CanonicalSpec/README.md) govern covered rules.
   Its caller chooses routes, not the amount or recipient, and receives no
   reward. The reference keeper's lowest-health-first order is a service policy,
   not another caller's authority over a shared reserve.
-- A reduction after maturity includes the late fee in sizing its sale. It
-  reaches the target and opening bound, using a conservative minimum to within
-  one unit where late fees widen the search.
+- A reduction sizes the sale to the owner’s target alone. For one asset or
+  a basket, the preview and execution compare health before and after using
+  all debt, including interest and any late fee. Health cannot fall. The
+  opening limit adds no further condition.
 
 ## Payments and borrower authority
 
@@ -208,8 +209,9 @@ The sale must meet the owner's minimum and the protocol price floor where
 available. When a price is unavailable, the owner must provide a minimum
 and explicitly accept that condition. Insufficient proceeds undo the sale.
 Surplus is free vault balance in the repayment asset, outside Ready. The
-sale has no platform fee. The flagged holder's wallet repayment remains
-available under its ordinary rules. Wallet repayment requires no holder wait.
+sale has no platform fee. A listed borrower's own debt payment remains
+available from the wallet or the borrower's vault under the applicable
+funding rules. Proceeds owed to that borrower stay held. Wallet repayment requires no holder wait.
 
 A voluntary outflow or allowance against an owned or previously held
 borrower side must wait from the later of loan opening and holder receipt,
@@ -228,7 +230,9 @@ move to its end. Scheduled due and periodic payment dates do not move for
 that outage. Pauses follow their separate clock rule. Show an unconfirmed
 grace date as movable and hold actions that require a verified boundary
 when its read fails. Late fees exclude all outage and recovery time after
-the effective due date. Known outages count in full. Unread historical time
+the effective due date. Measure from the original due instant, preserving
+earlier outage credit when a later pause occurs and counting overlapping
+pause and outage seconds only once. Known outages count in full. Unread historical time
 counts only up to the configured cap (seven days by default), separate from
 the cap for a current unreadable episode. An estimate that charges for all
 elapsed time must disclose it as an upper bound. Read launch grace from
@@ -259,12 +263,14 @@ for the borrower and refuses permissionless posting and filling.
 
 A fill routes measured proceeds into repayment in one transaction. Unsold
 collateral and any borrower surplus stay for the borrower in vault. A holder
-can cancel either order. Successful manual or standing repayment, periodic
-interest and top-up remove an order posted by anyone as part of the same
-transaction. A holder's own order holds those actions until it is removed,
-including after expiry or a position move if the order is still recorded.
-Both exit forms wait while either order is live. An expired unsold
-order stops filling and ordinary default can proceed. Display the seller,
+can cancel either order. Repayment, interest, added collateral, extension,
+refinance or an instructed sale removes an order posted by anyone. A
+holder's order normally blocks those steps until cancellation or expiry.
+During a pause it comes down for anyone's full repayment and for a holder
+or manager paying part, paying interest or adding collateral. Withdrawal,
+swap and handover wait while an order is live. Expired orders block nothing.
+The sale window is at most an hour and the wait at most 24 hours.
+Display the seller,
 size, price, end, named buyer and relay acknowledgement separately. The
 agent submits each live order for a supported network and records
 acknowledgement, refusal or expiry. Show relay availability and whether a
@@ -289,3 +295,61 @@ Standing repayment uses the borrower's chosen lead, capped at one-third of
 the extension lead. Both
 use the effective grace end when eligible. Fee review excludes time after
 the due date where the relevant fee is due-date bounded.
+
+## Changing an open loan
+
+Under [PLT-127](../CanonicalSpec/platform.md), a rate may change through
+an extension within both parties' limits, an obligation handover or a
+permitted floating-rate reset. The December 30 agreement feature,
+including a standalone rate change, awaits owner reconciliation. Its
+reported review has two matching, revocable consents lasting at most
+14 days and lapsing on transfer. A pending agreement alone supplies
+no additional authority to change a rate.
+
+For an eligible extension resolve competing listings and offsets first.
+Extend by whole days, keeping the due date ahead and preserving or
+lengthening grace coverage. Apply current rate and remaining-term limits.
+
+Show the old and new obligations, available reserve and free funds,
+earliest funding time and maximum authorized debit. The borrower pays
+unsettled elapsed interest at the old rate, applicable late fees and the
+opening fee for added days. The lender pays nothing. Interest restarts
+at the change, including the new period for a full-term minimum. Keep
+principal, collateral, start, loan identity and position tokens. Both holders receive the reason for an authorized extension.
+An extension during grace preserves both sides' earned rewards.
+
+## Grouping and reserve priority
+
+A manager may group eligible loans opened for the account in the same
+transaction. Use the sole borrowing opened for it there or create one
+with default settings and no reserve. Multiple new borrowings, no new
+loans or failed membership checks refuse the grouping. Earlier borrowings
+supply neither members nor settings.
+
+A payment reserve takes wallet funds only. A collateral reserve can take
+wallet funds or eligible free funds from the owner's collateral vault,
+limited to Ready for protected accounts. Vault funding requires all
+counted loans to keep their collateral there. A separately enabled
+refill rule covers one borrowing's collateral reserve and asset. Check
+the signed trigger, shortfall, per-refill and rolling
+24-hour limits, minimum free balance and expiry. State the binding limit
+or reason for waiting. The owner may end the rule. Expiry, changing the
+asset, changing a member's holder, vault replacement or recovery ends it.
+Notify the owner when the platform ends it.
+
+Use a due refill and the reserve before any shared top-up. The latter
+has its own default-off switch. It moves matching collateral within the
+same vault from healthiest to weakest, keeping the source above its
+agreed safety margin and within its withdrawal room. Size from the lower
+of current and hourly checkpoint prices. A listed loan cannot give and
+a receiving loan cannot give back in the same run. Skip a locked account,
+flagged party, unread price or unsettled market. Report both loans before
+and after. Turning sharing on or reducing the keep level waits under
+protection. Turning it off is immediate. A lock generation change ends it.
+
+Under applicable locks or recovery, existing reserved top-ups, interest
+payments and due repayments continue from reserved funds alone. Keep the
+necessary reserves and instructions while qualifying loans remain open.
+Wallet additions and repayment remain possible. Shared draws, exit sales
+and automatic extensions stop. Either side's lock can prevent a new term.
+See [Loan settlement](LoanSettlement.md) for post-grace eligibility.
