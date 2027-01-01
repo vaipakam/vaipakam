@@ -115,6 +115,7 @@ The same mode runs in CI on bare local nodes: no fork, no secret, development ke
 ## 10. Limits, printed in every report
 
 - A local fork does not charge gas the way Arbitrum does. The rehearsal records gas used per transaction so a later mismatch is visible. The fault of 2026-11-03 is fixed in the scripts under #3109.
+- A fork applies the limit of 2^24 gas for one transaction (EIP-7825) only because it is started with `--enable-tx-gas-limit`; without it, a step that asks for more passes here and is refused by the network.
 - On a fork of Arbitrum, `block.number` is the L2 number, where the real chain reports an L1-based number.
 - A fork is a snapshot. State that changes between the fork block and the real deploy is not covered, which is why the verdict ages out.
 - The relay stands in for the messaging network's own verification and execution. Its failures and delays are not rehearsed.

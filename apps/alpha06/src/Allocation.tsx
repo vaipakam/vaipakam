@@ -1,5 +1,6 @@
+import { RouteList } from './RouteList.tsx'
 import { useTransactionText } from './transactionContext.ts'
-import { useContext } from 'react'
+import { useContext, useState } from 'react'
 import { DisplayLanguage } from './displayContext.ts'
 import { matchText } from './matchText.ts'
 import { durationLabel } from './calendar.ts'
@@ -17,9 +18,11 @@ export function Allocation({
   pair,
   plan,
   review,
+  summarized = false,
 }: {
   pair: Pair
-  plan: ReturnType<typeof allocate>
+  summarized?: boolean
+  plan: NonNullable<ReturnType<typeof allocate>>['options'][number] | undefined
   review: (trade: Trade) => void
 }) {
   const language = useContext(DisplayLanguage)
@@ -35,9 +38,11 @@ export function Allocation({
   const coin = ' ' + pair.coin
   return (
     <section className="match allocation">
-      <strong>{msg('direct')} · {plan.orders.length}</strong>
-      <div>{tx('Weighted APR')} · <bdi dir="ltr">{pct(plan.apr)}</bdi><Help topic="borrowing/weighted"/></div>
-      <small>{msg('routing')} · {msg(plan.preference)}</small>
+      {!summarized && <>
+        <strong>{msg('direct')} · {plan.orders.length}</strong>
+        <div>{tx('Weighted APR')} · <bdi dir="ltr">{pct(plan.apr)}</bdi><Help topic="borrowing/weighted"/></div>
+      </>}
+      <small>{msg('routing')} · {msg(plan.preference)}{summarized && <Help topic="borrowing/weighted"/>}</small>
       {plan.limited && searchLimit}
       <dl>
         {[
@@ -87,4 +92,22 @@ export function Allocation({
       </button>
     </section>
   )
+}
+
+// Direct comparisons also work when instant execution is unavailable.
+export function DirectOptions({pair, plan, review}: {
+  pair: Pair; plan: ReturnType<typeof allocate>; review: (trade:Trade) => void
+}) {
+  const msg = matchText(useContext(DisplayLanguage))
+  const [choice, pick] = useState('')
+  if (!plan || plan.options.length < 2) return <Allocation pair={pair} plan={plan} review={review}/>
+  const rows = plan.options.map(option => ({
+    ...option, id: option.preference + ':' + option.orders.map(o=>o.id).join('-'),
+    count: option.orders.length, label: msg('direct'),
+  }))
+  const selected = rows.find(row=>row.id === choice) ?? rows[0]
+  return <>
+    <RouteList rows={rows} active={selected.id} select={pick} pair={pair}/>
+    <Allocation pair={pair} plan={selected} review={review}/>
+  </>
 }

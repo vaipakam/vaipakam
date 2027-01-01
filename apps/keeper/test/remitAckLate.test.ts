@@ -177,7 +177,7 @@ describe('discoverWork — the cursor stops at the indexed watermark read BEFORE
       shared.db.prepare(`INSERT INTO indexer_cursor (chain_id, kind, last_block, updated_at) VALUES (1, 'diamond', ?, 0)`).run(lastBlock);
     }
     const keeper = createKeeperD1();
-    return { env: { DB: shared.d1, KEEPER_DB: keeper.d1 } as unknown as Env, keeper };
+    return { env: { DB: shared.d1, KEEPER_DB: keeper.d1 } as unknown as Env, keeper, shared };
   }
   const reader = (blocks: number[]) => async (from: number, through: number) => ({
     items: blocks.filter((b) => b >= from && b <= through).map((b) => ({ item: String(b), block: b, payload: {} })),
@@ -203,12 +203,11 @@ describe('discoverWork — the cursor stops at the indexed watermark read BEFORE
   });
 
   it('a permanently open item does not pin discovery: later items are still found', async () => {
-    const { env, keeper } = setup(100);
+    const { env, keeper, shared } = setup(100);
     await discoverWork(env, 1, '0xab', 'late_ack', 0, reader([10]));
     // Item 10 is never finished. More is recorded later.
     keeper.db.prepare('UPDATE keeper_work_open SET checked_at = 1').run();
-    (env.DB as unknown as { prepare: (q: string) => { bind: (...a: unknown[]) => { run: () => Promise<unknown> } } })
-      .prepare(`UPDATE indexer_cursor SET last_block = 200 WHERE chain_id = 1 AND kind = 'diamond'`).bind().run();
+    shared.db.prepare(`UPDATE indexer_cursor SET last_block = 200 WHERE chain_id = 1 AND kind = 'diamond'`).run();
     expect(await discoverWork(env, 1, '0xab', 'late_ack', 0, reader([10, 150]))).toEqual({ found: 1, caughtUp: true });
     expect((await listOpenWork(keeper.d1 as KeeperD1, 1, '0xab', 'late_ack', 10)).map((o) => o.item).sort()).toEqual(['10', '150']);
   });

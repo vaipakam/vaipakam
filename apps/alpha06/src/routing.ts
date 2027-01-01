@@ -45,7 +45,7 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     Number(a.score * b.o.direct - b.score * a.o.direct) || Number(a.o.collateral - b.o.collateral) || a.o.id - b.o.id
   priced.sort(compare)
   type Plan = { legs: Leg[]; cost: bigint; interest: bigint; fee: bigint; collateral: bigint; limited: boolean }
-  let best: Plan | undefined, rank: bigint | undefined
+  const choices = new Map<number, Plan & { score: bigint }>()
   function consider(legs: Leg[]) {
     const collateral = legs.reduce((s, l) => s + l.o.collateral, 0n)
     if (query.collateral && collateral > query.collateral) return
@@ -53,12 +53,9 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     const interest = legs.reduce((s, l) => s + l.interest, 0n)
     const cost = interest + fee
     const score = legs.reduce((s, l) => s + l.score, 0n)
-    const comparison = best && rank !== undefined
-      ? compareRoutes(preference, target * 3650000n, score - rank, legs.length - best.legs.length)
-      : -1
-    if (!best || comparison < 0 || (!comparison && collateral < best.collateral)) {
-      rank = score
-      best = { legs, cost, interest, fee, collateral, limited: priced.length > tripleLimit }
+    const prior = choices.get(legs.length)
+    if (!prior || score < prior.score || (score === prior.score && collateral < prior.collateral)) {
+      choices.set(legs.length, { legs, cost, interest, fee, score, collateral, limited: priced.length > tripleLimit })
     }
   }
   // Index earlier orders by amount. For each collateral ceiling retain
@@ -122,10 +119,13 @@ export function allocate(rows: Quote[], query: Parameters<typeof matches>[1], no
     index(byAmount, a)
     if (triples.has(a)) index(shortlisted, a)
   }
-  if (!best) return
-  const plan = best as Plan
-  const orders = plan.legs.sort(compare).map((l) => l.o)
-  return { ...plan, preference, orders, ...summarize(orders.map((o) => ({ ...o, principal: o.direct }))) }
+  const options = [...choices.values()].sort((a,b) =>
+    compareRoutes(preference, target * 3650000n, a.score - b.score, a.legs.length - b.legs.length)
+  ).map(plan => {
+    const orders = plan.legs.sort(compare).map(l => l.o)
+    return { ...plan, preference, orders, ...summarize(orders.map(o => ({ ...o, principal: o.direct }))) }
+  })
+  if (options.length) return { ...options[0], options }
 }
 export function routeStep(pair: Pair, orders: Quote[], index: number): Trade {
   const take = orders[index]

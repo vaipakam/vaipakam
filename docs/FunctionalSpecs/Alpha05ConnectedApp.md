@@ -102,8 +102,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   past-due, and fallback warnings list each loan once at its most severe stage.
 - Loan pages use current role ownership and the protocol's published deadlines,
   including pause credit and sequencer recovery. A grace repayment review
-  counts down using chain time and says to send early: after grace a repayment
-  can be refused and a default can win the race. Within the last hour it says
+  counts down using chain time and says to send early. After grace a full
+  token repayment can still succeed until another close wins the race.
+  Part payments then require the protocol's price-wait state. Within the last hour it says
   to send now. A re-read, rather than the visual clock, decides eligibility.
 - Full repayment remains available during a protocol pause and while an
   unaccepted sale listing or refinance request stands. Anyone except the
@@ -562,9 +563,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   review and measured outcome; removing a destination names cancelled payouts.
   NFT protection is a holder lock with the qualified protected sale and
   handover exits in [Vault Operations](VaultOperations.md); it has no NFT-transfer queue. Protection
-  changes read and write the vault directly. Contract relays await the Stage B4
-  app surface; owner lock and proposed-replacement alerts await vault-event
-  indexing, and only ledger-discovered matured changes are keeper-finalized.
+  changes read and write the vault directly. Show the application and
+  expiry times, the effect of shortening a delay, and a separate review
+  for each Apply action. The keeper reminds the owner.
 - Every address receiving value or control is shown in full, checked for a
   valid checksum, and refused without override if its first and last three
   characters match a known address but its middle differs. A new address
@@ -780,9 +781,9 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   restoration after failure. Terms and funding are atomic. Eligibility still
   waits the protocol's terms age; setup never guarantees a borrower match.
 - Add funds targets the owner's shared lending balance for that asset,
-  without requiring an active slot. Stopping changes terms' fill status,
-  while taking back unlent money frees vault balance and changes no setting.
-  A separate Withdraw reaches a wallet under protection. Every asset with
+  without requiring an active slot. Stopping disables fills. Taking back
+  unlent money uses Withdraw and states what was paid, queued or kept
+  in the vault. Every asset with
   set-aside money remains visible even if no listed setting names it.
   [Lending Balances](LendingBalances.md) supplies the bounds and live guards.
 - Editing or restarting preserves unchanged exposure, minimum fill, and
@@ -911,7 +912,7 @@ keeper activation. Unsupported contract capabilities are stated as unavailable.
   claims for the holders. Simulation must pass, and receipt evidence gives the
   actual split, parked amounts, and outcome. The date is another way a waiting
   borrower claim can become available, not a guaranteed keeper execution time.
-- Cancelling an offer, reducing it, taking back capital or reserves, and
+- Cancelling an offer, reducing it, taking back reserves, and
   collecting entitlement credit free vault balance. They are not wallet
   payments or queued payouts. The review distinguishes who funded the asset
   from the current holder entitled to receive it, and names a held refund.
@@ -1242,3 +1243,25 @@ and retains the active search.
 
 See [Alerts and account preferences](AlertsAndAccountPreferences.md) for
 channel availability, protected settings, loan watches and goals.
+
+## Funding and position reviews
+
+Set up separate collateral limits against one shared lending balance.
+Allow the owner to change whether a running slot lends returns again.
+Show the vault's ceiling, interest choice and end date. For reserve
+refills show the trigger, per-run and daily limits, remaining allowance,
+free balance to preserve and expiry. Offer review and cancellation.
+Shared top-ups show both affected loans. A basket review identifies the
+specific asset to add or take back, the whole loan's health and any
+remaining claim by asset.
+
+For NFT funding the owner sends the item directly to the vault. A failed
+deposit leaves the item in the wallet. Rental reviews say whether other
+apps can read a collection's renter record. Recovery checks the declared
+sender and distinguishes an opening restriction from an own-list flag
+that bars the vault. Show both account and position locks and the steps
+and dates needed to release each.
+
+State the cause of a refusal, what can be retried and whether wallet
+repayment remains available. For a [price wait](LoanSettlement.md), name
+the affected asset, recorded time, next eligible step and last-sale state.

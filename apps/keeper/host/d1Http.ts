@@ -1,13 +1,16 @@
 /**
- * The keeper's D1 database, reached over Cloudflare's D1 HTTP API.
+ * The keeper's D1 databases, reached over HTTP: through the keeper's own
+ * database service (`apps/keeper-db`) or through Cloudflare's D1 HTTP API.
+ * `databases.ts` chooses the one; both take and answer the same shapes, so
+ * this one client reads both.
  *
  * On a Worker the database is a binding. Off Cloudflare there is no binding,
  * but the database has to stay the SAME one: the keeper shares its tables
  * with the indexer and the agent (the agent writes the alert thresholds the
  * watcher reads, the indexer owns the schema), so a local database on the
  * machine would split that state. This adapter gives the passes the subset
- * of `D1Database` they use, backed by
- * `POST /accounts/{account}/d1/database/{database}/query`:
+ * of `D1Database` they use, backed by one `POST …/query` address per
+ * database:
  *
  *   - `prepare(sql).bind(...).all() / first() / run() / raw()` — one request
  *     each, `{ sql, params }`.
@@ -21,20 +24,27 @@
  * whose failures the passes already handle. Every request has a timeout, so
  * a stalled API cannot hold a tick open.
  *
- * The API token never appears in an error or a log line.
+ * The token never appears in an error or a log line.
  */
 
+/** One database's address, and the token that opens it. */
+export interface D1HttpEndpoint {
+  url: string;
+  token: string;
+  /** Injected for tests; defaults to the global `fetch`. */
+  fetchFn?: typeof fetch;
+  /** Per-request timeout. Default 20 s. */
+  timeoutMs?: number;
+}
+
+/** A database named by its account and id, on Cloudflare's own API. */
 export interface D1HttpConfig {
   accountId: string;
   databaseId: string;
   /** A Cloudflare API token with D1 edit permission on the account. */
   apiToken: string;
-  /** Injected for tests; defaults to the global `fetch`. */
   fetchFn?: typeof fetch;
-  /** Per-request timeout. Default 20 s. */
   timeoutMs?: number;
-  /** Defaults to Cloudflare's public API. */
-  apiBase?: string;
 }
 
 /** One statement's result, in the shape the binding returns. */
@@ -46,6 +56,8 @@ interface D1HttpResult {
 
 const DEFAULT_API = 'https://api.cloudflare.com/client/v4';
 const ID = /^[0-9a-f-]{32,36}$/i;
+/** Whether `v` has the form of an account's or a database's id. */
+export const isD1Id = (v: string): boolean => ID.test(v);
 
 /** A D1 failure from the HTTP API, carrying the API's own messages. */
 export class D1HttpError extends Error {
@@ -119,17 +131,13 @@ class HttpStatement {
 }
 
 export class D1HttpDatabase {
-  private readonly url: string;
   private readonly fetchFn: typeof fetch;
   private readonly timeoutMs: number;
 
-  constructor(private readonly config: D1HttpConfig) {
-    if (!ID.test(config.accountId)) throw new D1HttpError('D1 HTTP: account id is not an id');
-    if (!ID.test(config.databaseId)) throw new D1HttpError('D1 HTTP: database id is not an id');
-    if (config.apiToken.length === 0) throw new D1HttpError('D1 HTTP: API token is empty');
-    this.url = `${config.apiBase ?? DEFAULT_API}/accounts/${config.accountId}/d1/database/${config.databaseId}/query`;
-    this.fetchFn = config.fetchFn ?? fetch;
-    this.timeoutMs = config.timeoutMs ?? 20_000;
+  constructor(private readonly endpoint: D1HttpEndpoint) {
+    if (endpoint.token.length === 0) throw new D1HttpError('D1 HTTP: API token is empty');
+    this.fetchFn = endpoint.fetchFn ?? fetch;
+    this.timeoutMs = endpoint.timeoutMs ?? 20_000;
   }
 
   prepare(sql: string): HttpStatement {
@@ -158,10 +166,10 @@ export class D1HttpDatabase {
   async send(body: unknown): Promise<D1HttpResult[]> {
     let res: Response;
     try {
-      res = await this.fetchFn(this.url, {
+      res = await this.fetchFn(this.endpoint.url, {
         method: 'POST',
         headers: {
-          authorization: `Bearer ${this.config.apiToken}`,
+          authorization: `Bearer ${this.endpoint.token}`,
           'content-type': 'application/json',
         },
         body: JSON.stringify(body),
@@ -233,7 +241,19 @@ async function refusalMessages(res: Response, waitMs: number): Promise<string> {
   }
 }
 
-/** The adapter, typed as the binding the passes are written against. */
+/** A database at `endpoint`, typed as the binding the passes are written against. */
+export function openD1Http(endpoint: D1HttpEndpoint): D1Database {
+  return new D1HttpDatabase(endpoint) as unknown as D1Database;
+}
+
+/** The address of a database on Cloudflare's own API. */
+export function accountEndpoint({ accountId, databaseId, apiToken, ...rest }: D1HttpConfig): D1HttpEndpoint {
+  if (!isD1Id(accountId)) throw new D1HttpError('D1 HTTP: account id is not an id');
+  if (!isD1Id(databaseId)) throw new D1HttpError('D1 HTTP: database id is not an id');
+  return { url: `${DEFAULT_API}/accounts/${accountId}/d1/database/${databaseId}/query`, token: apiToken, ...rest };
+}
+
+/** A database on Cloudflare's own API. */
 export function createD1HttpDatabase(config: D1HttpConfig): D1Database {
-  return new D1HttpDatabase(config) as unknown as D1Database;
+  return openD1Http(accountEndpoint(config));
 }

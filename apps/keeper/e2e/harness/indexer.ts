@@ -78,7 +78,8 @@ export function scenarioIndexer(sc: ScenarioChain, shared: SqliteD1): ScenarioIn
   recordAppliedMigrations(shared);
   const binding = bindingFor(sc.chain.id);
   const env = {
-    DB: shared.d1,
+    // The indexer's own handle: the keeper's is held to its database service's rule.
+    DB: shared.seed,
     [binding.rpcKey]: sc.url,
     fetchFn: nodeOnlyFetch(sc.url),
   } as unknown as IndexerEnv;

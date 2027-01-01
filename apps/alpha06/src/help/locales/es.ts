@@ -31,7 +31,7 @@ export default {
     "markets/pair": [
       "Tokens del préstamo y de la garantía",
       "Se presta el primer token. El segundo garantiza cada préstamo de esta red.",
-      "El libro muestra las órdenes del par en el primer token, salvo indicación de garantía. Los mismos símbolos en otra red corresponden a mercados y saldos distintos.",
+      "En Inicio, busca cualquier símbolo. Usa una barra para indicar primero el préstamo y luego la garantía. El recuento muestra órdenes abiertas, sin garantía de coincidencia. El libro muestra las órdenes del par en el primer token, salvo indicación de garantía. Los mismos símbolos en otra red corresponden a mercados y saldos distintos.",
     ],
     "markets/apr-groups": [
       "Agrupación por APR",
@@ -96,7 +96,7 @@ export default {
     "markets/orders": [
       "Órdenes abiertas",
       "Cada ejecución crea un préstamo por el importe, tasa y plazo acordados. Con fecha límite cuentan los días enteros restantes y puede vencer antes.",
-      "Filtra por red y par para ver condiciones y saldo. En Portafolio se puede cancelar el resto, incluso en solicitudes vencidas, sin cambiar préstamos existentes.",
+      "Elige el activo para filtrar el importe directo. Con un importe se excluyen las órdenes que solo se pueden emparejar. Filtra por red y par para ver condiciones y saldo. En Portafolio se puede cancelar el resto, incluso en solicitudes vencidas, sin cambiar préstamos existentes.",
     ],
     "markets/risks": [
       "Riesgos y comprobaciones de tokens",
@@ -176,7 +176,7 @@ export default {
     "start/overview": [
       "Cómo funciona Vaipakam",
       "Cada préstamo tiene un prestamista, un prestatario, una tasa anual fija y un plazo acordado.",
-      "Inicio permite explorar préstamos y alquileres sin conectar. Cada mercado pertenece a una red. Las operaciones requieren billetera. Portafolio abre Posiciones. Órdenes incluye ofertas privadas y refinanciación. Bóveda muestra saldos, permisos y reservas. El préstamo automático muestra intereses. Historial y Redes reúnen registros anteriores y de otras redes.",
+      "Inicio muestra hasta diez órdenes directas por tasa anual. La fecha filtra vencimientos, no pagos anticipados. Mercados incluye préstamos combinados y automáticos. Inicio permite explorar préstamos y alquileres sin conectar. Cada mercado pertenece a una red. Las operaciones requieren billetera. Portafolio abre Posiciones. Órdenes incluye ofertas privadas y refinanciación. Bóveda muestra saldos, permisos y reservas. El préstamo automático muestra intereses. Historial y Redes reúnen registros anteriores y de otras redes.",
     ],
     "start/wallet": [
       "Billetera y red",
@@ -206,7 +206,7 @@ export default {
     "lending/offers": [
       "Ofertas puntuales",
       "El prestamista acepta una solicitud o publica condiciones para otra billetera.",
-      "En Prestar se muestran mercado, capital, garantía, APR y plazo. La orden puede quedar abierta. Cancelar el resto mantiene préstamos y autorizaciones.",
+      "En Prestar se muestran mercado, capital, garantía, APR y plazo. La orden puede quedar abierta. Cancelar el resto mantiene préstamos y autorizaciones. Inicio y Mercados comparan hasta tres solicitudes que suman tu importe. Cada una debe cumplir la tasa mínima. Revísalas por separado. No se reservan fondos.",
     ],
     "lending/auto-lend": [
       "Préstamo automático",
@@ -241,12 +241,12 @@ export default {
     "borrowing/repayment": [
       "Pago y refinanciación",
       "El pago total cierra el préstamo y permite al titular prestatario reclamar la garantía restante. El parcial conserva el vencimiento.",
-      "La gestión muestra origen, importe y límites de liberación. Tras vencer se agrupan intereses y recargos. Las condiciones y automatizaciones se gestionan aparte. El pago conjunto incluye los préstamos indicados. Refinanciar liquida la deuda con otro préstamo y requiere revisión propia.",
+      "Comprueba el número de solicitud. El traspaso exige el mismo préstamo y garantía suficiente, con el mismo ID y al menos las mismas unidades ERC-1155. Solo lectura. La gestión muestra origen, importe y límites de liberación. Tras vencer se agrupan intereses y recargos. Las condiciones y automatizaciones se gestionan aparte. El pago conjunto incluye los préstamos indicados. Refinanciar liquida la deuda con otro préstamo y requiere revisión propia.",
     ],
     "nfts/renting": [
       "Alquiler de NFT",
       "El alquiler concede uso temporal sin transferir la propiedad.",
-      "Los anuncios ofrecen un NFT y las solicitudes lo buscan. Cada orden fija colección, ID y cantidad. El precio diario cubre todas las unidades. El propietario reserva el NFT y el arrendatario prepaga el plazo más una reserva por demora. Aprobar y empezar son pasos distintos.\nLa bóveda del propietario registra el uso. Una colección ERC-721 compatible puede registrar también al arrendatario. Otras apps pueden no reconocerlo. La cartera muestra el fin del uso. Una pausa puede retrasar la liquidación sin ampliarlo.\nLos cargos diarios salen del prepago. Al devolver antes se cuenta cada día iniciado, salvo si rige el plazo completo. El alquiler y la reserva sobrantes se reclaman aparte. En impago no hay reembolso. Cada titular cobra en su bóveda.",
+      "La revisión comprueba el precio diario y si se permite aceptar. Los anuncios ofrecen un NFT y las solicitudes lo buscan. Cada orden fija colección, ID y cantidad. El precio diario cubre todas las unidades. El propietario reserva el NFT y el arrendatario prepaga el plazo más una reserva por demora. Aprobar y empezar son pasos distintos.\nLa bóveda del propietario registra el uso. Una colección ERC-721 compatible puede registrar también al arrendatario. Otras apps pueden no reconocerlo. La cartera muestra el fin del uso. Una pausa puede retrasar la liquidación sin ampliarlo.\nLos cargos diarios salen del prepago. Al devolver antes se cuenta cada día iniciado, salvo si rige el plazo completo. El alquiler y la reserva sobrantes se reclaman aparte. En impago no hay reembolso. Cada titular cobra en su bóveda.",
     ],
     "nfts/collateral": [
       "NFT en garantía",

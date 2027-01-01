@@ -1625,6 +1625,13 @@ keeper out. The keeper runs only on the
 always-on machine (`docs/ops/KeeperMachine.md`); the Worker's `scheduled`
 handler declines every invocation.
 
+**The machine's programs reach both databases through `apps/keeper-db`** once
+its address and their own tokens are set, and through Cloudflare's D1 HTTP API
+until then. What each program may read and write is one list,
+`packages/lib/src/keeperDbPolicy.ts`: a pass that uses a new table adds it there
+in the same change, or the service refuses its statement. The keeper's test
+databases run every statement through that list.
+
 **Rule**: a table any other Worker, the app or the nightly backup reads
 stays in the SHARED database, and every schema change to it — even for a
 table only `keeper` or `agent` writes — lands as a new file under
@@ -2485,7 +2492,13 @@ gate):
   deployment — and ONLY in batches** (chunked `--match-path` globs, e.g.
   `test/[A-M]*.t.sol` then `test/[N-Z]*.t.sol` + the subdirs), never one
   monolithic run. It is never a per-PR gate. (User directive 2026-06-19,
-  reaffirmed same day.)
+  reaffirmed same day.) **One exception (owner decision 2026-12-28):** a
+  wave branch (`claude/batch-wave11-*`, `claude/batch-wave12-*`) gets the
+  full regression on nights when it moved, on GitHub's sharded gate
+  (`.github/workflows/wave-nightly.yml`). A pull request into a wave branch
+  runs the short checks only (`wave-checks.yml`); one that adds, moves or
+  removes a contract function gets one run of `ci.yml` by hand before it
+  merges.
 
 ### Three `foundry.toml` profiles (Issue #185 + #296)
 
@@ -3314,11 +3327,16 @@ The rules (owner decision, CanonicalSpecDesign §15):
   the domain the author looked in named on the same line (a code such as
   `OFR`), so a reviewer can check it. Ids 900 to 999 are reserved: public
   text (a description, a comment, a review) never carries one, nor says what
-  such a statement covers. The drift check in `.github/workflows/release-notes-drift.yml` reads the merged
-  pull request's description and warns (non-blocking) when none of the three
+  such a statement covers. The drift check in `.github/workflows/release-notes-drift.yml` reads the
+  pull request's description, before the merge and again after it, and warns
+  (non-blocking) when none of the three
   is there, when the not-covered answer names no domain, when it carries a
   reserved id, or when an id names no statement in the folder
   (`.github/scripts/statement-ids.mjs`).
+- **A wave goes into `main` only when every change of behaviour in it has
+  its statement** in `docs/CanonicalSpec/`, there already or added with the
+  wave (owner decision 2026-12-29, from wave 11 on). Whoever assembles the
+  wave checks this; the drift check only helps to see a gap.
 - **Divergences resolve toward intent.** Where the code and a statement
   disagree, the code is the candidate bug;
   `docs/procedures/FunctionalSpecsCodeVsDocsAudit.md` records the divergences

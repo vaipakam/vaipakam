@@ -9,3 +9,43 @@
 .marketFilters label { display: grid; gap: 6px; color: var(--muted); font-size: 14px; }
 .marketFilters select { width: 100%; min-height: 44px; color: var(--ink); }
 .marketFilters a { padding-block: 10px; border-top: 1px solid var(--line); flex-wrap: wrap; }
+
+.orderLimits {
+  margin: 0 clamp(.75rem, 2vw, 1.5rem) 1rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--input);
+}
+.limitInputs {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr)) auto;
+  gap: .85rem;
+  align-items: end;
+}
+.limitInputs label, .orderLimits small { font-size: .86rem; color: var(--muted); line-height: 1.55 }
+.orderLimits small { display:block; margin-top: .8rem }
+.limitInputs label { display:block; min-width:0; overflow-wrap:anywhere }
+.limitInputs :is(input,select) { width:100%; min-width:0; margin-top:.35rem; font-size:1rem; background-color:var(--panel) }
+.limitInputs :is(input,select,button) { min-height:48px; border-radius:.75rem; line-height:1.4 }
+.app .limitInputs select:not([multiple],[size]) { min-block-size:48px; background-color:var(--panel); border-radius:.75rem }
+.limitInputs button { padding-inline:1rem; color:var(--green) }
+.limitsContext bdi:first-child { font-weight:650; font-size:1rem }
+.limitsContext bdi + bdi { background:var(--panel); border:1px solid var(--line); padding:.25rem .65rem; border-radius:.6rem; font-variant-numeric:tabular-nums }
+.limitsContext a { display:inline-flex; align-items:center; min-height:44px; padding-inline:.5rem }
+.limitInputs input[aria-invalid=true]:not(:focus-visible) { border-color:var(--blue) }
+.limitsContext { display:flex; gap:.65rem 1rem; align-items:center; flex-wrap:wrap; padding-bottom:.8rem; margin-bottom:.8rem; border-bottom:1px solid var(--line); font-size:.92rem; overflow-wrap:anywhere }
+.limitsContext a { margin-inline-start:auto }
+@media(max-width:850px) {
+  .limitInputs { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .limitInputs label:first-child, .limitInputs button { grid-column:1/-1 }
+}
+.limitInputs input {
+  padding: .55rem .8rem;
+  border-radius: .8rem;
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.limitInputs input:focus-visible { outline:2px solid var(--green); outline-offset:2px }
+.limitInputs input:disabled { opacity:.55 }

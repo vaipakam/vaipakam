@@ -37,18 +37,18 @@ the permissionless protocol actions. [December 22 release notes](../ReleaseNotes
   step. An improved bid rejoins at the back. Only one bid can fill partly.
   A remainder below the minimum loan size is dropped and reported, which
   can leave the completed amount slightly below the borrower's minimum.
-- Closing records allocation without opening loans. Anyone may settle
-  during the recorded window under current opening screens and price and
-  risk checks, including the borrower's recorded opening bounds. The caller
-  chooses a bounded count, one or two with default two at this cutoff,
-  and cannot pick bids or alter price. Loans join one borrowing in agreed
-  order at the same clearing rate. No matcher fee is paid. The first loan
-  creates the borrowing and pending bids reserve places within its cap.
-- A bid-specific refusal skips and releases that bid. A condition affecting
-  the auction stops at the waiting bid and preserves its place. A sequencer
-  outage or recovery refuses settlement. Agreed Terms and risk-access
-  consent stand for the auction even after a later change. Each newly opened
-  loan still has to pass live sanctions, pause, closing and admission checks.
+- Closing fixes the clearing rate, amounts and collateral shares. Anyone
+  can name filled bids in any order in bounded batches during settlement.
+  Loans join the same borrowing. Unsettled allocations reserve their places.
+  Market movement alone does not prevent a bid. Show what would prevent
+  opening now. Use the lower of the opening and current access requirements
+  for bidders. The minimum size was assessed at auction opening.
+- A bidder-specific disqualification can cost that bid its allocation.
+  A temporary failure leaves the bid retryable until the deadline and
+  does not stop other bids. Apply live sanctions, pause, price and risk
+  checks. The borrower may lower the minimum liquidation line or raise
+  the maximum discount while loans can still open. Report both changes.
+  A tighter bound is refused. No matcher fee is paid.
 - Unused stakes can be released without a pause gate. Unfilled, skipped
   and lapsed amounts return to free balance for the owner once eligible.
   At the end time all unsettled amounts can be released. Borrower excess

@@ -4,7 +4,7 @@
  *
  * Two configurations are legitimate. In the normal one every consumer that
  * binds the shared database binds the same one, on both name and id. In the
- * CUTOVER BARRIER the three writers declare no `d1_databases` at all, so no
+ * CUTOVER BARRIER the writers declare no `d1_databases` at all, so no
  * invocation can obtain a handle while the data is copied
  * (`docs/ops/D1CutoverArchiveToWarm.md`). Anything else is refused, and the
  * worst case is the half-applied barrier: one writer still bound while the

@@ -31,7 +31,7 @@ export default {
     "markets/pair": [
       "Jetons du prêt et de la garantie",
       "Le premier jeton est prêté. Le second garantit chaque prêt sur ce réseau.",
-      "Le carnet affiche les ordres de la paire en jetons du prêt, sauf indication contraire. Les mêmes symboles sur un autre réseau correspondent à des marchés et soldes distincts.",
+      "Sur Accueil, cherchez un symbole. Avec une barre oblique, indiquez le prêt puis la garantie. Le nombre indique les ordres ouverts, sans garantie de correspondance. Le carnet affiche les ordres de la paire en jetons du prêt, sauf indication contraire. Les mêmes symboles sur un autre réseau correspondent à des marchés et soldes distincts.",
     ],
     "markets/apr-groups": [
       "Regroupement par taux annuel",
@@ -96,7 +96,7 @@ export default {
     "markets/orders": [
       "Ordres ouverts",
       "Chaque exécution crée un prêt aux conditions convenues. Avec une date limite, seuls les jours entiers restants comptent. L’échéance peut tomber plus tôt.",
-      "Filtrez par réseau et paire pour voir le solde et les conditions. Le reliquat peut être annulé dans le portefeuille de positions, même après expiration, sans modifier les prêts existants.",
+      "Choisissez un actif pour filtrer le montant direct. Si un montant est défini, les ordres nécessitant un appariement sont exclus. Filtrez par réseau et paire pour voir le solde et les conditions. Le reliquat peut être annulé dans le portefeuille de positions, même après expiration, sans modifier les prêts existants.",
     ],
     "markets/risks": [
       "Vérifications et risques",
@@ -176,7 +176,7 @@ export default {
     "start/overview": [
       "Fonctionnement de Vaipakam",
       "Chaque prêt associe un prêteur et un emprunteur à un taux annuel fixe et une durée convenue.",
-      "L’accueil permet de parcourir les prêts et locations sans connexion. Chaque marché relève d’un réseau. Les opérations demandent un portefeuille. Positions s’ouvre en premier. Ordres inclut offres privées et refinancement. Le coffre montre soldes, autorisations et réserves. Le prêt automatique affiche les intérêts. Historique et Réseaux affichent les anciens prêts et les positions indexées.",
+      "Accueil propose dix ordres directs au maximum par taux annuel. La date filtre les échéances sans limiter les remboursements anticipés. Marchés permet les emprunts combinés et les prêts automatiques. L’accueil permet de parcourir les prêts et locations sans connexion. Chaque marché relève d’un réseau. Les opérations demandent un portefeuille. Positions s’ouvre en premier. Ordres inclut offres privées et refinancement. Le coffre montre soldes, autorisations et réserves. Le prêt automatique affiche les intérêts. Historique et Réseaux affichent les anciens prêts et les positions indexées.",
     ],
     "start/wallet": [
       "Portefeuille et réseau",
@@ -206,7 +206,7 @@ export default {
     "lending/offers": [
       "Offres ponctuelles",
       "Un prêteur peut accepter une demande ou publier ses conditions.",
-      "Prêter affiche marché, capital, garantie, taux et durée. Une offre peut rester ouverte. Annuler le solde conserve prêts et autorisations.",
+      "Prêter affiche marché, capital, garantie, taux et durée. Une offre peut rester ouverte. Annuler le solde conserve prêts et autorisations. Accueil et Marchés comparent jusqu’à trois demandes couvrant le montant. Chacune doit respecter votre taux minimal. Vérifiez-les séparément. Aucun fonds n’est réservé.",
     ],
     "lending/auto-lend": [
       "Prêt automatique",
@@ -241,12 +241,12 @@ export default {
     "borrowing/repayment": [
       "Remboursement et refinancement",
       "Le paiement intégral clôt le prêt et permet au titulaire emprunteur de réclamer le reste de la garantie. Un paiement partiel conserve l’échéance.",
-      "La gestion indique source, montant et limite de libération. Après échéance, intérêts et pénalités sont regroupés. Conditions et automatismes ont leurs réglages. Le règlement groupé couvre les prêts listés. Refinancer rembourse par un nouveau prêt avec vérification distincte.",
+      "Vérifiez le numéro de demande. Le transfert exige ce prêt et la même garantie, avec le même identifiant et autant d’unités ERC-1155 au minimum. Lecture seule. La gestion indique source, montant et limite de libération. Après échéance, intérêts et pénalités sont regroupés. Conditions et automatismes ont leurs réglages. Le règlement groupé couvre les prêts listés. Refinancer rembourse par un nouveau prêt avec vérification distincte.",
     ],
     "nfts/renting": [
       "Location de NFT",
       "La location accorde un droit d’usage temporaire distinct de la propriété.",
-      "Les annonces proposent un NFT, les demandes en cherchent un. Chaque ordre fixe collection, identifiant et quantité. Le prix journalier couvre toutes les unités. Le propriétaire réserve le NFT. Le locataire prépaye la durée et une provision pour retard. L’approbation et le début sont distincts.\nLe coffre du propriétaire enregistre l’usage. Une collection ERC-721 compatible peut aussi inscrire le locataire. D’autres applications peuvent ignorer ce droit. Le portefeuille indique la fin d’usage. Une pause peut décaler le règlement sans prolonger l’usage.\nLes débits journaliers utilisent le prépaiement. Au retour anticipé tout jour entamé compte, sauf facturation intégrale. Le solde et la provision inutilisée se réclament séparément. En cas de défaut, aucun remboursement. Chaque titulaire réclame dans son coffre.",
+      "La vérification porte sur le prix journalier et la possibilité d’accepter. Les annonces proposent un NFT, les demandes en cherchent un. Chaque ordre fixe collection, identifiant et quantité. Le prix journalier couvre toutes les unités. Le propriétaire réserve le NFT. Le locataire prépaye la durée et une provision pour retard. L’approbation et le début sont distincts.\nLe coffre du propriétaire enregistre l’usage. Une collection ERC-721 compatible peut aussi inscrire le locataire. D’autres applications peuvent ignorer ce droit. Le portefeuille indique la fin d’usage. Une pause peut décaler le règlement sans prolonger l’usage.\nLes débits journaliers utilisent le prépaiement. Au retour anticipé tout jour entamé compte, sauf facturation intégrale. Le solde et la provision inutilisée se réclament séparément. En cas de défaut, aucun remboursement. Chaque titulaire réclame dans son coffre.",
     ],
     "nfts/collateral": [
       "Garantie en NFT",

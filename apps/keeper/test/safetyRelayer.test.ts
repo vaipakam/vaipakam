@@ -10,6 +10,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import { safetyStepDigest, safetyStepTypedData, safetyStepWire, type SafetyStep } from '@vaipakam/lib/safetyStep';
 import { disarmEpochFence } from '../src/epochFence';
 import { settleIndexer } from './helpers/epochFence';
+import { assertServiceAllows } from './helpers/schemas';
 import { MAX_SENDS_PER_RUN, QUEUE_PAGE, STALE_SENDING_SEC, TAKE_WINDOW_SEC, readOutstanding, runSafetyRelayer, utcDay, forgetRowsTaken, type RelayerChain, type RelayerQuote } from '../src/safetyRelayer';
 
 const SHARED =
@@ -24,10 +25,11 @@ const NOW = 1_800_000_000;
 const holder = privateKeyToAccount(`0x${'42'.repeat(32)}`);
 const stranger = privateKeyToAccount(`0x${'43'.repeat(32)}`);
 
-function sqliteD1(sql: string) {
+function sqliteD1(name: 'shared' | 'keeper', sql: string) {
   const db = new DatabaseSync(':memory:');
   db.exec(sql);
   const prepare = (q: string) => {
+    assertServiceAllows('safety-relayer', name, q);
     let args: unknown[] = [];
     const stmt = {
       bind(...a: unknown[]) {
@@ -120,8 +122,8 @@ function fakeChain(over: Partial<RelayerChain> & { quoteWith?: (s: SafetyStep) =
 }
 
 function setup(limits: Partial<Record<string, unknown>> | null = {}) {
-  const shared = sqliteD1(SHARED);
-  const priv = sqliteD1(PRIVATE);
+  const shared = sqliteD1('shared', SHARED);
+  const priv = sqliteD1('keeper', PRIVATE);
   if (limits) {
     const row = {
       chain_id: CHAIN,

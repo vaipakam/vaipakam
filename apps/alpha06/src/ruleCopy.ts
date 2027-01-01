@@ -1,6 +1,10 @@
 import type {Language} from './language.ts'
 
 export const ruleLabels = {
+  "Post a one-time lending offer": ["Publicar una oferta de préstamo única", "Publier une offre de prêt ponctuelle", "Einmaliges Kreditangebot einstellen", "ஒருமுறை கடன் சலுகையைப் பதிவிடு", "एक बार ऋण देने का प्रस्ताव पोस्ट करें", "发布一次性出借订单", "一度限りの貸付注文を出す", "일회성 대출 제안 게시", "نشر عرض إقراض لمرة واحدة"],
+  "After a repayment, this rule can lend other funds in your lending balance until the due date.": ["Tras un reembolso, esta regla puede prestar otros fondos de tu saldo de préstamos hasta el vencimiento.", "Après un remboursement, cette règle peut prêter d’autres fonds de votre solde de prêt jusqu’à l’échéance.", "Nach einer Rückzahlung kann diese Regel bis zum Fälligkeitstag andere Mittel aus deinem Kreditguthaben verleihen.", "திருப்பிச் செலுத்திய பிறகு, இந்த விதி உங்கள் கடன் வழங்கும் இருப்பில் உள்ள பிற நிதியை இறுதித் தேதி வரை கடனாக வழங்கலாம்.", "भुगतान के बाद यह नियम नियत तारीख तक आपके ऋण खाते में मौजूद अन्य धनराशि उधार दे सकता है।", "还款后，此规则可在到期日前继续出借您出借余额中的其他资金。", "返済後も期日までは、このルールにより貸付残高の他の資金が貸し出されることがあります。", "상환 후에도 만기일까지 이 규칙으로 대출 잔액의 다른 자금을 빌려줄 수 있습니다.", "بعد السداد يمكن لهذه القاعدة إقراض أموال أخرى من رصيد الإقراض حتى تاريخ الاستحقاق."],
+  "Wallet approval confirmed.": ["Aprobación de la cartera confirmada.", "Autorisation du portefeuille confirmée.", "Wallet-Genehmigung bestätigt.", "வாலட் அனுமதி உறுதிசெய்யப்பட்டது.", "वॉलेट अनुमति की पुष्टि हुई।", "钱包授权已确认。", "ウォレットの承認を確認しました。", "지갑 승인이 확인되었습니다.", "تم تأكيد إذن المحفظة."],
+  "Approval reset confirmed.": ["Restablecimiento de aprobación confirmado.", "Réinitialisation de l’autorisation confirmée.", "Zurücksetzen der Genehmigung bestätigt.", "அனுமதி மீட்டமைப்பு உறுதிசெய்யப்பட்டது.", "अनुमति रीसेट होने की पुष्टि हुई।", "已确认授权归零。", "承認のリセットを確認しました。", "승인 초기화가 확인되었습니다.", "تم تأكيد تصفير الإذن."],
   "Automatic reinvestment status unavailable.": ["Estado de reinversión automática no disponible.", "État du réinvestissement automatique indisponible.", "Status der automatischen Wiederanlage unbekannt.", "தானியங்கி மறுமுதலீட்டு நிலை தெரியவில்லை.", "स्वचालित पुनर्निवेश की स्थिति अज्ञात।", "自动再投资状态未知。", "自動再投資の状態は不明です。", "자동 재투자 상태 확인 불가.", "حالة إعادة الاستثمار التلقائي غير معروفة."],
   "Last scan of this network for reinvestment": ["Último análisis de reinversión de esta red", "Dernière analyse du réinvestissement sur ce réseau", "Letzte Prüfung dieses Netzwerks auf Wiederanlage", "மறுமுதலீட்டுக்கான கடைசி நெட்வொர்க் சோதனை", "इस नेटवर्क पर पुनर्निवेश की पिछली जाँच", "该网络上次再投资扫描", "このネットワークの再投資最終確認", "이 네트워크의 마지막 재투자 검사", "آخر فحص لإعادة الاستثمار على هذه الشبكة"],
   "A scan does not confirm reinvestment.": ["El análisis no confirma la reinversión.", "Une analyse ne confirme pas le réinvestissement.", "Eine Prüfung bestätigt keine Wiederanlage.", "சோதனை மறுமுதலீட்டை உறுதிப்படுத்தாது.", "जाँच से पुनर्निवेश की पुष्टि नहीं होती।", "扫描不代表已再投资。", "確認だけでは再投資の完了は分かりません。", "검사만으로 재투자를 확인할 수 없습니다.", "الفحص لا يؤكد إعادة الاستثمار."],
@@ -104,3 +108,6 @@ export function ruleText(language:Language) {
   return (key:string) => language==='en' || !Object.hasOwn(ruleLabels,key)
     ? key : ruleLabels[key as keyof typeof ruleLabels][locales.indexOf(language)]
 }
+
+export const ruleReuse = (language: Language) =>
+  ruleText(language)('After a repayment, this rule can lend other funds in your lending balance until the due date.')
