@@ -1,3 +1,4 @@
+import { usePendingInstant } from './usePendingInstant.ts'
 import {matchText} from './matchText.ts'
 import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
 import { instantText } from './instantCopy.ts'
@@ -201,6 +202,7 @@ export function InstantBorrow({
 }: Comparison & { access?: AccessSnapshot; terms: Terms; ready: boolean }) {
   const locale = useContext(DisplayLanguage)
   const translate = instantText(locale)
+  const pending = usePendingInstant(access?.account)
   const [reason, stop] = useState<string>(),
     [open, show] = useState<{ terms: Terms; access: AccessSnapshot } & Comparison>()
   useEffect(() => {
@@ -231,6 +233,14 @@ export function InstantBorrow({
       />
     )
   if (!access) return null
+  if (pending) return (
+    <section className="match">
+      <p role="status">{matchText(locale)('receiptHold')}</p>
+      <button type="button" onClick={() => show({ terms, access, directPlan, review })}>
+        {translate('Recheck')}
+      </button>
+    </section>
+  )
   if (reason !== '') return <small>{translate(reason ?? 'Checking instant access…')}</small>
   const valid =
     terms.days > 0 &&
@@ -293,6 +303,13 @@ function InstantReview({
   const { pair, amount, days, collateral } = terms
   const coin = ' ' + pair.coin,
     token = ' ' + pair.pledge
+  const pending = usePendingInstant(account)
+  useEffect(() => {
+    if (pending) {
+      agree(false)
+      accept(false)
+    }
+  }, [pending])
   const rows = [
     ...(directPlan?.options ?? []).map(plan => ({
       ...plan, id: 'd' + plan.orders.length, label: translate('Direct route'), count: plan.orders.length,
@@ -333,7 +350,7 @@ function InstantReview({
     <Dialog topic="lending/instant" title={a(done ? 'status' : 'instant')} close={busy ? undefined : close}>
       <Identity pair={pair} />
       <p>{network.name} · {short(account)}</p>
-      {!done && (quotes.length > 0 || !!error) && rows.length > 0 && (
+      {!pending && !done && (quotes.length > 0 || !!error) && rows.length > 0 && (
         <>
           <small>
             {a('rank')} · {a(terms.preference === 'fewest' ? 'fewest' : terms.preference === 'balanced' ? 'balanced' : 'lowest')}
@@ -342,7 +359,7 @@ function InstantReview({
           {direct && !busy && <Allocation pair={pair} plan={direct} review={trade => { close(); review(trade) }}/>}
         </>
       )}
-      {q && !done && (
+      {q && !pending && !done && (
         <>
           <h3>{a('instant')} · {txText('Total estimated cost')} {estimate(q.cost) + coin}</h3>
           <FundFlow amount={exact(collateral)+token} from="Vault and wallet amounts below" to="Pledged collateral"
@@ -484,6 +501,7 @@ function InstantReview({
             ))}
         </>
       )}
+      {pending && !busy && !error && !done && <p role="status">{matchText(locale)('receiptHold')}</p>}
       {info}
       {done && settled && q && settled.loans.map(l => (
         <section key={String(l.loanId)} className="panel pad">
@@ -522,7 +540,7 @@ function InstantReview({
           <button type="button" disabled={busy} onClick={close}>{translate('Keep separate')}</button>
         </section>
       )}
-      {!busy && !done && (!q || error) && (
+      {!busy && !done && (pending || !q || error) && (
         <button type="button" onClick={check}>
           {translate('Recheck')}
         </button>

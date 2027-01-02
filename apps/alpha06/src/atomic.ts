@@ -1,3 +1,4 @@
+import { submission } from './instantPending.ts'
 import { submitted } from './receiptRecovery.ts'
 import { networkId as submissionNetwork } from './chains.ts'
 import { parseAbi, parseEventLogs, isAddressEqual, type Address, type Hex, type EIP1193Provider } from 'viem'
@@ -119,6 +120,7 @@ export async function borrowAtomic(plan: Batch, progress: Progress, ack: boolean
     throw Error('The complete route could not be verified.')
   await guard()
   progress('Confirm all loans in one transaction. ' + executionFee(estimate, price))
+  if (!trade.lend) submission(account, diamond).assertClear()
   const hash = await wallet.writeContract(request)
   submitted(submissionNetwork, diamond, account, diamond, hash)
   progress('Waiting for all loans', hash)
