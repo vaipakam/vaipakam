@@ -29,6 +29,7 @@ import { formatDate, formatTokenAmount } from '../lib/format';
 import { captureTxError } from '../lib/errors';
 import { WindowedRowList } from '../lib/visibleWindow';
 import { beginFlow } from '../chainOnly/walletReads';
+import { claimRuns, readsPartOfEntries } from '@vaipakam/lib/rewardClaimPreview';
 
 /** Interaction-reward VPFI, kept visually separate from loan claims
  *  so the source of funds is never confused (Journey C1). */
@@ -121,6 +122,10 @@ function RewardsCard() {
           {heldBusy ? copy.common.waitingForWallet : copy.rewards.claimHeld}
         </button>
       </div>
+    ) : held.isError ? (
+      <p className="muted" style={{ margin: '12px 0 0' }} data-testid="rewards-held-unread">
+        {copy.rewards.heldUnread}
+      </p>
     ) : null;
 
   const snapshot = rewards.data;
@@ -142,7 +147,10 @@ function RewardsCard() {
           type="button"
           className="btn btn-secondary"
           style={{ marginTop: 12 }}
-          onClick={() => void rewards.refetch()}
+          onClick={() => {
+            void rewards.refetch();
+            if (held.isError) void held.refetch();
+          }}
         >
           {copy.common.tryAgain}
         </button>
@@ -155,12 +163,14 @@ function RewardsCard() {
   // preview is known to be unavailable.
   if (!snapshot) return null;
 
-  const part = snapshot.window
+  const { answer } = snapshot;
+  const paying = snapshot.pending > 0n;
+  const part = readsPartOfEntries(answer)
     ? {
-        from: (snapshot.window.from + 1n).toString(),
-        to: snapshot.window.to.toString(),
-        total: snapshot.window.total.toString(),
-        size: (snapshot.window.to - snapshot.window.from).toString(),
+        from: (answer.window.from + 1n).toString(),
+        to: answer.window.to.toString(),
+        total: answer.window.total.toString(),
+        size: (answer.window.to - answer.window.from).toString(),
       }
     : null;
 
@@ -185,29 +195,34 @@ function RewardsCard() {
         <Sparkles aria-hidden />
         <h2 style={{ margin: 0 }}>{copy.rewards.title}</h2>
       </div>
-      {snapshot.pending > 0n || snapshot.movesOnOnly ? (
+      {claimRuns(answer) ? (
         <>
-          {snapshot.pending > 0n ? (
+          {paying ? (
             <p>
               {copy.rewards.readyToClaim(formatTokenAmount(snapshot.pending, 18))}{' '}
               {copy.rewards.blurb}
             </p>
           ) : null}
-          {/* #1787 — a claim reads one part of a large wallet's entries. A
-              zero there still runs and moves on to the next part, the only
-              way a later claim reaches the rest, so it is offered and said
-              to be exactly that. */}
+          {/* #1787 — a claim that pays nothing still runs and moves the
+              wallet's claim on, the only way a later claim reaches the rest,
+              so it is offered and said to be exactly that. */}
           {part ? (
             <p
-              className={snapshot.pending > 0n ? 'muted' : undefined}
-              style={snapshot.pending > 0n ? { margin: '0 0 12px' } : undefined}
-              data-testid={snapshot.pending > 0n ? 'rewards-window' : 'rewards-window-move-on'}
+              className={paying ? 'muted' : undefined}
+              style={paying ? { margin: '0 0 12px' } : undefined}
+              data-testid={paying ? 'rewards-window' : 'rewards-window-move-on'}
             >
-              {snapshot.pending > 0n
+              {paying
                 ? copy.rewards.windowPart(part.from, part.to, part.total)
                 : copy.rewards.windowMoveOn(part.size, part.from, part.to, part.total)}
             </p>
-          ) : null}
+          ) : paying ? null : (
+            <p data-testid="rewards-runs-unpaid">
+              {answer.toDay === 0n
+                ? copy.rewards.runsUnpaid
+                : copy.rewards.runsUnpaidDays(answer.fromDay.toString(), answer.toDay.toString())}
+            </p>
+          )}
           {error ? (
             <div className="banner banner-danger" role="alert">
               <span className="banner-body">{error}</span>
@@ -220,12 +235,12 @@ function RewardsCard() {
             onClick={() => void claim()}
           >
             {busy ? <LoaderCircle className="spin" aria-hidden size={18} /> : null}
-            {busy ? copy.common.waitingForWallet : snapshot.pending > 0n ? copy.rewards.claim : copy.rewards.claimMoveOn}
+            {busy ? copy.common.waitingForWallet : paying ? copy.rewards.claim : part ? copy.rewards.claimMoveOn : copy.rewards.claimUnpaid}
           </button>
         </>
-      ) : snapshot.waiting ? (
-        <p className="muted" style={{ margin: 0 }}>
-          {copy.rewards.waiting}
+      ) : answer.kind === 'waiting' ? (
+        <p className="muted" style={{ margin: 0 }} data-testid="rewards-waiting">
+          {(answer.why === 'global' ? copy.rewards.waitingFigures : copy.rewards.waitingFunding)(answer.day.toString())}
         </p>
       ) : (
         <p className="muted" style={{ margin: 0 }}>
@@ -325,10 +340,9 @@ export function Claims() {
   // #3744 — offer amounts kept for this wallet's offer tokens.
   const keptAmountsListed = useKeptOfferAmountsListed();
   const hasOtherClaimable =
-    (rewards.data?.pending ?? 0n) > 0n ||
-    // #1787 — a claim that only moves on is the card's one action.
-    Boolean(rewards.data?.movesOnOnly) ||
-    (rewards.isError && (held.data ?? 0n) > 0n) ||
+    // The card's own rule: a claim that runs is offered, whatever it pays.
+    claimRuns(rewards.data?.answer ?? null) ||
+    (rewards.isError && (held.isError || (held.data ?? 0n) > 0n)) ||
     sellerClaimsListed ||
     extendReservesListed ||
     keptAmountsListed;

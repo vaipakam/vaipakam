@@ -1,3 +1,4 @@
+import {matchText} from './matchText.ts'
 import { useAdvancedText, useTransactionText, useLiquidationText, useTokenNotice } from './transactionContext.ts'
 import { instantText } from './instantCopy.ts'
 import { DisplayLanguage, useDisplayText } from './displayContext.ts'
@@ -21,12 +22,13 @@ import { compareRoutes, type allocate } from './routing.ts'
 import type { Trade } from './protocol.ts'
 type Comparison = { directPlan: ReturnType<typeof allocate>; review: (trade: Trade) => void }
 import { groupMixed } from './automationData.ts'
-import { mixedParts, type Terms } from './instantPlan.ts'
+import { RouteList } from './RouteList.tsx'
+import { mixedParts, sourceClass, type Terms } from './instantPlan.ts'
 import {
   availability,
   permission,
   changePermission,
-  quoteInstant,
+  compareInstant,
   reconcile,
   executeInstant,
   type InstantQuote,
@@ -241,7 +243,7 @@ export function InstantBorrow({
     <section className="match">
       <b>{translate('Compare instant routes')}</b>
       <p>
-        {translate('Check Auto-lend and pro-rata orders for your chosen term. A combined route needs one exact direct order, one slot and wallet collateral.')}{' '}
+        {matchText(locale)('joint')}{' '}
         {translate(valid
           ? 'This uses your full collateral entry.'
           : 'Choose a date and enter the amount, collateral and maximum APR.')}
@@ -278,10 +280,12 @@ function InstantReview({
   const stampText = useLiquidationText()
   const a = useAdvancedText()
   const txText = useTransactionText()
+  const [settled, receipt] = useState<Awaited<ReturnType<typeof executeInstant>>>()
   const [openingHash, rememberOpening] = useState<Hex>()
   const [guide, guideGrouping] = useState(true)
   const [parts, offerGroup] = useState<ReturnType<typeof mixedParts>>()
-  const [q, set] = useState<InstantQuote>(),
+  const [quotes, set] = useState<InstantQuote[]>([]),
+    [selected, select] = useState(""),
     [done, finish] = useState(false),
     [ok, agree] = useState(false),
     [ack, accept] = useState(false)
@@ -289,34 +293,38 @@ function InstantReview({
   const { pair, amount, days, collateral } = terms
   const coin = ' ' + pair.coin,
     token = ' ' + pair.pledge
+  const rows = [
+    ...(directPlan?.options ?? []).map(plan => ({
+      ...plan, id: 'd' + plan.orders.length, label: translate('Direct route'), count: plan.orders.length,
+    })),
+    ...quotes.map((quote, i) => {
+      const kind = sourceClass(quote.sources)
+      const label = kind === 'rules' ? 'Auto-lend' : kind === 'orders' ? 'Pro-rata'
+        : quote.native ? 'Pro-rata + Auto-lend' : translate('Direct route') + ' + Auto-lend'
+      return { ...quote, id: 'i' + i, label, count: quote.sources.length, collateral }
+    }),
+  ].sort((x,y) => compareRoutes(terms.preference ?? 'cost', amount, x.cost-y.cost, x.count-y.count))
+  const current = rows.find(row => row.id === selected) ?? rows[0]
+  const q = current && 'sources' in current ? current : undefined
+  const direct = current && 'orders' in current ? current : undefined
   const reset = q && q.allowance !== 0n && q.allowance !== q.wallet
-  const directFirst =
-    q &&
-    directPlan &&
-    compareRoutes(terms.preference ?? 'cost', amount, directPlan.cost - q.cost, directPlan.orders.length - q.sources.length) < 0
-  const alternative = directPlan && (
-    <details>
-      <summary>{translate('Direct route')} · {estimate(directPlan.cost) + coin} {a('cost')}</summary>
-      <Allocation
-        pair={pair}
-        plan={directPlan}
-        review={(trade) => {
-          close()
-          review(trade)
-        }}
-      />
-    </details>
-  )
+  function choose(id: string) {
+    agree(false)
+    accept(false)
+    guideGrouping(true)
+    select(id)
+  }
   function check() {
     agree(false)
     accept(false)
-    set(undefined)
+    set([])
+    select("")
     run(async () => {
       if (await reconcile({ pair, account, provider }, report)) {
         finish(true)
         return
       }
-      set(await quoteInstant({ pair, account, provider }, terms))
+      set(await compareInstant({ pair, account, provider }, terms))
       report('')
     })
   }
@@ -325,12 +333,17 @@ function InstantReview({
     <Dialog topic="lending/instant" title={a(done ? 'status' : 'instant')} close={busy ? undefined : close}>
       <Identity pair={pair} />
       <p>{network.name} · {short(account)}</p>
-      {q && !done && (
+      {!done && (quotes.length > 0 || !!error) && rows.length > 0 && (
         <>
           <small>
             {a('rank')} · {a(terms.preference === 'fewest' ? 'fewest' : terms.preference === 'balanced' ? 'balanced' : 'lowest')}
           </small>
-          {directFirst && alternative}
+          <RouteList rows={rows} pair={pair} active={current.id} disabled={busy} select={choose}/>
+          {direct && !busy && <Allocation pair={pair} plan={direct} review={trade => { close(); review(trade) }}/>}
+        </>
+      )}
+      {q && !done && (
+        <>
           <h3>{a('instant')} · {txText('Total estimated cost')} {estimate(q.cost) + coin}</h3>
           <FundFlow amount={exact(collateral)+token} from="Vault and wallet amounts below" to="Pledged collateral"
             effect="Each fill opens a loan. Net proceeds go to your vault. Token approval alone opens no loan."/>
@@ -353,9 +366,10 @@ function InstantReview({
           ))}
           {q.fills.length > 1 && (
             <p>
-              {txText('Weighted APR')} {pct(q.apr)}. {a('mixed')}
+              {txText('Weighted APR')} {pct(q.apr)}. {q.native ? matchText(locale)('joint') : a('mixed')}
             </p>
           )}
+          {q.native && <p className="risk">{matchText(locale)('variableSplit')}</p>}
           {q.stamp && <p className="fundFlow">{stampText(q.stamp)}</p>}
           <dl className="reviewFigures">
             {[
@@ -391,7 +405,6 @@ function InstantReview({
           <p>
             {a('quote',{time:localTime(q.until)})} {a('fees')} {txText('Partial repayment allowed.')} {txText('Early repayment reduces interest.')}
           </p>
-          {!directFirst && alternative}
           {q.tokenWarning && <p role="alert">{tokenNotice(q.tokenWarning)}</p>}
           {q.direct?.review.warning && <p role="alert">{q.direct.review.warning}</p>}
           {!q.gate && <GateNotice />}
@@ -409,7 +422,8 @@ function InstantReview({
                 onClick={() =>
                   run(async () => {
                     await sender(account, provider, report)('approve', [diamond, 0n], assets[pair.pledge])
-                    set(undefined)
+                    set([])
+                    select('')
                     report('Approval reset. Check the rate again.')
                   })
                 }
@@ -439,6 +453,7 @@ function InstantReview({
                   onClick={() =>
                     run(async () => {
                       const loan = await executeInstant(q, ack, report)
+                      if (q.native) receipt(loan)
                       rememberOpening(loan.openingHash)
                       if (guide) offerGroup(mixedParts(loan.loans))
                       finish(true)
@@ -470,8 +485,13 @@ function InstantReview({
         </>
       )}
       {info}
+      {done && settled && q && settled.loans.map(l => (
+        <section key={String(l.loanId)} className="panel pad">
+          <strong>{translate('Loan opened')} #{String(l.loanId)} · <Lender address={q.sources[Number(l.sourceIndex)].owner}/></strong>
+          <p>{exact(l.amount) + coin} · {pct(Number(l.rateBps))} APR · {txText('Collateral')} {exact(l.collateral) + token}</p>
+        </section>
+      ))}
       {done && openingHash && <OpenedLoans account={account} hash={openingHash}/>}
-      {error && !q && alternative}
       {error && !done && <button type="button" onClick={close}>{a('back')}</button>}
       {done && parts && (
         <section>

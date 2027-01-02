@@ -408,6 +408,11 @@ export const CLASSIFICATION = {
     reason:
       "the fee relayer's private spend ledger (#4201), keeper-private; a restore clears it with the shared queue it settles, so no send is left without its row, and the one cost is that the day's spend and per-signer counts start again from zero (the per-send cap and kept balance still hold). The operator's limits table is not written by any Worker and is not cleared",
   },
+  keeper_db_requests: {
+    class: 'replay-derived',
+    reason:
+      'the count of database requests per program and five minutes, keeper-private; an empty table fills again within five minutes and only the past figures are gone',
+  },
   keeper_due_notice: {
     class: 'replay-derived',
     reason:

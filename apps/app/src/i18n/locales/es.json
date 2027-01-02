@@ -169,6 +169,9 @@
       },
       "basketAccept": {
         "title": "Aceptar una oferta de cesta — Vaipakam"
+      },
+      "recoverAccount": {
+        "title": "Recuperar una cuenta — Vaipakam"
       }
     },
     "home": {
@@ -754,7 +757,10 @@
         "nextAt": "Podía volver a ejecutarse desde {{when}}.",
         "endedNoMore": "No habrá más rellenos con esa regla.",
         "ruleNotYou": "Si no firmaste esta regla, termínala en la página del préstamo y revisa los ajustes de tu cuenta."
-      }
+      },
+      "managedAccount": "Para la cuenta {{account}}, que tú gestionas",
+      "managedReward": "Recompensa n.º {{entryId}} de esa cuenta",
+      "managedUnread": "No pudimos leer las notificaciones de las cuentas que gestionas, así que aquí podrían faltar algunas. Inténtalo de nuevo en un momento."
     },
     "errorBoundary": {
       "detailAria": "Detalle del error",
@@ -2040,8 +2046,7 @@
       "title": "Garantía de cesta retenida para el lado prestatario",
       "body": "Este préstamo se cerró dividiendo su garantía de cesta en especie. Los importes de abajo se retienen para el lado prestatario. Tu reclamo como prestatario en esta página los libera en tu Vault como saldo libre. Una parte cuyo token rechaza el movimiento sigue retenida, y puedes volver a hacer el mismo reclamo por ella.",
       "unconfirmed": "No se pudo leer ahora la garantía de cesta retenida. No se envió nada; se vuelve a leer en breve.",
-      "keptAtClaim": "Tu reclamo se ejecutó, pero parte de la garantía de cesta sigue retenida porque su token rechazó el movimiento. Tu posición de prestatario se conserva y puedes reclamar el resto más adelante.",
-      "unreadAfterClaim": "Tu reclamo se ejecutó. No se pudo leer ahora si queda garantía de cesta retenida para ti; se vuelve a leer en breve."
+      "keptAtClaim": "Tu reclamo se ejecutó, pero parte de la garantía de cesta sigue retenida porque su token rechazó el movimiento. Tu posición de prestatario se conserva y puedes reclamar el resto más adelante."
     },
     "basketSlices": {
       "title": "Garantía de cesta aún por cobrar",
@@ -2051,9 +2056,7 @@
       "action": "Volver a intentar el cobro",
       "confirmAction": "Confirmar — cobrar la garantía de cesta",
       "handedOverIntro": "Movido a tu Vault, según lo medido al llegar:",
-      "keptIntro": "Rechazada por su token y todavía registrada para ti:",
       "allCollected": "Todas las partes que intentó esta transacción se movieron. Ninguna sigue registrada para el lado del prestamista.",
-      "keptAtClaim": "Parte de la garantía de cesta no se pudo mover porque su token la rechazó. Sigue registrada para ti; cóbrala desde la tarjeta de esta página.",
       "receipt": {
         "youReceive": "Cada parte cuyo token ahora acepta el movimiento, en tu Vault como saldo libre, medida al llegar. Una parte todavía rechazada queda registrada para un intento posterior.",
         "youLock": "Nada.",
@@ -2064,8 +2067,7 @@
       },
       "beforeClaim": "Cuando se cerró este préstamo, las siguientes partes de su garantía de cesta quedaron registradas para el lado del prestamista. Tu reclamo de prestamista en esta página las cobra junto con todo lo demás que paga, así que no hace falta un paso aparte.",
       "claimUnread": "Las partes siguientes están registradas para el lado del prestamista. No se pudo leer ahora si tu reclamo de prestamista ya se ejecutó, así que no se ofrece un paso aparte; se leerá de nuevo en breve.",
-      "claimOutcomeTitle": "Garantía en cesta de tu reclamo",
-      "arrivedShort": "Llegaron {{arrived}} de {{recorded}} {{symbol}}. El token retuvo {{short}} {{symbol}} en el movimiento, y esa parte ya no está registrada para ti."
+      "claimOutcomeTitle": "Garantía en cesta de tu reclamo"
     },
     "loanSale": {
       "receiptYouMayOwe": "Nada de tu billetera. Cuando un comprador acepta, la liquidación se descuenta de su pago antes de que el resto te llegue: la diferencia de tasa por el plazo restante, cuando tu tasa supera la propia del préstamo. Ahora mismo serían ~{{amount}} {{sym}}.",
@@ -2297,7 +2299,14 @@
         },
         "collateralUnread": "La garantía de este préstamo no se pudo leer ahora, por eso no se nombra aquí.",
         "basketBackClosed": "Lo que está registrado para este lado de la garantía de cesta.",
-        "basketRecovered": "Lo que recuperó este préstamo: ingresos de la venta en {{asset}}, o partes de la propia garantía de cesta, según cómo se liquidó el impago."
+        "basketRecovered": "Lo que recuperó este préstamo: ingresos de la venta en {{asset}}, o partes de la propia garantía de cesta, según cómo se liquidó el impago.",
+        "acting": {
+          "banner": "Gestionas la cuenta {{account}}, que tiene esta posición. Aquí puedes reembolsar el préstamo, añadir garantía y cobrar lo que pague. Pagas desde la billetera conectada. Lo que pague la posición va a la bóveda de esa cuenta, no a esta billetera. Vender, refinanciar y cerrar antes de tiempo no se ofrecen para una cuenta que gestionas.",
+          "signing": "Firmas por la cuenta {{account}}. Lo que pagues sale de la billetera conectada. Lo que pague esta posición va a la bóveda de esa cuenta, no a esta billetera.",
+          "claimPays": "Una reclamación paga en la bóveda de la cuenta {{account}}, como saldo libre. Gestionas esa cuenta, así que puedes retirarlo de su bóveda en la página de protección de la bóveda.",
+          "receives": "La cuenta recibirá: {{payout}}",
+          "recorded": "Registrado para la cuenta: {{payout}}"
+        }
       },
       "loading": "Cargando tus posiciones…",
       "openOffers": "Ofertas abiertas",
@@ -2370,7 +2379,13 @@
       "rowLent": "Posición prestamista · {{amount}} prestados al inicio",
       "rowBorrowedAmountUnknown": "Posición prestataria · el importe tomado al inicio no está disponible",
       "rowLentAmountUnknown": "Posición prestamista · el importe prestado al inicio no está disponible",
-      "owedInternalMatched": "Nada — el emparejamiento interno cerró este préstamo. Queda liquidado cuando se cobren sus reclamaciones."
+      "owedInternalMatched": "Nada — el emparejamiento interno cerró este préstamo. Queda liquidado cuando se cobren sus reclamaciones.",
+      "managed": {
+        "title": "Cuenta que gestionas: {{account}}",
+        "body": "Estos préstamos y ofertas pertenecen a la cuenta {{account}}. Puedes reembolsar sus préstamos desde esta billetera, cobrar lo que paguen y cancelar sus ofertas. Lo que paguen o liberen se queda en la bóveda de esa cuenta.",
+        "none": "Esta cuenta no tiene préstamos ni ofertas abiertas.",
+        "unread": "No pudimos leer ahora los préstamos y las ofertas de esta cuenta. Un préstamo puede vencer igualmente, así que inténtalo de nuevo en un momento."
+      }
     },
     "powerSurface": {
       "body": "Esta página muestra las ofertas abiertas de un par una junto a otra y te deja fijar tu propia tasa. ¿Prefieres ir paso a paso? Las páginas Pedir prestado y Prestar hacen lo mismo con explicaciones.",
@@ -2957,14 +2972,9 @@
       "depositToActivate": " — añádelo a tu bóveda para activar",
       "activeDiscount": "Descuento activo",
       "noneRightNow": "Ninguno ahora",
-      "warmingUp": "Calentando",
-      "warmingUpBody": "Tu saldo de hoy calificaría para {{tier}}{{currently}}. El descuento que recibes también depende de tu promedio reciente y de tu saldo más bajo reciente, así que solo sube después de mantener este saldo durante un tiempo.",
-      "tierOff": "{{discount}} de descuento",
       "tierBandUpTo": "De {{min}} a menos de {{max}} VPFI",
       "tierBandThrough": "De {{min}} a {{max}} VPFI",
       "tierBandAbove": "Más de {{min}} VPFI",
-      "higherTier": "un nivel superior",
-      "currentlyClause": " (actualmente {{rate}})",
       "consentToggle": "Usar mi VPFI en el vault para descuentos de comisión",
       "consentToggleSub": "Sin esto, mantener VPFI no da descuento.",
       "switchToChange": "Cambia a una red compatible para modificar esto.",
@@ -2972,7 +2982,7 @@
       "deposit": "Añadir a la bóveda",
       "withdraw": "Retirar",
       "amountLabelDeposit": "VPFI para mover a tu vault",
-      "amountLabelWithdraw": "VPFI para devolver a tu billetera",
+      "amountLabelWithdraw": "VPFI a retirar",
       "max": "Max",
       "overMaxHint": " — eso es más de lo que tienes.",
       "reviewDeposit": "Revisar importe",
@@ -2990,8 +3000,6 @@
       "belowMinNote": "Mantener menos de {{floor}} VPFI no otorga descuento de comisiones.",
       "tierTableUnknown": "Los niveles de descuento no se pueden leer desde esta red en este momento, así que aquí no se muestra ninguno.",
       "notInstalled": "El token de la plataforma no está instalado en {{chain}}. Llega con la fase de recompensas, en todas las redes a la vez. Hasta entonces no se aplica ningún descuento en comisiones a nadie, y cada comisión se cobra a su tarifa completa. Todo en Vaipakam funciona sin él.",
-      "tokenChanged": "La configuración del token VPFI cambió desde que revisaste. No se aprobó nada — revisa los números actualizados e inténtalo de nuevo.",
-      "tokenCheckRetry": "No pudimos confirmar el token VPFI ahora mismo — no se aprobó nada. Inténtalo de nuevo en un momento.",
       "addToWallet": "Añadir VPFI a MetaMask",
       "addedToWallet": "Se pidió a tu billetera que rastree VPFI."
     },
@@ -3068,7 +3076,8 @@
         "unknown": "El protocolo no acepta esta oferta en este momento. No se ha enviado nada: actualiza e inténtalo de nuevo, o vuelve dentro de un rato."
       },
       "termsNotAccepted": "Necesitas aceptar las condiciones de Vaipakam antes de hacer esto. Abre la página de Inicio y se te pedirá una sola vez; devolver, reclamar y retirar siguen funcionando igualmente.",
-      "termsCheckUnavailable": "No hemos podido confirmar ahora mismo si las condiciones de Vaipakam se aplican a tu cartera: espera un momento e inténtalo de nuevo."
+      "termsCheckUnavailable": "No hemos podido confirmar ahora mismo si las condiciones de Vaipakam se aplican a tu cartera: espera un momento e inténtalo de nuevo.",
+      "accountManagedElsewhere": "Esta cuenta se trasladó a una billetera nueva, así que esta billetera ya no puede actuar sobre sus posiciones. {{manager}} gestiona ahora la cuenta y sí puede."
     },
     "fees": {
       "borrowerLIF": "Vaipakam cobra una comisión de iniciación de préstamo de {{pct}} sobre el importe prestado.",
@@ -3668,7 +3677,6 @@
       "title": "Recompensas por interacción",
       "blurb": "Recompensas VPFI de tu actividad de préstamo y crédito. Se vuelven reclamables después de que un préstamo cierra y el día de recompensa finaliza.",
       "empty": "Aún no hay recompensas. Las recompensas aparecen después de actividad de prestar o pedir prestado.",
-      "waiting": "Tus recompensas se están finalizando — un día de recompensa cierra en todas las cadenas antes de que pueda reclamarse. Vuelve pronto.",
       "claim": "Reclamar recompensas",
       "readyToClaim": "{{amount}} VPFI listos para reclamar.",
       "windowPart": "Esta reclamación lee las entradas de recompensa {{from}} a {{to}} de {{total}}; reclamaciones posteriores pueden pagar más.",
@@ -4530,7 +4538,6 @@
       "parallelSaleLabel": "Vender la garantía antes de la aceptación",
       "parallelSaleAllowed": "Permitido: el prestatario puede poner a la venta el NFT de garantía mientras la oferta está abierta. Un anuncio aún abierto cuando empieza el préstamo pasa al préstamo, y su venta devuelve primero el préstamo.",
       "parallelSaleNotAllowed": "No permitido.",
-      "liveListingLabel": "Garantía a la venta ahora",
       "liveListing": "La garantía está a la venta ahora mismo. El anuncio pasa al préstamo, y su venta devuelve primero el préstamo.",
       "refinanceLabel": "Refinanciación",
       "refinanceOf": "Aceptar también liquida y cierra el préstamo n.º {{id}}.",
@@ -4740,7 +4747,9 @@
       "done": "Retirado a tu billetera.",
       "doneQueued": "Retiro en cola. Lo encontrarás en Protección de la bóveda, con su código de solicitud.",
       "doneUnread": "El retiro se realizó, pero no pudimos leer su registro. Revisa tu bóveda y, en Protección de la bóveda, si hay un pago en cola.",
-      "doneRecovery": "Retirado a la dirección de recuperación de esta cuenta, {{address}}."
+      "doneRecovery": "Retirado a la dirección de recuperación de esta cuenta, {{address}}.",
+      "paused": "La plataforma está en pausa, así que ahora no se puede retirar nada. Podrás retirar de nuevo cuando termine la pausa.",
+      "pausedExit": "Si la pausa sigue hasta el {{when}}, la salida de emergencia se abrirá entonces. Esta página dirá adónde paga."
     },
     "protectOffer": {
       "title": "¿Proteger esta cuenta?",
@@ -4873,7 +4882,6 @@
       "nftLockUnknown": "No pudimos leer el bloqueo de tus NFT de posición en este momento. No des por hecho que tus NFT están desbloqueados.",
       "recoveryTitle": "Dirección de recuperación",
       "recoveryBody": "Tu dirección de recuperación es el único lugar al que se puede enviar tu bóveda si tu cuenta llega a bloquearse: una recuperación forzosa traslada allí el saldo libre de la bóveda y a ningún otro sitio. Usa una billetera que controles y que mantengas separada de esta, como una billetera de hardware. La protección solo se puede activar cuando hay una dirección de recuperación establecida.",
-      "recoveryClawbackNotInApp": "Iniciar una recuperación forzosa todavía no está disponible en la app. La dirección que establezcas aquí queda registrada en tu Vault de todos modos.",
       "recoveryNoVault": "Una dirección de recuperación pertenece a tu bóveda, y todavía no tienes una. Créala primero; después la billetera de recuperación firma para esa bóveda.",
       "recoveryCreateVault": "Crear mi bóveda",
       "recoveryUnread": "No pudimos leer tu dirección de recuperación en este momento, así que no se puede cambiar aquí. Inténtalo de nuevo en un momento.",
@@ -4919,7 +4927,9 @@
       "proofExpires": "La prueba se puede usar una sola vez, hasta el {{when}}.",
       "enableNeedsRecovery": "Primero establece una dirección de recuperación (arriba). La protección se puede activar cuando haya una establecida o en espera.",
       "enableRecoveryUnknown": "No pudimos leer tu dirección de recuperación, así que por ahora no se puede activar la protección desde aquí.",
-      "positionsNote": "La espera de retiro cubre los retiros de tu vault. No retiene tus posiciones: sin el bloqueo de NFT de posición, cualquiera con la clave de tu wallet, o con una aprobación que haya firmado, puede mover una posición al instante, con la garantía o los reembolsos que lleva. Activar la protección también bloquea tus NFT de posición, salvo que desmarques la casilla; es una aprobación aparte en tu wallet. El desbloqueo espera tu demora. Si no están activos ni la protección ni el bloqueo de NFT de posición, cualquiera con la clave de tu wallet también puede abrir una posición con el dinero de tu vault y luego moverla, así que la espera de retiro tampoco le impide llegar a ese dinero."
+      "positionsNote": "La espera de retiro cubre los retiros de tu vault. No retiene tus posiciones: sin el bloqueo de NFT de posición, cualquiera con la clave de tu wallet, o con una aprobación que haya firmado, puede mover una posición al instante, con la garantía o los reembolsos que lleva. Activar la protección también bloquea tus NFT de posición, salvo que desmarques la casilla; es una aprobación aparte en tu wallet. El desbloqueo espera tu demora. Si no están activos ni la protección ni el bloqueo de NFT de posición, cualquiera con la clave de tu wallet también puede abrir una posición con el dinero de tu vault y luego moverla, así que la espera de retiro tampoco le impide llegar a ese dinero.",
+      "replacementByNominee": "Solo la billetera nueva completa el traslado, con su propia clave: {{address}}.",
+      "recoverLink": "¿Puede que otra persona tenga la clave? Recuperar la cuenta"
     },
     "autoExtend": {
       "title": "Extensión automática",
@@ -4942,7 +4952,6 @@
       "off": "Desactivado.",
       "earlierHolder": "Los límites que fijó un titular anterior de tu posición no se aplican a ti. Fija los tuyos para activarla.",
       "otherOff": "No vigentes. O no ha fijado límites, o los fijó un titular anterior de esa posición.",
-      "bandOverlap": "Los límites de ambas partes dejan una tasa de {{min}} a {{max}}, con un nuevo fin no posterior a {{end}}. Quien envía una extensión elige la tasa y el plazo exactos dentro de ellos. El protocolo comprueba el resto al enviarla: el nuevo fin debe ser posterior al fin actual del préstamo, y el préstamo debe conservar al menos el período de gracia que tiene ahora. Así que un plazo que estos límites permiten aún puede ser rechazado.",
       "bandNoOverlap": "Ambas partes tienen límites vigentes, pero ninguna tasa encaja con los dos, así que no puede ejecutarse ninguna extensión. La tasa mínima del prestamista está por encima de la máxima del prestatario.",
       "bandMissing": "No se ejecuta ninguna extensión hasta que ambas partes tengan límites vigentes.",
       "bandEndTooEarly": "Las tasas se solapan, pero ningún nuevo fin que ambas partes acepten puede alcanzarse ya: un nuevo fin debe caer después del fin actual del préstamo, {{end}}, y al menos un día después de enviar la extensión. Así que no puede ejecutarse ninguna extensión. Una de las partes debe fijar una fecha de fin máxima posterior.",
@@ -4996,7 +5005,6 @@
         "fees": "Sin comisión del protocolo por fijar límites. El protocolo toma su parte habitual del interés que te paga cada extensión.",
         "whenThisEnds": "Cuando los desactives, la posición del prestamista pase a otra persona o el préstamo termine."
       },
-      "extendAnyone": "Los límites de ambas partes permiten una extensión, así que cualquiera puede enviarla dentro de la ventana, a una tasa dentro de ambos límites. No hace falta permiso de keeper.",
       "extendHolderOnly": "Los límites de ambas partes permiten una extensión, pero la extensión automática del protocolo está desactivada: solo el titular de la posición prestataria puede enviarla, directamente en el contrato.",
       "extendAccountHeld": "Los límites de ambas partes permiten una extensión, pero esta cuenta está bloqueada o reemplazada, así que nadie más puede enviarla: solo el administrador de la cuenta puede hacerlo, directamente en el contrato.",
       "extendAccountUnknown": "Los límites de ambas partes permiten una extensión. Si alguien más puede enviarla depende de la protección de esta cuenta, que no se pudo leer ahora. El administrador de la cuenta siempre puede enviarla directamente en el contrato.",
@@ -5901,6 +5909,144 @@
       "doneEnded": "Listo. Tu regla de relleno terminó.",
       "doneUnread": "La transacción se completó, pero no pudimos confirmar el cambio con ella. Revisa la regla arriba.",
       "legWarning": "Tienes una regla de relleno para el activo elegido ahora. Elegir otro activo termina esa regla."
+    },
+    "recoverAccount": {
+      "title": "Recuperar una cuenta",
+      "lede": "Para una cuenta cuya clave se ha perdido o puede tener también otra persona. Si puede tenerla otra persona, bloquea primero la cuenta: nada puede salir de una cuenta bloqueada, y un bloqueo se puede deshacer. Después traslada la cuenta a una billetera nueva o envía su saldo a su dirección de recuperación.",
+      "whichTitle": "¿Qué cuenta?",
+      "whichBody": "Abre tu propia cuenta o escribe la dirección de una cuenta de la que eres firmante.",
+      "whichMine": "Abrir mi propia cuenta",
+      "lostKey": "Que una dirección de recuperación pida la cuenta por sí misma todavía no está en la app. Aquí tiene que actuar la billetera de la cuenta o uno de sus firmantes.",
+      "accountTitle": "Cuenta {{account}}",
+      "role": {
+        "owner": "Estás conectado con la billetera de esta cuenta.",
+        "newWallet": "Estás conectado con la billetera a la que se trasladó esta cuenta.",
+        "formerOwner": "Esta cuenta se trasladó a otra billetera, así que la tuya ya no puede actuar por ella.",
+        "signer": "Eres uno de los firmantes de esta cuenta.",
+        "recovery": "Estás conectado con la dirección de recuperación de esta cuenta. Recibe el saldo; no puede bloquear la cuenta ni iniciar el envío.",
+        "none": "Tu billetera no tiene ningún papel en esta cuenta. Puedes leer esta página y dar los pasos marcados como abiertos a cualquiera.",
+        "unknown": "No pudimos leer los firmantes de esta cuenta en este momento, así que no podemos decir qué puede hacer tu billetera."
+      },
+      "stateNoVault": "Esta cuenta no tiene bóveda en esta red, así que aquí no hay nada que bloquear ni enviar.",
+      "stateOff": "La protección está desactivada.",
+      "stateOpen": "La protección está activada. La cuenta no está bloqueada.",
+      "stateLocked": "Bloqueada desde el {{when}}.",
+      "stateRecovered": "Esta cuenta se envió a su dirección de recuperación. Es definitivo: queda bloqueada para siempre, y lo que aún reciba solo puede ir a esa dirección.",
+      "offWithdraw": "Ir a tu bóveda para retirar",
+      "lockFirst": "Bloquea primero la cuenta. Requiere una firma y no mueve nada. Los pasos siguientes aparecen cuando esté bloqueada.",
+      "lockEndsClaim": "La dirección de recuperación ha pedido esta cuenta. Un bloqueo termina esa solicitud.",
+      "claimUnread": "No pudimos comprobar si la dirección de recuperación ha pedido esta cuenta. Un bloqueo terminaría esa solicitud.",
+      "atOnce": "O bloquear y enviarlo todo en un solo paso",
+      "signsLabel": "Quién firma",
+      "moneyLabel": "Adónde va el dinero",
+      "signsGuard": "La billetera de la cuenta o uno de sus firmantes",
+      "signsAnyone": "Cualquier billetera. Solo paga la comisión de red.",
+      "moneyNone": "No se mueve dinero.",
+      "moneyRecovery": "Solo a la dirección de recuperación vigente, {{address}}. No se puede cambiar aquí.",
+      "moneyVault": "A la bóveda de la propia cuenta. Desde ahí solo puede ir a {{address}}.",
+      "moneyVaultOnly": "A la bóveda de la propia cuenta.",
+      "lockedTitle": "La cuenta está bloqueada",
+      "unlockEarliest": "Quien tenga la clave de la cuenta podría desbloquearla el {{when}} como muy pronto, si lo pide ahora.",
+      "unlockSignerCancels": "Un firmante puede cancelar un desbloqueo mientras espera.",
+      "unlockNoSigner": "No nos consta ningún firmante que pueda cancelar un desbloqueo en espera, así que no dejes el siguiente paso para después.",
+      "unlockCancel": "Cancelar el desbloqueo",
+      "moveTitle": "Conservar la cuenta y trasladarla a una billetera nueva",
+      "moveBody": "Sus firmantes pueden nombrar una billetera nueva, que entonces se queda con la cuenta, sus préstamos y su saldo. El bloqueo no tiene nada de definitivo, así que conviene probar esto primero si puedes contactar con los firmantes.",
+      "moveTooFew": "Hacen falta al menos tres firmantes, y esta cuenta tiene menos.",
+      "moveUnread": "No pudimos leer los firmantes de esta cuenta en este momento, así que no podemos decir si pueden trasladarla a una billetera nueva.",
+      "lockOnlyIfShared": "¿Solo has perdido la clave y nadie más puede tenerla? Entonces no necesitas el bloqueo: los firmantes pueden nombrar abajo una billetera nueva. Un bloqueo puede añadir una espera más al final.",
+      "moveSigns": "Una mayoría de al menos tres firmantes nombra la billetera nueva. Después, esa billetera completa el traslado con su propia clave.",
+      "planIntro": "Las fechas más tempranas, si desde ahora cada paso se da el primer día posible:",
+      "planComplete": "{{when}}: la billetera nueva puede completar el traslado.",
+      "planSettled": "{{when}}: termina la primera espera de la billetera nueva y puede pedir las posiciones de la cuenta.",
+      "planPositions": "{{when}}: las posiciones pueden pasar a la billetera nueva.",
+      "planUnlock": "{{when}}: lo mismo, si para entonces la cuenta sigue bloqueada y hay que desbloquearla primero.",
+      "planLapse": "Da cada paso poco después de su fecha. Un paso que se deja demasiado tiempo hay que pedirlo de nuevo, y vuelve a esperar.",
+      "planUnread": "No pudimos leer ahora las esperas de esta cuenta, así que no podemos mostrar las fechas.",
+      "moveLoansDue": "Los préstamos siguen su curso mientras tanto. Si alguno vence, hay que reembolsarlo igualmente en su fecha.",
+      "movePaused": "Vaipakam está en pausa, así que un traslado no se puede completar hasta que termine.",
+      "movedTitle": "Esta cuenta se trasladó a una billetera nueva",
+      "movedBody": "{{address}} la gestiona ahora.",
+      "movedFree": "Retirar lo que está libre en su bóveda",
+      "movedLoans": "Reembolsar sus préstamos, cobrar lo que paguen y cancelar sus ofertas",
+      "posTitle": "Sus préstamos y ofertas",
+      "posStay": "Esta cuenta se envió a su dirección de recuperación, así que sus posiciones se quedan en ella para siempre.",
+      "posSettling": "Siguen en la cuenta. La billetera nueva puede pedir el siguiente paso a partir del {{when}}. Hasta entonces no hay nada que hacer.",
+      "posLocked": "Siguen en la cuenta, que está bloqueada. La billetera nueva pide primero el desbloqueo. Eso espera {{delay}}.",
+      "posUnlocking": "Se pidió el desbloqueo. Se puede aplicar a partir del {{when}}. Hasta entonces no hay nada que hacer.",
+      "posAsk": "Siguen en la cuenta. La billetera nueva puede pedir trasladarlas. Eso espera {{delay}}.",
+      "posLapsed": "La última solicitud no se llevó a cabo a tiempo. La billetera nueva puede pedirlo otra vez. Eso espera {{delay}}.",
+      "posWaiting": "Se pidió el traslado. Se puede llevar a cabo a partir del {{when}}. Hasta entonces no hay nada que hacer.",
+      "posOpen": "Se pueden trasladar ya, hasta el {{until}}. Cualquier billetera puede enviarlo. Solo van a {{address}}.",
+      "posUnread": "No pudimos leer ahora en qué punto están sus posiciones. Inténtalo de nuevo en un momento.",
+      "posLeave": "Una vez trasladadas, las posiciones son de la propia billetera nueva. La protección de esta cuenta deja de cubrirlas.",
+      "posNewWalletOnly": "Esto solo puede hacerlo la billetera nueva: {{address}}.",
+      "posAskButton": "Pedir el traslado de las posiciones",
+      "posCancel": "Cancelar la solicitud de traslado de las posiciones",
+      "posListLoading": "Leyendo las posiciones de la cuenta…",
+      "posListUnread": "No pudimos leer ahora las posiciones de la cuenta. Inténtalo de nuevo en un momento.",
+      "posListPart": "Algunas posiciones no se pudieron leer ahora, así que pueden faltar aquí.",
+      "posListNone": "No encontramos más posiciones en esta cuenta.",
+      "posRefused": "No se puede trasladar ahora: {{reason}}",
+      "posMove": "Trasladar las posiciones ({{n}}) a {{address}}",
+      "positionLent": "Préstamo {{id}}, lado del prestamista",
+      "positionBorrowed": "Préstamo {{id}}, lado del prestatario",
+      "positionOffer": "Oferta {{id}}",
+      "positionToken": "Posición {{id}}",
+      "sendTitle": "Enviarlo todo a la dirección de recuperación",
+      "sendNone": "Esta cuenta no tiene dirección de recuperación, así que su saldo no se puede enviar de este modo.",
+      "sendNoneYet": "La primera dirección de recuperación de la cuenta entra en vigor el {{when}}. Su saldo se podrá enviar allí a partir de entonces.",
+      "sendBody": "Envía lo que está libre en la bóveda. Los pagos que aún esperan se cancelan, y sus importes también se envían.",
+      "sendNothingFree": "No hay nada libre para enviar ahora mismo. Aun así puedes enviar: cancela los pagos en espera y deja fijado que lo que llegue después solo vaya a la dirección de recuperación.",
+      "sendMore": "Esta firma envía los primeros {{n}} activos. Otros {{left}} necesitan una firma más después.",
+      "sendFinal": "No se puede deshacer. La cuenta queda bloqueada para siempre y no puede abrir nada nuevo.",
+      "sendLoans": "Sus préstamos abiertos continúan. Lo que paguen llega a la dirección de recuperación cuando se haya cobrado en la bóveda de la cuenta y se haya enviado.",
+      "guardOnly": "Solo puede hacerlo la billetera de la cuenta o uno de sus firmantes.",
+      "tickHolds": "He comprobado que la clave de {{address}} sigue en las manos correctas.",
+      "tickReplaced": "Sé que el dinero va a {{address}}, no a {{pending}}, que todavía espera para reemplazarla.",
+      "tickFinal": "Entiendo que esto es definitivo.",
+      "sendButton": "Enviarlo todo a {{address}}",
+      "blockPaused": "Vaipakam está en pausa, así que no se puede enviar nada hasta que termine.",
+      "blockPausedUntil": "Vaipakam está en pausa. Se podrá enviar de nuevo cuando termine, o a partir del {{when}} como muy tarde.",
+      "blockRecoveryFlagged": "La dirección de recuperación está en una lista de sanciones que esta red comprueba, así que no se le puede enviar nada.",
+      "blockOwnerFlagged": "La billetera de la cuenta está en una lista de sanciones que esta red comprueba, así que no se puede enviar nada desde esta cuenta.",
+      "blockCallerFlagged": "Tu billetera está en una lista de sanciones que esta red comprueba, así que no puede hacer este envío. Otra de las billeteras de la cuenta sí puede.",
+      "blockScreenUnread": "La lista de sanciones no se puede leer ahora mismo, así que este paso tiene que esperar. La billetera de la cuenta o un firmante sí pueden enviar.",
+      "blockUnread": "No pudimos comprobar en la cadena si esto se puede enviar ahora. Inténtalo de nuevo en un momento.",
+      "assetsNone": "No encontramos activos en esta bóveda.",
+      "assetsLoading": "Leyendo lo que tiene la cuenta…",
+      "assetsUnread": "No pudimos leer lo que tiene la cuenta en este momento, así que aún no se puede enviar nada desde aquí. Inténtalo de nuevo en un momento.",
+      "assetGoes": "Se enviará: {{amount}}",
+      "assetNothing": "{{amount}}: nada de esto está libre para enviar ahora",
+      "assetQueued": "Incluye {{amount}} de pagos que se cancelan.",
+      "assetStays": "{{amount}} se queda: respalda préstamos u ofertas, o está apartado.",
+      "assetsMore": "Hay {{n}} activos más en la lista que no se muestran aquí. Indica uno abajo para incluirlo.",
+      "assetsCollections": "Esta bóveda ha tenido NFT de {{list}}. La cadena no lista sus números, así que indica cada uno abajo para incluirlo.",
+      "assetsNote": "Los importes pueden cambiar hasta que firmes. El recibo indica lo que se envió.",
+      "nameAsset": "Dirección del token o NFT",
+      "nameNumber": "Número del NFT",
+      "nameAdd": "Añadir a la lista",
+      "nameNeedsNumber": "Es una colección de NFT. Escribe también el número del NFT.",
+      "movedTo": "Enviado a {{address}}:",
+      "movedNothing": "Hecho. No había nada libre para enviar, así que no se movió dinero.",
+      "movedUnknown": "La transacción se completó, pero su recibo no nos dice qué se movió. Revisa la dirección de recuperación y la lista de abajo.",
+      "laterTitle": "Enviar lo que llegue después",
+      "laterBody": "Lo que la cuenta reciba desde ahora, como un reembolso cobrado en su bóveda, se puede enviar a la dirección de recuperación en cualquier momento.",
+      "laterButton": "Enviarlo a la dirección de recuperación",
+      "asideTitle": "Traer de vuelta lo que se apartó",
+      "asidePaused": "Vaipakam está en pausa, así que algunos de estos pasos tienen que esperar a que termine.",
+      "asideNone": "No hay nada apartado.",
+      "asideUnread": "No pudimos leer lo que está apartado en este momento. Inténtalo de nuevo en un momento.",
+      "asideLending": "Apartado para prestar",
+      "asidePayment": "Reserva de pago del préstamo tomado {{id}}.",
+      "asideCollateral": "Reserva de garantía del préstamo tomado {{id}}.",
+      "asideReserveKept": "Sus préstamos siguen abiertos, así que esta reserva los sigue pagando.",
+      "asideReturn": "Devolver a la bóveda",
+      "asideReservesUnread": "No pudimos listar las reservas de préstamos en este momento, así que pueden faltar algunas aquí.",
+      "asideReservesPart": "Algunas reservas de préstamos no se pudieron leer en este momento, así que faltan aquí.",
+      "asideOffer": "Oferta abierta {{id}}",
+      "asideOfferNote": "Al cancelarla vuelve lo que la respalda.",
+      "asideCancelOffer": "Cancelar la oferta"
     }
   },
   "contractError": {
@@ -6434,6 +6580,7 @@
     "NotReadable": "El feed de prueba está puesto como ilegible, así que se rechaza toda lectura hasta que su propietario lo vuelva a hacer legible.",
     "NoDataPresent": "El feed de prueba no tiene ninguna ronda con este número. Pide una ronda entre la primera y la última.",
     "StatusUnchanged": "El feed de prueba ya indica este estado, así que no se cambió nada. Solo se registra una ronda nueva cuando cambia el estado.",
-    "NotATestnet": "Este feed de prueba solo puede crearse en una red de prueba, y esta red no está en esa lista. Una red principal usa su feed de secuenciador publicado."
+    "NotATestnet": "Este feed de prueba solo puede crearse en una red de prueba, y esta red no está en esa lista. Una red principal usa su feed de secuenciador publicado.",
+    "NothingToSweep": "Ahora mismo no hay nada libre en esta cuenta para enviar a su dirección de recuperación, así que no se movió nada. Puede que otra billetera ya lo haya enviado."
   }
 }

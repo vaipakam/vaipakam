@@ -5,7 +5,7 @@ import { termsFrom, type TermsPosture } from './terms';
 const HASH = `0x${'ab'.repeat(32)}` as const;
 const H2 = `0x${'cd'.repeat(32)}` as const;
 const ann = { version: 3, hash: H2, effectiveAt: 100, minVersion: 3, newVersion: true };
-const posture = (p: Partial<TermsPosture>): TermsPosture => ({ latest: 2, latestHash: HASH, minimum: 1, announced: ann, accepted: [2], ...p });
+const posture = (p: Partial<TermsPosture>): TermsPosture => ({ latest: 2, latestHash: HASH, minimum: 1, announced: ann, accepted: [2], neverInForce: [], ...p });
 
 describe('networkTerms and listedForNotice', () => {
   it('lists a current network with an uncovered change and something that would stop', () => {
@@ -24,7 +24,11 @@ describe('networkTerms and listedForNotice', () => {
     expect(n.current).toBe(false);
     expect(listedForNotice(n)).toBe(false);
   });
-  it('a network with no Terms in force is never listed', () => {
-    expect(listedForNotice(networkTerms(termsFrom(posture({ latest: 0 }), true, null), 3, 3, true))).toBe(false);
+  it('lists a network with no Terms in force only while its first version is announced and not accepted', () => {
+    const first = { version: 1, hash: H2, effectiveAt: 100, minVersion: 1, newVersion: true };
+    const none = (p: Partial<TermsPosture>) => listedForNotice(networkTerms(termsFrom(posture({ latest: 0, minimum: 0, accepted: [], announced: first, ...p }), true, null), 3, 3, true));
+    expect(none({ announced: null })).toBe(false);
+    expect(none({})).toBe(true);
+    expect(none({ accepted: [1] })).toBe(false);
   });
 });

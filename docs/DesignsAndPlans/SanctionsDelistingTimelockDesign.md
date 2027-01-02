@@ -221,7 +221,7 @@ Both accept native value only as their messenger's fee refund.
 | Adder | List addresses; record a publication | Delist |
 | Safe (remover) | Delist directly; veto; cancel | — (it is the multisig) |
 | Owner (admin) | Appoint or revoke the proposer and the timelock's remover role; set the delay, the clearance source, the request lifetime and the oracle's max age; veto | Delist without appointing itself |
-| Anyone | Request a clearance, send an owed reply, execute a matured proposal, discard a removed proposer's proposals | Choose what RedStone answers, send a request in the timelock's name, delist before the window ends |
+| Anyone | Request a clearance, send an owed reply, execute a matured proposal, discard a removed proposer's or a lapsed proposal | Choose what RedStone answers, send a request in the timelock's name, delist before the window ends |
 
 ## 6. Stated limits
 
@@ -263,7 +263,8 @@ Both accept native value only as their messenger's fee refund.
   networks the only clearance oracle is the stand-in, which answers both
   reads, and a mainnet release that reads RedStone decides how its control
   is established when it identifies RedStone. Per chain, each run:
-  - discards a removed proposer's proposals; withdraws its own proposals that
+  - discards a removed proposer's proposals and any proposal that lapsed
+    (its addresses are proposed afresh by a later run); withdraws its own proposals that
     can no longer complete (vetoed, flagged by RedStone, already delisted
     another way, beyond the outstanding count, or no longer called for by a
     newer publication); reconfirms its own proposals onto a newer

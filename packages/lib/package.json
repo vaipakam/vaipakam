@@ -304,6 +304,22 @@
       "types": "./src/routeBuilder.ts",
       "default": "./src/routeBuilder.ts"
     },
+    "./parallelListing": {
+      "types": "./src/parallelListing.ts",
+      "default": "./src/parallelListing.ts"
+    },
+    "./rewardClaimPreview": {
+      "types": "./src/rewardClaimPreview.ts",
+      "default": "./src/rewardClaimPreview.ts"
+    },
+    "./tierStanding": {
+      "types": "./src/tierStanding.ts",
+      "default": "./src/tierStanding.ts"
+    },
+    "./termsStanding": {
+      "types": "./src/termsStanding.ts",
+      "default": "./src/termsStanding.ts"
+    },
     "./tokenLabel": {
       "types": "./src/tokenLabel.ts",
       "default": "./src/tokenLabel.ts"
@@ -447,6 +463,14 @@
     "./originAllowList": {
       "types": "./src/originAllowList.ts",
       "default": "./src/originAllowList.ts"
+    },
+    "./bearerAuth": {
+      "types": "./src/bearerAuth.ts",
+      "default": "./src/bearerAuth.ts"
+    },
+    "./keeperDbPolicy": {
+      "types": "./src/keeperDbPolicy.ts",
+      "default": "./src/keeperDbPolicy.ts"
     },
     "./rpcProxyPolicy": {
       "types": "./src/rpcProxyPolicy.ts",

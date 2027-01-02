@@ -1,0 +1,43 @@
+# The short checks of a pull request into a wave branch.
+#
+# A wave's tasks each build on their own branch and merge as small pull
+# requests into the wave branch; the wave goes to main as one. This gives the
+# small ones their checks: ci.yml in its short form (the contract build,
+# sizes, generated files, scenarios, the suites picked for the change, the
+# type checks) and the unit tests. What it leaves out runs at night on the
+# wave branch (wave-nightly.yml) and again on the pull request into main.
+#
+# The checks are named "short / ..." and "units / ...", never the names that
+# `Protect main` requires.
+name: wave checks
+
+on:
+  pull_request:
+    branches:
+      - 'claude/batch-wave11-*'
+      - 'claude/batch-wave12-*'
+
+permissions:
+  contents: read
+
+jobs:
+  short:
+    name: short
+    # The most any job of ci.yml asks for; GitHub refuses to start a called
+    # workflow that asks for more than its caller has, also for a job this
+    # form skips.
+    permissions:
+      contents: read
+      pull-requests: read
+      actions: read
+      security-events: write
+    uses: ./.github/workflows/ci.yml
+    with:
+      short: true
+
+  units:
+    name: units
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/app-vitest.yml

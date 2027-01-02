@@ -1,3 +1,13 @@
+import {previewAtomic,borrowAtomic} from '../src/atomic.ts'
+import {batchAbi} from '../src/claimPlan.ts'
+import {decodeFunctionData,erc20Abi} from 'viem'
+import { signCommitment } from '../src/vaultCommitment.ts'
+import { offerPostCommitment, offerStake } from '@vaipakam/lib/offerPostCommitment'
+import { parseEventLogs } from 'viem'
+import { clients } from '../src/protocol.ts'
+import { checkHandover } from '../src/checkHandover.ts'
+import {homeRule} from '../src/homeRule.ts'
+import {utcDate} from '../src/planning.ts'
 import { security, setting } from '../src/protection.ts'
 import { protectionView } from '../src/protectionView.ts'
 import { items } from './items.ts'
@@ -28,13 +38,14 @@ import {
   sender,
 } from '../src/protocol.ts'
 import { exerciseLifecycle, type Visit } from './direct.ts'
-export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit, rentals = false, collateral = false) {
-  assert.equal(url, 'http://127.0.0.1:8548')
+export async function run(url: string, deployed: Address, refresh: () => Promise<void>, visit: Visit, rentals = false, collateral = false, joint = false) {
+  const chainId = joint ? 421614 : 84532
+  assert.equal(url, joint ? 'http://127.0.0.1:8551' : 'http://127.0.0.1:8548')
   assert.equal(deployed.toLowerCase(), diamond.toLowerCase())
   const c = createPublicClient({ transport: http(url, { retryCount: 0 }) })
   const call = (method: string, params: unknown[] = []) => c.request({ method, params } as never)
   assert.match(String(await call('web3_clientVersion')), /anvil/i)
-  assert.equal(await c.getChainId(), 84532)
+  assert.equal(await c.getChainId(), chainId)
   const accounts = (await call('eth_accounts')) as Address[]
   const pair = pairs.find((p) => p.id === 'mUSDC-mWETH')!
   const wallets: EIP1193Provider[] = []
@@ -44,8 +55,8 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
         if (method === 'eth_accounts') return [account]
         if (method === 'eth_sendTransaction') {
           assert.equal(params[0].from.toLowerCase(), account.toLowerCase())
-          if (params[0].chainId !== undefined) assert.equal(Number(params[0].chainId), 84532)
-          assert.equal(await c.getChainId(), 84532)
+          if (params[0].chainId !== undefined) assert.equal(Number(params[0].chainId), chainId)
+          assert.equal(await c.getChainId(), chainId)
         }
         if (method === 'eth_sendTransaction' && !params[0].gas)
           params[0].gas = toHex((BigInt(await call('eth_estimateGas', params)) * 12n) / 10n + 20000n)
@@ -92,12 +103,147 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
       i === 1 ? assets.mWETH : assets.mUSDC,
       parseAbi(['function mint(address,uint256)']),
     )
+    if (i < 2) {
+      // Separate fork snapshot so neither participant carries approvals into later journeys.
+      const point = await call('evm_snapshot')
+      try {
+        const seed = async (fn: 'mint'|'approve', who: Address, amount: string) => {
+          const data = encodeFunctionData({
+            abi: parseAbi(['function approve(address,uint256)', 'function mint(address,uint256)']),
+            functionName: fn, args: [who,parseEther(amount)],
+          })
+          const hash = await call('eth_sendTransaction',[{from:account,to:assets.mUSDC,data,gas:'0x7a120'}])
+          assert.equal((await c.waitForTransactionReceipt({hash:hash as `0x${string}`})).status,'success')
+        }
+        if (i === 1) await seed('mint',account,'500')
+        await seed('approve',diamond,i === 0 ? '250' : '750')
+        await visit('freshApproval',{account,provider,pair})
+      } finally {
+        assert.ok(await call('evm_revert',[point]))
+      }
+    }
     if (i === 0) await visit('freshLend', { account, provider, pair })
   }
   const [lender, borrower] = accounts
   const [lp, bp] = wallets
   const amount = parseEther('100')
   const t = { pair, lend: true, amount, collateral: parseEther('0.08'), days: 3, rate: 500 }
+  if (joint) {
+    const key = {account:lender,provider:lp,coin:'mUSDC' as const}
+    const source = {account:lender,provider:lp,pair}
+    const target = {account:borrower,provider:bp,pair}
+    const terms = {pair,amount:2n*amount,collateral:2n*t.collateral,days:3,apr:650}
+    async function deposit() {
+      const funds = {kind:'Add funds' as const,amount}
+      for (let i=0;i<2;i++) {
+        const state = await automatic(key)
+        const preview = await previewAuto(state,funds)
+        await sendAuto(state,funds,preview,console.log)
+        if (!preview.token) break
+      }
+    }
+    await deposit()
+    for (const days of [5,6,7]) {
+      const state = await automatic(key)
+      const now = Number(state.timestamp)*1000
+      const cap = days === 7 ? 2n*amount : amount
+      const plan = homeRule(pair,utcDate(now,days),now,cap,cap,days === 7 ? 700 : 650,4500,
+        state.limits[assets[pair.pledge].toLowerCase()],state.minimum,0n)!
+      const action = {kind:'Create rule' as const,plan}
+      await sendAuto(state,action,await previewAuto(state,action),console.log)
+    }
+    for (const rule of (await automatic(key)).rules)
+      await changePermission(source,await permission(source,rule.slot),console.log)
+    await priceHistory()
+    await assert.rejects(quoteInstant(target,terms),/No full instant quote/)
+    await deposit()
+    await priceHistory()
+    await assert.rejects(quoteInstant(target,{...terms,apr:600}),/No full instant quote/)
+    const plan = await quoteInstant(target,terms)
+    assert.ok(plan.native && plan.fills.length === 2)
+    assert.deepEqual(plan.fills.map(f => f.amount),[amount,amount])
+    assert.equal(plan.apr,650)
+    await visit('freshJoint',target)
+    const opened = await executeInstant(plan,plan.unusual,console.log)
+    assert.equal(opened.loans.length,2)
+    assert.equal(opened.loans[0].borrowingId,opened.loans[1].borrowingId)
+    assert.equal((await automatic(key)).available,0n)
+    console.log('Verified two shared-balance rules, exact total, per-fill APR and one borrowing')
+    return
+  }
+  for (const lend of [true,false]) {
+    const [maker, provider, viewer, wallet] = lend ? [lender,lp,borrower,bp] as const : [borrower,bp,lender,lp] as const
+    const before = [...confirmations(maker)!]
+    const point = await call('evm_snapshot')
+    try {
+      for (const rate of [500,600]) {
+        const {review} = await prepare({...t,lend,rate},maker,provider)
+        assert.ok(!review.stop && !review.setup,review.stop || review.setup)
+        await execute(review,console.log,false,review.band.outside)
+        await call('anvil_mine',['0x3','0xa'])
+        await refresh()
+      }
+      const book = (await recentOffers(viewer,wallet,pair,[])).snapshot.orders
+      const orders = [...book.values()].filter(o => o !== undefined).filter(o => o.owner.toLowerCase() === maker.toLowerCase())
+      assert.equal(orders.length,2)
+      await visit('freshCombination',{account:viewer,provider:wallet,pair},{orders})
+      if (!lend) {
+        await visit('freshBudget',{account:viewer,provider:wallet,pair},{orders})
+        // Exercise a real revert after the first valid call. Replay the same
+        // signed batch unchanged to prove both the principal and nonces survived.
+        const saved = [...confirmations(viewer)!]
+        const branch = await call('evm_snapshot')
+        try {
+          const allowance = () => c.readContract({address:assets.mUSDC,abi:erc20Abi,functionName:'allowance',args:[viewer,diamond]})
+          let rejected = false
+          const probe = {request: async (payload:any) => {
+            const tx = payload.params?.[0]
+            if (payload.method === 'eth_sendTransaction' && tx.to.toLowerCase() === diamond.toLowerCase()) {
+              const decoded = decodeFunctionData({abi:batchAbi,data:tx.data})
+              assert.equal(decoded.functionName,'multicall')
+              const calls = decoded.args[0]
+              assert.equal(calls.length,2)
+              assert.ok(calls.every(item=>!item.allowFailure))
+              const bad = encodeFunctionData({abi:batchAbi,functionName:'multicall',args:[[calls[0],calls[0]]]})
+              const hash = await call('eth_sendTransaction',[{...tx,data:bad}])
+              const reverted = await c.waitForTransactionReceipt({hash:hash as `0x${string}`})
+              assert.equal(reverted.status,'reverted')
+              assert.equal(reverted.logs.length,0)
+              assert.equal(await allowance(),amount*2n)
+              rejected = true
+            }
+            return wallet.request(payload)
+          }} as EIP1193Provider
+          const plan = await previewAtomic({...t,amount:amount*2n,route:{orders,index:0,atomic:true}},viewer,probe)
+          if (plan.legs.some(({r}) => r.tokenWarning || r.warning)) {
+            await assert.rejects(borrowAtomic(plan,console.log,false),/Review the loan warnings/)
+            console.log('Verified lender warning acknowledgement required')
+          }
+          const opened = await borrowAtomic(plan,console.log,true)
+          assert.ok(rejected && opened.length === 2 && new Set(opened).size === 2)
+          assert.equal(await allowance(),0n)
+          console.log('Verified lender batch rollback, approval, nonce reuse after revert and two loans')
+        } finally {
+          assert.ok(await call('evm_revert',[branch]))
+          const history = confirmations(viewer)!
+          history.splice(0,history.length,...saved)
+        }
+      }
+      const whole = await prepare({...t,lend,amount:2n*amount,collateral:2n*t.collateral,rate:lend?600:500},maker,provider)
+      await execute(whole.review,console.log,false,whole.review.band.outside)
+      await call('anvil_mine',['0x3','0xa'])
+      await refresh()
+      const live = (await recentOffers(viewer,wallet,pair,[])).snapshot.orders
+      const choices = [...live.values()].filter(o=>o !== undefined).filter(o=>o.owner.toLowerCase()===maker.toLowerCase())
+      assert.equal(choices.length,3)
+      await visit('freshCompare',{account:viewer,provider:wallet,pair},{orders:choices})
+    } finally {
+      assert.ok(await call('evm_revert',[point]))
+      const history = confirmations(maker)!
+      history.splice(0,history.length,...before)
+      await refresh()
+    }
+  }
   const { review } = await prepare(t, lender, lp)
   assert.ok(!review.stop && !review.setup, review.stop || review.setup)
   await execute(review, console.log, false, review.band.outside)
@@ -107,6 +253,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const take = [...offers.values()].find((o) => o?.owner.toLowerCase() === lender.toLowerCase())
   assert.ok(take)
   // Review the confirmed offer from the local chain before accepting it.
+  await visit('freshHomeBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   await visit('freshBorrow', {account: borrower, provider: bp, pair}, {orders:[take]})
   // Cross a whole-day boundary on an isolated deployment, then restore
   // the ordinary fixed-term flow and its original balances and approvals.
@@ -137,6 +284,7 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     await assert.rejects(prepare({...t,days:4,take:early},lender,lp),/window or term changed/)
     const live=await active()
     assert.equal(live.days,3)
+    await visit('freshHomeLend',{account:lender,provider:lp,pair},{orders:[live]})
     await visit('freshDated',{account:lender,provider:lp,pair},{orders:[live]})
     // Roll over while the wallet prompt is open. Only the exact token approval
     // may have been sent. The old acceptance must never be submitted.
@@ -213,7 +361,40 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
     assets.mUSDC,
     parseAbi(['function mint(address,uint256)']),
   )
-  await visit('freshPosition', { account: borrower, provider: bp, pair }, { id: loan.id })
+  // A third local wallet supplies a request. Neither holder hands over debt.
+  const savedHandover = await call('evm_snapshot')
+  // A successful simulation needs the existing payment allowance. Set it only in the disposable fixture.
+  try {
+    const incoming = accounts[2], provider = wallets[2]
+    const send = sender(incoming,provider,console.log)
+    await send('mint',[incoming,t.collateral],assets.mWETH,parseAbi(['function mint(address,uint256)']))
+    await send('approve',[diamond,t.collateral],assets.mWETH)
+    const time = (await c.getBlock()).timestamp
+    const proposed = {...t,lend:false,days:2}
+    const draft = (await prepare(proposed,incoming,provider)).review
+    const params = post(proposed,time,draft.band.outside,draft.stamp)
+    const until = time+300n
+    const proof = await signCommitment(clients(provider,incoming),diamond,until,
+      window=>offerPostCommitment(params,offerStake(params),window,BigInt(loan.id)),()=>{})
+    const hash = await send('createTakeoverOffer',[BigInt(loan.id),params,until,proof])
+    const {logs} = await c.getTransactionReceipt({hash})
+    const handover = parseEventLogs({
+      abi:parseAbi(['event OfferCreated(uint256 indexed offerId,address indexed creator,uint8 offerType)']),logs,
+    })[0].args.offerId
+    await call('anvil_mine',['0x4','0xa'])
+    await refresh()
+    assert.equal(await checkHandover(borrower,bp,BigInt(loan.id),BigInt(take.id)), 'unlinked')
+    assert.equal(await checkHandover(borrower,bp,BigInt(loan.id),handover), 'allowance')
+    await sender(borrower,bp,console.log)("approve",[diamond,amount],assets.mUSDC)
+    assert.equal(typeof await checkHandover(borrower,bp,BigInt(loan.id),handover), 'bigint')
+    await visit('freshHandoverLender', { account: lender, provider: lp, pair }, {id:loan.id})
+    await visit('freshHandover', { account: borrower, provider: bp, pair }, { id: loan.id, handover:Number(handover) })
+  } finally {
+    assert.ok(await call('evm_revert',[savedHandover]))
+    await call('anvil_mine',['0x10','0x1'])
+    await refresh()
+  }
+  await visit('freshPosition',{account:borrower,provider:bp,pair},{id:loan.id})
   const borrowerSession = { account: borrower, provider: bp, pair }
   const lenderSession = { account: lender, provider: lp, pair }
   await visit('freshLenderManage', lenderSession, { id: loan.id })
@@ -334,19 +515,34 @@ export async function run(url: string, deployed: Address, refresh: () => Promise
   const balance = await automatic(key)
   const action = {
     kind: 'Create rule' as const,
-    plan: {
-      pair,
-      continuous: false,
-      cap: amount,
-      min: amount,
-      ltv: 4500,
-      days: 3,
-      rate: 550,
-      until: balance.timestamp + 864000n,
-    },
+    plan: homeRule(pair, utcDate(Number(balance.timestamp)*1000, 4), Number(balance.timestamp)*1000,
+      amount, amount, 550, 4500, balance.limits[assets[pair.pledge].toLowerCase()], balance.minimum, 0n)!,
   }
   await sendAuto(balance, action, await previewAuto(balance, action), console.log)
   const [rule] = (await automatic(key)).rules
+  // Two rules compete for a single deposit. Keep the existing instant
+  // execution scenario independent of the extra rule.
+  const beforeSecond = await call('evm_snapshot')
+  try {
+    const extra = { ...action, plan: { ...action.plan, rate: 650 } }
+    const current = await automatic(key)
+    await sendAuto(current, extra, await previewAuto(current, extra), console.log)
+    const shared = await automatic(key)
+    assert.equal(shared.available, amount)
+    assert.deepEqual(shared.rules.map(r => r.couldFill), [amount, amount])
+    await visit('freshFunding', { account: lender, provider: lp, pair })
+    await visit('freshFunding', { account: borrower, provider: bp, pair })
+  } finally {
+    assert.ok(await call('evm_revert', [beforeSecond]))
+    // Replace the reverted rule's block so the wallet's confirmed height stays reachable.
+    await call('evm_mine')
+  }
+  assert.equal(rule.again, false)
+  assert.equal(rule.maxDurationDays,4)
+  assert.equal(rule.lendUntil,action.plan.until)
+  await priceHistory()
+  await visit('freshRuleBook',{account:lender,provider:lp,pair})
+  await visit('freshRuleBook',{account:borrower,provider:bp,pair})
   await changePermission(source, await permission(source, rule.slot), console.log)
   await priceHistory()
   await visit('freshInstant', { account: borrower, provider: bp, pair })

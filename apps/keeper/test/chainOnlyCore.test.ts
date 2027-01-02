@@ -3,7 +3,7 @@ import { classifyDbFailure, faultRunLength, MAX_OBSERVATION_GAP_MS, nextFaultRun
 import { buildRecord, validateRecord, type RecordExpectation } from '../src/chainOnly/record';
 import { ChainOnlySpend, readSendCount, worstCaseFee } from '../src/chainOnly/spendCap';
 import { decideTick, INITIAL_STATE, readMaxHours, STAY_ALERT_INTERVAL_MS, type ControllerState, type TickInput } from '../src/chainOnly/controller';
-import { D1HttpDatabase, D1HttpError } from '../host/d1Http';
+import { createD1HttpDatabase, D1HttpError } from '../host/d1Http';
 
 const D1 = '0x' + '1'.repeat(40);
 const D2 = '0x' + '2'.repeat(40);
@@ -11,15 +11,18 @@ const TTL = 10 * 60_000;
 
 describe('classifyDbFailure', () => {
   it('counts only no answer and 5xx as transport faults', () => {
-    expect(classifyDbFailure(new D1HttpError('x', undefined, true))).toBe('transport');
-    expect(classifyDbFailure(new D1HttpError('x', 503))).toBe('transport');
-    expect(classifyDbFailure(new D1HttpError('x', 401))).toBe('refused');
-    expect(classifyDbFailure(new D1HttpError('x', 403))).toBe('refused');
-    expect(classifyDbFailure(new D1HttpError('x', 429))).toBe('refused');
-    expect(classifyDbFailure(new D1HttpError('statement failed', 200))).toBe('refused');
-    expect(classifyDbFailure(new D1HttpError('D1_TYPE_ERROR'))).toBe('refused');
-    expect(classifyDbFailure(new Error('anything'))).toBe('refused');
-    expect(classifyDbFailure('text')).toBe('refused');
+    expect(classifyDbFailure(new D1HttpError('x', undefined, true), 'shared')).toBe('transport');
+    expect(classifyDbFailure(new D1HttpError('x', 503), 'shared')).toBe('transport');
+    expect(classifyDbFailure(new D1HttpError('x', 401), 'shared')).toBe('refused');
+    expect(classifyDbFailure(new D1HttpError('x', 403), 'shared')).toBe('refused');
+    // Too much work for the shared database is an outage of it; the keeper's own
+    // database, where the lease lives, is not loosened.
+    expect(classifyDbFailure(new D1HttpError('x', 429), 'shared')).toBe('transport');
+    expect(classifyDbFailure(new D1HttpError('x', 429), 'keeper')).toBe('refused');
+    expect(classifyDbFailure(new D1HttpError('statement failed', 200), 'shared')).toBe('refused');
+    expect(classifyDbFailure(new D1HttpError('D1_TYPE_ERROR'), 'shared')).toBe('refused');
+    expect(classifyDbFailure(new Error('anything'), 'shared')).toBe('refused');
+    expect(classifyDbFailure('text', 'shared')).toBe('refused');
   });
   it('counts a body that never arrived after a 200 as a transport fault, and a non-JSON body as an answer', async () => {
     const body = (fail: boolean) =>
@@ -33,22 +36,22 @@ describe('classifyDbFailure', () => {
         },
       });
     const dbFor = (fail: boolean, status: number) =>
-      new D1HttpDatabase({
+      createD1HttpDatabase({
         accountId: 'a'.repeat(32),
         databaseId: 'b'.repeat(32),
         apiToken: 't',
         fetchFn: (async () => new Response(body(fail), { status })) as unknown as typeof fetch,
       });
     const err = async (fail: boolean, status = 200) => dbFor(fail, status).send({ sql: 'SELECT 1' }).then(() => null, (e: unknown) => e);
-    expect(classifyDbFailure(await err(true))).toBe('transport');
-    expect(classifyDbFailure(await err(false))).toBe('refused');
-    expect(classifyDbFailure(await err(true, 503))).toBe('transport');
+    expect(classifyDbFailure(await err(true), 'shared')).toBe('transport');
+    expect(classifyDbFailure(await err(false), 'shared')).toBe('refused');
+    expect(classifyDbFailure(await err(true, 503), 'shared')).toBe('transport');
     // A refusal stays a refusal when its body is then lost: a revoked token stops the keeper.
-    expect(classifyDbFailure(await err(true, 401))).toBe('refused');
-    expect(classifyDbFailure(await err(true, 403))).toBe('refused');
+    expect(classifyDbFailure(await err(true, 401), 'shared')).toBe('refused');
+    expect(classifyDbFailure(await err(true, 403), 'shared')).toBe('refused');
   });
   it('reads the cause chain', () => {
-    expect(classifyDbFailure(new Error('wrapped', { cause: new D1HttpError('x', 502) }))).toBe('transport');
+    expect(classifyDbFailure(new Error('wrapped', { cause: new D1HttpError('x', 502) }), 'shared')).toBe('transport');
   });
 });
 

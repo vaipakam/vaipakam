@@ -265,7 +265,7 @@ export function incompleteExportNote(stores: readonly string[]): string {
    here" alongside the transactions. The transactions genuinely are not;
    the ADDRESS is in the stored key names wherever the user saved
    per-wallet settings (`app.alerts.<chain>.<wallet>`,
-   `app.notif.lastseen.<chain>.<wallet>`), and therefore in this very
+   `app.notif.lastseen.<chain>.<wallet>[.<managed account>]`), and therefore in this very
    file. Someone sharing the export on the strength of that sentence
    would be handing over an address-to-preferences linkage they were
    told was absent — public-on-the-chain and present-in-this-file are
@@ -273,7 +273,8 @@ export function incompleteExportNote(stores: readonly string[]): string {
 export const EXPORT_NOTE =
   'This file contains the data the Vaipakam app stores in this browser, on this ' +
   'device. Where you have saved per-wallet settings — alert preferences, or ' +
-  'which notifications you have seen — your wallet address appears in the ' +
+  'which notifications you have seen — your wallet address, and the address of ' +
+  'any account it manages whose notifications you opened, appears in the ' +
   'stored key names, so this file does link that address to those settings; ' +
   'treat it as personal before sharing it. It does NOT contain on-chain data: ' +
   'the transactions you have signed are public on the blockchain, not stored ' +

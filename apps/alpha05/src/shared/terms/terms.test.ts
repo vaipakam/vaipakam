@@ -4,11 +4,19 @@ import { PRIVACY_URL, countingVersion, fingerprint, termsFrom, updateTerms, term
 const HASH = `0x${'ab'.repeat(32)}` as const;
 
 const H2 = `0x${'cd'.repeat(32)}` as const;
-const posture = (p: Partial<TermsPosture>): TermsPosture => ({ latest: 2, latestHash: HASH, minimum: 1, announced: null, accepted: [], ...p });
+const posture = (p: Partial<TermsPosture>): TermsPosture => ({ latest: 2, latestHash: HASH, minimum: 1, announced: null, accepted: [], neverInForce: [], ...p });
 
 describe('termsFrom', () => {
   it('gates nothing when no version is in force', () => {
-    expect(termsFrom(posture({ latest: 0 }), true, null)).toEqual({ kind: 'none' });
+    expect(termsFrom(posture({ latest: 0 }), true, null)).toMatchObject({ kind: 'none', due: null });
+  });
+  it('names the first version of a network while it is announced, and offers it', () => {
+    const announced = { version: 1, hash: H2, effectiveAt: 1_000, minVersion: 1, newVersion: true };
+    const t = termsFrom(posture({ latest: 0, minimum: 0, announced }), true, null);
+    expect(t).toMatchObject({ kind: 'none', due: announced });
+    if (t.kind !== 'none') throw new Error('in force');
+    expect(updateTerms(t)).toMatchObject({ version: 1, hash: H2, alsoAnnounced: null });
+    expect(termsFrom(posture({ latest: 0, minimum: 0, accepted: [1], announced }), true, null)).toMatchObject({ due: null });
   });
   it('follows the protocol verdict and asks for the latest version', () => {
     const t = termsFrom(posture({ accepted: [] }), false, null);
@@ -66,6 +74,7 @@ describe('countingVersion', () => {
   it('is the newest accepted version between the minimum and the latest', () => {
     expect(countingVersion(posture({ latest: 4, minimum: 2, accepted: [1, 3] }))).toBe(3);
     expect(countingVersion(posture({ latest: 4, minimum: 2, accepted: [1] }))).toBe(0);
+    expect(countingVersion(posture({ latest: 4, minimum: 1, accepted: [1, 3], neverInForce: [3] }))).toBe(1);
   });
 });
 

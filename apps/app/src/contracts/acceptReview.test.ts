@@ -231,7 +231,7 @@ describe('#2725 lifecycle rows', () => {
       parallelSaleOrderHash: ('0x' + 'ab'.repeat(32)) as Hex,
     });
     const values = rows.map((r) => r.value);
-    expect(values).toContain(copy.acceptTerms.liveListing);
+    expect(values).toContain(copy.acceptTerms.listingUnread);
     expect(values).toContain(copy.acceptTerms.refinanceOf('7'));
     expect(values).toContain(copy.acceptTerms.linkedTo('9'));
   });

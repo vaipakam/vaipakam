@@ -35,11 +35,15 @@ function HeldRestLine({ rest }: { rest: HeldRest }) {
 export function BasketRestHeldCard({
   loanId,
   enabled,
+  actingFor,
 }: {
   loanId: number;
-  /** The viewer holds the borrower position of a loan that has closed and
-   *  has not finished claiming it this session. */
+  /** The viewer holds, or manages the account that holds, the borrower
+   *  position of a loan that has closed, and has not finished claiming it
+   *  this session. */
   enabled: boolean;
+  /** That account, when the viewer manages it; null for its own position. */
+  actingFor: string | null;
 }) {
   const t = copy.basketRest;
   const held = useBasketRestHeld(loanId, enabled);
@@ -57,7 +61,7 @@ export function BasketRestHeldCard({
         <p className="muted">{t.unconfirmed}</p>
       ) : (
         <>
-          <p className="muted">{t.body}</p>
+          <p className="muted">{actingFor ? t.bodyAccount(actingFor) : t.body}</p>
           <ul data-testid="basket-rest-held-lines">
             {held.data.map((rest) => (
               <HeldRestLine key={rest.asset} rest={rest} />

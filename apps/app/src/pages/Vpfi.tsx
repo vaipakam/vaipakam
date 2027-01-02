@@ -31,7 +31,9 @@ import { useActiveChain } from '../chain/useActiveChain';
 import { useLatestAttempt } from '../lib/useLatestAttempt';
 import { assertMayOpenLive, assertRecipientNotBarredLive, openingNotice, useSanctionsCheck } from '../data/sanctions';
 import { checkOpeningStep } from '../contracts/openingChecks';
-import { readVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS, clearVpfiTokenCache } from '../data/vpfi';
+import { tierState } from '@vaipakam/lib/tierStanding';
+import { tierReasonText } from '../lib/tierReason';
+import { assertVpfiTokenLive, useVpfi, useVpfiTierTable, VPFI_DECIMALS } from '../data/vpfi';
 import {
   DIAMOND_ABI_VIEM,
   useDiamondWrite,
@@ -120,6 +122,17 @@ export function Vpfi() {
   const watchAttempt = useLatestAttempt();
 
   const snapshot = vpfi.data;
+  const tierReason = snapshot
+    ? tierReasonText(
+        tierState({
+          consent: snapshot.consent,
+          home: snapshot.explain?.canonical ?? null,
+          effective: { tier: snapshot.effectiveTier, bps: BigInt(snapshot.effectiveBps) },
+          explain: snapshot.explain,
+        }),
+        (tier) => tierRows[tier - 1]?.discount,
+      )
+    : null;
   const watchKey =
     address && walletChain && snapshot?.token
       ? `${address.toLowerCase()}:${walletChain.chainId}:${snapshot.token.toLowerCase()}`
@@ -157,16 +170,16 @@ export function Vpfi() {
           : null;
   const depositReady = funding.kind === 'open';
 
-  // Withdrawals above the FREE balance revert (encumbered VPFI backs
-  // active loans) — the Max button and over-max check must use free.
+  // A withdrawal above what may leave the vault now reverts. When that
+  // figure could not be read there is no maximum to offer or check against,
+  // so no withdrawal is offered either.
   const maxWei =
-    action === 'deposit'
-      ? (snapshot?.walletBalance ?? 0n)
-      : (snapshot?.freeBalance ?? 0n);
-  const overMax = amountWei !== null && amountWei > maxWei;
+    (action === 'deposit' ? snapshot?.walletBalance : vpfi.isError ? null : snapshot?.withdrawable) ?? null;
+  const overMax = amountWei !== null && maxWei !== null && amountWei > maxWei;
+  const maxUnread = snapshot !== undefined && maxWei === null;
 
   const receipt = useMemo((): ReceiptData | null => {
-    if (!amountWei || overMax) return null;
+    if (!amountWei || overMax || maxUnread) return null;
     const amtStr = `${formatTokenAmountExact(amountWei, VPFI_DECIMALS)} VPFI`;
     if (action === 'deposit') {
       return {
@@ -187,13 +200,13 @@ export function Vpfi() {
       fees: copy.vpfi.receiptWithdraw.fees,
       whenThisEnds: copy.vpfi.receiptWithdraw.whenThisEnds,
     };
-  }, [action, amountWei, overMax, withdrawReady, plan]);
+  }, [action, amountWei, overMax, maxUnread, withdrawReady, plan]);
 
   // #1028 item 2 — advisory pre-sign dry run of the exact vault
   // action calldata. Deposits approve first, so the zero-allowance
   // revert at preview time is the expected benign case.
   const simTx = useMemo((): TxSimInput | null => {
-    if (!walletChain || !amountWei || overMax || (action !== 'deposit' && !payee)) return null;
+    if (!walletChain || !amountWei || overMax || maxUnread || (action !== 'deposit' && !payee)) return null;
     return {
       to: walletChain.diamondAddress,
       data: encodeFunctionData({
@@ -205,7 +218,7 @@ export function Vpfi() {
       value: 0n,
       allowAllowanceRevert: action === 'deposit',
     };
-  }, [walletChain, action, amountWei, overMax, payee]);
+  }, [walletChain, action, amountWei, overMax, maxUnread, payee]);
 
   function refresh() {
     void queryClient.invalidateQueries({ queryKey: ['vpfi'] });
@@ -237,23 +250,16 @@ export function Vpfi() {
         walletChain.diamondAddress,
         address,
       );
+      // Both actions move the token the network names NOW; the reviewed one
+      // is asked for again, so a change never mines a useless approval or
+      // moves a token the user did not review.
+      try {
+        await assertVpfiTokenLive(publicClient, walletChain.diamondAddress, snapshot.token);
+      } catch (err) {
+        refresh();
+        throw err;
+      }
       if (action === 'deposit') {
-        // depositVPFIToVault pulls the LIVE s.vpfiToken — if governance
-        // rotated the token after the cached snapshot, approving the
-        // stale address mines a useless approval and the deposit
-        // reverts. Re-read live (fail closed) and force a re-review.
-        const liveToken = await readVpfiTokenLive(
-          publicClient,
-          walletChain.diamondAddress,
-          copy.vpfi.tokenCheckRetry,
-        );
-        if (liveToken.toLowerCase() !== snapshot.token.toLowerCase()) {
-          // The session cache would otherwise re-serve the rotated-out
-          // address to the refetch this invalidation triggers.
-          clearVpfiTokenCache(walletChain.chainId);
-          refresh();
-          throw new Error(copy.vpfi.tokenChanged);
-        }
         // The Max/over-max gates use the CACHED snapshot balance —
         // re-read live so funds moved after review fail before the
         // approval can mine.
@@ -596,21 +602,26 @@ export function Vpfi() {
                     : copy.vpfi.noneRightNow}
                 </dd>
               </div>
-              {snapshot.rawTier > snapshot.effectiveTier ? (
-                <div className="receipt-row">
-                  <dt>{copy.vpfi.warmingUp}</dt>
-                  <dd>
-                    {copy.vpfi.warmingUpBody(
-                      tierRows[snapshot.rawTier - 1]
-                        ? copy.vpfi.tierOff(tierRows[snapshot.rawTier - 1].discount)
-                        : copy.vpfi.higherTier,
-                      snapshot.effectiveBps > 0
-                        ? copy.vpfi.currentlyClause(formatBpsAsPercent(snapshot.effectiveBps))
-                        : '',
-                    )}
-                  </dd>
+              {tierReason ? (
+                <div className="receipt-row" data-testid="vpfi-tier-reason">
+                  <dt>{copy.vpfi.tierWhy}</dt>
+                  <dd>{tierReason}</dd>
                 </div>
               ) : null}
+              {snapshot.explain?.canonical && snapshot.explain.counted !== snapshot.vaultBalance ? (
+                <div className="receipt-row">
+                  <dt>{copy.vpfi.countedForDiscount}</dt>
+                  <dd>{formatTokenAmount(snapshot.explain.counted, VPFI_DECIMALS)} VPFI</dd>
+                </div>
+              ) : null}
+              <div className="receipt-row">
+                <dt>{copy.vpfi.withdrawableNow}</dt>
+                <dd>
+                  {vpfi.isError || snapshot.withdrawable === null
+                    ? copy.vpfi.notRead
+                    : `${formatTokenAmount(snapshot.withdrawable, VPFI_DECIMALS)} VPFI`}
+                </dd>
+              </div>
             </dl>
             {/* wallet_watchAsset — offered only once the user actually
                 HOLDS VPFI somewhere (wallet or vault); before that the
@@ -764,7 +775,9 @@ export function Vpfi() {
                 <button
                   type="button"
                   className="btn btn-secondary btn-sm"
+                  disabled={maxWei === null}
                   onClick={() => {
+                    if (maxWei === null) return;
                     setAmount(exactAmountString(maxWei, VPFI_DECIMALS));
                     setReviewing(false);
                   }}
@@ -777,10 +790,15 @@ export function Vpfi() {
                   ? copy.vpfi.walletBalanceHint(
                       formatTokenAmount(snapshot.walletBalance, VPFI_DECIMALS),
                     )
-                  : copy.vpfi.withdrawableHint(
-                      formatTokenAmount(snapshot.freeBalance, VPFI_DECIMALS),
-                      formatTokenAmount(snapshot.vaultBalance, VPFI_DECIMALS),
-                    )}
+                  : withdrawRefusal
+                    ? // "Now" is said only while the withdrawal itself can go ahead.
+                      ''
+                    : maxWei === null
+                      ? copy.vpfi.withdrawableUnread
+                      : copy.vpfi.withdrawableHint(
+                          formatTokenAmount(maxWei, VPFI_DECIMALS),
+                        formatTokenAmount(snapshot.vaultBalance, VPFI_DECIMALS),
+                      )}
                 {overMax ? copy.vpfi.overMaxHint : ''}
               </span>
               <AmountPrecisionHint
@@ -827,7 +845,7 @@ export function Vpfi() {
                 type="button"
                 className="btn btn-primary btn-block"
                 style={{ marginTop: 8 }}
-                disabled={!amountWei || overMax || (action === 'withdraw' && !withdrawReady) ||
+                disabled={!amountWei || overMax || maxUnread || (action === 'withdraw' && !withdrawReady) ||
                   (action === 'deposit' && !depositReady)}
                 onClick={() => {
                   setDone(null);

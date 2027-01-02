@@ -34,6 +34,7 @@ import {
   readRepaymentDueLive,
 } from '../contracts/loanLive';
 import {
+  assertPositionManagedLive,
   assertPositionNftHeldLive,
   readLoanGraceSecondsLive,
 } from '../contracts/preflights';
@@ -43,7 +44,7 @@ import { probeSaleHoldLive } from './saleListingHold';
 import { discoverRefinanceRequest } from './refinanceDiscovery';
 import { liveRefinanceVerdict } from './refinanceInterlock';
 import { LOCK_PRECLOSE_OFFSET } from './offsetPending';
-import { readFeeEntitlement } from './tariff';
+import { readFeeEntitlement, tariffWasPaid } from './tariff';
 import { readPositionRouteOn } from '../contracts/positionNft';
 
 export type CloseOutAction = 'repay' | 'preclose';
@@ -58,6 +59,8 @@ export interface CloseOutLoan {
   assetType: number;
   collateralAssetType: number;
   lendingAsset: string;
+  /** The block the loan opened in; 0 when the row does not know it. */
+  startBlock: number;
 }
 
 export interface CloseOutCtx {
@@ -232,7 +235,7 @@ export async function planRepay(
   }
   // repayLoan is permissionless — the role came from a cached ownerOf.
   const [, taken] = await Promise.all([
-    assertPositionNftHeldLive({
+    assertPositionManagedLive({
       publicClient,
       diamondAddress: diamond,
       tokenId: loan.borrowerTokenId,
@@ -374,8 +377,8 @@ export async function planCloseOutForBatch(
     // throws here and leaves the loan out.
     const tariffPaid =
       action === 'preclose'
-        ? await readFeeEntitlement(ctx.publicClient, ctx.diamond, loan.loanId).then(
-            (fe) => fe.borrowerTariffPaid > 0n || fe.lenderTariffPaid > 0n,
+        ? await readFeeEntitlement(ctx.publicClient, ctx.diamond, loan.loanId, loan.startBlock).then(
+            tariffWasPaid,
           )
         : false;
     return { ...plan, notes: closeOutNotes(plan, tariffPaid) };
@@ -393,7 +396,7 @@ export async function planCloseOutForBatch(
  */
 export function closeOutNotes(
   plan: Extract<CloseOutPlan, { kind: 'ready' }>,
-  tariffPaid: boolean,
+  tariffPaid: boolean | null,
 ): string[] {
   if (plan.action !== 'preclose') return [];
   const notes: string[] = [
@@ -401,5 +404,6 @@ export function closeOutNotes(
   ];
   if (plan.pastDue) notes.push(copy.preclose.graceFeeReceiptNote);
   if (tariffPaid) notes.push(copy.tariff.precloseNoRefundWarn);
+  if (tariffPaid === null) notes.push(copy.tariff.precloseMaybePaidWarn);
   return notes;
 }

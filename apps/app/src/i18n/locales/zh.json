@@ -169,6 +169,9 @@
       },
       "basketAccept": {
         "title": "接受组合报价 — Vaipakam"
+      },
+      "recoverAccount": {
+        "title": "找回账户 — Vaipakam"
       }
     },
     "home": {
@@ -754,7 +757,10 @@
         "nextAt": "从 {{when}} 起可以再次执行。",
         "endedNoMore": "不会再按该规则续充。",
         "ruleNotYou": "如果这条规则不是您签署的，请在贷款页面结束它，并检查您的账户设置。"
-      }
+      },
+      "managedAccount": "属于你管理的账户 {{account}}",
+      "managedReward": "该账户的奖励 #{{entryId}}",
+      "managedUnread": "我们暂时无法读取你管理的账户的通知，因此这里可能有遗漏。请稍后再试。"
     },
     "errorBoundary": {
       "detailAria": "错误详情",
@@ -2040,8 +2046,7 @@
       "title": "为借款方一侧保留的篮子抵押品",
       "body": "这笔贷款通过以实物分割其篮子抵押品而结清。以下金额为借款方保留。你在本页提交的借款方领取会将其作为自由余额释放到你的 Vault。代币拒绝转移的份额会继续保留，你可以为其再次提交同样的领取。",
       "unconfirmed": "暂时无法读取保留的篮子抵押品。未发送任何内容；稍后会再次读取。",
-      "keptAtClaim": "你的领取已执行，但部分篮子抵押品因其代币拒绝转移而仍被保留。你的借款方仓位会保留，剩余部分可稍后再次领取。",
-      "unreadAfterClaim": "你的领取已执行。暂时无法读取是否仍有为你保留的篮子抵押品；稍后会再次读取。"
+      "keptAtClaim": "你的领取已执行，但部分篮子抵押品因其代币拒绝转移而仍被保留。你的借款方仓位会保留，剩余部分可稍后再次领取。"
     },
     "basketSlices": {
       "title": "仍待领取的篮子抵押品",
@@ -2051,9 +2056,7 @@
       "action": "再次尝试领取",
       "confirmAction": "确认 — 领取篮子抵押品",
       "handedOverIntro": "已转入你的 Vault，按到账时计量：",
-      "keptIntro": "被其代币拒绝，仍为你记录：",
       "allCollected": "本次交易尝试的每一份都已转移，贷款方名下没有仍在记录的份额。",
-      "keptAtClaim": "部分篮子抵押品因其代币拒绝而未能转移。它仍为你记录；请通过本页的卡片领取。",
       "receipt": {
         "youReceive": "代币现在接受转移的每一份，以到账时测得的数量作为自由余额进入你的 Vault。仍被拒绝的份额会保留记录，供以后再试。",
         "youLock": "无。",
@@ -2064,8 +2067,7 @@
       },
       "beforeClaim": "这笔贷款关闭时，篮子抵押品中的以下份额已为贷款方记录。你在本页的贷款方领取会将它们与其他款项一并收取，无需单独步骤。",
       "claimUnread": "以下份额已为贷款方记录。目前无法读取你的贷款方领取是否已经执行，因此不提供单独步骤；稍后会重新读取。",
-      "claimOutcomeTitle": "你的领取所得的篮子抵押品",
-      "arrivedShort": "{{recorded}} {{symbol}} 中到账 {{arrived}}。该代币在转移时扣留了 {{short}} {{symbol}}，这部分不再为你记录。"
+      "claimOutcomeTitle": "你的领取所得的篮子抵押品"
     },
     "loanSale": {
       "receiptYouMayOwe": "无需从您的钱包支付。买方接受时，结算款会先从其付款中扣除，余额再转给您：当您的利率高于贷款自身的利率时，即剩余期限的利率差额。目前为 ~{{amount}} {{sym}}。",
@@ -2297,7 +2299,14 @@
         },
         "collateralUnread": "目前无法读取这笔贷款的抵押品，因此未在此列出。",
         "basketBackClosed": "这一方在篮子抵押品中有记录的部分。",
-        "basketRecovered": "这笔贷款收回的内容：{{asset}} 形式的出售所得，或篮子抵押品本身的份额，取决于违约的结算方式。"
+        "basketRecovered": "这笔贷款收回的内容：{{asset}} 形式的出售所得，或篮子抵押品本身的份额，取决于违约的结算方式。",
+        "acting": {
+          "banner": "你管理持有此仓位的账户 {{account}}。你可以在这里偿还贷款、追加抵押品并领取它支付的款项。你用当前连接的钱包付款。此仓位支付的款项会进入该账户的金库，而不是这个钱包。对于你管理的账户，不提供出售、再融资和提前结清。",
+          "signing": "你正在为账户 {{account}} 签名。你支付的款项从当前连接的钱包转出。此仓位支付的款项会进入该账户的金库，而不是这个钱包。",
+          "claimPays": "领取的款项会作为自由余额进入账户 {{account}} 的金库。你管理该账户，因此可以在金库保护页面从其金库提取。",
+          "receives": "该账户将收到：{{payout}}",
+          "recorded": "为该账户记录：{{payout}}"
+        }
       },
       "loading": "正在加载您的持仓…",
       "openOffers": "开放 offers",
@@ -2370,7 +2379,13 @@
       "rowLent": "出借头寸 · 起始借出 {{amount}}",
       "rowBorrowedAmountUnknown": "借款头寸 · 起始借入金额暂不可用",
       "rowLentAmountUnknown": "出借头寸 · 起始借出金额暂不可用",
-      "owedInternalMatched": "无 — 内部撮合已结束这笔贷款。其领取完成后即结算。"
+      "owedInternalMatched": "无 — 内部撮合已结束这笔贷款。其领取完成后即结算。",
+      "managed": {
+        "title": "你管理的账户：{{account}}",
+        "body": "这些贷款和报价属于账户 {{account}}。你可以用这个钱包偿还它的贷款、领取它们支付的款项并取消它的报价。它们支付或解锁的款项会留在该账户的金库中。",
+        "none": "此账户没有贷款或未成交的报价。",
+        "unread": "目前无法读取此账户的贷款和报价。贷款仍可能到期，请稍后重试。"
+      }
     },
     "powerSurface": {
       "body": "本页并排显示一个交易对的开放报价，并让你设定自己的利率。想一步步操作？“借款”和“出借”页面会带着说明完成同样的事。",
@@ -2957,14 +2972,9 @@
       "depositToActivate": " — 加入金库以启用",
       "activeDiscount": "当前折扣",
       "noneRightNow": "当前无",
-      "warmingUp": "预热中",
-      "warmingUpBody": "按你今天的余额可获得 {{tier}}{{currently}}。你实际获得的折扣还取决于近期平均余额和近期最低余额，所以只有在保持这个余额一段时间后才会提高。",
-      "tierOff": "减免 {{discount}}",
       "tierBandUpTo": "{{min}} 至不足 {{max}} VPFI",
       "tierBandThrough": "{{min}} 至 {{max}} VPFI",
       "tierBandAbove": "超过 {{min}} VPFI",
-      "higherTier": "更高档位",
-      "currentlyClause": " （当前 {{rate}}）",
       "consentToggle": "使用我 vault 中的 VPFI 获得费用折扣",
       "consentToggleSub": "没有这个设置，持有 VPFI 不会产生折扣。",
       "switchToChange": "切换到受支持网络以更改此项。",
@@ -2972,7 +2982,7 @@
       "deposit": "加入金库",
       "withdraw": "取出",
       "amountLabelDeposit": "要移入 vault 的 VPFI",
-      "amountLabelWithdraw": "要取回钱包的 VPFI",
+      "amountLabelWithdraw": "要提取的 VPFI",
       "max": "Max",
       "overMaxHint": " — 这超过了您的持有量。",
       "reviewDeposit": "检查金额",
@@ -2990,8 +3000,6 @@
       "belowMinNote": "持有少于 {{floor}} VPFI 不会获得费用折扣。",
       "tierTableUnknown": "目前无法从此网络读取折扣等级，因此这里不显示任何等级。",
       "notInstalled": "平台代币尚未在 {{chain}} 上安装。它将随奖励阶段在所有网络上同时推出。在此之前，任何人都不享受费用折扣，所有费用均按全额收取。Vaipakam 的所有功能无需该代币即可使用。",
-      "tokenChanged": "VPFI token 配置在您审核后发生变化。没有批准任何内容 — 请检查更新后的数字并重试。",
-      "tokenCheckRetry": "刚才无法确认 VPFI token — 没有批准任何内容。请稍后重试。",
       "addToWallet": "将 VPFI 添加到 MetaMask",
       "addedToWallet": "已请求您的钱包跟踪 VPFI。"
     },
@@ -3068,7 +3076,8 @@
         "unknown": "协议目前不接受这笔报价。未发送任何内容 — 请刷新重试，或稍后再来查看。"
       },
       "termsNotAccepted": "执行此操作前，你需要先接受 Vaipakam 的条款。打开首页，系统会询问你一次；还款、领取和提取在任何情况下都可继续使用。",
-      "termsCheckUnavailable": "我们暂时无法确认 Vaipakam 的条款是否适用于你的钱包——请稍候片刻再试。"
+      "termsCheckUnavailable": "我们暂时无法确认 Vaipakam 的条款是否适用于你的钱包——请稍候片刻再试。",
+      "accountManagedElsewhere": "此账户已转移到新钱包，因此这个钱包不能再操作它的仓位。现在由 {{manager}} 管理该账户，可以操作。"
     },
     "fees": {
       "borrowerLIF": "Vaipakam 对借款金额收取 {{pct}} 的贷款发起费。",
@@ -3668,7 +3677,6 @@
       "title": "交互奖励",
       "blurb": "来自您出借和借入活动的 VPFI 奖励。贷款关闭且奖励日最终确定后，它们会变为可领取。",
       "empty": "暂无奖励。奖励会在出借或借入活动后出现。",
-      "waiting": "您的奖励正在最终确定 — 奖励日需跨所有链关闭后才能领取。请稍后查看。",
       "claim": "领取奖励",
       "readyToClaim": "{{amount}} VPFI 可领取。",
       "windowPart": "本次领取读取奖励记录第 {{from}} 至 {{to}} 条（共 {{total}} 条）；之后的领取可能支付更多。",
@@ -4530,7 +4538,6 @@
       "parallelSaleLabel": "接受前出售抵押品",
       "parallelSaleAllowed": "允许：报价开放期间，借款人可挂牌出售作为抵押品的 NFT。贷款开始时仍有效的挂单会延续到贷款中，其出售所得优先用于偿还贷款。",
       "parallelSaleNotAllowed": "不允许。",
-      "liveListingLabel": "抵押品当前正在出售",
       "liveListing": "抵押品目前正在挂牌出售。该挂单会延续到贷款中，其出售所得优先用于偿还贷款。",
       "refinanceLabel": "再融资",
       "refinanceOf": "接受后还会偿还并关闭贷款 #{{id}}。",
@@ -4740,7 +4747,9 @@
       "done": "已提取到你的钱包。",
       "doneQueued": "提取已排队。你可以在金库保护页面找到它及其请求码。",
       "doneUnread": "提取已完成，但我们无法读取其记录。请查看您的金库，并在金库保护页面查看是否有排队中的支付。",
-      "doneRecovery": "已提取到此账户的恢复地址 {{address}}。"
+      "doneRecovery": "已提取到此账户的恢复地址 {{address}}。",
+      "paused": "平台已暂停，因此现在无法提取任何资产。暂停结束后即可再次提取。",
+      "pausedExit": "如果暂停持续到 {{when}}，紧急出口将在那时开放。本页会说明它付款到哪里。"
     },
     "protectOffer": {
       "title": "要保护此账户吗？",
@@ -4873,7 +4882,6 @@
       "nftLockUnknown": "我们暂时无法读取您的仓位 NFT 锁定状态。请不要假定您的 NFT 已解锁。",
       "recoveryTitle": "恢复地址",
       "recoveryBody": "恢复地址是你的账户一旦被锁定时，金库唯一可以被发送到的地方：追回会把金库的可用余额转到那里，不会转到其他任何地方。请使用一个由你掌控、并与当前钱包分开保管的钱包，例如硬件钱包。只有设置了恢复地址之后才能开启保护。",
-      "recoveryClawbackNotInApp": "应用内暂时还不能发起追回。无论如何，你在这里设置的地址都会记录在你的金库中。",
       "recoveryNoVault": "恢复地址属于你的金库，而你还没有金库。请先创建金库；之后由恢复钱包为该金库签名。",
       "recoveryCreateVault": "创建我的金库",
       "recoveryUnread": "我们暂时无法读取你的恢复地址，因此无法在这里更改。请稍后再试。",
@@ -4919,7 +4927,9 @@
       "proofExpires": "此证明只能使用一次，有效期至 {{when}}。",
       "enableNeedsRecovery": "请先设置恢复地址（见上方）。一旦有已设置或等待中的恢复地址，即可开启保护。",
       "enableRecoveryUnknown": "我们无法读取你的恢复地址，因此暂时无法在这里开启保护。",
-      "positionsNote": "提款等待期只适用于从你的 vault 提款，并不扣住你的仓位：没有仓位 NFT 锁时，任何持有你钱包密钥的人，或持有该钱包签署的授权的人，都可以立即转移一个仓位，连同它所带的抵押品或还款。开启保护时也会锁定你的仓位 NFT，除非你取消勾选；这是在你钱包中的一次单独授权。解锁需等待你设定的延迟。如果保护和仓位 NFT 锁都没有开启，任何持有你钱包密钥的人还可以用你 vault 中的资金开一个仓位再把它转走，因此提款等待期也拦不住这笔钱。"
+      "positionsNote": "提款等待期只适用于从你的 vault 提款，并不扣住你的仓位：没有仓位 NFT 锁时，任何持有你钱包密钥的人，或持有该钱包签署的授权的人，都可以立即转移一个仓位，连同它所带的抵押品或还款。开启保护时也会锁定你的仓位 NFT，除非你取消勾选；这是在你钱包中的一次单独授权。解锁需等待你设定的延迟。如果保护和仓位 NFT 锁都没有开启，任何持有你钱包密钥的人还可以用你 vault 中的资金开一个仓位再把它转走，因此提款等待期也拦不住这笔钱。",
+      "replacementByNominee": "只有新钱包能用自己的私钥完成迁移：{{address}}。",
+      "recoverLink": "别人可能拿到了私钥？找回账户"
     },
     "autoExtend": {
       "title": "自动展期",
@@ -4942,7 +4952,6 @@
       "off": "已关闭。",
       "earlierHolder": "您头寸的前任持有人设置的限额不适用于您。请设置您自己的限额以开启。",
       "otherOff": "未生效。对方要么没有设置限额，要么限额是该头寸的前任持有人设置的。",
-      "bandOverlap": "双方的限制留下的利率范围为 {{min}} 至 {{max}}，新的到期日不晚于 {{end}}。发送展期的一方在此范围内选择确切的利率和期限。其余条件由协议在发送时检查：新的到期日必须晚于贷款当前的到期日，且贷款必须至少保留现有的宽限期。因此，这些限制允许的期限仍可能被拒绝。",
       "bandNoOverlap": "双方都有生效的限额，但没有双方都接受的利率，因此无法运行展期。出借人的最低利率高于借款人的最高利率。",
       "bandMissing": "在双方都有生效的限额之前，不会运行展期。",
       "bandEndTooEarly": "利率区间有重叠，但双方都接受的新到期日已无法达到：新到期日必须晚于贷款当前的到期日 {{end}}，并且至少在发送展期一天之后。因此无法执行展期。需要有一方设定更晚的最晚到期日。",
@@ -4996,7 +5005,6 @@
         "fees": "设置限制不收取协议费用。协议会从每次展期支付给您的利息中收取常规分成。",
         "whenThisEnds": "当您关闭它们、出借人头寸转给他人或贷款结束时。"
       },
-      "extendAnyone": "双方的限额都允许展期，因此任何人都可以在窗口期内以双方限额内的利率发送展期。无需 keeper 权限。",
       "extendHolderOnly": "双方的限额都允许展期，但协议的自动展期已关闭：只有借款方头寸的持有人可以直接在合约上发送展期。",
       "extendAccountHeld": "双方的限额允许展期，但此账户已被锁定或替换，因此其他人不能发送：只有该账户的管理者可以在合约上直接发送。",
       "extendAccountUnknown": "双方的限额允许展期。其他人能否发送取决于此账户的保护设置，目前无法读取。账户的管理者始终可以在合约上直接发送。",
@@ -5901,6 +5909,144 @@
       "doneEnded": "完成。您的续充规则已结束。",
       "doneUnread": "交易已完成，但我们无法从中确认变更。请查看上方的规则。",
       "legWarning": "您有一条针对当前指定资产的续充规则。指定其他资产会结束该规则。"
+    },
+    "recoverAccount": {
+      "title": "找回账户",
+      "lede": "适用于私钥已丢失，或他人也可能掌握私钥的账户。如果他人可能掌握私钥，请先锁定账户：锁定的账户什么都转不出去，而锁定之后可以解除。然后把账户迁移到新钱包，或把余额发送到它的恢复地址。",
+      "whichTitle": "哪个账户？",
+      "whichBody": "打开你自己的账户，或输入你担任签名人的账户地址。",
+      "whichMine": "打开我自己的账户",
+      "lostKey": "应用内暂时还不能由恢复地址自行申请该账户。这里需要由账户自己的钱包或其中一位签名人操作。",
+      "accountTitle": "账户 {{account}}",
+      "role": {
+        "owner": "你已用该账户自己的钱包连接。",
+        "newWallet": "你已用该账户迁移到的钱包连接。",
+        "formerOwner": "该账户已迁移到另一个钱包，你的钱包不能再为它操作。",
+        "signer": "你是该账户的签名人之一。",
+        "recovery": "你已用该账户的恢复地址连接。它会收到余额，但不能锁定账户，也不能发起发送。",
+        "none": "你的钱包在该账户上没有任何角色。你可以查看此页面，并执行标明任何人都可以做的步骤。",
+        "unknown": "暂时无法读取该账户的签名人，因此无法判断你的钱包可以做什么。"
+      },
+      "stateNoVault": "该账户在此网络上没有金库，因此这里没有可锁定或发送的内容。",
+      "stateOff": "保护已关闭。",
+      "stateOpen": "保护已开启。账户未锁定。",
+      "stateLocked": "自 {{when}} 起已锁定。",
+      "stateRecovered": "该账户已发送到其恢复地址。这是最终结果：账户将永久锁定，之后收到的任何资产也只能发往该地址。",
+      "offWithdraw": "前往你的金库提取",
+      "lockFirst": "请先锁定账户。只需一次签名，不会转移任何资产。锁定后会显示后续步骤。",
+      "lockEndsClaim": "恢复地址已申请该账户。锁定会终止该申请。",
+      "claimUnread": "无法确认恢复地址是否已申请该账户。如果有申请，锁定会将其终止。",
+      "atOnce": "或者一步完成锁定并全部发出",
+      "signsLabel": "由谁签名",
+      "moneyLabel": "资金去向",
+      "signsGuard": "账户自己的钱包，或其中一位签名人",
+      "signsAnyone": "任何钱包。它只需支付网络费用。",
+      "moneyNone": "不会转移资金。",
+      "moneyRecovery": "仅发往生效中的恢复地址 {{address}}。此处无法更改。",
+      "moneyVault": "进入账户自己的金库。从那里只能发往 {{address}}。",
+      "moneyVaultOnly": "进入账户自己的金库。",
+      "lockedTitle": "账户已锁定",
+      "unlockEarliest": "持有该账户私钥的人如果现在申请，最早可在 {{when}} 解锁。",
+      "unlockSignerCancels": "解锁等待期间，签名人可以取消它。",
+      "unlockNoSigner": "目前没有已知的签名人可以取消等待中的解锁，所以请不要把下一步留到以后。",
+      "unlockCancel": "取消解锁",
+      "moveTitle": "保留账户并迁移到新钱包",
+      "moveBody": "签名人可以指定一个新钱包，由它接管该账户及其贷款和余额。锁定并不是最终的，所以如果能联系到签名人，值得先尝试这一方式。",
+      "moveTooFew": "这至少需要三位签名人，而该账户不足三位。",
+      "moveUnread": "暂时无法读取该账户的签名人，因此无法判断他们能否将其迁移到新钱包。",
+      "lockOnlyIfShared": "您只是丢失了私钥，而且不可能有他人掌握它吗？那就不需要锁定：签名人可以在下方指定新钱包。锁定可能会在最后多出一次等待。",
+      "moveSigns": "至少三名签名人中的多数指定新钱包。随后由该钱包用自己的私钥完成迁移。",
+      "planIntro": "如果从现在起每一步都在最早可行的日期完成，最早的日期为：",
+      "planComplete": "{{when}}：新钱包可以完成迁移。",
+      "planSettled": "{{when}}：新钱包的首次等待结束，可以申请该账户的仓位。",
+      "planPositions": "{{when}}：仓位可以转到新钱包。",
+      "planUnlock": "{{when}}：如果届时账户仍处于锁定状态、需要先解锁，则为此日期。",
+      "planLapse": "请在日期到来后尽快完成每一步。拖得太久的步骤需要重新申请，并重新等待。",
+      "planUnread": "暂时无法读取该账户的等待时间，因此无法显示日期。",
+      "moveLoansDue": "在此期间贷款照常进行。到期的贷款仍须在到期日还款。",
+      "movePaused": "Vaipakam 已暂停，暂停结束前无法完成迁移。",
+      "movedTitle": "该账户已迁移到新钱包",
+      "movedBody": "现在由 {{address}} 管理。",
+      "movedFree": "提取其金库中的可用余额",
+      "movedLoans": "偿还它的贷款、领取它们支付的款项并取消它的报价",
+      "posTitle": "它的贷款和报价",
+      "posStay": "该账户已发送到恢复地址，因此其仓位将永久留在账户中。",
+      "posSettling": "它们仍在账户中。新钱包可从 {{when}} 起申请下一步。在此之前无需操作。",
+      "posLocked": "它们仍在账户中，且账户已锁定。新钱包需先申请解锁，等待时间为 {{delay}}。",
+      "posUnlocking": "已申请解锁，可从 {{when}} 起执行。在此之前无需操作。",
+      "posAsk": "它们仍在账户中。新钱包可以申请转移，等待时间为 {{delay}}。",
+      "posLapsed": "上次申请未能及时执行。新钱包可以重新申请，等待时间为 {{delay}}。",
+      "posWaiting": "已申请转移，可从 {{when}} 起执行。在此之前无需操作。",
+      "posOpen": "现在可以转移，截止到 {{until}}。任何钱包都可以发送。它们只会转到 {{address}}。",
+      "posUnread": "暂时无法读取其仓位的进展。请稍后再试。",
+      "posLeave": "转移后，仓位归新钱包自身所有，不再受该账户的保护覆盖。",
+      "posNewWalletOnly": "只有新钱包可以执行此操作：{{address}}。",
+      "posAskButton": "申请转移仓位",
+      "posCancel": "取消转移仓位的申请",
+      "posListLoading": "正在读取账户的仓位…",
+      "posListUnread": "暂时无法读取账户的仓位。请稍后再试。",
+      "posListPart": "部分仓位暂时无法读取，此处可能有遗漏。",
+      "posListNone": "未在该账户中找到剩余仓位。",
+      "posRefused": "暂时无法转移：{{reason}}",
+      "posMove": "将仓位（{{n}} 个）转移到 {{address}}",
+      "positionLent": "贷款 {{id}}，出借方",
+      "positionBorrowed": "贷款 {{id}}，借款方",
+      "positionOffer": "报价 {{id}}",
+      "positionToken": "仓位 {{id}}",
+      "sendTitle": "全部发送到恢复地址",
+      "sendNone": "该账户没有恢复地址，因此无法用这种方式发出余额。",
+      "sendNoneYet": "该账户的第一个恢复地址将于 {{when}} 生效。从那时起可以把余额发送到该地址。",
+      "sendBody": "发送金库中的可用资产。仍在等待的付款会被取消，其金额也会一并发送。",
+      "sendNothingFree": "目前没有可发送的资产。你仍然可以发送：这会取消等待中的付款，并确定之后收到的资产只能发往恢复地址。",
+      "sendMore": "此签名发送前 {{n}} 项资产。另外 {{left}} 项需要在其后再签名一次。",
+      "sendFinal": "此操作无法撤销。账户将永久锁定，也不能再开立任何新内容。",
+      "sendLoans": "未结清的贷款会继续。贷款支付的款项在收入账户金库并再次发送后，才会到达恢复地址。",
+      "guardOnly": "只有账户自己的钱包或其中一位签名人可以执行此操作。",
+      "tickHolds": "我已确认 {{address}} 的私钥仍在正确的人手中。",
+      "tickReplaced": "我知道资金会发往 {{address}}，而不是仍在等待替换它的 {{pending}}。",
+      "tickFinal": "我明白这是最终操作。",
+      "sendButton": "全部发送到 {{address}}",
+      "blockPaused": "Vaipakam 已暂停，暂停结束前无法发送任何资产。",
+      "blockPausedUntil": "Vaipakam 已暂停。暂停结束后即可再次发送，最迟从 {{when}} 开始。",
+      "blockRecoveryFlagged": "恢复地址在此网络核查的制裁名单上，因此无法向其发送任何资产。",
+      "blockOwnerFlagged": "账户自己的钱包在此网络核查的制裁名单上，因此无法从该账户发送任何资产。",
+      "blockCallerFlagged": "你的钱包在此网络核查的制裁名单上，因此无法发送。该账户的其他钱包可以。",
+      "blockScreenUnread": "暂时无法读取制裁名单，因此此步骤需要等待。账户自己的钱包或签名人仍可发送。",
+      "blockUnread": "无法在链上确认现在是否可以发送。请稍后再试。",
+      "assetsNone": "在该金库中没有找到资产。",
+      "assetsLoading": "正在读取账户持有的资产…",
+      "assetsUnread": "暂时无法读取账户持有的资产，因此还不能从这里发送。请稍后再试。",
+      "assetGoes": "将发送：{{amount}}",
+      "assetNothing": "{{amount}}：目前没有可发送的部分",
+      "assetQueued": "包含被取消付款中的 {{amount}}。",
+      "assetStays": "{{amount}} 会保留：它支持着贷款或报价，或已被预留。",
+      "assetsMore": "列表中还有 {{n}} 项资产未在此显示。请在下方填写以将其包含在内。",
+      "assetsCollections": "该金库曾持有 {{list}} 的 NFT。链上不会列出它们的编号，因此请在下方逐一填写以将其包含在内。",
+      "assetsNote": "在你签名之前，金额可能会变化。回执会说明实际发送的内容。",
+      "nameAsset": "代币或 NFT 地址",
+      "nameNumber": "NFT 编号",
+      "nameAdd": "添加到列表",
+      "nameNeedsNumber": "这是一个 NFT 系列。请同时输入 NFT 的编号。",
+      "movedTo": "已发送到 {{address}}：",
+      "movedNothing": "已完成。没有可发送的资产，因此没有转移资金。",
+      "movedUnknown": "交易已完成，但回执没有说明转移了什么。请查看恢复地址和下方列表。",
+      "laterTitle": "发送之后收到的资产",
+      "laterBody": "账户今后收到的资产，例如收入其金库的还款，可以随时发送到恢复地址。",
+      "laterButton": "发送到恢复地址",
+      "asideTitle": "取回已预留的资产",
+      "asidePaused": "Vaipakam 已暂停，因此部分步骤需要等到暂停结束。",
+      "asideNone": "没有预留的资产。",
+      "asideUnread": "暂时无法读取预留的资产。请稍后再试。",
+      "asideLending": "为出借预留",
+      "asidePayment": "借款 {{id}} 的还款储备。",
+      "asideCollateral": "借款 {{id}} 的抵押品储备。",
+      "asideReserveKept": "其贷款尚未结清，因此该储备会继续用于支付。",
+      "asideReturn": "取回到金库",
+      "asideReservesUnread": "暂时无法列出贷款储备，因此这里可能有遗漏。",
+      "asideReservesPart": "部分贷款储备暂时无法读取，因此未在此显示。",
+      "asideOffer": "未结报价 {{id}}",
+      "asideOfferNote": "取消后会退回支持它的资产。",
+      "asideCancelOffer": "取消报价"
     }
   },
   "contractError": {
@@ -6434,6 +6580,7 @@
     "NotReadable": "该测试数据源已设为不可读，在其所有者恢复可读之前，每次读取都会被拒绝。",
     "NoDataPresent": "该测试数据源没有此编号的轮次。请查询其第一轮与最新一轮之间的轮次。",
     "StatusUnchanged": "该测试数据源已经是此状态，因此没有任何更改。只有状态变化时才会记录新的轮次。",
-    "NotATestnet": "该测试数据源只能在测试网络上创建，而此网络不在该列表中。主网络使用其已发布的排序器数据源。"
+    "NotATestnet": "该测试数据源只能在测试网络上创建，而此网络不在该列表中。主网络使用其已发布的排序器数据源。",
+    "NothingToSweep": "目前该账户中没有可发送到恢复地址的资产，因此没有转移任何内容。可能已有其他钱包发送过了。"
   }
 }

@@ -143,15 +143,27 @@
 name: ci
 
 on:
+  # Called by wave-checks.yml for a pull request into a wave branch. A called
+  # job's check is named "<caller job> / <job>", so a green short run can
+  # never stand in for the checks `Protect main` requires, also when the pull
+  # request is later pointed at main.
+  workflow_call:
+    inputs:
+      short:
+        description: 'Leave out the deploy suites, Slither, CodeQL and the docs build; run the suites picked for the change instead'
+        type: boolean
+        default: false
   pull_request:
     branches: [main]
   push:
     # main only (owner decision 2026-12-15): wave and basket parts are
     # reviewed by Codex as draft PRs into their wave branch and run no CI;
     # the wave PR into main runs the whole graph. Run it on any branch by
-    # hand with workflow_dispatch. (2026-12-13 to 12-15 pushes to
-    # `claude/**` ran here too; the push-branch handling below is kept for
-    # a dispatch or a future branch list and is idle otherwise.)
+    # hand with workflow_dispatch. From wave 11 on, a part's pull request
+    # gets the short form of this graph through wave-checks.yml. (2026-12-13
+    # to 12-15 pushes to `claude/**` ran here too; the push-branch handling
+    # below is kept for a dispatch or a future branch list and is idle
+    # otherwise.)
     branches: [main]
   schedule:
     # Weekly safety scan — inherited from the retired codeql.yml. The
@@ -536,7 +548,7 @@ jobs:
     needs: detect-changes
     # Skipped only for a session-branch push whose branch has an open PR:
     # the PR's run analyzes the same commit.
-    if: needs.detect-changes.outputs.pr_open != 'true'
+    if: ${{ !inputs.short && needs.detect-changes.outputs.pr_open != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -783,9 +795,13 @@ jobs:
       #       started anyway.
       #   v4 (this): structured concat so the restore-key is a literal
       #       prefix of the primary key.
+      #
+      # The listing holds commit ids and paths only. `git submodule status`
+      # adds a name such as (v1.9.4) that depends on how much history the
+      # checkout fetched, so a job with `fetch-depth: 0` got another key.
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Cache forge artifacts
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -843,7 +859,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -962,6 +978,7 @@ jobs:
     needs: [contracts-build]
     if: |
       !cancelled()
+      && !inputs.short
       && needs.contracts-build.result == 'success'
     runs-on: ubuntu-latest
     # The longest chunk measured is 28 min; the rest is room for a missing
@@ -990,7 +1007,7 @@ jobs:
 
       - name: Snapshot submodule SHAs (for content-based cache key)
         working-directory: contracts
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       - name: Restore the build contracts-build saved
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1011,6 +1028,63 @@ jobs:
           echo "chunk: $GLOB"
           forge test --match-path "$GLOB" -vv
 
+  # A short run only (wave-checks.yml): the size and routing tests, then the
+  # top-level suites the change can reach, up to a cap. The rest is left to
+  # the wave branch's nightly run (wave-nightly.yml).
+  contracts-picked:
+    name: contracts size, routing and picked suites
+    needs: [contracts-build]
+    if: |
+      !cancelled()
+      && inputs.short
+      && needs.contracts-build.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      FOUNDRY_PROFILE: cifast
+    defaults:
+      run:
+        working-directory: contracts
+
+    steps:
+      - name: Checkout (with submodules — chainlink-evm, OZ, diamond-3, etc.)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v4
+        with:
+          persist-credentials: false
+          submodules: recursive
+          # The selection compares the change with its base.
+          fetch-depth: 0
+
+      - name: Install Foundry
+        uses: ./.github/actions/setup-foundry  # cached + digest-pinned; see its header
+
+      - name: Snapshot submodule SHAs (for content-based cache key)
+        working-directory: contracts
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
+
+      - name: Restore the build contracts-build saved
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            contracts/out
+            contracts/cache
+          key: forge-${{ runner.os }}-${{ hashFiles('.github/actions/setup-foundry/action.yml', 'contracts/foundry.toml', 'contracts/remappings.txt', 'contracts/.submodule-state') }}-${{ hashFiles('contracts/src/**/*.sol', 'contracts/script/**/*.sol', 'contracts/test/**/*.sol') }}
+
+      - name: More memory for the build
+        uses: ./.github/actions/more-memory
+
+      - name: Build
+        run: forge build --skip test
+
+      - name: Sizes and routing
+        run: forge test --match-path "test/deploy/{FacetSizeLimitTest,SelectorCoverageTest}.t.sol" -vv
+
+      - name: The suites the change can reach
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          WAVE_SUITES_MAX: '50'
+        run: bash script/run-wave-suites.sh "$BASE_SHA"
+
   # The required check, under the name the `Protect main` ruleset lists.
   # `always()`: a skipped required check counts as PASSED, so this job must
   # run and fail when a part failed, timed out or was cancelled. It skips only
@@ -1018,7 +1092,7 @@ jobs:
   # (itself required, so that red blocks the merge).
   contracts-fast:
     name: contracts-fast (forge + predeploy-check)
-    needs: [detect-changes, workspaces, contracts-build, contracts-checks, contracts-deploy-suite]
+    needs: [detect-changes, workspaces, contracts-build, contracts-checks, contracts-deploy-suite, contracts-picked]
     if: |
       always()
       && needs.detect-changes.outputs.contracts == 'true'
@@ -1031,11 +1105,12 @@ jobs:
         env:
           BUILD: ${{ needs.contracts-build.result }}
           CHECKS: ${{ needs.contracts-checks.result }}
-          SUITES: ${{ needs.contracts-deploy-suite.result }}
+          # A short run has the picked suites in place of the deploy suites.
+          SUITES: ${{ inputs.short && needs.contracts-picked.result || needs.contracts-deploy-suite.result }}
         run: |
           echo "contracts-build: $BUILD"
           echo "contracts-checks: $CHECKS"
-          echo "contracts-deploy-suite: $SUITES"
+          echo "contract suites: $SUITES"
           [ "$BUILD" = success ] && [ "$CHECKS" = success ] && [ "$SUITES" = success ]
 
   # ── slither ────────────────────────────────────────────────────────────
@@ -1067,8 +1142,12 @@ jobs:
   slither:
     name: Slither static analysis
     needs: [detect-changes, contracts-fast]
+    # `!cancelled()`: without a status function GitHub also asks that every
+    # job further up ran, and contracts-picked is skipped on a full run.
     if: |
-      needs.detect-changes.outputs.contracts == 'true'
+      !cancelled()
+      && !inputs.short
+      && needs.detect-changes.outputs.contracts == 'true'
       && needs.contracts-fast.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -1104,7 +1183,7 @@ jobs:
           python-version: '3.10'
 
       - name: Snapshot submodule SHAs (for content-based cache key)
-        run: git submodule status --recursive > .submodule-state
+        run: git submodule status --recursive | sed 's/ ([^()]*)$//' > .submodule-state
 
       # Same cache key shape as contracts-fast — post-#1493 the shared
       # cache's sole downstream consumer IN THIS WORKFLOW
@@ -1176,8 +1255,12 @@ jobs:
   build-docs:
     name: Build docs
     needs: [detect-changes, contracts-fast]
+    # `!cancelled()`: without a status function GitHub also asks that every
+    # job further up ran, and contracts-picked is skipped on a full run.
     if: |
-      needs.detect-changes.outputs.contracts == 'true'
+      !cancelled()
+      && !inputs.short
+      && needs.detect-changes.outputs.contracts == 'true'
       && needs.contracts-fast.result == 'success'
     runs-on: ubuntu-latest
     # The doc build runs under FOUNDRY_PROFILE=quick (#1493): `forge
@@ -1528,6 +1611,9 @@ jobs:
 
       - name: Typecheck — apps/rpc-proxy
         run: pnpm --filter @vaipakam/rpc-proxy typecheck
+
+      - name: Typecheck — apps/keeper-db
+        run: pnpm --filter @vaipakam/keeper-db typecheck
 
       - name: Typecheck — apps/www
         run: pnpm --filter @vaipakam/www typecheck
@@ -2132,6 +2218,10 @@ jobs:
       # too large for reserved space") is split and run again. Stub forge.
       - name: The wave suite runner
         run: bash contracts/script/run-wave-suites.test.sh
+
+      # The judge of the wave branches' nightly run (wave-nightly.yml).
+      - name: The nightly judge of the wave branches
+        run: node .github/scripts/wave-nightly.mjs --selftest
 
   # The certificate watch (#4460 part 3, ops/cert-watch): the look-alike
   # rule, the search patterns and the daily run, against fakes of the search,

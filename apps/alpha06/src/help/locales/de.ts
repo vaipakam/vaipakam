@@ -31,7 +31,7 @@ export default {
     "markets/pair": [
       "Kredit und Sicherheit",
       "Der erste Token wird verliehen, der zweite dient als Sicherheit im gewählten Netzwerk.",
-      "Das Orderbuch zeigt Beträge des Kredit-Tokens, sofern keine Sicherheit angegeben ist. Gleiche Kürzel in anderen Netzwerken stehen für getrennte Märkte und Guthaben.",
+      "Auf der Startseite nach einem Symbol suchen. Mit Schrägstrich zuerst den Kredit, dann die Sicherheit angeben. Die Zahl zeigt offene Aufträge, keine garantierten Treffer. Das Orderbuch zeigt Beträge des Kredit-Tokens, sofern keine Sicherheit angegeben ist. Gleiche Kürzel in anderen Netzwerken stehen für getrennte Märkte und Guthaben.",
     ],
     "markets/apr-groups": [
       "Zinsgruppen",
@@ -96,7 +96,7 @@ export default {
     "markets/orders": [
       "Offene Aufträge",
       "Jede Ausführung eröffnet einen Kredit zu vereinbarten Bedingungen. Bei einer Frist zählen verbleibende volle Tage. Die Fälligkeit kann früher liegen.",
-      "Netzwerk und Paar filtern die Aufträge. Details zeigen Restbetrag und Bedingungen. Das Portfolio erlaubt auch nach Ablauf die Stornierung des Restes. Bestehende Kredite bleiben unverändert.",
+      "Wählen Sie einen Kreditwert für den direkt verfügbaren Betrag. Bei einem Betragsfilter entfallen reine Matching-Aufträge. Netzwerk und Paar filtern die Aufträge. Details zeigen Restbetrag und Bedingungen. Das Portfolio erlaubt auch nach Ablauf die Stornierung des Restes. Bestehende Kredite bleiben unverändert.",
     ],
     "markets/risks": [
       "Tokenprüfung und Risiken",
@@ -176,7 +176,7 @@ export default {
     "start/overview": [
       "So funktioniert Vaipakam",
       "Jeder Kredit hat einen Kreditgeber, einen Kreditnehmer, einen festen Jahreszins und eine vereinbarte Laufzeit.",
-      "Auf der Startseite sind Kredite und Miete ohne Verbindung sichtbar. Jeder Markt gehört zu einem Netzwerk. Aktionen erfordern eine Wallet. Das Portfolio startet mit Positionen. Aufträge umfasst private Angebote und Umschuldung. Der Tresor zeigt Guthaben, Freigaben und Reserven. Automatische Vergabe zeigt Erträge. Verlauf und Netzwerke zeigen frühere Kredite und indexierte Positionen.",
+      "Start zeigt bis zu zehn direkte Treffer nach Jahreszins. Das Datum filtert Fälligkeiten und schließt frühere Zahlungen nicht aus. Märkte bietet kombinierte Kredite und automatische Vergabe. Auf der Startseite sind Kredite und Miete ohne Verbindung sichtbar. Jeder Markt gehört zu einem Netzwerk. Aktionen erfordern eine Wallet. Das Portfolio startet mit Positionen. Aufträge umfasst private Angebote und Umschuldung. Der Tresor zeigt Guthaben, Freigaben und Reserven. Automatische Vergabe zeigt Erträge. Verlauf und Netzwerke zeigen frühere Kredite und indexierte Positionen.",
     ],
     "start/wallet": [
       "Wallet und Netzwerk",
@@ -206,7 +206,7 @@ export default {
     "lending/offers": [
       "Einmalige Angebote",
       "Kreditgeber können Gesuche annehmen oder Bedingungen veröffentlichen.",
-      "Verleihen zeigt Markt, Kapital, Sicherheit, Zins und Laufzeit. Ein Auftrag kann offen bleiben. Stornierung des Rests lässt Kredite und Freigaben bestehen.",
+      "Verleihen zeigt Markt, Kapital, Sicherheit, Zins und Laufzeit. Ein Auftrag kann offen bleiben. Stornierung des Rests lässt Kredite und Freigaben bestehen. Startseite und Märkte vergleichen bis zu drei Anfragen für den Gesamtbetrag. Jede muss den Mindestzins erfüllen. Einzeln prüfen. Es wird nichts reserviert.",
     ],
     "lending/auto-lend": [
       "Automatische Kreditvergabe",
@@ -241,12 +241,12 @@ export default {
     "borrowing/repayment": [
       "Tilgung und Umschuldung",
       "Nach vollständiger Tilgung kann der Inhaber der Kreditnehmerposition die übrige Sicherheit abrufen. Teilzahlung lässt die Frist bestehen.",
-      "Die Verwaltung zeigt Quelle, Betrag und Freigabelimit. Nach Fälligkeit stehen Zinsen und Verzugskosten zusammen. Bedingungen und Automatik haben eigene Optionen. Sammelzahlung gilt für gelistete Kredite. Umschuldung löst die Schuld mit einem separat geprüften Kredit ab.",
+      "Übernahme per Anfragenummer prüfen. Kredit und Sicherheit müssen übereinstimmen, bei ERC-1155 auch die ID und mindestens die Stückzahl. Nur Lesezugriff. Die Verwaltung zeigt Quelle, Betrag und Freigabelimit. Nach Fälligkeit stehen Zinsen und Verzugskosten zusammen. Bedingungen und Automatik haben eigene Optionen. Sammelzahlung gilt für gelistete Kredite. Umschuldung löst die Schuld mit einem separat geprüften Kredit ab.",
     ],
     "nfts/renting": [
       "NFT-Miete",
       "Die Miete überträgt zeitweise Nutzungsrechte, kein Eigentum.",
-      "Angebote stellen ein NFT bereit, Gesuche fragen es an. Jeder Auftrag nennt Sammlung, Token-ID und Menge. Der Tagespreis gilt für alle Einheiten. Der Eigentümer reserviert das NFT. Der Mieter zahlt die Miete samt Rücklage für Verzug voraus. Freigabe und Beginn sind getrennt.\nDer Tresor des Eigentümers erfasst die Nutzung. Eine kompatible ERC-721-Sammlung kann den Mieter ebenfalls eintragen. Andere Apps erkennen das Recht eventuell nicht. Das Portfolio zeigt das Nutzungsende. Eine Pause kann die Abrechnung verschieben, ohne die Nutzung zu verlängern.\nDie Tagesmiete wird vom Guthaben abgezogen. Bei früher Rückgabe zählt jeder angefangene Tag, außer bei voller Laufzeitberechnung. Restmiete und übrige Rücklage werden separat abgerufen. Bei Ausfall entfällt die Erstattung. Jeder Inhaber erhält seine Ansprüche in seinem Tresor.",
+      "Die Prüfung kontrolliert Tagespreis und Zulässigkeit der Annahme. Angebote stellen ein NFT bereit, Gesuche fragen es an. Jeder Auftrag nennt Sammlung, Token-ID und Menge. Der Tagespreis gilt für alle Einheiten. Der Eigentümer reserviert das NFT. Der Mieter zahlt die Miete samt Rücklage für Verzug voraus. Freigabe und Beginn sind getrennt.\nDer Tresor des Eigentümers erfasst die Nutzung. Eine kompatible ERC-721-Sammlung kann den Mieter ebenfalls eintragen. Andere Apps erkennen das Recht eventuell nicht. Das Portfolio zeigt das Nutzungsende. Eine Pause kann die Abrechnung verschieben, ohne die Nutzung zu verlängern.\nDie Tagesmiete wird vom Guthaben abgezogen. Bei früher Rückgabe zählt jeder angefangene Tag, außer bei voller Laufzeitberechnung. Restmiete und übrige Rücklage werden separat abgerufen. Bei Ausfall entfällt die Erstattung. Jeder Inhaber erhält seine Ansprüche in seinem Tresor.",
     ],
     "nfts/collateral": [
       "NFT als Sicherheit",

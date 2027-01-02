@@ -26,7 +26,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { isMissingSelectorError } from '../contracts/preflights';
-import type { Address, PublicClient } from 'viem';
+import { encodeEventTopics, parseEventLogs, toHex, type Address, type PublicClient } from 'viem';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
 import { useActiveChain } from '../chain/useActiveChain';
 import { signalAware } from '../chain/railHealth';
@@ -187,17 +187,69 @@ export interface FeeEntitlementRecord {
   cStarOpen: bigint;
   /** True iff the loan carries a stamp at all (`openDays >= 1`). */
   stamped: boolean;
+  /** What the lender side paid when the loan opened. `lenderTariffPaid` says
+   *  what applies NOW: an in-place extension ends the lender's Full plan and
+   *  clears it, but not the payment, which is never refunded. `null` when the
+   *  opening record could not be read. */
+  lenderPaidAtOpen: bigint | null;
+}
+
+/**
+ * The lender side's payment, from the loan's opening record in the block it
+ * opened in. `null` when that block is not known or holds no such record.
+ */
+async function readLenderPaidAtOpen(
+  publicClient: PublicClient,
+  diamond: Address,
+  loanId: number,
+  startBlock: number | undefined,
+): Promise<bigint | null> {
+  if (!startBlock) return null;
+  try {
+    const block = toHex(startBlock);
+    const logs = await publicClient.request({
+      method: 'eth_getLogs',
+      params: [
+        {
+          address: diamond,
+          fromBlock: block,
+          toBlock: block,
+          topics: encodeEventTopics({
+            abi: DIAMOND_ABI_VIEM,
+            eventName: 'FeeEntitlementStamped',
+            args: { loanId: BigInt(loanId) },
+          }) as never,
+        },
+      ],
+    });
+    const opened = parseEventLogs({
+      abi: DIAMOND_ABI_VIEM,
+      eventName: 'FeeEntitlementStamped',
+      logs: logs as never,
+    }) as unknown as { args: { loanId: bigint; lenderTariffPaid: bigint } }[];
+    return opened.find((l) => l.args.loanId === BigInt(loanId))?.args.lenderTariffPaid ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether either side paid a Full tariff on this loan; `null` = not known. */
+export function tariffWasPaid(fe: FeeEntitlementRecord): boolean | null {
+  if (fe.borrowerTariffPaid > 0n || (fe.lenderPaidAtOpen ?? 0n) > 0n) return true;
+  return fe.lenderPaidAtOpen === null ? null : false;
 }
 
 /**
  * A loan's stamped fee-entitlement record, read live. Shared by the Loan
  * Details hook and the batch close-out (#126), so both apply one rule to
- * what counts as "no record".
+ * what counts as "no record" and to what was paid. `startBlock` is the
+ * block the loan opened in, from the indexed row.
  */
 export async function readFeeEntitlement(
   publicClient: PublicClient,
   diamond: Address,
   loanId: number,
+  startBlock: number | undefined,
 ): Promise<FeeEntitlementRecord> {
   let fe: {
     borrowerMode: number;
@@ -230,8 +282,10 @@ export async function readFeeEntitlement(
       lenderTariffPaid: 0n,
       cStarOpen: 0n,
       stamped: false,
+      lenderPaidAtOpen: 0n,
     };
   }
+  const stamped = Number(fe.openDays) >= 1;
   return {
     borrowerMode: Number(fe.borrowerMode),
     lenderMode: Number(fe.lenderMode),
@@ -239,19 +293,24 @@ export async function readFeeEntitlement(
     borrowerTariffPaid: fe.borrowerTariffPaid,
     lenderTariffPaid: fe.lenderTariffPaid,
     cStarOpen: fe.cStarOpen,
-    stamped: Number(fe.openDays) >= 1,
+    stamped,
+    // Only an ended plan reads as "no mode"; any other mode is as it opened.
+    lenderPaidAtOpen:
+      stamped && Number(fe.lenderMode) === FEE_MODE_NONE
+        ? await readLenderPaidAtOpen(publicClient, diamond, loanId, startBlock)
+        : fe.lenderTariffPaid,
   };
 }
 
 /** A loan's stamped fee-entitlement record (Loan Details display). */
-export function useFeeEntitlement(loanId: number | undefined) {
+export function useFeeEntitlement(loanId: number | undefined, startBlock: number | undefined) {
   const { readChain } = useActiveChain();
   const publicClient = usePublicClient({ chainId: readChain.chainId });
 
   return useQuery({
-    queryKey: ['feeEntitlement', readChain.chainId, loanId],
-    enabled: Boolean(publicClient) && loanId !== undefined,
+    queryKey: ['feeEntitlement', readChain.chainId, loanId, startBlock],
+    enabled: Boolean(publicClient) && loanId !== undefined && startBlock !== undefined,
     staleTime: 60_000,
-    queryFn: () => readFeeEntitlement(publicClient!, readChain.diamondAddress, loanId!),
+    queryFn: () => readFeeEntitlement(publicClient!, readChain.diamondAddress, loanId!, startBlock),
   });
 }

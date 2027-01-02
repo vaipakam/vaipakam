@@ -97,15 +97,17 @@ export type ClaimLegReading =
   | { kind: 'unread' };
 
 /** Reads one leg from its query's state. `pick` takes the amount from a
- *  settled snapshot; a `null` snapshot is a feature absent here. */
+ *  settled snapshot; a `null` snapshot is a feature absent here, and a
+ *  `null` amount is a figure the snapshot could not read. */
 export function readClaimLeg<T>(
   query: { isError: boolean; data: T | null | undefined },
-  pick: (snapshot: T) => bigint,
+  pick: (snapshot: T) => bigint | null,
 ): ClaimLegReading {
   if (query.isError) return { kind: 'unread' };
   if (query.data === null) return { kind: 'absent' };
   if (query.data === undefined) return { kind: 'unread' };
-  return { kind: 'amount', amount: pick(query.data) };
+  const amount = pick(query.data);
+  return amount === null ? { kind: 'unread' } : { kind: 'amount', amount };
 }
 
 /** The amount a leg brings into the batch: only a read amount does. An

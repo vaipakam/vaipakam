@@ -10,6 +10,9 @@
  *   and the wait of the withdrawal limit;
  * - without protection it is paid at once, unless the limit makes it wait: then
  *   the WHOLE amount waits in the same queue and none of it is paid first;
+ * - a pause refuses every withdrawal that would pay now, until it ends or its
+ *   emergency exit opens; a protected account may still ask, since asking only
+ *   queues, and the release waits for the pause or the exit;
  * - a full queue refuses whatever would have to queue;
  * - while a long pause's emergency exit is open the limit makes nothing wait
  *   and a recovery address in force is paid at once in place of the wallet; a
@@ -54,6 +57,9 @@ export type OwnWithdrawalPlan =
   | { kind: 'retired'; controller: Address }
   | { kind: 'locked' }
   | { kind: 'queueFull' }
+  /** Paused, and no emergency exit is open yet. `exitOpensAt`: when one opens;
+   *  null for a pause that opens none, or an unread date. */
+  | { kind: 'paused'; exitOpensAt: number | null }
   /** Paid at once. `viaEscape`: through the emergency exit's own entry. */
   | { kind: 'wallet'; viaEscape: boolean }
   | { kind: 'recovery'; to: Address; viaEscape: boolean }
@@ -65,11 +71,13 @@ export type OwnWithdrawalPlan =
       /** For a protected account: what the limit adds to its own delay. */
       limit: 'none' | 'longer';
       cosign: boolean;
+      /** Asked in a pause: nothing is released until it ends or the exit opens. */
+      paused: boolean;
     };
 
 type PlanSnapshot = Pick<
   ProtectedAccountSnapshot,
-  'supported' | 'recordFailed' | 'record' | 'payouts' | 'escapeOpen' | 'recovery' | 'vault'
+  'supported' | 'recordFailed' | 'record' | 'payouts' | 'escapeOpen' | 'paused' | 'escapeOpensAt' | 'recovery' | 'vault'
 >;
 
 export const withdrawalSendable = (
@@ -85,9 +93,27 @@ export function withdrawalPayee(p: OwnWithdrawalPlan, wallet: Address | null | u
   return p.kind === 'recovery' ? p.to : (wallet ?? null);
 }
 
-/** Whether the emergency exit is open for this snapshot (`null`: unread). A
- *  Diamond without protected account mode has none. */
-const escaping = (snap: PlanSnapshot): boolean | null => (snap.supported ? snap.escapeOpen : false);
+/** Whether protection queues this account's every withdrawal. */
+const isProtected = (snap: PlanSnapshot): boolean => snap.supported && snap.record?.enabled === true;
+
+/** Whether the limit has a say: it holds back what is paid or queued, so not
+ *  where a pause refuses, nor in the emergency exit, which never waits for it. */
+export function limitApplies(snap: PlanSnapshot): boolean {
+  const gate = pauseGate(snap);
+  return gate === 'live' || (gate === 'paused' && isProtected(snap));
+}
+
+/** What the pause lets out of a vault, as the contract's one gate reads it
+ *  (`requireLiveOrEscape`): everything while the protocol is `live`, nothing
+ *  while it is `paused`, and the emergency exit's own rules once that is open
+ *  (`escape`). Null: unread. A Diamond without protected account mode has no
+ *  exit. */
+function pauseGate(snap: PlanSnapshot): 'live' | 'paused' | 'escape' | null {
+  const open = snap.supported ? snap.escapeOpen : false;
+  if (open) return 'escape';
+  if (open === null || snap.paused === null) return null;
+  return snap.paused ? 'paused' : 'live';
+}
 
 /**
  * The plan for a withdrawal asked for by the account's manager, in the
@@ -106,10 +132,12 @@ export function ownWithdrawalPlan(
   if (snap.supported && (snap.recordFailed || r === null)) return { kind: 'unread', what: 'protection' };
   if (r?.retired && !asController) return { kind: 'retired', controller: r.controller };
   if (r?.locked) return { kind: 'locked' };
-  const protectedMode = snap.supported && r?.enabled === true;
+  const protectedMode = isProtected(snap);
 
-  const exit = escaping(snap);
-  if (exit === null) return { kind: 'unread', what: 'escape' };
+  const gate = pauseGate(snap);
+  if (gate === null) return { kind: 'unread', what: 'escape' };
+  if (gate === 'paused' && !protectedMode) return { kind: 'paused', exitOpensAt: snap.escapeOpensAt ? Number(snap.escapeOpensAt) : null };
+  const exit = gate === 'escape';
   if (exit) {
     if (snap.recovery === null && snap.vault !== null) return { kind: 'unread', what: 'recovery' };
     const to = snap.recovery?.inForce ?? null;
@@ -134,6 +162,7 @@ export function ownWithdrawalPlan(
     by: protectedMode ? 'protection' : 'limit',
     limit: protectedMode && wait > own ? 'longer' : 'none',
     cosign: protectedMode && r!.requireCosign,
+    paused: gate === 'paused',
   };
 }
 
@@ -203,9 +232,9 @@ export function useOwnWithdrawal(ask: WithdrawAsk | null, account?: Address) {
   const protection = useProtectedAccount(account);
   const owner = account ?? address;
   const asController = account !== undefined;
-  // The limit holds nothing while the emergency exit is open, and is not asked
-  // before that is known.
-  const asks = ask !== null && protection.data !== undefined && escaping(protection.data) === false;
+  // One question for what is on screen and for what is confirmed.
+  const asksLimit = (snap: PlanSnapshot | undefined): boolean => ask !== null && snap !== undefined && limitApplies(snap);
+  const asks = asksLimit(protection.data);
   const options = {
     queryKey: ['withdrawLimit', walletChain?.chainId, owner?.toLowerCase(), ask?.kind, ask?.asset.toLowerCase(), ask?.amount.toString(), address?.toLowerCase()],
     queryFn: () => readWithdrawLimit(client!, walletChain!.diamondAddress as Address, owner as Address, ask!, address as Address),
@@ -227,7 +256,7 @@ export function useOwnWithdrawal(ask: WithdrawAsk | null, account?: Address) {
   async function confirm(): Promise<OwnWithdrawalPlan> {
     const fresh = await protection.refetch();
     let again: LimitRead = { kind: 'notAsked' };
-    if (ask !== null && fresh.data !== undefined && escaping(fresh.data) === false) {
+    if (asksLimit(fresh.data)) {
       again = await queryClient.fetchQuery({ ...options, staleTime: 0 }).catch((): LimitRead => ({ kind: 'failed' }));
     }
     const now = ownWithdrawalPlan(fresh.data, fresh.isError, again, asController);

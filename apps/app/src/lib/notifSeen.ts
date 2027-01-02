@@ -33,14 +33,17 @@ export interface SeenCursor {
 
 const PREFIX = 'app.notif.lastseen';
 
-const key = (chainId: number, wallet: string) =>
-  `${PREFIX}.${chainId}.${wallet.toLowerCase()}`;
+/** One record per inbox the wallet reads: its own (`account` null), and one
+ *  for each account it manages. A cursor passes over every older row of its
+ *  inbox, so it may only ever speak for the inbox it was read from. */
+const key = (chainId: number, wallet: string, account: string | null) =>
+  `${PREFIX}.${chainId}.${wallet.toLowerCase()}${account === null ? '' : `.${account.toLowerCase()}`}`;
 
-/** The wallet's last-seen cursor, or `null` if it has never opened the
- *  inbox on this chain (→ treat every row as unread). */
-export function loadLastSeen(chainId: number, wallet: string): SeenCursor | null {
+/** The wallet's last-seen cursor in one inbox, or `null` if it has never
+ *  opened that inbox on this chain (→ treat every row as unread). */
+export function loadLastSeen(chainId: number, wallet: string, account: string | null = null): SeenCursor | null {
   try {
-    const raw = window.localStorage.getItem(key(chainId, wallet));
+    const raw = window.localStorage.getItem(key(chainId, wallet, account));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SeenCursor>;
     if (
@@ -59,18 +62,19 @@ export function loadLastSeen(chainId: number, wallet: string): SeenCursor | null
   }
 }
 
-/** Persist the wallet's last-seen cursor. Advancing NEVER moves the cursor
+/** Persist the wallet's last-seen cursor in one inbox. Advancing NEVER moves the cursor
  *  backwards (a stale write from an out-of-order render can't re-surface
  *  already-seen rows). */
 export function storeLastSeen(
   chainId: number,
   wallet: string,
   cursor: SeenCursor,
+  account: string | null = null,
 ): void {
   try {
-    const prev = loadLastSeen(chainId, wallet);
+    const prev = loadLastSeen(chainId, wallet, account);
     if (prev && !isNewer(cursor, prev)) return; // never regress
-    window.localStorage.setItem(key(chainId, wallet), JSON.stringify(cursor));
+    window.localStorage.setItem(key(chainId, wallet, account), JSON.stringify(cursor));
   } catch {
     // See module doc — cursor loss is affordance loss only.
   }

@@ -13,12 +13,12 @@ const addr = (n: number) => `0x${n.toString(16).padStart(40, '0')}`;
 
 describe('d1EventLedger.matching', () => {
   it('reads a list wider than the cap in chunks, each under it, and merges the rows in order', async () => {
-    const { d1 } = createSharedD1();
+    const { d1, seed } = createSharedD1();
     const N = 130;
     // Inserted newest first, so the order is the merge's own work.
     for (let i = N; i >= 1; i--) {
       // eslint-disable-next-line no-await-in-loop
-      await d1
+      await seed
         .prepare(
           `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at)
            VALUES (?1, ?2, 0, ?3, 'StandingInstructionsSet', ?4, ?2)`,
@@ -49,9 +49,9 @@ describe('d1EventLedger.matching', () => {
 
 describe('d1EventLedger.lateRanges', () => {
   it('reads the ranges that arrived with rows, in the order they arrived, and marks a vault row', async () => {
-    const { d1 } = createSharedD1();
+    const { d1, seed } = createSharedD1();
     const gap = (chain: number, from: number, healed: number | null, rows: number) =>
-      d1
+      seed
         .prepare('INSERT INTO vault_event_gap (chain_id, from_block, to_block, since, healed_at, rows_added) VALUES (?1, ?2, ?3, 5, ?4, ?5)')
         .bind(chain, from, from + 9, healed, rows)
         .run();
@@ -68,7 +68,7 @@ describe('d1EventLedger.lateRanges', () => {
     ]);
     expect(await ledger.lateRanges(CHAIN, 2, 10)).toEqual(all!.slice(1));
     const row = (log: number, emitter: string | null) =>
-      d1
+      seed
         .prepare(
           `INSERT INTO activity_events (chain_id, block_number, log_index, tx_hash, kind, args_json, block_at, vault_emitter)
            VALUES (?1, 50, ?2, '0x1', 'VaultLocked', '{}', 1, ?3)`,
@@ -80,7 +80,7 @@ describe('d1EventLedger.lateRanges', () => {
     const page = async () => (await ledger.page(CHAIN, ['VaultLocked'], null, 5))!.rows.map((r) => [r.fromVault, r.arrivedLate]);
     // Block 50 is in a range that arrived late: the vault's row did, the platform's did not.
     expect(await page()).toEqual([[undefined, undefined], [true, true]]);
-    await d1.prepare('UPDATE vault_event_gap SET rows_added = 0 WHERE id = 2').run();
+    await seed.prepare('UPDATE vault_event_gap SET rows_added = 0 WHERE id = 2').run();
     expect(await page()).toEqual([[undefined, undefined], [true, undefined]]);
   });
 });

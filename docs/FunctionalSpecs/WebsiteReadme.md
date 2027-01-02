@@ -481,7 +481,10 @@ Legal and data-rights requirements:
 - Terms, Privacy, Risk Disclosures, and User Guide pages should use locale-aware content where available and show a clear English-only notice when the legally binding or guide content is still available only in English for the active locale
 - Risk Disclosures may show a translated helper panel beside the English source text, but the UI must identify the English text as the controlling version
 - Risk Disclosures should stay compact and legally focused; detailed liquidation mechanics belong in the Advanced User Guide and FAQ, with a prominent "Learn how liquidation actually works" link from the disclosure surface
-- the Advanced User Guide should include a dedicated "How Liquidation Actually Works" section that explains the four fallback branches in plain language: fair-value collateral split when oracle pricing is available and collateral covers the amount due, full collateral to the lender when oracle pricing is available but collateral is insufficient, full collateral to the lender when oracle quorum is unavailable, and full collateral in-kind when either side of the loan is illiquid
+- The Advanced User Guide explains [loan settlement](LoanSettlement.md).
+  Distinguish a fair-value split after failed sales, insufficient collateral,
+  a priced loan waiting for a price and an agreed unpriced loan. Describe
+  the separate last-sale conditions before any in-kind finish.
 - that guide section should also explain why fallback settlement may be in-kind rather than converted to the lending asset, and how claim-time retry can still attempt a final safe recovery path before the lender receives fallback collateral
 - the FAQ should include a concise fallback-mechanics entry that summarizes the same outcomes without duplicating the full Advanced User Guide detail
 - before using `/app/*` routes, connected wallets may be required to sign or submit an on-chain acceptance of the current Terms version and content hash
@@ -540,8 +543,9 @@ Current connected-app surface expectations:
 - Dashboard exposes standing lending by pair with exposure, minimum fill,
   minimum rate, initial loan-to-value and term controls. It preflights assets
   and funding and keeps unused shared capital visible after a slot stops.
-  Stopping closes the slot to new fills. Withdrawing un-lent funds returns
-  free vault balance. The slot’s re-lending setting determines whether
+  Stopping closes the slot to new fills. Withdrawing unlent funds shows
+  immediate payment, a queue entry or release to free vault balance.
+  The slot’s re-lending setting determines whether
   anyone can roll eligible proceeds or re-commit held payments. With it
   off, only the owner can do so. VPFI proceeds use the ordinary claim.
   Keeper presence is reported independently and never guarantees a fill
@@ -686,27 +690,23 @@ Liquidation quote orchestration:
 - Uniswap V3 quotes may use direct on-chain quote reads across supported fee tiers
 - Balancer V2 quotes may use a configured per-chain subgraph URL to find a deep eligible pool and estimate output for route ranking
 - successful quotes should be sorted by expected output, with the best route and fallback order shown before the user submits liquidation
-- when internal-liquidation matching is enabled, liquidation planning should surface the internal-match opportunity before external aggregator routes. The review should explain whether the loan is in the internal-match priority window, whether an opposing-direction loan or three-loan asset cycle is available, the estimated per-leg matcher incentive, and when ordinary external liquidation becomes available again.
-- internal-match planning should include both active distressed loans and fallback-pending loans. Fallback-pending legs should be considered only when the oracle can price the relevant assets; they should not use the ordinary active-loan LTV gate because they have already crossed into fallback handling.
+- Explicit matching names the loans involved. Ordinary liquidation
+  planning follows the protocol's decision independently.
 - a split-route review quotes the collateral amount in the protocol's sale
   plan. Each leg must independently clear its proportional oracle floor,
   rounded up, and the combined output must clear the total floor. Among such
   pairs, splitting is offered only when it beats the best single-route quote
   by the live improvement threshold. The review shows both legs as one atomic
   transaction; one good leg never excuses another below its own floor.
-- for an active loan still inside its effective term and the configured
-  mildly distressed band, partial-liquidation review states the proposed
-  fraction, principal reduction, resulting Health Factor, fee and slippage
-  assumptions, and that the loan remains open. A fallback size is offered
-  only when the protocol confirms it is safe. Unknown bounds, a size outside
-  them, failure to restore Health Factor to at least 1.0, or a size that closes
-  all principal prevents offering that partial; a full route remains subject
-  to its own preview rather than becoming automatically authorized.
-- partial-liquidation review should also surface the borrower-protective target ceiling and dust rules when they affect route choice: a routine partial must not sell so much collateral that the post-call Health Factor exceeds the live target ceiling, except for configured deep-underwater or pre-existing-dust cases; when dust handling is enabled, a partial must not leave a fresh tiny residual that should have been full-liquidated instead.
-- partial-liquidation review must make clear that there is no soft fallback: if the supplied route fails or the post-call Health Factor gate is not met, the transaction reverts and the loan remains unchanged.
-- when `discountPathEnabled` is active and collateral has a valid effective tier, liquidation planning should also evaluate the liquidator-buys-at-discount route after respecting any internal-match priority window. The review should show the tier discount, debt paid, collateral seized, recipient, expected borrower surplus left in the borrower's Vaipakam Vault, and whether the route uses an external liquidator payment or the keeper's flash-loan receiver. The UI should describe this as an optional permissionless path rather than a replacement for ordinary swap-based liquidation.
-- flash-loan discounted liquidation should be attempted only when a per-chain `FlashLoanLiquidator` receiver is deployed, the keeper-side enable flag is set, a collateral-to-principal quote is profitable after debt, flash-loan fee, gas/profit headroom, the loan is outside the internal-match priority window, and the sale runs through one of the Diamond's own registered, enabled swap adapters. The receiver must refuse any other venue: the quote is built with the same route builder the Diamond's own forced closes use, each aggregator quoted with its adapter as taker, and the receiver names the adapter and that adapter's quote bytes, so a hostile quote can neither redirect an approval nor call an arbitrary contract. If this branch reverts or is unprofitable, the planner should fall back to partial, split-route, or atomic liquidation.
-- liquidation fallback copy should distinguish the ordinary fresh-oracle fair-value collateral split from the oracle-unavailable fallback where stale or unavailable quorum pricing causes the full collateral to settle to the lender, matching the illiquid-collateral branch. Loan timelines and issue reports should surface the dedicated oracle-unavailable fallback event when present.
+- Show the [settlement decision](LoanSettlement.md), estimated principal
+  reduction, health after sale, fees and slippage. A discounted purchase
+  requires a full-close decision and an enabled route.
+- A flash-funded discounted close needs a deployed receiver, an enabled
+  keeper route and a profitable quote after debt, fees and gas. Require
+  a full-close decision and a registered, enabled sale venue. Refuse
+  a quote that redirects approval or payment.
+- Identify missing prices and the affected asset. Explain last-sale
+  eligibility separately from the delay after failed sales.
 - if one quote source is unavailable, the UI should still submit a ranked try-list from the remaining sources where possible
 - credential-spending proxies accept only the platform's permitted origins
   and require working caller and upstream budgets. A missing or failed limiter
@@ -719,9 +719,8 @@ Liquidation quote orchestration:
 Keeper-bot reference UX / ops requirements:
 
 - Vaipakam should support a standalone public keeper-bot reference implementation for third-party liquidators once mainnet selectors are stable
-- the bot should mirror the frontend / worker liquidation route orchestration: list active and fallback-pending loans that can be relevant to liquidation handling, read Health Factor and risk profile data where applicable, identify internal-match candidates, compute the smallest feasible partial-liquidation fraction where eligible, quote external venues for the relevant full, half, exact partial, and discounted-liquidation sizes, rank routes, choose among internal match, flash-loan discounted liquidation, optimal partial liquidation, split-route liquidation, and single-route failover according to live config, and submit the appropriate liquidation path
-- the internal-matcher pass should bucket loans by principal and collateral assets, prefer two-loan reciprocal matches when available, then search for three-loan asset cycles among remaining eligible loans. It should respect the kill switch, per-tick submit caps, priority-window rules, and gas/profit thresholds.
-- the internal-matcher pass should keep fallback-pending positions in its candidate set so a pre-claim internal-match rescue can occur between a keeper tick and the lender's final fallback claim
+- Follow the same settlement decision and failed-sale wait as the app.
+  No automatic search for internal matches is assumed.
 - the bot may also include a Range Orders matcher detector: page active offers, bucket compatible lender / borrower candidates, call match preview, submit `matchOffers` for valid pairs, respect per-tick preview / submit caps, and keep polling quietly while the partial-fill master flag is off
 - keeper / solver documentation should cover signed-offer matching and standing-intent filling: materialize only the signed slice being filled, enforce min-slice / all-or-nothing / no-dust-remainder constraints before submitting, reuse the ordinary matching safety checks, and respect per-user solver permissions for permissioned standing intents.
 - The keeper runs re-lending for eligible slots whose owners allow it, subject to deployment posture and its own checks.
@@ -931,14 +930,13 @@ Governance-configuration visibility:
 - loan-screen surfaces should reflect live on-chain governance parameters where those parameters affect the user-facing position
 - `/admin` should include a loan-default grace schedule control in the Risk category. Public / non-admin viewers may see the read-only schedule, while admin-wallet viewers can edit the six rows inline and propose the resulting `setGraceBuckets` transaction to Safe.
 - the grace-schedule admin UI should display per-slot duration and grace bounds next to inputs, validate before proposal, and show a clear badge when compile-time defaults are in force because no custom schedule is stored
-- `/admin` should include a `Periodic Interest Payment` / numeraire configuration category with cards for `periodicInterestEnabled`, the numeraire and the price guard's numeraire feeds (`numeraireSymbol`, its denominator, `ethNumeraireFeed`, `ethPadFeed`, `padNumeraireRateFeed`; read-only, since the numeraire is fixed with the price guard and its feeds change through the guard's delayed changes), `minPrincipalForFinerCadence`, `notificationFee`, KYC thresholds where that surface is active, and `preNotifyDays`. Admin actions should compose Safe transactions; non-admin viewers may inspect the current values.
-- the principal-threshold, notification-fee, KYC-threshold, and feed-side cards should display the active numeraire and safe range. There is no numeraire rotation to present: the numeraire is fixed when the price guard is built (#3272).
+- The periodic interest panel shows whether payments are enabled, the finer-cadence principal threshold, notification fee, advance notice and the fixed numeraire with its feeds. Show the unit and safe range for each adjustable amount. Anyone can inspect the settings. Admins propose changes through the Safe. Feed changes follow the price guard’s delay.
 - `/admin` should include a depth-tiered-LTV risk section with read-only tier cache values, cache ages, peer-address status, reference-asset coverage, and refresh rejection reasons for every connected wallet. Admin viewers may compose Safe transactions for `setTierLtvParams`, `setPeerProtocolAddresses`, and the master `setDepthTieredLtvEnabled` switch, while the permissionless `refreshTierLtvCache` action should remain available to any wallet with clear gas-cost copy.
 - the tier-parameter editor must update the floor, ceiling, and haircut for all three tiers atomically, validate no overlap and bounded haircut before proposal, and display whether library defaults are currently driving the cache because no storage override or fresh peer-derived value exists.
 - `/admin` should include discounted-liquidation controls in the Risk category: read-only `discountPathEnabled`, effective per-tier liquidation discounts, per-tier safety boxes, and receiver deployment status. Admin viewers may compose Safe transactions for `setDiscountPathEnabled` and the atomic three-tier liquidation-discount setting.
 - the discounted-liquidation editor must validate per-tier discount floors / ceilings and `Tier 1 >= Tier 2 >= Tier 3` before proposal, and should show a clear disabled or not-ready state until the audit / deployment runbook prerequisites are satisfied on the selected chain.
-- `/admin` should include internal-match liquidation controls in the Risk category: read-only enablement state, per-tier liquidation thresholds, external-liquidation priority window, per-leg matcher incentive, and latest keeper readiness. Admin viewers may compose Safe transactions for the internal-match switch and bounded configuration changes.
-- the internal-match editor must validate threshold floors / ceilings, cross-tier ordering, priority-window bounds, and incentive caps before proposal. It should show a default-off state on fresh deployments and a runbook-gated ready state only after keeper deployment and audit prerequisites are met.
+- State whether explicit internal matching is enabled on this network.
+- the internal-match editor must validate threshold floors / ceilings, cross-tier ordering, and incentive caps before proposal. It should show a default-off state on fresh deployments and a runbook-gated ready state only after keeper deployment and audit prerequisites are met.
 - `/admin` should include auto-lifecycle kill switches in the Protocol Console: auto-lend enablement, matcher-driven auto-refinance enablement, and auto-extend enablement. Each card should read the live value, describe the blast radius, and compose the corresponding admin / Safe transaction. Fresh deployments should show all three as disabled until governance deliberately flips them.
 - `/admin` should include controls for the runtime standard Health Factor admission floor and the optional rate-model registry. The HF-floor editor should show the bounded range and clarify that it affects only future standard-regime admissions, not open loans, the tiered-regime `1.0` floor, or the liquidation trigger. The rate-model cards should distinguish model registration / disablement on the Diamond from premium retunes on the model's own owner, show the deviation clamp, and label the unset model as identity behavior.
 - `/admin` should include hybrid-liquidity controls where deployed: signed-offer and standing-intent feature switches, standing-intent solver permission actions, and ERC-4626 aggregator adapter pause/onboarding state. All default-off or emergency levers should describe the blast radius before composing a Safe transaction.
@@ -952,7 +950,7 @@ Governance-configuration visibility:
 - `useProtocolConfig` should read both mutable config and compile-time constants exposed by the Diamond, and reusable info components should inject common placeholders such as treasury fee, LIF, fee-discount tier thresholds, max slippage, and min Health Factor into translated tooltip copy
 - tier tables, rental-buffer math, tier-LTV defaults and ceilings, cache freshness labels, and validation copy should derive from live config where possible, so governance changes or peer-derived cache refreshes appear on next page load without a frontend redeploy
 - discounted-liquidation discount tables, route labels, and liquidation preview copy should derive from live config and deployed receiver metadata rather than hardcoded constants.
-- internal-match warning chips, threshold displays, route labels, priority-window copy, and terminal-state labels should derive from live config and indexed loan state rather than hardcoded constants.
+- internal-match warning chips, threshold displays, route labels, and terminal-state labels should derive from live config and indexed loan state rather than hardcoded constants.
 - VPFI unit displays should use the token contract's live decimal precision where available, with an 18-decimal fallback during transient read failures
 - raw wei-denominated config values such as VPFI tier thresholds should be converted through shared display helpers before reaching cards, tooltips, translated strings, or tier tables
 - long-form doc pages (overview, whitepaper, user guide, parameter reference) should be able to embed a governance-tunable value inline in their prose, so each figure is maintained in one place rather than retyped into every sentence and every translation that mentions it
@@ -1163,7 +1161,7 @@ Offer and acceptance risk warnings:
 
 - the create-offer flow and accept-offer flow must use a single combined risk-review block rather than separate abnormal-market and illiquid warning blocks
 - implementation note for the `Offer Book` accept-review modal: the page may additionally show one extra informational illiquid-leg warning above the combined warning-and-consent block when the selected offer contains an illiquid lending asset or collateral asset, so long as that extra warning does not introduce a second consent or a second required acknowledgement
-- the combined warning copy should be short and sharp. It should state in substance that if liquidation cannot execute safely, the lender may receive collateral in-kind instead of the lending asset; if oracle pricing is unavailable or either loan asset is illiquid, the lender may receive all collateral regardless of market value; recovery may be materially less than the asset lent; and proceeding records a binding agreement for the life of the position
+- the combined warning copy should be short and sharp. It should state in substance that if liquidation cannot execute safely, the lender may receive collateral in-kind instead of the lending asset; a priced loan waits when a required price is unavailable, while an agreed unpriced loan can deliver the whole collateral to the lender; recovery may be materially less than the asset lent; and proceeding records a binding agreement for the life of the position
 - the same risk-review area should require one combined mandatory checkbox / consent action tied to that single message, using the label: `I understand and agree to the Risk Disclosures and Vaipakam Terms.`
 - the Vaipakam Terms text in that checkbox should be an inline link to the Terms route. On a surface that carries no in-app Terms route, the link targets the marketing site's public Terms page instead, and the Risk Disclosures phrase links to the surface's in-app risk-disclosures section. Both open without destroying the in-flight flow. An in-app Terms route remains acceptable where one exists; what is mandatory is that both phrases are live links to the controlling texts.
 - the risk-review area should link to the Advanced User Guide explanation rather than embedding the full liquidation branch mechanics in the consent text

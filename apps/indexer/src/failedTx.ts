@@ -33,6 +33,7 @@
  * gaps, the audit's measured miss rate and, in sends-and-audit mode, the
  * share of the day that is watched. Facts only, no verdict.
  */
+import { bearerMatches } from '@vaipakam/lib/bearerAuth';
 import { BUILD_HEADER, noteServiceBuild, UNSTAMPED } from '@vaipakam/lib/buildHistory';
 import { getDeployment } from '@vaipakam/contracts/deployments';
 import { redactedError } from '@vaipakam/lib/errorDescription';
@@ -349,27 +350,6 @@ export function parseFailedTxWrite(body: unknown): Parsed<FailedTxWrite> {
   }
 }
 
-// ─── Authentication ──────────────────────────────────────────────────────
-
-/**
- * Whether `Authorization: Bearer <token>` carries the writer's token. An
- * unset token refuses everything. Compared as SHA-256 digests in constant
- * time, so neither the length nor a prefix leaks.
- */
-export async function writerAuthorized(header: string | null, token: string | undefined): Promise<boolean> {
-  if (!token || !header || !header.startsWith('Bearer ')) return false;
-  const enc = new TextEncoder();
-  const [a, b] = await Promise.all([
-    crypto.subtle.digest('SHA-256', enc.encode(header.slice('Bearer '.length))),
-    crypto.subtle.digest('SHA-256', enc.encode(token)),
-  ]);
-  const x = new Uint8Array(a);
-  const y = new Uint8Array(b);
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i]! ^ y[i]!;
-  return diff === 0;
-}
-
 // ─── Writing ─────────────────────────────────────────────────────────────
 
 /** The narrow D1 surface the writes use. */
@@ -558,7 +538,7 @@ export async function handleFailedTxWrite(
   readBody: (req: Request, max: number) => Promise<{ ok: true; text: string } | { ok: false; status: number; error: string }>,
   now: () => number = () => Math.floor(Date.now() / 1000),
 ): Promise<Response> {
-  if (!(await writerAuthorized(req.headers.get('authorization'), token))) return json({ error: 'unauthorized' }, 401);
+  if (!(await bearerMatches(req.headers.get('authorization'), token))) return json({ error: 'unauthorized' }, 401);
   const read = await readBody(req, MAX_FAILED_TX_BODY);
   if (!read.ok) return json({ error: read.error }, read.status);
   let body: unknown;
@@ -634,7 +614,7 @@ export async function handleFailedTxState(
   db: { prepare(sql: string): D1Stmt },
   token: string | undefined,
 ): Promise<Response> {
-  if (!(await writerAuthorized(req.headers.get('authorization'), token))) return json({ error: 'unauthorized' }, 401);
+  if (!(await bearerMatches(req.headers.get('authorization'), token))) return json({ error: 'unauthorized' }, 401);
   const url = new URL(req.url);
   const chainId = Number(url.searchParams.get('chainId'));
   const dep = Number.isSafeInteger(chainId) && chainId > 0 ? getDeployment(chainId) : undefined;

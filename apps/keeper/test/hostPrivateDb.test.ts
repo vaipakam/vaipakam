@@ -81,14 +81,14 @@ describe('buildHostEnv — the private database', () => {
 
   it("binds KEEPER_DB to the PINNED private database, whatever the host env says (#2497 r4)", async () => {
     const { urls, fetchFn } = capture();
-    const { env, missingD1 } = buildHostEnv(
+    const { env, databaseProblem } = buildHostEnv(
       { ...base, KEEPER_D1_DATABASE_ID: '00000000-0000-0000-0000-000000000000' }, // a retired setting: ignored
       fetchFn,
       () => 'h',
     );
     expect(env.DB).toBeDefined();
     expect(env.KEEPER_DB).toBeDefined();
-    expect(missingD1).toEqual([]);
+    expect(databaseProblem).toBeNull();
     await env.KEEPER_DB!.prepare('SELECT 1').all();
     expect(urls.at(-1)).toContain(`/d1/database/${PRIVATE_DB_ID}/query`);
   });
@@ -99,9 +99,9 @@ describe('buildHostEnv — the private database', () => {
   });
 
   it("refuses a shared setting that names the private database — no database is bound", () => {
-    const { env, refusedD1 } = buildHostEnv({ ...base, D1_DATABASE_ID: PRIVATE_DB_ID.toUpperCase() }, undefined, () => 'h');
+    const { env, databaseProblem } = buildHostEnv({ ...base, D1_DATABASE_ID: PRIVATE_DB_ID.toUpperCase() }, undefined, () => 'h');
     expect(env.DB).toBeUndefined();
     expect(env.KEEPER_DB).toBeUndefined();
-    expect(refusedD1).toMatch(/private database/);
+    expect(databaseProblem).toMatch(/private database/);
   });
 });

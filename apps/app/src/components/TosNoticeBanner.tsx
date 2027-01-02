@@ -22,9 +22,11 @@ import { useDiamondWrite } from '../contracts/diamond';
 import {
   noticeHiddenByLater,
   readLater,
+  thanksApply,
   tosNoticeQueryKey,
   useTosNotice,
   writeLater,
+  type TosThanks,
 } from '../contracts/useTosNotice';
 import { formatDateTime } from '../lib/format';
 import { useNowSec } from '../hooks/useNowSec';
@@ -34,19 +36,19 @@ import { beginFlow } from '../chainOnly/walletReads';
 
 export function TosNoticeBanner() {
   const { address, readChain, onSupportedChain } = useActiveChain();
-  const notice = useTosNotice(Boolean(address));
+  const nowSec = useNowSec();
+  const notice = useTosNotice(Boolean(address), nowSec);
   const { write } = useDiamondWrite();
   const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [acceptedVersion, setAcceptedVersion] = useState<number | null>(null);
+  const [thanks, setThanks] = useState<TosThanks | null>(null);
   // Read once per render from this browser; bumped to re-read on "later".
   const [, setLaterTick] = useState(0);
-  const nowSec = useNowSec();
 
   if (!address) return null;
 
-  if (acceptedVersion !== null) {
+  if (thanksApply(thanks, readChain.chainId, address, notice)) {
     return (
       <div className="banner banner-info" role="status">
         {copy.legalGate.accepted}
@@ -63,7 +65,7 @@ export function TosNoticeBanner() {
     setError(null);
     try {
       await write(flow, 'acceptTerms', [notice.version, notice.hash]);
-      setAcceptedVersion(notice.version);
+      setThanks({ chainId: readChain.chainId, address, version: notice.version });
       await queryClient.invalidateQueries({
         queryKey: tosNoticeQueryKey(readChain.chainId, address),
       });
@@ -135,7 +137,7 @@ export function TosNoticeBanner() {
       <div className="banner-title">
         {copy.legalGate.materialTitle(notice.version, formatDateTime(notice.effectiveAt))}
       </div>
-      <p className="banner-body">{copy.legalGate.materialBody}</p>
+      <p className="banner-body">{notice.first ? copy.legalGate.firstBody : copy.legalGate.materialBody}</p>
       <div className="tos-notice-actions">
         {readLink}
         {copyRefusal ? null : (

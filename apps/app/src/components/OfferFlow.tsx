@@ -3204,7 +3204,7 @@ export function OfferFlow({ side, initialMarket, createOnly = false }: {
             {receipt ? <ReviewReceipt data={receipt} /> : <p className="muted">{copy.offerFlow.preparingReview}</p>}
             {mode === 'accept' ? (
               lifecycle ? (
-                <LifecycleTermsList terms={lifecycle} />
+                <LifecycleTermsList terms={lifecycle} offerId={selected?.offerId} />
               ) : offerLifecycle.isError ? (
                 // Same dead-Sign-button rule as the other live checks: name
                 // the blocked check and offer the retry.

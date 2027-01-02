@@ -46,11 +46,11 @@ describe('readFeeEntitlement (#4641)', () => {
     }) as never;
 
   it('a missing route reads as no record', async () => {
-    await expect(readFeeEntitlement(client(missingRoute), DIAMOND, 1)).resolves.toMatchObject({ stamped: false });
+    await expect(readFeeEntitlement(client(missingRoute), DIAMOND, 1, 100)).resolves.toMatchObject({ stamped: false });
   });
 
   it('any other revert rethrows instead of reading as zero', async () => {
-    await expect(readFeeEntitlement(client(genericRevert), DIAMOND, 1)).rejects.toThrow('reverted');
-    await expect(readFeeEntitlement(client(zeroData), DIAMOND, 1)).rejects.toThrow('zero data');
+    await expect(readFeeEntitlement(client(genericRevert), DIAMOND, 1, 100)).rejects.toThrow('reverted');
+    await expect(readFeeEntitlement(client(zeroData), DIAMOND, 1, 100)).rejects.toThrow('zero data');
   });
 });

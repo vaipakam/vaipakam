@@ -16,55 +16,33 @@
  *    minimum. Nobody has to accept it; the app shows a quiet line with the
  *    link and offers acceptance, never requires it.
  *
- * All three reads are pinned to one block so the answer is one snapshot.
+ * What the answers mean is `termsStanding`, the rule every app shares; the
+ * first version of a network is announced like any other.
+ *
+ * All reads are pinned to one block so the answer is one snapshot.
  * A failed read is `null`: no notice is shown on a guess, and the gate,
  * which fails closed on its own, is unaffected.
  */
 import { useQuery } from '@tanstack/react-query';
 import { usePublicClient } from 'wagmi';
 import { DIAMOND_ABI_VIEM } from '@vaipakam/contracts/abis';
+import { termsStanding, termsVersionsToAsk, type TermsFacts } from '@vaipakam/lib/termsStanding';
 import { useActiveChain } from '../chain/useActiveChain';
-
-export interface AnnouncedTos {
-  version: number;
-  hash: `0x${string}`;
-  /** Unix seconds the minimum moves to `version`. */
-  effectiveAt: number;
-  /** False: a raise of the minimum to the version that is already the latest. */
-  newVersion: boolean;
-}
-
-export interface TosNotice {
-  latest: number;
-  latestHash: `0x${string}`;
-  minimum: number;
-  /** Versions this wallet accepted on this network. */
-  accepted: number[];
-  /** The open announcement, or null. */
-  announced: AnnouncedTos | null;
-}
 
 /** What to show a wallet that passed the gate. Pure; tested on its own. */
 export type TosNoticeKind =
   | { kind: 'none' }
-  /** A material change is announced and this wallet has not accepted it. */
-  | { kind: 'material'; version: number; hash: `0x${string}`; effectiveAt: number }
+  /** A material change is announced and this wallet has not accepted it;
+   *  `first` when the network has no version in force yet. */
+  | { kind: 'material'; version: number; hash: `0x${string}`; effectiveAt: number; first: boolean }
   /** A newer latest version exists that this wallet has not accepted. Optional. */
   | { kind: 'small'; version: number; hash: `0x${string}` };
 
-export function tosNoticeOf(n: TosNotice | null): TosNoticeKind {
-  if (n === null || n.latest === 0) return { kind: 'none' };
-  if (n.announced !== null && !n.accepted.includes(n.announced.version)) {
-    return {
-      kind: 'material',
-      version: n.announced.version,
-      hash: n.announced.hash,
-      effectiveAt: n.announced.effectiveAt,
-    };
-  }
-  if (n.announced === null && !n.accepted.includes(n.latest)) {
-    return { kind: 'small', version: n.latest, hash: n.latestHash };
-  }
+export function tosNoticeOf(facts: TermsFacts | null, nowSec: number): TosNoticeKind {
+  if (facts === null) return { kind: 'none' };
+  const { inForce, latestAccepted, announced, due } = termsStanding(facts, nowSec);
+  if (due !== null) return { kind: 'material', version: due.version, hash: due.hash, effectiveAt: due.effectiveAt, first: inForce === null };
+  if (inForce !== null && announced === null && !latestAccepted) return { kind: 'small', ...inForce };
   return { kind: 'none' };
 }
 
@@ -72,7 +50,7 @@ export function tosNoticeQueryKey(chainId: number, address: string | undefined) 
   return ['tosNotice', chainId, address?.toLowerCase()] as const;
 }
 
-export function useTosNotice(enabled: boolean): TosNoticeKind {
+export function useTosNotice(enabled: boolean, nowSec: number): TosNoticeKind {
   const { address, readChain } = useActiveChain();
   const client = usePublicClient({ chainId: readChain.chainId });
   const q = useQuery({
@@ -81,7 +59,7 @@ export function useTosNotice(enabled: boolean): TosNoticeKind {
     staleTime: 30_000,
     refetchInterval: 60_000,
     retry: false,
-    queryFn: async (): Promise<TosNotice> => {
+    queryFn: async (): Promise<TermsFacts> => {
       const blockNumber = await client!.getBlockNumber();
       const read = <T,>(functionName: string, args: readonly unknown[] = []) =>
         client!.readContract({
@@ -96,11 +74,17 @@ export function useTosNotice(enabled: boolean): TosNoticeKind {
         read<readonly [number, `0x${string}`, bigint, number, boolean]>('getAnnouncedTos'),
         read<readonly number[]>('getUserAcceptedTosVersions', [address!]),
       ]);
-      return {
+      const facts = {
         latest: Number(versions[0]),
         latestHash: versions[1],
         minimum: Number(versions[2]),
         accepted: accepted.map(Number),
+      };
+      const ask = termsVersionsToAsk(facts);
+      const inForceAt = await Promise.all(ask.map((v) => read<bigint>('getTosVersionInForceAt', [v])));
+      return {
+        ...facts,
+        neverInForce: ask.filter((_, i) => inForceAt[i] === 0n),
         announced:
           Number(announced[0]) === 0
             ? null
@@ -108,12 +92,27 @@ export function useTosNotice(enabled: boolean): TosNoticeKind {
                 version: Number(announced[0]),
                 hash: announced[1],
                 effectiveAt: Number(announced[2]),
+                minVersion: Number(announced[3]),
                 newVersion: announced[4],
               },
       };
     },
   });
-  return tosNoticeOf(q.isError ? null : (q.data ?? null));
+  return tosNoticeOf(q.isError ? null : (q.data ?? null), nowSec);
+}
+
+/** An acceptance this page sent, and whose it was. */
+export interface TosThanks {
+  chainId: number;
+  address: string;
+  version: number;
+}
+
+/** Whether to thank for it now: to the wallet that accepted, on the network it
+ *  accepted on, until there is another version to tell of. */
+export function thanksApply(thanks: TosThanks | null, chainId: number, address: string, notice: TosNoticeKind): boolean {
+  if (thanks === null || thanks.chainId !== chainId || thanks.address.toLowerCase() !== address.toLowerCase()) return false;
+  return notice.kind === 'none' || notice.version === thanks.version;
 }
 
 /**

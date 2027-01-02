@@ -31,7 +31,8 @@ test('same pair labels never alias different deployments or asset types', () => 
     }
     assert.equal(pairOf(row, id), 'mUSDC-mWETH')
     assert.equal(pairOf({ ...row, assetType: 1 }, id), undefined)
-    const other = id === 97 ? 84532 : 97
+    // A network whose test tokens sit at other addresses: two networks can share theirs.
+    const other = chains.find((c) => tokens(c.id).mUSDC !== a.mUSDC)!.id
     assert.equal(pairOf({ ...row, chainId: other }, other), undefined)
     assert.equal(destination(id, 'orders'), '?network=' + id + '#/orders')
     assert.ok(marketPath(id).startsWith('/api/market'))
