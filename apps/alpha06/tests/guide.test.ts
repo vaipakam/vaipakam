@@ -176,3 +176,15 @@ test('borrowing help separates single offers from routes and uses the actual opt
     else assert.notEqual(brief,topics['borrowing/routes'][1])
   }
 })
+
+import { vaultCoverage, vaultCoverageHelp } from '../src/ruleCopy.ts'
+test('Auto-lend help explains conditional coverage without asserting a wallet balance', async () => {
+  for (const language of languages) {
+    await loadGuide(language)
+    const {detail} = article('lending/auto-lend', language)
+    assert.ok(detail.includes(vaultCoverageHelp(language)))
+    assert.ok(!detail.includes(vaultCoverage(language)))
+    if (language !== 'en') assert.notEqual(vaultCoverageHelp(language), vaultCoverageHelp('en'))
+  }
+  assert.match(vaultCoverageHelp('en'), /^If spendable vault funds/)
+})

@@ -1,5 +1,5 @@
+import { ruleReuse, vaultCoverageHelp } from '../ruleCopy.ts'
 import { matchText } from '../matchText.ts'
-import { ruleReuse } from '../ruleCopy.ts'
 import { fundingWords } from '../fundingWords.ts'
 import { preferenceLabels } from '../preferenceLabels.ts'
 import { guideCopy } from './catalogue.ts'
@@ -83,7 +83,7 @@ export function article(id: Topic, language: Language) {
     }
     case 'lending/auto-lend': {
       const [title,brief,detail] = guideCopy(language)?.articles[id] ?? topics[id]
-      return {title,brief,detail:t('sharedNote')+' '+t('fundingLimits')+' '+t('ruleWindow')+' '+detail+' '+fundingWords[language][1]+' '+ruleReuse(language),language:guideCopy(language)?.articles[id] ? language : 'en' as const}
+      return {title,brief,detail:t('sharedNote')+' '+t('fundingLimits')+' '+t('ruleWindow')+' '+detail+' '+fundingWords[language][1]+' '+ruleReuse(language)+' '+vaultCoverageHelp(language),language:guideCopy(language)?.articles[id] ? language : 'en' as const}
     }
     default: {
       const translated = guideCopy(language)?.articles[id]

@@ -255,10 +255,12 @@ test('Home keeps smaller loans eligible and refuses a cap below the market floor
 })
 
 import { fundingApproval } from '../src/planning.ts'
-test('Add funds clears only mismatched nonzero approvals before requesting the exact shortfall', () => {
+test('Add funds skips approvals for zero wallet debit and clears mismatches for positive shortfalls', () => {
   assert.equal(fundingApproval(250n,500n), 0n)
   assert.equal(fundingApproval(750n,500n), 0n)
-  assert.equal(fundingApproval(500n,0n), 0n)
+  assert.equal(fundingApproval(500n,0n), undefined)
+  assert.equal(fundingApproval(2n ** 256n - 1n,0n), undefined)
+  assert.equal(fundingApproval(500n,1n), 0n)
   assert.equal(fundingApproval(0n,0n), undefined)
   assert.equal(fundingApproval(0n,125n), 125n)
   assert.equal(fundingApproval(125n,125n), undefined)

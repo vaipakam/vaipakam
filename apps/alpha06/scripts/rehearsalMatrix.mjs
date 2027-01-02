@@ -4,6 +4,7 @@ const roles = {
   freshBudget: ['lender'],
   freshCombination: ['lender','borrower'],
   freshRuleBook: ['lender','borrower'],
+  freshVaultFunding: ['lender','borrower'],
   freshApproval: ['lender','borrower'],
   freshTerms: ['lender','borrower'],
   freshHomeLend:['lender'], freshHomeBorrow:['borrower'],

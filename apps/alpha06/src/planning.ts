@@ -227,8 +227,8 @@ export function priceWait(hour: bigint, principal: string, collateral: string, r
   return 'Missing ' + missing.join(', ') + '. ' + progress + ' Earliest possible recheck for a match · ' + at(next) + '. Other checks still apply.'
 }
 
-// A nonzero mismatch must be cleared in its own reviewed transaction.
+// Only a positive wallet contribution needs an exact allowance.
 export function fundingApproval(allowance: bigint, debit: bigint) {
-  if (allowance === debit) return undefined
+  if (debit === 0n || allowance === debit) return undefined
   return allowance === 0n ? debit : 0n
 }
