@@ -106,6 +106,21 @@ function firstAlongCauses(
   return undefined;
 }
 
+/** Every whole revert payload (a selector and its arguments) quoted in the
+ *  reported text of the error and its causes, longest first. For a caller that
+ *  knows which errors to expect and tries each: a wallet's text can name the
+ *  bare selector before it quotes the payload. */
+export function quotedRevertPayloads(err: unknown): string[] {
+  const found = new Set<string>();
+  firstAlongCauses(err, (e) => {
+    for (const m of reportedText(e).match(/0x[0-9a-fA-F]+/g) ?? []) {
+      if (m.length > 10 && (m.length - 10) % 64 === 0) found.add(m);
+    }
+    return undefined;
+  });
+  return [...found].sort((a, b) => b.length - a.length);
+}
+
 /** Extracts the raw revert data (hex string starting with 0x) from the tangle
  *  of shapes ethers/injected wallets surface. Walks the viem `cause` chain:
  *  the real revert is usually wrapped several layers deep

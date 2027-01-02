@@ -43,7 +43,7 @@ export interface NetworkTerms {
 
 /** The pure part: the standing and the found commitments as one row. */
 export function networkTerms(t: TermsState, openOffers: number, autoLend: number, complete: boolean): NetworkTerms {
-  if (t.kind === 'none') return { none: true, current: true, due: null, openOffers, autoLend, complete };
+  if (t.kind === 'none') return { none: true, current: true, due: t.due, openOffers, autoLend, complete };
   return { none: false, current: t.kind === 'accepted', due: t.kind === 'accepted' ? t.due : (t.posture.announced ?? null), openOffers, autoLend, complete };
 }
 
@@ -51,7 +51,7 @@ export function networkTerms(t: TermsState, openOffers: number, autoLend: number
  *  stop on the date of a change the wallet has not covered there. A network
  *  where the wallet is not current is asked at its next use there instead. */
 export function listedForNotice(n: NetworkTerms): boolean {
-  return !n.none && n.current && n.due !== null && n.openOffers + n.autoLend > 0;
+  return n.current && n.due !== null && n.openOffers + n.autoLend > 0;
 }
 
 export async function readNetworkTerms(client: PublicClient, diamond: Hex, account: Hex): Promise<NetworkTerms> {

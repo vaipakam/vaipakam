@@ -31,7 +31,7 @@ import {
   instantSellCandidatesOf,
   instantSellVerdict,
 } from '../data/instantSellCandidates';
-import { FEE_MODE_FULL, FEE_MODE_HOLD_ONLY, useFeeEntitlement } from '../data/tariff';
+import { FEE_MODE_FULL, FEE_MODE_HOLD_ONLY, tariffWasPaid, useFeeEntitlement } from '../data/tariff';
 import { VPFI_DECIMALS } from '../data/vpfi';
 import { useLoanRisk, healthDetailText, healthView, liquidationPriceText } from '../data/risk';
 import { formatRemaining, useGraceSeconds } from '../data/grace';
@@ -265,7 +265,10 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
   // #1355 — the loan's stamped fee-entitlement record (per-party VPFI
   // fee modes + absorbed tariffs). Zero-default for a loan that never
   // touched the tariff path; the display keys off the Full stamps.
-  const feeEnt = useFeeEntitlement(Number.isFinite(loanId) ? loanId : undefined);
+  const feeEnt = useFeeEntitlement(
+    Number.isFinite(loanId) ? loanId : undefined,
+    loanRead.data?.startBlock,
+  );
   const { address, walletChain, onSupportedChain } = useActiveChain();
   const { data: walletClient } = useWalletClient();
   const publicClient = usePublicClient({ chainId: walletChain?.chainId });
@@ -3394,10 +3397,11 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
           {!isRental &&
           feeEnt.data?.stamped &&
           (feeEnt.data.borrowerMode === FEE_MODE_FULL ||
-            feeEnt.data.lenderMode === FEE_MODE_FULL) ? (
+            feeEnt.data.lenderMode === FEE_MODE_FULL ||
+            tariffWasPaid(feeEnt.data) !== false) ? (
             // #1355 — per-party VPFI fee-mode stamps + absorbed
-            // tariffs. Rendered only when a party actually paid the
-            // Full tariff — the default HoldOnly/None stamps carry no
+            // tariffs. Rendered only when a party paid the Full
+            // tariff, or when that could not be read — the default HoldOnly/None stamps carry no
             // information a user acts on here.
             <div className="receipt-row">
               <dt>{copy.tariff.sectionTitle}</dt>
@@ -3416,7 +3420,13 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
                   ? ` (${copy.tariff.tariffPaidLine(
                       formatTokenAmountExact(feeEnt.data.lenderTariffPaid, VPFI_DECIMALS),
                     )})`
-                  : ''}
+                  : feeEnt.data.lenderPaidAtOpen === null
+                    ? ` (${copy.tariff.lenderPaidUnread})`
+                    : feeEnt.data.lenderPaidAtOpen > 0n
+                      ? ` (${copy.tariff.lenderPlanEnded(
+                          formatTokenAmountExact(feeEnt.data.lenderPaidAtOpen, VPFI_DECIMALS),
+                        )})`
+                      : ''}
                 {feeEnt.data.lenderMode === FEE_MODE_FULL ? (
                   <>
                     {' '}
@@ -4293,15 +4303,15 @@ function PositionDetailsInner({ loanIdParam }: { loanIdParam: string | undefined
               ? copy.preclose.fullTermNote
               : copy.preclose.proRataNote}
           </p>
-          {feeEnt.data &&
-          (feeEnt.data.borrowerTariffPaid > 0n ||
-            feeEnt.data.lenderTariffPaid > 0n) ? (
+          {tariffWasPaid(feeEnt.data) !== false ? (
             // #1355 — a paid Full tariff was priced on the whole term
             // at open; an early close refunds none of it. Said HERE,
             // before the confirm surface opens.
             <div className="banner banner-info" role="note">
               <span className="banner-body">
-                {copy.tariff.precloseNoRefundWarn}
+                {tariffWasPaid(feeEnt.data)
+                  ? copy.tariff.precloseNoRefundWarn
+                  : copy.tariff.precloseMaybePaidWarn}
               </span>
             </div>
           ) : null}

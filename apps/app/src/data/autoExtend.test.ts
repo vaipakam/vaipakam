@@ -9,9 +9,11 @@ import {
   BaseError,
   ContractFunctionRevertedError,
   encodeAbiParameters,
+  encodeErrorResult,
   encodeEventTopics,
   type AbiEvent,
   type Address,
+  type Hex,
   type Log,
   type PublicClient,
 } from 'viem';
@@ -48,6 +50,7 @@ import {
   extendEligibility,
   queuedRaiseAt,
   reserveReleased,
+  extensionPlan,
   readAutoExtendState,
   readBorrowingReserve,
   readReserveRows,
@@ -219,12 +222,14 @@ function clientFor(over: {
   reserveRead?: Error;
   pendingAt?: bigint;
   borrowingId?: bigint;
+  pausedAsset?: Address;
+  preview?: (caller: Address) => readonly [number, bigint, Hex];
 } = {}) {
   const blocks: unknown[] = [];
   const client = {
     getBlock: vi.fn(async () => ({ number: 42n, timestamp: 1_000n })),
     getBlockNumber: vi.fn(async () => 42n),
-    readContract: vi.fn(async ({ functionName, blockNumber }: { functionName: string; blockNumber?: bigint }) => {
+    readContract: vi.fn(async ({ functionName, blockNumber, args }: { functionName: string; blockNumber?: bigint; args?: unknown[] }) => {
       blocks.push(blockNumber);
       switch (functionName) {
         case 'paused':
@@ -239,7 +244,10 @@ function clientFor(over: {
           return { enabled: false, minRateBps: 500, maxRateBps: 10_000, maxNewExpiry: 5_000n, setter: OTHER };
         case 'getAutoExtendWindow':
           if (over.window instanceof Error) throw over.window;
-          return [900n, 1_100n];
+          return [900n, 1_100n, over.pausedAsset ?? ZERO];
+        case 'previewExtension':
+          if (over.preview === undefined) throw new Error('rpc down');
+          return over.preview(args![1] as Address);
         case 'getExtendFunding':
           return [USDC, over.reserved ?? 7n, 3n, 2n, 4n];
         case 'getLoanDetails':
@@ -273,6 +281,39 @@ function clientFor(over: {
   } as unknown as PublicClient;
   return { client, blocks };
 }
+
+describe('what an extension sent now would do', () => {
+  const refusal = (errorName: string) => encodeErrorResult({ abi: DIAMOND_ABI_VIEM, errorName } as never);
+  const read = (over: Parameters<typeof clientFor>[0], wallet?: Address) => {
+    const { client, blocks } = clientFor(over);
+    return readAutoExtendState({ client, diamond: DIAMOND }, 3, wallet).then((s) => ({ s, blocks }));
+  };
+
+  it('keeps the wallet’s own run apart from anyone else’s, at the same block', async () => {
+    const { s, blocks } = await read(
+      { preview: (caller) => (caller === ME ? [650, 30n, '0x'] : [0, 0n, refusal('AutoExtendDisabled')]) },
+      ME,
+    );
+    expect(s.own).toEqual({ kind: 'accepted', rateBps: 650, days: 30 });
+    expect(s.others).toEqual({ kind: 'refused', error: 'AutoExtendDisabled' });
+    expect(new Set(blocks)).toEqual(new Set([42n]));
+  });
+
+  it('reads an answer that did not come as unread, never as a refusal, and keeps the card', async () => {
+    const { s } = await read({}, ME);
+    expect([s.own, s.others]).toEqual([{ kind: 'unread' }, { kind: 'unread' }]);
+    expect(s.window).toEqual({ opensAt: 900, closesAt: 1_100 });
+  });
+
+  it('keeps a refusal it cannot decode a refusal', () => {
+    expect(extensionPlan([0, 0n, '0xdeadbeef'])).toEqual({ kind: 'refused', error: '' });
+  });
+
+  it('names the paused asset, and none when neither is paused', async () => {
+    expect((await read({ pausedAsset: WETH })).s.pausedAsset).toBe(WETH);
+    expect((await read({})).s.pausedAsset).toBeNull();
+  });
+});
 
 describe('readAutoExtendState', () => {
   it('reads every part at one block', async () => {

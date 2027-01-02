@@ -183,7 +183,7 @@ function PaidPushConsentFor({ billing, offered }: PaidPushConsentProps) {
       billing,
       chainId,
       consent,
-      freeVpfi: snapshot && snapshot.registered ? snapshot.freeBalance : undefined,
+      freeVpfi: snapshot?.registered ? (snapshot.chargeable ?? undefined) : undefined,
       stale,
     });
     const fee = vpfi(consent.feeVpfi);
@@ -209,10 +209,10 @@ function PaidPushConsentFor({ billing, offered }: PaidPushConsentProps) {
               ? copy.alerts.paidConsentCovers(vpfi(consent.capVpfi), chainName)
               : copy.alerts.paidConsentBelow(vpfi(consent.capVpfi), chainName)}
         </p>
-        {offered && view.lowVaultBalance && snapshot ? (
+        {offered && view.lowVaultBalance && snapshot && snapshot.chargeable !== null ? (
           <div className="banner banner-warn" role="alert">
             <span className="banner-body">
-              {copy.alerts.paidLowVault(vpfi(snapshot.freeBalance), fee)}
+              {copy.alerts.paidLowVault(vpfi(snapshot.chargeable), fee)}
             </span>
           </div>
         ) : null}

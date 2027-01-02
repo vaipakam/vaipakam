@@ -248,7 +248,7 @@ function TermsStatus({ chainName }: { chainName: string }) {
             {format('settings.legalAcceptedOlder', { chain: chainName, accepted: String(countingVersion(t.posture)), version: String(t.version) })}
           </p>
         ))}
-      {t.kind === 'accepted' && t.due && (
+      {t.kind !== 'needed' && t.due && (
         <p className="tier-a" data-testid="settings-terms-due">
           {t.due.newVersion
             ? format('settings.legalDueVersion', { chain: chainName, version: String(t.due.version), date: formatUtcDate(t.due.effectiveAt) })

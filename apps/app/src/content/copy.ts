@@ -476,6 +476,8 @@ const copySource = {
     materialTitle: tmpl('Terms version {{version}} takes effect on {{date}}', ['version', 'date']),
     materialBody:
       'This is a material change. Until that date nothing changes for you. From then, until you accept it, you can\u2019t open new positions on this network: offers you posted and automatic lending stop filling. Repaying, claiming and withdrawing are never blocked. Accepting now keeps everything running with no gap.',
+    firstBody:
+      'These are the first Terms on this network. Until that date nothing changes for you. From then, until you accept them, you can\u2019t open new positions on this network: offers you posted and automatic lending stop filling. Repaying, claiming and withdrawing are never blocked. Accepting now keeps everything running with no gap.',
     smallLine: tmpl('Terms version {{version}} is out. It\u2019s a small change, so you don\u2019t need to accept it.', ['version']),
     readVersion: tmpl('Read version {{version}}', ['version']),
     acceptVersion: tmpl('Accept version {{version}}', ['version']),
@@ -1939,9 +1941,26 @@ const copySource = {
     parallelSaleAllowed:
       'Allowed: the borrower may list the collateral NFT for sale while the offer is open. A listing still open when the loan starts carries into the loan, and its sale repays the loan first.',
     parallelSaleNotAllowed: 'Not allowed.',
-    liveListingLabel: 'Collateral listed for sale now',
+    liveListingLabel: 'Collateral listing on this offer',
     liveListing:
       'The collateral is listed for sale right now. The listing carries into the loan, and its sale repays the loan first.',
+    // What the listing says, from the protocol's record of it. The record
+    // does not show that a marketplace displays the listing.
+    listingPrice: tmpl('Fixed price: {{price}}.', ['price']),
+    listingPriceNotFixed: tmpl(
+      'Price on record: {{price}}. This app does not recognise the kind of listing, so the price may change.',
+      ['price'],
+    ),
+    listingPriceUnnamed: 'A price is on record, but its token could not be read, so the amount is not shown.',
+    listingEnds: tmpl('It ends {{when}}.', ['when']),
+    listingEnded: tmpl('It ended {{when}}, so nobody can buy through it now.', ['when']),
+    listingNoEnd: 'It has no end date.',
+    listingBuyerFirst:
+      'Someone may buy the collateral before you accept; accepting is then refused.',
+    listingChecking: 'Reading its price and end date…',
+    listingNoLongerSells: 'It has ended and can no longer sell the collateral.',
+    listingUnread: 'A listing is recorded on this offer. Whether it still stands, and its price and end date, could not be read.',
+    listingNotFound: 'The protocol has no record of this listing now, so its price is not known.',
     refinanceLabel: 'Refinance',
     refinanceOf: tmpl('Accepting also pays off and closes loan #{{id}}.', ['id']),
     linkedLabel: 'Linked loan',
@@ -6562,6 +6581,46 @@ const copySource = {
     ),
     blockers:
       'An extension is also refused while a refinance request for this loan is open, or while a swap-to-repay order holds its collateral.',
+    pausedPrincipal: tmpl(
+      'The borrowed asset is paused, so no extension can run while it is. If the pause ends by {{closes}}, the loan can still be extended.',
+      ['closes'],
+    ),
+    pausedCollateral: tmpl(
+      'The collateral asset is paused, so no extension can run while it is. If the pause ends by {{closes}}, the loan can still be extended.',
+      ['closes'],
+    ),
+    pausedAsset: tmpl(
+      'One of the loan’s assets is paused, so no extension can run while it is. If the pause ends by {{closes}}, the loan can still be extended.',
+      ['closes'],
+    ),
+    // The protocol's own answer for an extension sent now.
+    plan: tmpl('An extension sent now would set the rate to {{rate}} and the term to {{days}} days, ending {{end}}.', ['rate', 'days', 'end']),
+    planOwn: tmpl('Sent by you now, an extension would set the rate to {{rate}} and the term to {{days}} days, ending {{end}}.', ['rate', 'days', 'end']),
+    planOthers: tmpl('Sent by anyone else now, it would set the rate to {{rate}} and the term to {{days}} days, ending {{end}}.', ['rate', 'days', 'end']),
+    planRefused: tmpl('An extension sent now would be refused: {{reason}}', ['reason']),
+    planOwnRefused: tmpl('Sent by you now, an extension would be refused: {{reason}}', ['reason']),
+    planOthersRefused: tmpl('Sent by anyone else now, it would be refused: {{reason}}', ['reason']),
+    planUnread: 'We couldn’t read what an extension sent now would do.',
+    refusedUnnamed: 'the protocol gave a reason this app has no words for.',
+    refusals: {
+      AutoExtendWindowNotOpen: 'the extension window has not opened yet.',
+      ExtensionGraceExpired: 'the extension window has closed.',
+      AssetPaused: 'one of the loan’s assets is paused.',
+      AutoExtendDisabled: 'the protocol’s automatic extension is switched off.',
+      BothSideAutoExtendRequired: 'both sides need limits in force, and the borrower’s account must not be locked or replaced.',
+      AutoExtendRateOutOfBand: 'no rate fits both sides’ limits.',
+      AutoExtendExpiryExceedsCap: 'the latest date both sides allow leaves no full day.',
+      ExtensionMustExtend: 'the new end would not be after the loan’s current end.',
+      ExtensionShortensGrace: 'the loan would lose some of the grace period it has now.',
+      AutoExtendDurationOutOfRange: 'the term is longer than new loans may have.',
+      TermsNotAccepted: 'one side has not accepted the current Terms.',
+      RefinanceRequestOpen: 'a refinance request for this loan is open.',
+      IntentPending: 'a swap-to-repay order holds the loan’s collateral.',
+      AdvanceLocksPosition: 'an advance is open on the lender’s position.',
+      NetworkClosing: 'this network is closing, so no new term can start on it.',
+      SanctionedAddress: 'one of the accounts can’t start a new term now.',
+      SanctionsOracleUnavailable: 'the check every account passes before a new term could not be read just now.',
+    },
     borrowerLimits: 'Borrower’s limits',
     lenderLimits: 'Lender’s limits',
     yours: tmpl('{{label}} (yours)', ['label']),
@@ -6571,7 +6630,7 @@ const copySource = {
     earlierHolder: 'Limits an earlier holder of your position set do not apply to you. Set your own to turn it on.',
     otherOff: 'Not in force. Either they have not set limits, or an earlier holder of that position set them.',
     bandOverlap: tmpl(
-      'Both sides’ limits leave a rate from {{min}} to {{max}}, with a new end no later than {{end}}. Whoever sends an extension chooses the exact rate and term within them. The protocol checks the rest when it is sent: the new end must be after the loan’s current end, and the loan must keep at least the grace period it has now. So a term these limits allow can still be refused.',
+      'Both sides’ limits leave a rate from {{min}} to {{max}}, with a new end no later than {{end}}. Nobody chooses the exact terms: the rate stays the loan’s own where it fits both sides’ limits, otherwise it is the middle of that range, and the term is the borrower’s own, cut to the latest date both sides allow. The new end must be after the loan’s current end, and the loan must keep at least the grace period it has now, so an extension these limits allow can still be refused.',
       ['min', 'max', 'end'],
     ),
     bandNoOverlap:
@@ -6672,7 +6731,7 @@ const copySource = {
         'When you turn them off, the lender position passes to someone else, or the loan ends.',
     },
     extendAnyone:
-      'Both sides’ limits allow an extension, so anyone may send it in the window, at a rate inside both limits. No keeper permission is needed.',
+      'Both sides’ limits allow an extension, so anyone may send it in the window, at the rate and term the protocol sets. No keeper permission is needed.',
     extendHolderOnly:
       'Both sides’ limits allow an extension, but the protocol’s automatic extension is switched off: only the borrower-position holder can send it, directly on the contract.',
     extendAccountHeld:
@@ -8075,6 +8134,13 @@ const copySource = {
     tariffPaidLine: tmpl('{{amount}} VPFI tariff absorbed', ['amount']),
     precloseNoRefundWarn:
       'This loan carries a paid Full tariff. It was priced on the full term when the loan opened and is not refunded on an early close.',
+    precloseMaybePaidWarn:
+      'We couldn’t read what was paid when this loan opened. If a Full tariff was paid, it is not refunded on an early close.',
+    lenderPlanEnded: tmpl(
+      'the Full tariff paid at the start ({{amount}} VPFI) covered the first term; it ended when the loan was extended',
+      ['amount'],
+    ),
+    lenderPaidUnread: 'we couldn’t read whether a Full tariff was paid when the loan opened',
     nftTravelNote:
       'The lender’s Full fee mode is tied to the position itself — it travels with the position NFT to a buyer of this position.',
   },
@@ -8133,24 +8199,54 @@ const copySource = {
     depositToActivate: ' — add to your vault to activate',
     activeDiscount: 'Active discount',
     noneRightNow: 'None right now',
-    warmingUp: 'Warming up',
-    // "Warming up" explainer: the current balance would earn a bigger
-    // discount than the history checks grant yet (UX3-003 — not "a 30-day
-    // average"; see educationBody). `tier` = tierOff/higherTier below;
-    // `currently` = currentlyClause (or empty when no discount applies yet).
-    warmingUpBody: tmpl(
-      'Your balance today would qualify for {{tier}}{{currently}}. The discount you actually get also depends on your recent average and your lowest recent balance, so it rises only after you have kept this balance for a while.',
-      ['tier', 'currently'],
-    ),
-    tierOff: tmpl('{{discount}} off', ['discount']),
+    tierWhy: 'Why',
+    countedForDiscount: 'Counted for the discount',
+    withdrawableNow: 'Can be withdrawn now',
+    notRead: 'We couldn’t read this right now',
+    withdrawableUnread:
+      'We couldn’t read how much can be withdrawn right now, so no withdrawal is offered. Please try again in a moment.',
+    // Why the discount is what it is. The average and the look-back are two
+    // separate rules with their own windows: never word one with the other's.
+    tierReason: {
+      noDiscount: 'no discount',
+      discountOf: tmpl('{{discount}} off', ['discount']),
+      tierNumber: tmpl('the discount of tier {{tier}}', ['tier']),
+      consentOff: 'The switch below is off, so no discount applies to your fees.',
+      consentOffNone:
+        'The switch below is off, so no discount applies to your fees. With it on, none would apply right now either.',
+      consentOffWould: tmpl(
+        'The switch below is off, so no discount applies to your fees. With it on, {{rate}} off would apply now.',
+        ['rate'],
+      ),
+      mirror:
+        'This network applies the discount last sent from VPFI’s home network. The holding rules are worked out there, so adding VPFI here doesn’t change it.',
+      noHolding: tmpl(
+        'Your counted VPFI would give {{counted}}, but the start of your current holding isn’t recorded yet, so it doesn’t apply until it is.',
+        ['counted'],
+      ),
+      tooYoung: tmpl(
+        'Your counted VPFI would give {{counted}}, but your current holding began {{since}}. No discount applies until it has lasted, without falling to zero, until {{ends}}. From then the other holding rules decide.',
+        ['counted', 'since', 'ends'],
+      ),
+      average: tmpl(
+        'Your counted VPFI would give {{counted}}, but the weighted average of your holding over the recent window only reaches {{reached}}.',
+        ['counted', 'reached'],
+      ),
+      lookback: tmpl(
+        'Your counted VPFI would give {{counted}}, but in the look-back over your current holding it fell to {{lowest}}, and the discount never exceeds the lowest one held then.',
+        ['counted', 'lowest'],
+      ),
+      heldDown: tmpl('Your counted VPFI would give {{counted}}, but the holding rules keep it lower for now.', [
+        'counted',
+      ]),
+      unread: 'We couldn’t read why this discount applies right now.',
+    },
     // UX3-002 — tier bands in plain words, with the contract's boundary
     // rules: Tiers 1–2 exclude their upper threshold, Tier 3 INCLUDES it,
     // Tier 4 starts strictly above it.
     tierBandUpTo: tmpl('{{min}} to under {{max}} VPFI', ['min', 'max']),
     tierBandThrough: tmpl('{{min}} to {{max}} VPFI', ['min', 'max']),
     tierBandAbove: tmpl('More than {{min}} VPFI', ['min']),
-    higherTier: 'a higher tier',
-    currentlyClause: tmpl(' (currently {{rate}})', ['rate']),
     consentToggle: 'Use my vaulted VPFI for fee discounts',
     consentToggleSub: 'Without this, holding VPFI gives no discount.',
     switchToChange: 'Switch to a supported network to change this.',
@@ -8196,9 +8292,9 @@ const copySource = {
       ['chain'],
     ),
     tokenChanged:
-      'The VPFI token configuration changed since you reviewed. Nothing was approved — please check the updated numbers and try again.',
+      'The VPFI token configuration changed since you reviewed. Nothing was sent. Please check the updated numbers and try again.',
     tokenCheckRetry:
-      'We couldn’t confirm the VPFI token just now — nothing was approved. Please try again in a moment.',
+      'We couldn’t confirm the VPFI token just now, so nothing was sent. Please try again in a moment.',
     addToWallet: 'Add VPFI to MetaMask',
     addedToWallet: 'Asked your wallet to track VPFI.',
   },
@@ -9258,8 +9354,16 @@ const copySource = {
     blurb:
       'VPFI rewards from your lending and borrowing activity. They become claimable after a loan closes and the reward day finalizes.',
     empty: 'No rewards yet. Rewards appear after lending or borrowing activity.',
-    waiting:
-      'Your rewards are being finalized — a reward day closes across all chains before it can be claimed. Check back soon.',
+    // A claim waits for a named reward day: its figures from every network, or
+    // the VPFI that pays it.
+    waitingFigures: tmpl(
+      'Your claim waits for reward day {{day}}: that day’s figures from every network are not final yet. Nothing is needed from you.',
+      ['day'],
+    ),
+    waitingFunding: tmpl(
+      'Your claim waits for reward day {{day}}: the VPFI for that day has not fully arrived on this network yet. Nothing is needed from you.',
+      ['day'],
+    ),
     claim: 'Claim rewards',
     readyToClaim: tmpl('{{amount}} VPFI ready to claim.', ['amount']),
     // #1787 — a claim reads one part (window) of a large wallet's reward
@@ -9278,12 +9382,21 @@ const copySource = {
       ['size', 'from', 'to', 'total'],
     ),
     claimMoveOn: 'Move on to the next part',
+    // A claim that covers every entry, pays nothing and still runs.
+    runsUnpaid:
+      'A claim made now pays nothing. It only brings your reward record up to date, and it still costs a network fee.',
+    runsUnpaidDays: tmpl(
+      'A claim made now pays nothing for reward days {{from}} to {{to}}. It only moves your claim past those days, and it still costs a network fee.',
+      ['from', 'to'],
+    ),
+    claimUnpaid: 'Move my claim on',
     // #2489 r2 — a held balance set aside for this wallet, claimable on its own
     // (never through the combined claim alone, which can fail for unrelated
     // reasons). Says nothing about why it was set aside.
     heldReady: tmpl('{{amount}} VPFI of your rewards was set aside for you and is ready to claim.', ['amount']),
     heldNote: 'You can claim it on its own, even when your other rewards can’t be claimed right now.',
     claimHeld: 'Claim set-aside rewards',
+    heldUnread: 'We couldn’t check whether any rewards are set aside for you.',
     // #2489 r7 — the same balance while the wallet is flagged (the button is
     // disabled and the claim would revert), or while the screen has not
     // answered: say it is set aside, never that it is ready. The flagged

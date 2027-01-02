@@ -33,7 +33,8 @@ import { borrowingTarget } from '@vaipakam/lib/borrowingTarget';
 import { reserveArgs } from '@vaipakam/lib/vaultFundingCommitment';
 import { assertMayOpenLive, assertRecipientNotBarredLive } from '../data/sanctions';
 import { accountHold, ownFundingVerdict, useProtectedAccount } from '../data/protectedAccount';
-import { captureTxError } from '../lib/errors';
+import { friendlyContractError } from '@vaipakam/lib/decodeContractError';
+import { captureTxError, translateContractError } from '../lib/errors';
 import { formatBpsAsPercent, formatDateTime, formatTokenAmount, formatTokenAmountExact, parseExactUnits, shortAddress } from '../lib/format';
 import { MAX_INTEREST_BPS, percentToBps } from '../lib/offerSchema';
 import {
@@ -58,6 +59,7 @@ import {
   reserveReleased,
   PAYMENT_RESERVE,
   type AutoExtendState,
+  type ExtensionPlan,
   type BorrowingReserve,
   type ReserveKind,
   type ExtendCaps,
@@ -761,6 +763,43 @@ function ExtendEligibilityLine({ band, switchOn }: { band: ConsentBand; switchOn
   );
 }
 
+/** Why the protocol would refuse an extension sent now, in words; an error
+ *  this card has no words for is named by the shared catalogue. */
+function refusalText(error: string): string {
+  const words = copy.autoExtend.refusals as Readonly<Record<string, string>>;
+  return words[error] ?? friendlyContractError({ name: error }, translateContractError) ?? copy.autoExtend.refusedUnnamed;
+}
+
+/** The protocol's own answer for an extension sent now: by this wallet when
+ *  it holds the borrower position, and by anyone else where that differs. */
+function ExtensionNowLines({ state, ownRun }: { state: AutoExtendState; ownRun: boolean }) {
+  const a = copy.autoExtend;
+  const { own, others, now } = state;
+  const text = (plan: ExtensionPlan, who: 'own' | 'others' | 'all'): string =>
+    plan.kind === 'unread'
+      ? a.planUnread
+      : plan.kind === 'refused'
+        ? (who === 'own' ? a.planOwnRefused : who === 'others' ? a.planOthersRefused : a.planRefused)(refusalText(plan.error))
+        : (who === 'own' ? a.planOwn : who === 'others' ? a.planOthers : a.plan)(
+            formatBpsAsPercent(plan.rateBps),
+            String(plan.days),
+            formatDateTime(now + plan.days * 86_400),
+          );
+  const same = !ownRun || JSON.stringify(own) === JSON.stringify(others);
+  return (
+    <div data-testid="auto-extend-plan" data-own={ownRun ? own.kind : undefined} data-others={others.kind}>
+      {same ? (
+        <p>{text(others, 'all')}</p>
+      ) : (
+        <>
+          <p>{text(own, 'own')}</p>
+          <p className="muted">{text(others, 'others')}</p>
+        </>
+      )}
+    </div>
+  );
+}
+
 type AutoExtendCardProps = {
   loanId: number;
   /** Whether a fresh read says which positions the wallet holds. When it
@@ -961,6 +1000,17 @@ function AutoExtendCardBody({
               : a.windowClosed(formatDateTime(s.window.closesAt))}
         </p>
       ) : null}
+      {s.window && s.pausedAsset ? (
+        <Banner kind="warn">
+          {(principalAsset === undefined
+            ? a.pausedAsset
+            : s.pausedAsset.toLowerCase() === principalAsset.toLowerCase()
+              ? a.pausedPrincipal
+              : a.pausedCollateral)(formatDateTime(s.window.closesAt))}
+        </Banner>
+      ) : null}
+      {/* A protocol-wide pause is said above: the preview does not report it. */}
+      {s.window && !s.paused ? <ExtensionNowLines state={s} ownRun={holdsBorrower} /> : null}
       <p className="muted">{a.blockers}</p>
       <dl className="kv">
         {(['borrower', 'lender'] as const).map((side) => {
