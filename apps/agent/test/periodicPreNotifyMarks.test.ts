@@ -225,3 +225,19 @@ describe('the pass record (#2230, Codex #2845 r1 and r2)', () => {
     expect(passOf(db, 84532)).toBeUndefined();
   });
 });
+
+describe('the reminder already sent', () => {
+  it('is still known after a replay has written the loan row again', () => {
+    const db = database();
+    loan(db, 84532, 7);
+    db.prepare('INSERT INTO period_reminder_sent (chain_id, loan_id, checkpoint, sent_at) VALUES (?, ?, ?, ?)').run(84532, 7, 1_700_600_000, 5);
+    db.prepare('DELETE FROM loans WHERE chain_id = ?').run(84532);
+    loan(db, 84532, 7);
+    loan(db, 84532, 8);
+    const rows = db.prepare(PRENOTIFY_CANDIDATES_SQL.replace('?1', '?')).all(84532) as { loan_id: number; reminded_checkpoint: number | null }[];
+    expect(rows.map((r) => [Number(r.loan_id), r.reminded_checkpoint])).toEqual([
+      [7, 1_700_600_000],
+      [8, null],
+    ]);
+  });
+});

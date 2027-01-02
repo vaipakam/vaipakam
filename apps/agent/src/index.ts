@@ -194,6 +194,7 @@ import { deliver, handleKeeperRoute, isKeeperPath, type KeeperRouteDeps } from '
 import { handleGraceRelayPosture, handOffGraceOrder, relayDeps, runGraceSaleRelay } from './graceSaleRelay';
 import { assetLabeler, runVaultOutflowPass } from './vaultOutflowAlerts';
 import { runDelegationPass } from './delegationWatch';
+import { tellOpsOfReplays } from './replayOpsNotice';
 import { runVaultCodePass, type VaultCodeState } from './vaultCodeAlerts';
 import type { AddressedAlert } from '@vaipakam/lib/telegramAlerts/message';
 import { linkOrigin } from '@vaipakam/lib/telegramAlerts/contentRules';
@@ -1438,6 +1439,8 @@ async function readVaultCodeState(client: PublicClient, beacon: Address, vault: 
 /** #3769 — the alerts for loans a wallet watches without holding them. With
  *  no bot token nothing could be told, so nothing is checked. */
 async function runWatchedLoans(env: Env, budget: AlertBudget): Promise<void> {
+  // First, and whatever the bot for users can do: the operators' own notice.
+  await runReplayOpsNotice(env, budget).catch((err) => console.error('[agent] replay notice failed:', redactedError(err)));
   const routes = keeperRouteDeps(env);
   if (!routes.send) return;
   const chains = rotated(getChainConfigs(env), 'watchedLoans');
@@ -1451,6 +1454,22 @@ async function runWatchedLoans(env: Env, budget: AlertBudget): Promise<void> {
     now: Math.floor(Date.now() / 1000),
   });
   if (r.sent > 0) console.log(`[agent] watched loans: sent ${r.sent}`);
+}
+
+/** Operations learn of an index replay here (`replayOpsNotice.ts`): this
+ *  minute's pass is always on and the notice needs one read when there is
+ *  nothing to say. */
+async function runReplayOpsNotice(env: Env, budget: AlertBudget): Promise<void> {
+  const token = env.TG_OPS_BOT_TOKEN;
+  const chatId = env.TG_OPS_CHAT_ID;
+  if (!token || !chatId) return;
+  await tellOpsOfReplays({
+    db: env.DB,
+    now: Math.floor(Date.now() / 1000),
+    tell: async (text) => (await sendMessage(token, chatId, text)) === 'accepted',
+    networkName,
+    budget,
+  });
 }
 
 /** #3434 / #3422 — each owner alert pass's arming switch and runner. */

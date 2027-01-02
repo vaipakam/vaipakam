@@ -374,7 +374,7 @@ export type TelegramAlert =
   /** #3434 — movements out of the owner's vault in one transaction, as the
    *  chain recorded them (`VaultOutflow`, or `VaultGrantSettled` for what a spender took
    *  through an allowance). `more` counts those not listed. */
-  | { kind: 'outflow'; txHash: string; items: OutflowItem[]; more: number }
+  | { kind: 'outflow'; txHash: string; at: number; items: OutflowItem[]; more: number }
   /** #3434 — the wallet's EIP-7702 delegation changed: `delegate` is the
    *  contract it is delegated to now (null: none), `previous` the one seen
    *  before (null: none). */
@@ -600,6 +600,7 @@ function parseVaultCode(a: Record<string, unknown>): TelegramAlert | null {
 function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
   if (typeof a.txHash !== 'string' || !TX_HASH.test(a.txHash)) return null;
   if (!isInt(a.more, 0, 10_000)) return null;
+  if (!isInt(a.at, 1, 253_402_300_799)) return null;
   if (!Array.isArray(a.items) || a.items.length === 0 || a.items.length > OUTFLOW_ITEMS_MAX) return null;
   const items: OutflowItem[] = [];
   for (const raw of a.items as unknown[]) {
@@ -620,7 +621,7 @@ function parseOutflow(a: Record<string, unknown>): TelegramAlert | null {
       ref: i.ref,
     });
   }
-  return { kind: 'outflow', txHash: a.txHash.toLowerCase(), items, more: a.more };
+  return { kind: 'outflow', txHash: a.txHash.toLowerCase(), at: a.at, items, more: a.more };
 }
 
 /** What a payout moves, as the chat states it (#4890). */
@@ -1224,7 +1225,7 @@ const OUTFLOW_ROUTE_WORDS: Record<OutflowRoute, string> = {
 
 /**
  * #3434 — the movements out of an owner's vault in one transaction, as the
- * chain recorded them: what, where to, of what kind and for which loan or
+ * chain recorded them: when, what, where to, of what kind and for which loan or
  * offer, and the transaction. Facts only: it says nothing about whether a
  * movement was expected, and where to look. English only for now, like the
  * pre-grace warning.
@@ -1232,11 +1233,11 @@ const OUTFLOW_ROUTE_WORDS: Record<OutflowRoute, string> = {
 export function formatVaultOutflow(
   chainName: string,
   wallet: string,
-  a: { txHash: string; items: readonly OutflowItem[]; more: number },
+  a: { txHash: string; at: number; items: readonly OutflowItem[]; more: number },
   frontendOrigin: string,
 ): string {
   const link = appLink(frontendOrigin, '/vault');
-  const lines = [`\u{1F4E4} Money left your vault on ${chainName}`, ``, `Vault of ${wallet}`];
+  const lines = [`\u{1F4E4} Money left your vault on ${chainName}`, ``, `Vault of ${wallet}`, `Moved at ${utc(a.at)}`];
   for (const i of a.items) {
     const ref = i.ref > 0 ? `, for #${i.ref}` : '';
     lines.push(

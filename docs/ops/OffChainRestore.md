@@ -1816,6 +1816,7 @@ DELETE FROM protocol_config; \
 DELETE FROM grace_schedules; \
 DELETE FROM webhook_deliveries; \
 DELETE FROM prenotify_pass; \
+DELETE FROM period_reminder_sent; \
 DELETE FROM keeper_step_status; \
 DELETE FROM push_rail_status; \
 DELETE FROM signed_request_use; \
@@ -1936,6 +1937,10 @@ registry's stored events again from the first and rebuilds the changes from
 them; it announces only what is still ahead (a proposal before it can take
 effect, a withdrawal or guardian step under 7 days old). Its stated cost: an
 owner already told of a change still ahead is told once more.
+
+`period_reminder_sent` names, per loan, the period end an interest reminder was
+last sent for. Its stated cost when cleared: a reminder already sent for the
+period under way goes out once more.
 
 **Telegram links are no longer in this database (#1722).** Since migration
 `0091` the agent keeps every Telegram link, pending alert-chat change and

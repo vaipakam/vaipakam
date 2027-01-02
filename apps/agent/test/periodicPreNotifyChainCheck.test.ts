@@ -451,7 +451,7 @@ function periodicLoan(loanId: number, settledAt: number) {
     start_time: 0,
     periodic_interest_cadence: 1,
     last_period_settled_at: settledAt,
-    period_pre_notified_at: null,
+    reminded_checkpoint: null,
   };
 }
 
@@ -575,7 +575,7 @@ function env(extra: Record<string, unknown> = {}) {
           return isSubscriberLookup ? subscriberFor(String(params[1] ?? '')) : null;
         },
         run: async () => {
-          if (stampThrows && sql.includes('period_pre_notified_at')) {
+          if (stampThrows && sql.includes('INTO period_reminder_sent')) {
             throw new Error('D1_ERROR: write failed');
           }
           if (isMarkWrite) {
@@ -694,9 +694,9 @@ async function run(extra: Record<string, unknown> = {}) {
     said = warn.mock.calls.map((c) => c.join(' ')).join('\n');
     warn.mockRestore();
   }
-  // `UPDATE loans SET period_pre_notified_at = ?, updated_at = ? WHERE chain_id = ? AND loan_id = ?`
+  // Bound as: checkpoint, sent_at, chain_id, loan_id.
   const stamps = writes
-    .filter((w) => w.sql.includes('period_pre_notified_at'))
+    .filter((w) => w.sql.includes('INTO period_reminder_sent'))
     .map((w) => ({ chainId: Number(w.params[2]), loanId: Number(w.params[3]) }));
   return { writes, said, stamps, stamped: stamps.map((s) => s.loanId) };
 }
@@ -736,7 +736,7 @@ async function runTwiceWarm(extra: Record<string, unknown> = {}) {
     warn.mockRestore();
   }
   const stamps = second.writes
-    .filter((w) => w.sql.includes('period_pre_notified_at'))
+    .filter((w) => w.sql.includes('INTO period_reminder_sent'))
     .map((w) => ({ chainId: Number(w.params[2]), loanId: Number(w.params[3]) }));
   return { said, stamps };
 }
@@ -2785,7 +2785,7 @@ describe('the payment deadline is the loan clock’s (#2808)', () => {
     expect(stamps.map((s) => s.loanId)).toEqual([70]);
     // The stamp is the period's identity — the UNMOVED end — so the de-dup and
     // the chain's eligibility rule keep speaking about the same period.
-    const stamp = writes.find((w) => w.sql.includes('period_pre_notified_at'))!;
+    const stamp = writes.find((w) => w.sql.includes('INTO period_reminder_sent'))!;
     expect(Number(stamp.params[0])).toBe(NOW - 31 * DAY + 30 * DAY);
     // And the reader is told the deadline moved, by exactly how much.
     expect(pushBodies.length).toBeGreaterThan(0);

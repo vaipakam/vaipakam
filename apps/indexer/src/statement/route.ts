@@ -492,7 +492,11 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
 
     const blocks = JSON.stringify([...new Set(events.map((e) => e.block))]);
     const txs = JSON.stringify([...new Set(events.map((e) => e.txHash))]);
-    const [priceRes, undecodedRes] = await env.DB.batch([
+    // The accounts of the vaults the vault moves name as their receiver.
+    const receivers = JSON.stringify([
+      ...new Set(events.flatMap((e) => (e.kind === 'VaultOutflow' && typeof e.args.to === 'string' ? [e.args.to.toLowerCase()] : []))),
+    ]);
+    const [priceRes, undecodedRes, vaultRes] = await env.DB.batch([
       env.DB.prepare(
         `SELECT block_number, asset, status, price, price_decimals, asset_decimals, unit, reason
            FROM statement_prices
@@ -502,6 +506,10 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
         `SELECT DISTINCT tx_hash FROM chain_event_log INDEXED BY idx_chain_event_log_tx
           WHERE chain_id = ? AND tx_hash IN (SELECT value FROM json_each(?)) AND event_name IS NULL`,
       ).bind(p.chainId, txs),
+      env.DB.prepare(
+        `SELECT vault, account FROM user_vaults INDEXED BY idx_user_vaults_vault
+          WHERE chain_id = ? AND vault IN (SELECT value FROM json_each(?))`,
+      ).bind(p.chainId, receivers),
     ]);
     const prices = new Map<string, StoredPrice>();
     for (const r of priceRes!.results as Array<{
@@ -524,6 +532,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       });
     }
     const undecodedTx = new Set((undecodedRes!.results as Array<{ tx_hash: string }>).map((r) => r.tx_hash.toLowerCase()));
+    const vaultAccounts = new Map((vaultRes!.results as Array<{ vault: string; account: string }>).map((r) => [r.vault, r.account]));
 
     // The statement's own reach.
     const readThrough = (cursorRes!.results[0] as { last_block?: number } | undefined)?.last_block ?? null;
@@ -560,6 +569,7 @@ export async function handleStatement(req: Request, env: Env, addressRaw: string
       acquisitions,
       openings,
       prices,
+      vaultAccounts,
       undecodedTx,
       coverageMarks,
     };

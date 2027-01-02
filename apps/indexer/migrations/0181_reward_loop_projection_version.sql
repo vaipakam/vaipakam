@@ -1,0 +1,12 @@
+-- Which rules the reward ledger of a chain was built with.
+--
+-- The ledger is derived: every figure in it comes from `activity_events`. When
+-- the indexer learns to count an event it did not count before, the stored
+-- totals are out of date, and they cannot be mended by adding the event later:
+-- a debit is clamped at what was retained at that moment, so order matters.
+-- The indexer therefore rebuilds a chain's ledger whose version is below its
+-- own (`rewardLoopLedger.ts`), and says "replaying" until that is done.
+--
+-- Additive: one column with a default. The default is the version of every
+-- ledger built before this column existed.
+ALTER TABLE reward_loop_totals ADD COLUMN projection_version INTEGER NOT NULL DEFAULT 0;

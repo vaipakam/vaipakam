@@ -138,7 +138,7 @@ export function SignedFillConfirm({
   const payAmount = isLenderOrder
     ? BigInt(o.collateralAmount)
     : BigInt(o.amount);
-  const headlineAmount = isLenderOrder ? BigInt(o.amountMax) : BigInt(o.amount);
+  const headlineAmount = isLenderOrder ? signedOfferCeiling(o) : BigInt(o.amount);
 
   const lendingMeta = useTokenMeta(o.lendingAsset);
   const collateralMeta = useTokenMeta(o.collateralAsset);
@@ -223,7 +223,7 @@ export function SignedFillConfirm({
       const stakeToken = (isLenderOrder ? o.lendingAsset : o.collateralAsset) as
         `0x${string}`;
       const stakeAmount = isLenderOrder
-        ? BigInt(o.amountMax)
+        ? signedOfferCeiling(o)
         : BigInt(o.collateralAmountMax);
       // The contract's own free figure (liens and queued payouts out).
       const makerFree = (await publicClient.readContract({

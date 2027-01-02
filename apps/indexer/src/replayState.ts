@@ -51,8 +51,28 @@
  * alert passes ask the same question of the same record. This module is the
  * write side.
  */
-import { REPLAY_CAUGHT_UP_BLOCKS, SCAN_CURSOR_KIND } from '@vaipakam/lib/indexReplay';
+import { REPLAY_CAUGHT_UP_BLOCKS, REPLAY_WAIT_CARRIES_SECONDS, SCAN_CURSOR_KIND } from '@vaipakam/lib/indexReplay';
 import { redactedError } from '@vaipakam/lib/errorDescription';
+
+/**
+ * The assignments a claim makes beside `replay_reason` (migration 0182): when
+ * the replay began, since when the alerts wait, that it has not ended, and
+ * that nobody was told of it. Binds {@link replayBeginsBinds}. A claim that
+ * lands while a replay is under way changes none of them: to a reader the two
+ * are one replay. A claim soon after one ended is a new replay, but alerts of
+ * the first may still be waiting (they go out a few owners at a time), so the
+ * wait goes on from where it began.
+ */
+const REPLAY_UNDER_WAY_SQL = 'replay_reason IS NOT NULL AND replay_started_at IS NOT NULL';
+export const REPLAY_BEGINS_SQL = `replay_started_at = CASE WHEN ${REPLAY_UNDER_WAY_SQL} THEN replay_started_at ELSE ? END,
+              replay_waits_since = CASE WHEN ${REPLAY_UNDER_WAY_SQL} OR replay_ended_at >= ? THEN COALESCE(replay_waits_since, ?) ELSE ? END,
+              replay_ended_at = NULL,
+              replay_notice = CASE WHEN ${REPLAY_UNDER_WAY_SQL} THEN replay_notice ELSE 0 END`;
+
+/** What {@link REPLAY_BEGINS_SQL} binds, in its order. */
+export function replayBeginsBinds(nowSec: number): number[] {
+  return [nowSec, nowSec - REPLAY_WAIT_CARRIES_SECONDS, nowSec, nowSec];
+}
 
 /** The write side: one statement. */
 export interface ReplayWriteDb {
@@ -62,6 +82,11 @@ export interface ReplayWriteDb {
     };
   };
 }
+
+/** The stored cursor has caught up: `?1` the head, `?3` the cursor kind, `?4` how close. */
+const CAUGHT_UP_SQL = `(?1 IS NOT NULL AND reset_pending = 0
+                 AND ?1 - (SELECT c.last_block FROM indexer_cursor c
+                            WHERE c.chain_id = indexer_deployment.chain_id AND c.kind = ?3) BETWEEN 0 AND ?4)`;
 
 /**
  * The statement that records the safe head a pass learned and ends a replay
@@ -88,11 +113,8 @@ export function chainHeadStatement<S>(
     .prepare(
       `UPDATE indexer_deployment
           SET safe_head = ?1, safe_head_at = ?2,
-              replay_reason = CASE
-                WHEN ?1 IS NOT NULL AND reset_pending = 0
-                 AND ?1 - (SELECT c.last_block FROM indexer_cursor c
-                            WHERE c.chain_id = indexer_deployment.chain_id AND c.kind = ?3) BETWEEN 0 AND ?4
-                THEN NULL ELSE replay_reason END
+              replay_ended_at = CASE WHEN replay_reason IS NOT NULL AND ${CAUGHT_UP_SQL} THEN ?2 ELSE replay_ended_at END,
+              replay_reason = CASE WHEN ${CAUGHT_UP_SQL} THEN NULL ELSE replay_reason END
         WHERE chain_id = ?5`,
     )
     .bind(head, nowSec, SCAN_CURSOR_KIND, REPLAY_CAUGHT_UP_BLOCKS, args.chainId);

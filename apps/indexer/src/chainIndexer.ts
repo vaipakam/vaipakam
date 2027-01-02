@@ -1406,7 +1406,7 @@ function mutableLoanColumnsFromDetail(
     principal: bigint; collateralAmount: bigint;
     interestRateBps: bigint; startTime: bigint;
     allowsPartialRepay: boolean;
-    periodicInterestCadence?: bigint; lastPeriodicInterestSettledAt?: bigint;
+    periodicInterestCadence?: bigint; lastPeriodicInterestSettledAt: bigint;
   };
   const pairs: Array<[string, string | number]> = [
     ['asset_type', Number(d.assetType)],
@@ -1417,7 +1417,6 @@ function mutableLoanColumnsFromDetail(
     ['borrower_token_id', d.borrowerTokenId.toString()],
     ['allows_partial_repay', d.allowsPartialRepay ? 1 : 0],
     ['periodic_interest_cadence', Number(d.periodicInterestCadence ?? 0)],
-    ['last_period_settled_at', Number(d.lastPeriodicInterestSettledAt ?? 0n)],
   ];
   const graceSchedule = graceScheduleOf(d);
   if (graceSchedule !== null) pairs.push(['grace_schedule', graceSchedule]);
@@ -7724,37 +7723,26 @@ export async function processLoanLogs(
       if (settled) statusUpdates++;
     } else if (
       log.eventName === 'PeriodicInterestSettled' ||
-      log.eventName === 'PeriodicInterestAutoLiquidated' ||
       log.eventName === 'RepayPartialPeriodAdvanced' ||
       // #4537 C3a — a basket loan's periodic-interest sale closes one period
       // the same way (the loan stays open); its sale figures are stated by
       // BasketLegSold and BasketSaleSettled (kind PeriodicSettlement).
       log.eventName === 'BasketPeriodicInterestSettled'
     ) {
-      // T-034 PR2 — advance the mirrored `last_period_settled_at` to
-      // match the on-chain advance. The on-chain advance is exactly
-      // one cadence interval per event; we mirror that by walking
-      // `last_period_settled_at` forward by `intervalDays(cadence) ×
-      // 1 day`. Doing the increment in SQL keeps it cheap and avoids a
-      // round-trip read of the full loan struct.
-      const loanId = Number(a.loanId as bigint);
-      // periodEndAt is the BOUNDARY that just closed — the new
-      // `last_period_settled_at` lands exactly there. Both PR2
-      // settle events carry it as the second arg (`periodEndAt`),
-      // matching the inline-fold event's shape.
-      const periodEndAt = Number(a.periodEndAt as bigint);
-      const periodAdvanced = await env.DB.prepare(
-        `UPDATE loans SET last_period_settled_at = ?, updated_at = ?, ${LAST_EVENT_SET}
-         WHERE chain_id = ? AND loan_id = ?`,
-      )
-        .bind(periodEndAt, now, ...lastEventBinds(eventPosition(log)), chainId, loanId)
-        .run();
-      // PeriodicInterestSettled / AutoLiquidated do NOT flip terminal
-      // status — the loan stays active across periodic checkpoints.
-      // No statusUpdates increment. RPC read-diet PR 0: the checkpoint
-      // still moved interest (lender vault balance + loan row data), so
-      // it must broadcast `loan.updated`.
-      if ((periodAdvanced.meta?.changes ?? 0) > 0) entitlementUpdates++;
+      // T-034 PR2 — `last_period_settled_at` holds the contract's own stored
+      // figure and nothing else. The event's `periodEndAt` is the ANNOUNCED
+      // date of the period's end, which counts paused time in; every reader of
+      // this column adds that time itself. So the row takes the loan's own
+      // figures, by the read every step that changes them takes
+      // (`liveLoanFigures.ts`), whatever the event states. A period closed by a
+      // sale of collateral (`PeriodicInterestAutoLiquidated`) is one of those
+      // steps and is written at the top of this loop.
+      //
+      // No status flip: the loan stays open across its periods, so this must
+      // broadcast `loan.updated` itself.
+      if (await writeLiveLoanFigures(client, diamond, env, chainId, Number(a.loanId as bigint), log.blockNumber, settled, now)) {
+        entitlementUpdates++;
+      }
     } else if (log.eventName === 'InternalMatchExecuted') {
       // PR3-PR5 of internal-match work (B.2). Two or three loans
       // partial-match across each other; each loan's principal is

@@ -67,9 +67,12 @@ const holders = (lender = LENDER, borrower = BORROWER): Acquisition[] => [
   { loanId: 1, wallet: borrower, role: 'borrower', fromAt: T0, block: 10, logIndex: 0 },
 ];
 
+/** The lender's vault: the address a vault move names as its receiver. */
+const LENDER_VAULT = '0x' + 'd7'.repeat(20);
+
 /** The vault move that delivers a fallback hand-over into the stored lender's vault (claim custody), after the custody event. */
 const custodyOut = (asset: string, amount: string, delivered = amount, o: { tx?: string } = {}): StatementEvent =>
-  ev('VaultOutflow', { owner: BORROWER, asset, tokenId: '0', amount, delivered, to: LENDER, class_: 13, reason: 0, ref: '1' }, { ...o, loanId: null });
+  ev('VaultOutflow', { owner: BORROWER, asset, tokenId: '0', amount, delivered, to: LENDER_VAULT, class_: 13, reason: 0, ref: '1' }, { ...o, loanId: null });
 
 function input(wallet: string, events: StatementEvent[], over: Partial<StatementInput> = {}): StatementInput {
   return {
@@ -78,6 +81,7 @@ function input(wallet: string, events: StatementEvent[], over: Partial<Statement
     from: T0,
     to: T0 + 365 * DAY,
     events,
+    vaultAccounts: new Map([[LENDER_VAULT, LENDER]]),
     acquisitions: holders(),
     openings: new Map([[1, opening()]]),
     prices: new Map(),
@@ -2199,5 +2203,31 @@ describe('statement rows: a basket leg moved with the borrower position (#4537 p
     const got = buildStatement(input(NEW_HOLDER, [e])).rows.find((r) => r.rule === 'BasketLegMoved.arrived')!;
     expect(got.direction).toBe('in');
     expect(got.amount).toBe('9');
+  });
+});
+
+describe('statement rows: the receiver of a vault move', () => {
+  const tx = '0x' + '91'.repeat(32);
+  const events = () => [
+    ev('FallbackCustodyMoved', { asset: WETH, amount: '120', move: FALLBACK_MOVE.ToLender, counterparty: LENDER }, { tx }),
+    custodyOut(WETH, '120', '110', { tx }),
+  ];
+  const receipt = (over: Partial<StatementInput>) =>
+    buildStatement(input(LENDER, events(), over)).rows.filter((r) => r.kind === 'Collateral received instead');
+
+  it('reads the vault the move names back to its account', () => {
+    expect(receipt({}).map((r) => r.amount)).toEqual(['110']);
+  });
+
+  it('says the receiver is not established when the vault has no known account', () => {
+    const rows = receipt({ vaultAccounts: new Map() });
+    expect(rows.map((r) => r.amount)).toEqual([null]);
+    expect(rows[0]!.note).toContain('the receiver of the vault move is not established');
+  });
+
+  it('never takes a move into another account’s vault for this one', () => {
+    const rows = receipt({ vaultAccounts: new Map([[LENDER_VAULT, BUYER]]) });
+    expect(rows.map((r) => r.amount)).toEqual([null]);
+    expect(rows[0]!.note).toContain('no vault move delivering it is in the index');
   });
 });

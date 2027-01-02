@@ -49,6 +49,7 @@
  */
 
 import { basketSettlementForm } from '@vaipakam/lib/basketSettlementKind';
+import { VENUE_SANCTIONS_HELD } from '../rewardLoopLedger';
 
 /** The wallet's side of the loan for a leg, or null where no loan side applies (a reward). */
 export type LoanSide = 'lender' | 'borrower';
@@ -355,8 +356,6 @@ export const FALLBACK_MOVE = {
   MatchToMatcher: 6,
   ReturnedToPledge: 7,
 } as const;
-/** LibVaipakam.RewardDelivery.SanctionsHeld: set apart, not delivered. */
-const REWARD_SANCTIONS_HELD = 3;
 /** LibReferral.Outcome.Paid. */
 const REFERRAL_PAID = 0;
 /** VaultOutflowTypes.OutflowClass members the statement reads from VaultOutflow. */
@@ -2483,7 +2482,7 @@ export const ROW_RULES: readonly RowRule[] = [
     event: 'StagingDelivered',
     amount: { arg: 'amount' },
     asset: 'vpfi',
-    when: (a) => Number(a.venue) !== REWARD_SANCTIONS_HELD,
+    when: (a) => Number(a.venue) !== VENUE_SANCTIONS_HELD,
     legs: [{ party: { arg: 'user' }, direction: 'in', kind: 'Reward received', side: null }],
   },
   {

@@ -46,11 +46,14 @@
  * to be found again ({@link RESTART}), since the block it stood on may have
  * been replaced: once the replay is over the pass takes up at the first
  * movement still inside the age bound. So a movement that waited out the
- * replay is told, and one told shortly before it may be told once more.
+ * replay is told, and one told shortly before it may be told once more. The
+ * time the replay took does not count as the movement's age (`freshSince`), up
+ * to {@link OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS}, and every alert says when the
+ * movement happened.
  *
  * WHAT IT DOES NOT DO. It reads only rows the Diamond emitted
- * (`vault_emitter IS NULL`). It never alerts a movement older than
- * {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or cleared with a new
+ * (`vault_emitter IS NULL`). Outside a replay's wait it never alerts a movement
+ * older than {@link OUTFLOW_MAX_AGE_SECONDS}: a cursor first set, or cleared with a new
  * Diamond, starts at the newest row, and a row the indexer stores late (a
  * catch-up after an outage) is stale news, not an alert. And it
  * never lists a movement that did not leave the vault (`leftTheVault`):
@@ -74,7 +77,7 @@ import {
   type OutflowItem,
 } from '@vaipakam/lib/telegramAlerts/message';
 import { chunkD1InList } from '@vaipakam/lib/d1Binds';
-import { INDEX_SETTLED_SQL, readReplayState } from '@vaipakam/lib/indexReplay';
+import { freshSince, INDEX_SETTLED_SQL, readReplayState, readReplayTimes, WAITING_ALERT_MAX_AGE_SECONDS } from '@vaipakam/lib/indexReplay';
 import type { ProtectionReader } from './alertChannelChange';
 import { take, type AlertBudget } from './ownerAlertBudget';
 import type { KeeperChannelResult } from './keeperRoutes';
@@ -87,12 +90,12 @@ export const OUTFLOW_ROWS_PER_TICK = 40;
  *  with what is already done. The invocation's budget may stop it sooner. */
 export const OUTFLOW_ALERTS_PER_TICK = 5;
 /** What the pass charges the invocation's budget (`ownerAlertBudget.ts`):
- *  its opening and closing queries (the indexer's progress, the cursor, the
- *  rows, the cursor write), the long-transaction reads, one settings lookup
+ *  its opening and closing queries (the indexer's progress, the replay's
+ *  times, the cursor, the rows, the cursor write), the long-transaction reads, one settings lookup
  *  per transaction, and each owner worked on: the protection read (two chain
  *  reads), the chat lookup, the locale, the Telegram send, the Push settings
  *  and the Push send. A token's label is charged by the labeler itself. */
-export const OUTFLOW_OPEN_COST = 4;
+export const OUTFLOW_OPEN_COST = 5;
 /** Finding the start again after a rebuild: one query. */
 export const OUTFLOW_RESTART_COST = 1;
 export const OUTFLOW_LONG_TX_COST = 3;
@@ -101,8 +104,11 @@ export const OUTFLOW_OWNER_COST = 7;
 /** Most owners of one transaction looked up at once: one statement's worth
  *  under D1's bind cap. The rest are looked up on a later tick. */
 const OWNERS_PER_LOOKUP = 90;
-/** A movement older than this is never alerted (six hours). */
-export const OUTFLOW_MAX_AGE_SECONDS = 6 * 60 * 60;
+/** A movement older than this is not alerted (six hours), the time an index
+ *  replay kept the pass waiting not counted. */
+export const OUTFLOW_MAX_AGE_SECONDS = WAITING_ALERT_MAX_AGE_SECONDS;
+/** And one older than this never is, however long the replay took (three days). */
+export const OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS = 3 * 24 * 60 * 60;
 
 /** The two stored kinds that record something leaving a vault. */
 export const OUTFLOW_KINDS = ['VaultOutflow', 'VaultGrantSettled'] as const;
@@ -306,9 +312,15 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
   }
   // Partial rows prove nothing, and an unknown state is not a settled one.
   if (index.replaying !== false) return result;
+  const since = freshSince(
+    d.now,
+    OUTFLOW_MAX_AGE_SECONDS,
+    OUTFLOW_MAX_AGE_AFTER_REPLAY_SECONDS,
+    await readReplayTimes(d.db, d.chainId),
+  );
   if (cursor.block === RESTART.block) {
     if (!take(d.budget, OUTFLOW_RESTART_COST)) return result;
-    cursor = await restartCursor(d, ingested);
+    cursor = await restartCursor(d, ingested, since);
     await writeCursor(d.db, d.chainId, cursor, null, d.now);
     result.cursor = cursor;
   }
@@ -340,7 +352,8 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
     // before this transaction, and the next invocation reads it again.
     if (long && !take(d.budget, OUTFLOW_LONG_TX_COST)) break;
     const view = long ? await longTx(d.db, d.chainId, tx) : shortTx(tx);
-    const stale = d.now - tx.rows[0]!.block_at > OUTFLOW_MAX_AGE_SECONDS;
+    const movedAt = tx.rows[0]!.block_at;
+    const stale = movedAt < since;
     if (!stale && view.byOwner.size > 0) {
       const affordable = Math.min(
         OUTFLOW_ALERTS_PER_TICK - alerts,
@@ -349,7 +362,7 @@ export async function runVaultOutflowPass(d: OutflowPassDeps): Promise<OutflowPa
       if (affordable <= 0 || !take(d.budget, OUTFLOW_SETTINGS_COST)) break;
       const key = `${tx.rows[0]!.block_number}:${tx.hash}`;
       const done = stored?.held?.tx === key ? stored.held : { tx: key, telegram: [], push: [], seen: [], tried: [] };
-      const outcome = await alertOwners(d, tx.hash, view, done, affordable);
+      const outcome = await alertOwners(d, { hash: tx.hash, at: movedAt }, view, done, affordable);
       result.sent += outcome.sent;
       result.skipped += outcome.skipped;
       alerts += outcome.used;
@@ -459,7 +472,7 @@ async function longTx(db: D1Database, chainId: number, tx: TxGroup): Promise<TxV
  *  did not. */
 async function alertOwners(
   d: OutflowPassDeps,
-  txHash: string,
+  tx: { hash: string; at: number },
   view: TxView,
   done: Held,
   budget: number,
@@ -517,7 +530,7 @@ async function alertOwners(
     const alert = parseAddressedAlert({
       chainId: d.chainId,
       wallet: owner,
-      alert: { kind: 'outflow', txHash, items, more: Math.min(10_000, Math.max(0, total - items.length)) },
+      alert: { kind: 'outflow', txHash: tx.hash, at: tx.at, items, more: Math.min(10_000, Math.max(0, total - items.length)) },
     });
     if (!alert) {
       out.skipped++;
@@ -572,14 +585,14 @@ async function settingsOf(db: D1Database, chainId: number, owners: readonly stri
 
 /** Where to start again after a rebuild: at the last movement too old to be
  *  alerted, so the next one read is the first the age bound still allows. */
-async function restartCursor(d: OutflowPassDeps, ingested: number): Promise<Cursor> {
+async function restartCursor(d: OutflowPassDeps, ingested: number, since: number): Promise<Cursor> {
   const last = await d.db
     .prepare(
       `SELECT block_number, log_index FROM activity_events
         WHERE chain_id = ? AND ${KINDS_SQL} AND block_number <= ? AND block_at < ?
         ORDER BY block_number DESC, log_index DESC LIMIT 1`,
     )
-    .bind(d.chainId, ingested, d.now - OUTFLOW_MAX_AGE_SECONDS)
+    .bind(d.chainId, ingested, since)
     .first<{ block_number: number; log_index: number }>();
   return last ? { block: last.block_number, log: last.log_index } : { block: 0, log: -1 };
 }

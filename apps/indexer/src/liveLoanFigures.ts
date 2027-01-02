@@ -1,6 +1,7 @@
 /**
  * What an open loan's row says it is worth now: its principal, its collateral,
- * when its term began and how long it runs.
+ * when its term began, how long it runs and up to when its interest periods are
+ * closed.
  *
  * ONE LIST, ONE READ. Several steps change the size of a loan and leave it
  * open. Some of their events state a figure after the step, some only what
@@ -108,7 +109,7 @@ export async function writeLiveLoanFigures(
   }
   const written = await env.DB.prepare(
     `UPDATE loans
-       SET ${loanFiguresSet('principal', 'collateral_asset', 'collateral_token_id', 'collateral_amount', 'interest_rate_bps', 'start_time', 'duration_days')},
+       SET ${loanFiguresSet('principal', 'collateral_asset', 'collateral_token_id', 'collateral_amount', 'interest_rate_bps', 'start_time', 'duration_days', 'last_period_settled_at')},
            updated_at = ?, ${LAST_EVENT_SET}
      WHERE chain_id = ? AND loan_id = ?`,
   )
@@ -246,10 +247,10 @@ async function rereadOne(
   const values = loanFigureValues(figures);
   const written = await env.DB.prepare(
     `UPDATE loans /* last-event: unchanged — the loan's own record read again, no event changed it here */
-       SET ${loanFiguresSet('principal', 'collateral_asset', 'collateral_token_id', 'collateral_amount', 'interest_rate_bps', 'start_time', 'duration_days')}, updated_at = ?
+       SET ${loanFiguresSet('principal', 'collateral_asset', 'collateral_token_id', 'collateral_amount', 'interest_rate_bps', 'start_time', 'duration_days', 'last_period_settled_at')}, updated_at = ?
      WHERE chain_id = ? AND loan_id = ? AND status = ? AND ${FIGURES_NOT_LATER}
        AND (principal IS NOT ? OR collateral_asset IS NOT ? OR collateral_token_id IS NOT ? OR collateral_amount IS NOT ?
-            OR interest_rate_bps IS NOT ? OR start_time IS NOT ? OR duration_days IS NOT ?)`,
+            OR interest_rate_bps IS NOT ? OR start_time IS NOT ? OR duration_days IS NOT ? OR last_period_settled_at IS NOT ?)`,
   )
     .bind(...loanFigureBinds(at, ...values), now, chainId, row.loan_id, row.status, Number(at), ...values)
     .run();

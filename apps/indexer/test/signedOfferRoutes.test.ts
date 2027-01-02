@@ -552,6 +552,28 @@ describe('POST /signed-offers — who may take the order, in stages (#4810)', ()
   });
 });
 
+describe('POST /signed-offers — an order with one amount (a zero largest amount)', () => {
+  it('is accepted, and stored as it was signed', async () => {
+    const { env, db } = makeChainEnv();
+    stubRpc({ nonceUsed: false, filled: 0n });
+    const res = await post(env, makeOrder({ amountMax: '0', fillMode: '1' }));
+    expect(res.status).toBe(201);
+    expect(db.prepare(`SELECT amount, amount_max FROM signed_offers`).get()).toEqual({ amount: '5000000000000000000', amount_max: '0' });
+  });
+
+  it('is judged by its one amount against what the chain says is filled', async () => {
+    const { env } = makeChainEnv();
+    stubRpc({ nonceUsed: false, filled: 5000000000000000000n });
+    const res = await post(env, makeOrder({ amountMax: '0' }));
+    expect([res.status, await res.json()]).toEqual([409, { error: 'order-consumed' }]);
+  });
+
+  it('is still refused when the largest amount is below the amount', async () => {
+    const res = await post(makeEnv(null), makeOrder({ amountMax: '1' }));
+    expect([res.status, await res.json()]).toEqual([400, { error: 'amount-range' }]);
+  });
+});
+
 describe('POST /signed-offers — ranged constant-ratio vet (Codex #1145 r3)', () => {
   // Mirrors SignedOfferFacet._vetSignedOfferForMatch's
   // `collateralAmount * ceiling == effCollMax * amount` cross-multiplication

@@ -275,7 +275,11 @@ describe('SQL-vs-schema guard (#1149)', () => {
     // from `reorgRebuildDecisions.json` (refused unless each is a plain
     // identifier) and every value bound. Executed against the REAL migrated
     // schema by `test/reorgGuard.test.ts`.
-    expect(skipped.length).toBeLessThanOrEqual(38);
+    // Raised 38 → 40: the two statements that claim a chain's rebuild state
+    // the replay's start and end from one constant (`REPLAY_BEGINS_SQL`), so
+    // they cannot differ; every value is bound. Executed against the REAL
+    // migrated schema by `test/reorgGuard.test.ts`.
+    expect(skipped.length).toBeLessThanOrEqual(40);
   });
 
   it('every static SQL statement prepares against the migrated schema', () => {

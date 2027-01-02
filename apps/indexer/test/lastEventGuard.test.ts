@@ -67,6 +67,7 @@ const CLASSIFICATION: Record<string, Classification> = {
   basket_slot_assets: EVENT_ROW,
   swap_to_repay_intents: EVENT_ROW,
   grace_sale_orders: EVENT_ROW,
+  period_reminder_sent: not('the reminder pass\'s record of a message it sent, never derived from an event'),
   grace_sale_relay: not('the agent\'s record of handing an order to the order relay (#3334), born off chain, never derived from an event'),
   prepay_listings: EVENT_ROW,
   loan_participants: EVENT_ROW,

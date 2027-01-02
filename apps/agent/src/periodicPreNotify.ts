@@ -5,10 +5,10 @@
  * cadence whose next checkpoint is within `preNotifyDays` of now AND
  * has not been pre-notified for this period yet. For each match,
  * sends push (and optional Telegram) to BOTH borrower (priority — they
- * need to act) and lender (courtesy). De-dups via the
- * `period_pre_notified_at` column on the loans table — set to the
- * checkpoint timestamp we last pushed for, so a cron over-fire doesn't
- * re-push.
+ * need to act) and lender (courtesy). De-dups via `period_reminder_sent`:
+ * one row per loan, set to the checkpoint we last pushed for, so a cron
+ * over-fire doesn't re-push. A table of its own, because the `loans` rows are
+ * cleared and written again whenever the indexer replays the network.
  *
  * Decoupled from the HF watcher pass — they share the cron tick but
  * not the per-user iteration shape. HF watcher walks subscribers (a
@@ -246,7 +246,8 @@ interface LoanRow {
   start_time: number;
   periodic_interest_cadence: number;
   last_period_settled_at: number;
-  period_pre_notified_at: number;
+  /** The checkpoint a reminder was last sent for; null when none was. */
+  reminded_checkpoint: number | null;
   /**
    * Which pass of this lane last EXAMINED the loan, and for which period
    * (#2230). Written by this lane alone, after the batch that looked at the
@@ -1279,8 +1280,8 @@ async function messageBatch(
     budget.remaining -= 1; // the checkpoint stamp — D1 is a subrequest
     try {
       await env.DB.prepare(
-        `UPDATE loans /* last-event: unchanged — the reminder's own sent stamp, not a figure an event produced */ SET period_pre_notified_at = ?, updated_at = ?
-         WHERE chain_id = ? AND loan_id = ?`,
+        `INSERT INTO period_reminder_sent (checkpoint, sent_at, chain_id, loan_id) VALUES (?, ?, ?, ?)
+         ON CONFLICT (chain_id, loan_id) DO UPDATE SET checkpoint = excluded.checkpoint, sent_at = excluded.sent_at`,
       )
         .bind(nextCheckpoint, now, chain.id, row.loan_id)
         .run();
@@ -1704,7 +1705,8 @@ export const MARK_EXAMINED_SQL = `UPDATE loans /* last-event: unchanged — the 
  */
 export const PRENOTIFY_CANDIDATES_SQL = `SELECT loan_id, chain_id, lender, borrower, start_time,
        periodic_interest_cadence, last_period_settled_at,
-       period_pre_notified_at,
+       (SELECT r.checkpoint FROM period_reminder_sent r
+         WHERE r.chain_id = loans.chain_id AND r.loan_id = loans.loan_id) AS reminded_checkpoint,
        prenotify_examined_checkpoint, prenotify_examined_lap
   FROM loans
  WHERE chain_id = ?1
@@ -1986,7 +1988,7 @@ function candidatesInWindow(
     // the SETTLEMENT lane's territory, separate from this PRE-notify lane.
     if (secsUntil <= 0 || secsUntil > windowSec) continue;
     // De-dup: we've already pushed for this exact checkpoint.
-    if (row.period_pre_notified_at === nextCheckpoint) continue;
+    if (row.reminded_checkpoint === nextCheckpoint) continue;
     due.push({ row, nextCheckpoint, secsUntil });
   }
   due.sort(

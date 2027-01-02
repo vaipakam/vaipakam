@@ -732,6 +732,120 @@ describe('robustness (Codex #1310 round 1)', () => {
   });
 });
 
+describe('a reward paid by its last page (StagingDelivered)', () => {
+  const WALLET = 1;
+  const VAULT = 2;
+  const HELD = 3;
+  const figures = (h: SqliteD1) => ({
+    totals: h.db.prepare(`SELECT cum_distributed, retained_stock, backfill_done FROM reward_loop_totals WHERE chain_id = ?`).get(CHAIN),
+    day: h.db.prepare(`SELECT distributed, vault_delivered FROM reward_day_user WHERE chain_id = ? AND user = ?`).get(CHAIN, ALICE),
+  });
+  const activity = (h: SqliteD1, block: number, kind: string, args: Record<string, unknown>) =>
+    h.db
+      .prepare(
+        `INSERT INTO activity_events
+           (chain_id, block_number, log_index, tx_hash, kind, loan_id, offer_id, actor, args_json, block_at)
+         VALUES (?, ?, 1, ?, ?, NULL, NULL, ?, ?, ?)`,
+      )
+      .run(CHAIN, block, '0x' + 'cd'.repeat(32), kind, ALICE, JSON.stringify({ user: ALICE, ...args }), CLOSED_TS);
+
+  it('the total is what arrived: the payment and the vault credit are one event', async () => {
+    const { h, env } = makeHarness();
+    const paid = log('StagingDelivered', ALICE, 40n, 100n, { venue: VAULT });
+    await scanPass([paid], env, CHAIN, ts([[100n, CLOSED_TS]]));
+    const once = figures(h);
+    expect(once).toEqual({
+      totals: { cum_distributed: '40', retained_stock: '40', backfill_done: 1 },
+      day: { distributed: '40', vault_delivered: '40' },
+    });
+    // The same log read again changes nothing.
+    await scanPass([paid], env, CHAIN, ts([[100n, CLOSED_TS]]));
+    expect(figures(h)).toEqual(once);
+  });
+
+  it('two payments of one claim both count; a share set apart counts when released', async () => {
+    const { h, env } = makeHarness();
+    await scanPass(
+      [
+        log('StagingDelivered', ALICE, 40n, 100n, { venue: VAULT }),
+        log('RewardDeliveredToVault', ALICE, 10n),
+        log('InteractionRewardsClaimed', ALICE, 10n),
+        log('StagingDelivered', ALICE, 7n, 100n, { venue: HELD }),
+        log('StagingDelivered', ALICE, 5n, 100n, { venue: WALLET }),
+      ],
+      env,
+      CHAIN,
+      ts([[100n, CLOSED_TS]]),
+    );
+    expect(figures(h).day).toEqual({ distributed: '55', vault_delivered: '50' });
+  });
+
+  it('a ledger built before the event was counted is rebuilt in order, once', async () => {
+    const { h, env } = makeHarness();
+    // Paid 40 into the vault, then 30 left it: the old rules knew no credit,
+    // so the debit was clamped at nothing.
+    activity(h, 10, 'StagingDelivered', { amount: '40', venue: VAULT });
+    activity(h, 11, 'VaultVpfiDebited', { amount: '30' });
+    h.db.prepare(`INSERT INTO reward_loop_totals (chain_id, backfill_done) VALUES (?, 1)`).run(CHAIN);
+    h.db
+      .prepare(
+        `INSERT INTO reward_loop_events
+           (chain_id, block_number, log_index, tx_hash, kind, user, amount, day_id, retained_delta, block_at)
+         VALUES (?, 11, 1, '0xcd', 'VaultVpfiDebited', ?, '30', ?, '0', ?)`,
+      )
+      .run(CHAIN, ALICE, CLOSED, CLOSED_TS);
+
+    await ensureRewardLoopBackfill(env, CHAIN);
+    expect(figures(h).totals).toEqual({ cum_distributed: '40', retained_stock: '10', backfill_done: 1 });
+
+    // Rebuilt once: what is only in the ledger now stays there.
+    h.db.prepare(`DELETE FROM activity_events`).run();
+    await ensureRewardLoopBackfill(env, CHAIN);
+    expect(figures(h).totals).toEqual({ cum_distributed: '40', retained_stock: '10', backfill_done: 1 });
+  });
+
+  it('a replay longer than one pass may query finishes over several passes', async () => {
+    const { h, env } = makeHarness();
+    for (let b = 1; b <= 70; b++) activity(h, b, 'StagingDelivered', { amount: '1', venue: VAULT });
+    h.db.prepare(`INSERT INTO reward_loop_totals (chain_id, backfill_done) VALUES (?, 1)`).run(CHAIN);
+    // One pass: at most 50 queries, every statement of a batch counted.
+    const pass = () => {
+      let left = 50;
+      const spend = (n: number) => {
+        if ((left -= n) < 0) throw new Error('too many queries in one pass');
+      };
+      const wrap = (st: D1PreparedStatement): D1PreparedStatement =>
+        new Proxy(st, {
+          get(t, k) {
+            const v = Reflect.get(t, k) as unknown;
+            if (typeof v !== 'function') return v;
+            return (...args: unknown[]) => {
+              if (k === 'first' || k === 'all' || k === 'run') spend(1);
+              const out = (v as (...x: unknown[]) => unknown).apply(t, args);
+              return k === 'bind' ? wrap(out as D1PreparedStatement) : out;
+            };
+          },
+        });
+      const DB = {
+        prepare: (sql: string) => wrap(env.DB.prepare(sql)),
+        batch: (sts: D1PreparedStatement[]) => {
+          spend(sts.length);
+          return env.DB.batch(sts);
+        },
+      };
+      return ensureRewardLoopBackfill({ ...env, DB } as unknown as Env, CHAIN);
+    };
+    let passes = 0;
+    while (figures(h).totals.backfill_done !== 1 || passes === 0) {
+      const before = Number(figures(h).totals.cum_distributed);
+      await pass().catch(() => undefined);
+      expect(++passes).toBeLessThan(30);
+      if (passes > 1) expect(Number(figures(h).totals.cum_distributed) + figures(h).totals.backfill_done).toBeGreaterThan(before);
+    }
+    expect(figures(h).totals).toEqual({ cum_distributed: '70', retained_stock: '70', backfill_done: 1 });
+  });
+});
+
 describe('/rewards/claimed (RW-31)', () => {
   type Claimed = {
     wallet: string;

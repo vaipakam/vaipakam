@@ -55,7 +55,7 @@ const figures = (h: SqliteD1, loanId: number) =>
 
 const detail = (over: Record<string, unknown> = {}) => ({
   lender: '0xLEND', principal: 600n, collateralAsset: '0xCOLL', collateralTokenId: 0n, collateralAmount: 1500n,
-  interestRateBps: 500n, startTime: 77n, durationDays: 20n, status: 0, ...over,
+  interestRateBps: 500n, startTime: 77n, durationDays: 20n, lastPeriodicInterestSettledAt: 88n, status: 0, ...over,
 });
 
 /** A client answering getLoanDetails from `answer`, keeping what it was asked. */
@@ -130,6 +130,28 @@ describe('the row of an open loan whose size changed', () => {
     expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@180']);
     expect(figures(h, 7)).toEqual({ principal: '550', collateral_amount: '1500', start_time: 77, duration_days: 20, last_event_block: 150 });
     expect(figuresBlock(h, 7)).toBe(180);
+  });
+
+  it('takes the end of the closed interest periods with the same read', async () => {
+    const h = fresh();
+    seed(h, 7);
+    const closed = () => (h.db.prepare('SELECT last_period_settled_at AS v FROM loans WHERE loan_id = 7').get() as { v: number }).v;
+    const { client, reads } = chain((_, block) => {
+      if (block === 150n) throw new Error('missing trie node');
+      return detail({ lastPeriodicInterestSettledAt: 500n });
+    });
+    await scan(h, client, 'PeriodicInterestAutoLiquidated', { periodEndAt: 900n });
+    expect(reads).toEqual(['getLoanDetails(7)@150', 'getLoanDetails(7)@180']);
+    expect(closed()).toBe(500);
+    // A step of an earlier block read after it does not take the row back.
+    const earlier = chain(() => detail({ lastPeriodicInterestSettledAt: 400n })).client;
+    await scan(h, earlier, 'PeriodicInterestAutoLiquidated', { periodEndAt: 900n });
+    await scan(h, earlier, 'PeriodicInterestSettled', { periodEndAt: 900n }, 170n);
+    expect(closed()).toBe(500);
+    // A later last event that changed no figure does not hold back the next one.
+    h.db.prepare('UPDATE loans SET last_event_block = 300 WHERE loan_id = 7').run();
+    await scan(h, chain(() => detail({ lastPeriodicInterestSettledAt: 600n })).client, 'PeriodicInterestSettled', { periodEndAt: 900n }, 181n);
+    expect(closed()).toBe(600);
   });
 
   it('never takes a figure from a block the network may still replace', async () => {
@@ -302,7 +324,7 @@ describe('the one re-read of rows written before', () => {
 
   it('records the block it read, so an older figure can’t come back, and never writes over a later one', async () => {
     const h = fresh();
-    seed(h, 1, { principal: '600', collateral_amount: '1500', start_time: 77, duration_days: 20 }); // already right
+    seed(h, 1, { principal: '600', collateral_amount: '1500', start_time: 77, duration_days: 20, last_period_settled_at: 88 }); // already right
     seed(h, 2, { figures_block: 950, principal: '300' }); // later figures than the read's
     seed(h, 3);
     for (const id of [1, 2, 3]) event(h, id);

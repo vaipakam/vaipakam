@@ -31,6 +31,7 @@ export const LOAN_FIGURE_COLUMNS = [
   'interest_rate_bps',
   'start_time',
   'duration_days',
+  'last_period_settled_at',
 ] as const;
 
 export type LoanFigureColumn = (typeof LOAN_FIGURE_COLUMNS)[number];
@@ -71,6 +72,10 @@ export interface LoanFigures {
   interestRateBps: bigint;
   startTime: bigint;
   durationDays: bigint;
+  /** The end of the loan's closed interest periods, the contract's own stored
+   *  figure. Events announce it with paused time counted in, which every reader
+   *  of the column adds itself. */
+  lastPeriodicInterestSettledAt: bigint;
 }
 
 /** Every figure of one read, in the order of {@link LOAN_FIGURE_COLUMNS}. */
@@ -83,5 +88,6 @@ export function loanFigureValues(d: LoanFigures): FigureValue[] {
     Number(d.interestRateBps),
     Number(d.startTime),
     Number(d.durationDays),
+    Number(d.lastPeriodicInterestSettledAt),
   ];
 }

@@ -88,6 +88,8 @@ export interface StatementInput {
   openings: ReadonlyMap<number, LoanOpening>;
   /** Keyed `${block}|${asset}`. */
   prices: ReadonlyMap<string, StoredPrice>;
+  /** The account each vault the events name belongs to, both lower-case. */
+  vaultAccounts?: ReadonlyMap<string, string>;
   /** Transactions holding an event the index could not read. */
   undecodedTx: ReadonlySet<string>;
   /**
@@ -628,6 +630,8 @@ function parkedShareBefore(
   return sum;
 }
 
+const NO_VAULTS: ReadonlyMap<string, string> = new Map();
+
 /**
  * What arrived from the vault move that paid the leg `ev` states (see
  * `RowLeg.deliveredBy`): the VaultOutflow of the declared class that names the
@@ -635,9 +639,15 @@ function parkedShareBefore(
  * event states as sent. The settlement states itself on the declared side of
  * its move, so the move searched for is the nearest one on that side, never
  * past another event of the same kind (another settlement's own move): two
- * equal moves in one transaction are paired one to one. `waiting` when the
- * token refused the move and the leg was left in the payer's vault; null when
- * no move is indexed.
+ * equal moves in one transaction are paired one to one.
+ *
+ * The settlement names an ACCOUNT and the move names where the tokens went,
+ * which is that account's vault. So the move's receiver is turned into its
+ * account first, and accounts are compared; a leg that names no receiver
+ * (`to` null, `by.to` 'class') is found by its class alone. `waiting` when the
+ * token refused the move and the leg was left in the payer's vault. Null when
+ * no such move is indexed; 'receiver-unknown' when the only one that fits went
+ * to an address the index knows no account for.
  */
 function deliveredTo(
   events: readonly StatementEvent[],
@@ -647,7 +657,8 @@ function deliveredTo(
   asset: string | null,
   sent: bigint,
   by: NonNullable<RowLeg['deliveredBy']>,
-): bigint | 'waiting' | null {
+  vaultAccounts: ReadonlyMap<string, string>,
+): bigint | 'waiting' | 'receiver-unknown' | null {
   if (loanId === null || asset === null || (to === null && by.to !== 'class')) return null;
   const inTx = (byTx(events).get(ev.txHash) ?? [])
     .filter((e) => e.block === ev.block)
@@ -655,9 +666,10 @@ function deliveredTo(
   const at = inTx.findIndex((e) => e.logIndex === ev.logIndex);
   if (at < 0) return null;
   const step = by.moveAfter ? 1 : -1;
+  let none: 'receiver-unknown' | null = null;
   for (let i = at + step; i >= 0 && i < inTx.length; i += step) {
     const e = inTx[i]!;
-    if (e.kind === ev.kind) return null;
+    if (e.kind === ev.kind) return none;
     // The token refused the move, so the leg waits where it was.
     if (e.kind === 'SettlementLegParked' && e.loanId === loanId && by.outflowClass === OUTFLOW_CLAIM_CUSTODY) {
       if (isAddress(e.args.asset) && lc(e.args.asset) === asset && toBigInt(e.args.amount) === sent) return 'waiting';
@@ -665,11 +677,18 @@ function deliveredTo(
     if (e.kind !== 'VaultOutflow') continue;
     const a = e.args;
     if (Number(a.class_) !== by.outflowClass || toBigInt(a.ref) !== BigInt(loanId)) continue;
-    if (!isAddress(a.to) || (to !== null && lc(a.to) !== to) || !isAddress(a.asset) || lc(a.asset) !== asset) continue;
+    if (!isAddress(a.to) || !isAddress(a.asset) || lc(a.asset) !== asset) continue;
     if (toBigInt(a.amount) !== sent) continue;
+    if (to === null) return toBigInt(a.delivered);
+    const account = vaultAccounts.get(lc(a.to));
+    if (account === undefined && lc(a.to) !== to) {
+      none = 'receiver-unknown';
+      continue;
+    }
+    if (account !== undefined && account !== to) continue;
     return toBigInt(a.delivered);
   }
-  return null;
+  return none;
 }
 
 /**
@@ -985,9 +1004,12 @@ function rowsOf(
       // taken off this receipt (after the parts other rows state).
       const { to } = leg.deliveredBy;
       const receiver = to === 'party' ? me : to === 'class' ? null : ev.args[to.arg];
-      const arrived = deliveredTo(input.events, ev, loanId, isAddress(receiver) ? lc(receiver) : null, asset, baseAmount, leg.deliveredBy);
+      const arrived = deliveredTo(input.events, ev, loanId, isAddress(receiver) ? lc(receiver) : null, asset, baseAmount, leg.deliveredBy, input.vaultAccounts ?? NO_VAULTS);
       if (arrived === 'waiting') {
         note = [note, 'Not received yet: the token refused the move, so it waits in the borrower’s vault for the lender’s claim.'].filter(Boolean).join(' ');
+        amount = null;
+      } else if (arrived === 'receiver-unknown') {
+        note = [note, 'What arrived is not stated: the receiver of the vault move is not established.'].filter(Boolean).join(' ');
         amount = null;
       } else if (arrived === null) {
         note = [note, 'What arrived is not stated: no vault move delivering it is in the index.'].filter(Boolean).join(' ');

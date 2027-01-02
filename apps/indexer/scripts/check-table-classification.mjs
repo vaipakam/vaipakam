@@ -155,6 +155,7 @@ export const CLASSIFICATION = {
       'the Diamond each chain\'s rows were indexed from (#1566, Codex #2545 r1); a block-zero ' +
       'replay re-adopts the bundle\'s Diamond on its first pass, so nothing is born here',
   },
+  period_reminder_sent: { class: 'replay-derived', reason: 'which period end an interest reminder was last sent for; cleared, a reminder may go out once more, never missed' },
   prenotify_pass: {
     class: 'replay-derived',
     reason:

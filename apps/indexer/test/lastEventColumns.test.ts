@@ -219,7 +219,7 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
     seedLoan(h, 21);
     seedListing(h, 21);
     // One answer for both reads: the loan's own record and its grace end.
-    await partialRepay(h, 21, { readContract: async () => ({ principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n, status: 0, graceEnd: 123n }) });
+    await partialRepay(h, 21, { readContract: async () => ({ principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n, lastPeriodicInterestSettledAt: 0n, status: 0, graceEnd: 123n }) });
     expect(row(h, 'prepay_listings', 21)).toEqual([800, null, null]);
     expect(row(h, 'loans', 21)).toEqual([800, null, null]);
   });
@@ -233,7 +233,7 @@ describe('the loan side tables name their last event (#3921 B2)', () => {
     const client = {
       readContract: async (q: { blockNumber?: bigint }) => {
         if (q.blockNumber !== 900n) throw new Error('no history');
-        return { principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n, status: 0, graceEnd: 456n };
+        return { principal: 50n, collateralAmount: 200n, startTime: 0n, durationDays: 30n, collateralAsset: '0xb', collateralTokenId: 0n, interestRateBps: 5n, lastPeriodicInterestSettledAt: 0n, status: 0, graceEnd: 456n };
       },
     };
     await partialRepay(h, 22, client);

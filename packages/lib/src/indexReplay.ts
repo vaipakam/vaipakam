@@ -173,3 +173,43 @@ export async function readReplayState(db: ReplayReadDb, chainId: number): Promis
  */
 export const INDEX_SETTLED_SQL = `EXISTS (SELECT 1 FROM indexer_deployment d
   WHERE d.chain_id = ? AND d.reset_pending = 0 AND d.replay_reason IS NULL)`;
+
+/** A pass that waits through replays acts on nothing older than this (six
+ *  hours), the wait not counted. */
+export const WAITING_ALERT_MAX_AGE_SECONDS = 6 * 60 * 60;
+/** A replay claimed this soon after the last one ended carries on its wait:
+ *  for as long as {@link freshSince} still allows for that one, some of what
+ *  waited may not have gone out. */
+export const REPLAY_WAIT_CARRIES_SECONDS = WAITING_ALERT_MAX_AGE_SECONDS;
+
+/** Since when alerts waited for a network's latest replay, and when it ended (unix seconds, migration
+ *  0182). `endedAt` is null while it is under way. */
+export interface ReplayTimes {
+  waitsSince: number;
+  endedAt: number | null;
+}
+
+/** One network's {@link ReplayTimes}, or null when no replay was timed. */
+export async function readReplayTimes(db: ReplayReadDb, chainId: number): Promise<ReplayTimes | null> {
+  const { results } = await db
+    .prepare('SELECT replay_waits_since AS waitsSince, replay_ended_at AS endedAt FROM indexer_deployment WHERE chain_id = ?')
+    .bind(chainId)
+    .all<{ waitsSince: number | null; endedAt: number | null }>();
+  const r = results?.[0];
+  return r && r.waitsSince !== null ? { waitsSince: r.waitsSince, endedAt: r.endedAt } : null;
+}
+
+/**
+ * The oldest block time a pass that waits through replays still acts on, when
+ * it acts on nothing older than `maxAge` seconds. The time a replay took is not
+ * counted as age: for `maxAge` after one ends, the bound reaches back by as
+ * much as the replay lasted, so what happened just before or during it is
+ * treated as it would have been without the wait. `ceiling` bounds the whole,
+ * so a very long replay never brings back old news.
+ */
+export function freshSince(now: number, maxAge: number, ceiling: number, replay: ReplayTimes | null): number {
+  const bound = now - maxAge;
+  if (replay === null || replay.endedAt === null) return bound;
+  if (now - replay.endedAt > maxAge) return bound;
+  return Math.max(now - ceiling, bound - Math.max(0, replay.endedAt - replay.waitsSince));
+}
